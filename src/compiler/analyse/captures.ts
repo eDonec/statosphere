@@ -16,7 +16,10 @@ import {
   isAwaitExpression,
   isElementAccessExpression,
   isIdentifier,
+  isHandlerProp,
   isImportDeclaration,
+  isShorthandPropertyAssignment,
+  optionalPropAt,
   isObjectBindingPattern,
   isLiteralInitialiser,
   handlerIn,
@@ -593,7 +596,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     const isHeld = isJsxSpreadAttribute(argument.parent);
     found.push({
       first: argument.getStart(),
-      capture: { scope: "instance", element: undefined, expression: state.initialiser, reads: [], offset: argument.getStart(), shape: "general", pick: undefined, optional: false, built: false },
+      capture: { scope: "instance", element: undefined, expression: state.initialiser, reads: [], offset: argument.getStart(), shape: "general", pick: undefined, optional: false, built: false, ...(state.absent && { absent: true }) },
       node: isHeld ? undefined : argument,
       state,
     });
@@ -883,11 +886,28 @@ function withoutIndexes(work: Work, types: ReadonlyMap<Node, Type>, read: Captur
 
 const isUndefined = (names: Names, node: Node): boolean => isIdentifier(node) && node.text === "undefined" && names.get(node)?.class !== "local" && names.get(node)?.class !== "instance";
 
+// A handler that no parent gives and only a condition reads. It is known by its type alone, since a value of the build may have such a name.
+function takeAbsent(component: ComponentWork, capture: Capture, prop: string): void {
+  const shorthands = new Set(identifiersIn(component.fn).flatMap((id) => (isShorthandPropertyAssignment(id.parent) ? [id.getStart()] : [])));
+  component.takes.push({ prop, reads: capture.reads.map((range) => ({ range, shorthand: shorthands.has(range.start) })) });
+  component.takes.sort((one, other) => (one.prop < other.prop ? -1 : 1));
+  component.captures.splice(component.captures.indexOf(capture), 1);
+  component.syntax.captureNodes.delete(capture);
+  for (const later of component.captures) if (later.scope === "instance" && later.slot > capture.slot) later.slot -= 1;
+  for (const holder of [...component.states, ...component.channels]) if (holder.capture !== undefined && holder.capture > capture.slot) holder.capture -= 1;
+}
+
 export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, except: ReadonlySet<Node>): void {
   const { queries, session, tree } = work.input;
   for (const component of liveComponents(work)) {
     for (const [capture, node] of component.syntax.captureNodes) {
       if (except.has(node)) continue;
+      const type = types.get(node);
+      const prop = work.input.part === undefined && capture.scope === "instance" ? optionalPropAt(node) : undefined;
+      if (prop !== undefined && type !== undefined && isHandlerProp(prop) && queries.callable(type)) {
+        takeAbsent(component, capture, prop);
+        continue;
+      }
       const read = withoutIndexes(work, types, component.syntax.captureFields.get(capture));
       const checked = read === undefined ? [node] : read.reads.map((field) => field.node);
       const fields = read === undefined ? undefined : namedFields(work, types, read.reads);
@@ -896,8 +916,9 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
       for (const found of checked) {
         const type = types.get(found);
         if (type === undefined) continue;
-        const verdict = queries.serialisable(type, true);
-        if (read === undefined) capture.optional = verdict === "yes" && queries.serialisable(type) !== "yes";
+        const isAbsent = capture.absent === true && queries.givenShape(type) !== "general";
+        const verdict = isAbsent ? "yes" : queries.serialisable(type, true);
+        if (read === undefined) capture.optional = !isAbsent && verdict === "yes" && queries.serialisable(type) !== "yes";
         if (read === undefined) capture.shape = capture.optional ? "general" : queries.shape(type);
         if (verdict === "yes") {
           if (capture.scope === "instance" && !queries.bounded(type)) component.syntax.unbounded = true;

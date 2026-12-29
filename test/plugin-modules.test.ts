@@ -212,6 +212,17 @@ describe("a module that a plugin of the site writes", { concurrency: false }, ()
     assert.match(Object.values(output).join(), new RegExp(`<main>${names.map(() => "together").join()}</main>`));
   });
 
+  test("a text with components that comes with no folder for its imports is compiled", async () => {
+    const kit = 'import { Button } from "./src/button";\nexport const Press = () => { let n = $state(0); return <p><Button onClick={() => (n += 1)}>{n}</Button></p>; };\nexport function Item({ name }: { name: string }) { return <li>{name}</li>; }\nexport const Count = () => { let n = $state(0); return <b onClick={() => (n += 1)}>{n}</b>; };\n';
+    const setup = `const text = ${JSON.stringify(kit)};${virtual("text").replace('"ts"', '"tsx"').replace("resolveDir: root, ", "")}`;
+    const output = await outputOf(site("plugin-modules-no-folder", setup, {
+      "src/site.d.ts": 'declare module "site:kit" {\n  export const Item: (props: { name: string }) => JSX.Element;\n  export const Count: () => JSX.Element;\n  export const Press: () => JSX.Element;\n}\n',
+      "src/rows.tsx": 'import { Item } from "site:kit";\nexport function Rows() { let rows = $state(["a"]); return <ul onClick={() => (rows = [...rows, "b"])}>{rows.map((row) => <Item key={row} name={row} />)}</ul>; }\n',
+      "src/pages/index.tsx": 'import { Count, Press } from "site:kit";\nimport { Rows } from "../rows";\nexport default () => <main><Count /><Rows /><Press /></main>;\n',
+    }));
+    assert.match(Object.values(output).join(), /<b data-c="\w+">0<\/b><ul/);
+  });
+
   test("what a plugin gives with a text reaches whoever resolves its imports", async () => {
     const setup = `
       build.onResolve({ filter: /^site:/ }, ({ path }) => ({ path: path.slice(5), namespace: "site" }));

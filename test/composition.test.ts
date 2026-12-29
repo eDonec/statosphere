@@ -49,6 +49,43 @@ describe("a component as the root of a live component", () => {
     assert.deepEqual(result.diagnostics, []);
   });
 
+  // `Watch` writes its captures after its children, and takes them apart from what its parent gives.
+  const watch = (takes: string, own: string, given: string, after = "<hr />") =>
+    `import type { Children } from "statosphere";\nfunction Watch({ children, name${takes} }: { children: Children; name: string; count?: number; onSend?: () => void }) {\n  return <form onChange={() => console.log(name)}${own}>{children}${after}</form>;\n}\nfunction Chip({ onPress }: { onPress?: () => void }) {\n  return <b onClick={onPress}>x</b>;\n}\nexport function App() {\n  let n = $state(3);\n  return <Watch name="it's"${given}><Chip onPress={() => n++} /></Watch>;\n}\n`;
+  for (const [name, source, own, after] of [
+    ["neither", watch("", "", ""), "", "<hr>"],
+    ["neither, with nothing after the children", watch("", "", "", ""), "", ""],
+    ["a live prop", watch(", count", " tabindex={count}", " count={n}"), ' tabindex="3"', "<hr>"],
+    ["a handler", watch(", onSend", " onSubmit={onSend}", " onSend={() => n++}"), "", "<hr>"],
+    ["a live prop it does not read", watch("", "", " count={n}"), "", "<hr>"],
+  ] as const) {
+    test(`it keeps its captures where it is given ${name}`, async () => {
+      const result = await built(`given-${name.replaceAll(/\W+/g, "-")}`, source);
+      assert.ok(result.ok, JSON.stringify(result));
+      const [, form = "", inside = ""] = /<form([^>]*)>(.*)<\/form>/s.exec(htmlOf(`given-${name.replaceAll(/\W+/g, "-")}`)) ?? [];
+      assert.equal(form, `${own} data-p-sobc="[&quot;it's&quot;]" data-c="cbfi" data-b="sobc"`);
+      assert.equal(inside, `<b data-c="rtzt" data-o="cbfi0">x</b>${after}`);
+    });
+  }
+
+  test("a page or a component returns one with a captured prop and markup before its children", async () => {
+    const parts = 'import type { Children } from "statosphere";\nexport function Box({ children, name = "" }: { children: Children; name?: string }) {\n  return <form onChange={() => console.log(name)}><p>Before</p>{children}</form>;\n}\nexport function Item(props: { onClick?: () => void; onMouseDown?: (event: MouseEvent) => void }) {\n  return <button type="button" {...props} />;\n}\n';
+    const site = "composition-before";
+    names.push(site);
+    const root = writeSite(site, {
+      ...devFiles,
+      "src/parts.tsx": parts,
+      "src/pages/index.tsx": 'import { Box, Item } from "../parts.tsx";\nexport default function Page() {\n  return <Box name="a"><Item onClick={() => console.log(1)} /></Box>;\n}\n',
+      "src/pages/chips.tsx": 'import { Box, Item } from "../parts.tsx";\nconst Chips = () => <Box><Item onMouseDown={(event) => event.preventDefault()} /></Box>;\nexport default function Page() {\n  return <main><Chips /></main>;\n}\n',
+    });
+    const result = await build({ root });
+    assert.ok(result.ok, JSON.stringify(result));
+    for (const [path, name] of [["index.html", "a"], ["chips/index.html", ""]]) {
+      const html = readFileSync(`${root}/dist/${path}`, "utf8");
+      assert.match(html, new RegExp(`<form data-p-\\w+="\\[&quot;${name}&quot;\\]" data-c="\\w+" data-b="\\w+"><p>Before</p><button type="button" data-c="\\w+" data-o="\\w+">`));
+    }
+  });
+
   test("the report gives the captures of each of the two under its own name", async () => {
     const inner = "function Count({ from }: { from: number }) {\n  let own = $state(from);\n  return <b onClick={() => (own += 1)}>{own}</b>;\n}\n";
     const result = await built("captures", `${inner}export function App({ first = "one" }: { first?: string }) {\n  let text = $state(first);\n  $effect(() => { document.title = text; });\n  $client(() => { text += "!"; });\n  return <Count from={12} />;\n}\n`);
@@ -282,9 +319,9 @@ describe("an error in a component that only a page makes live", () => {
   const app = (child: string): string => `import type { Children } from "statosphere";\ntype Props = { v: number; onPick?: () => void; children?: Children };\nconst Ctx = $context<{ x: number }>({ x: 0 });\nfunction Read() {\n  const c = $use(Ctx);\n  return <b>{c.x > 1}</b>;\n}\nfunction Child({ v, onPick }: Props) {\n  ${child}\n}\nfunction Mid({ w }: { w: number }) {\n  return <p><Child v={w} /></p>;\n}\nexport function App() {\n  let n = $state(1);\n  return <main onClick={() => (n += 1)}><Mid w={n} /></main>;\n}\n`;
   const chain = "`<Child v={…}>` in src/app.tsx:12:13, which takes state from `<Mid w={…}>` in src/app.tsx:16:41";
   const cases: readonly (readonly [string, string, string, string])[] = [
-    ["a text of another type", "return <b>{v > 1}</b>;", "SS1900", ` The prop \`v\` follows state, because ${chain}, passes it.`],
+    ["a text of another type", "return <b>{v > 1}</b>;", "SS1900", `because it follows \`v\`, to which ${chain}, passes state,`],
     ["a style of another form", "return <b style={Object.assign({}, { width: v })}>x</b>;", "SS1900", ` The prop \`v\` follows state, because ${chain}, passes it.`],
-    ["a text from a constant", "const more = v + 1; return <b>{more > 1}</b>;", "SS1900", ` The prop \`v\` follows state, because ${chain}, passes it.`],
+    ["a text from a constant", "const more = v + 1; return <b>{more > 1}</b>;", "SS1900", `because it follows \`v\`, to which ${chain}, passes state,`],
     ["JSX in a function", "const f = () => <i>{v}</i>; return <b title={String(v)}>{f()}</b>;", "SS1900", ` The prop \`v\` follows state, because ${chain}, passes it.`],
     ["a statement", "if (v > 1) console.log(1); return <b>{v}</b>;", "SS1104", ` The prop \`v\` follows state, because ${chain}, passes it.`],
     ["a root chosen by it", "return v > 1 ? <b>a</b> : <i>b</i>;", "SS1900", `, to which ${chain}, passes state,`],

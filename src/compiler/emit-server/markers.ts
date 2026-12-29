@@ -68,7 +68,7 @@ export function markerParts(
 }
 
 export function ownTest(component: ComponentModel): string {
-  if (component.passive) return `${stillTest(component)} ? undefined : `;
+  if (component.passive) return `${stillTest(component)} ? ${isPlainRow(component) ? "$own" : "undefined"} : `;
   return component.inRows ? '$own === "" ? "" : ' : "";
 }
 
@@ -77,7 +77,9 @@ export const isOwned = ({ receives, takes }: ComponentModel): boolean => receive
 export const followedContexts = ({ channels }: ComponentModel): Channel[] => channels.filter(({ kind, followed }) => kind === "context" && followed !== undefined);
 
 // Whether nothing that this instance follows can change: the parameter `$still` holds it where contexts are part of the answer.
-export const stillTest = (component: ComponentModel): string => (followedContexts(component).length > 0 ? "$still" : "$own === undefined");
+const isPlainRow = (component: ComponentModel): boolean => component.inRows && followedContexts(component).length === 0;
+
+export const stillTest = (component: ComponentModel): string => (followedContexts(component).length > 0 ? "$still" : component.inRows ? "!$own" : "$own === undefined");
 
 export function stillParameter(forms: readonly ComponentModel[]): string {
   const found = forms.filter(({ passive }) => passive);
@@ -122,7 +124,7 @@ function unless(out: Splice, test: string, part: Piece): Piece {
 // A component that is only given handlers or live props is no root where it is given none.
 export function rootTest(component: ComponentModel): string {
   const unmarked = unmarkedTest(component);
-  return unmarked === "$still" ? "!$still" : (unmarked?.replace("===", "!==") ?? "true");
+  return unmarked === "$still" ? "!$still" : (unmarked?.replace(/^!|===/, (test) => (test === "!" ? "!!" : "!==")) ?? "true");
 }
 
 export function rootPart(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): readonly Piece[] {
@@ -159,6 +161,10 @@ function writeResting(out: Splice, helpers: Set<string>, { name, context, fields
   out.insert(`$rests($ctx, ${context}) ? { ${fields.map((field) => (picked === undefined ? `${field.name}: ${name}?.${field.name}` : field.name)).join(", ")} } : null`);
 }
 
+export const maxSent = 28;
+// Not the first bit, which `true` has.
+export const sentBit = (slot: number): number => 2 << slot;
+
 function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel, source: string, helper: "$c" | "$q"): void {
   const captures = component.captures.filter((capture) => capture.scope === "instance").sort((a, b) => a.slot - b.slot);
   out.insert(`${helper}($ctx, ${literal(component.id)}, $file, [`);
@@ -176,11 +182,14 @@ function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel,
       return;
     }
     const isHeld = held !== undefined && source.slice(capture.expression.start, capture.expression.end) !== held.text;
+    const absent = capture.absent === true && !capture.optional ? " ?? null" : "";
+    const sent = component.late ? component.receives.findIndex((received) => received.state === state) : -1;
     const waits = !isHeld && component.starts.includes(state);
     if (waits) out.insert("$got ? ");
+    else if (!isHeld && sent >= 0 && sent <= maxSent) out.insert(`$got & ${sentBit(sent)} ? null : `);
     if (capture.optional) openMaybe(out, helpers);
     if (isHeld) out.insert(capture.optional ? held.text : `${held.text} ?? null`);
-    else out.insert(waits && !capture.optional ? `[${state.name}]` : state.name, capture.expression.start);
+    else out.insert(waits && !capture.optional ? `[${state.name}${absent}]` : `${state.name}${absent}`, capture.expression.start);
     if (capture.optional) out.insert(")");
     if (waits) out.insert(" : null");
   });

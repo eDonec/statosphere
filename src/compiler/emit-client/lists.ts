@@ -1,7 +1,7 @@
 import { conditionsOf, sideOf } from "../analyse/branches.ts";
 import { isWithin } from "../analyse/index.ts";
 import { isPassed } from "../analyse/ids.ts";
-import { listsIn } from "../analyse/rows.ts";
+import { borrowsTemplate, listsIn } from "../analyse/rows.ts";
 import type { Binding, ClientList, ComponentModel, Conditional, ConditionalBlock, ConditionalTest, FlushBlock, Given, Handler, Projection, ProjectionBlock, Range, RowParameter, RowPart } from "../analyse/model.ts";
 import { innerCaptures } from "../html-tables.ts";
 import { createSplice, type Splice, writeIndex } from "../splice.ts";
@@ -239,6 +239,7 @@ function writeKept(out: Splice, component: ComponentModel, source: string, list:
   for (const handler of attached) writeRowListener(out, component, source, handler, nameOf(handler.element), depth);
   for (const inner of list.lists) {
     out.insert(`${depth}const $t${inner.marker} = ${inner.scope === undefined ? "$row" : lookupName(inner.scope)}.querySelector(${templateSelector(component, inner.marker)});\n`);
+    if (borrowsTemplate(component, list, inner)) out.insert(`${depth}$t${inner.marker}.content.firstChild || $t${inner.marker}.content.append($t${list.marker}.content.querySelector(${templateSelector(component, inner.marker)}).content.cloneNode(true));\n`);
     writeListFunction(out, component, source, inner, true, depth);
   }
 }

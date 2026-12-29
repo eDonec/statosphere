@@ -56,6 +56,12 @@ export const booleanAttributes: ReadonlySet<string> = new Set([
   "shadowrootserializable",
 ]);
 
+// `hidden` is the one of them that takes a word too.
+export function booleanAttribute(name: string, value: unknown): string {
+  if (name === "hidden" && typeof value === "string" && value.toLowerCase() === "until-found") return ' hidden="until-found"';
+  return value ? ` ${name}` : "";
+}
+
 // SPEC.md section 21, URL attributes, with xlink:href, the SVG form of href; isUrlAttribute adds data on <object>.
 const urlAttributes: ReadonlySet<string> = new Set(["href", "src", "action", "formaction", "poster", "xlink:href"]);
 
@@ -552,13 +558,12 @@ const compiledNames: ReadonlySet<string> = new Set(["ref", "use", "load"]);
 const nameForm = /^[^\s"'<>/=\p{Cc}]+$/u;
 
 // Why a spread cannot hold an attribute of this name, on either side.
-export function spreadProblem(tag: string, name: string): string | undefined {
+export function spreadProblem(name: string): string | undefined {
   const html = reactAttributeNames.get(name);
   if (html !== undefined) return `The name in HTML is \`${html}\``;
   if (/^on/i.test(name)) return "A handler is written on the element itself, where the compiler can see it";
   if (compiledNames.has(name)) return "It is read by the compiler, so it is written on the element itself";
   if (isReserved(name)) return "The compiler owns this name. Use another one";
-  if (name === "value" && valueElements.has(tag)) return `The \`value\` of a \`<${tag}>\` is no attribute in HTML, so it is written on the element itself`;
   return nameForm.test(name) ? undefined : "No attribute can have this name";
 }
 

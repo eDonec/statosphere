@@ -10,7 +10,7 @@ Every list is a `.map()` in JSX. What it starts from decides what the browser ge
 | Data of the build, then `.filter()`, `.toSorted()`, `.toReversed()`, `.slice()` that read state | Every row is in the HTML. The browser hides, shows and moves rows | One element or component per row, a `key` |
 | State, a prop that follows state, a store field, a resource, or a `$derived` that computes an array from them in any way | The browser makes and removes rows | The same, and the row must run in the browser |
 
-`key` is a string or a number that is unique in the list: `key={item.id}`. Not the index when rows move.
+`key` is a string or number unique in the list: `key={item.id}`. Not the index when rows move.
 
 ## Filter, sort and page data of the build
 
@@ -56,11 +56,11 @@ export function Films({ films }: { films: Film[] }) {
 }
 ```
 
-- Write the chain inline or in a `$derived`. `.sort()` and `.reverse()` change the array and are `SS1102`. With anything else in it, such as a function of yours, name the list and the browser makes the rows, as in the next section: `const rows = $derived(search(films, query));` and `{rows.map(…)}`.
-- The callback may name values first: `const day = days[i]!;`, state or not. Not in rows the browser makes.
-- What a row shows may be anything. It may have handlers and read state.
-- The row must not set `hidden`.
-- Good for hundreds of rows. Past 2000 the build warns.
+- Write the chain inline or in a `$derived`. `.sort()` and `.reverse()` change the array: `SS1102`. With a function of yours, name the list, `const rows = $derived(search(films, query));`, and the browser makes the rows.
+- The callback may name values first, `const day = days[i]!;`, not in rows the browser makes. A row may show anything and read state.
+- It may stand in an element, a branch or a component's children, `<Table><TableBody>{shown.map(…)}</TableBody></Table>`, also where `<Table>` is the root. Not in a loop.
+- The row may be a component that spreads its props on its root. Neither may set `hidden`.
+- Past 2000 rows it warns.
 
 ## Rows held in state
 
@@ -116,9 +116,9 @@ export function Basket({ first }: { first: Line[] }) {
 }
 ```
 
-Everything in such a row is made in the browser, so:
+The browser makes these rows, so:
 
-- The item holds data, not JSX (`SS1310`). Write the elements in the row.
+- The item holds data, not JSX (`SS1310`).
 - No `value={state}` alone. Bind the field of the item: `value={line.name}`, with a handler.
 - No `ref` and no spread on an element of the row. Put them in a component.
 
@@ -127,7 +127,7 @@ A component in a row:
 - keeps its state for as long as its key is in the list;
 - may do what it does elsewhere: take children, handlers and a spread of the props, hold conditions and components, call `$ref` and `$id`. It takes no `load` and may not hold itself;
 - ends its effects and requests when its item leaves the list, but not what `$client` started;
-- costs least when it is given text and numbers only, and holds no condition, component or spread.
+- costs least when given only text and numbers, with no condition, component or spread in it.
 
 ## Rows of components, and lists in rows
 
@@ -165,4 +165,4 @@ export function Chat() {
 ```
 
 - A list in a row has a `key` too. Its array is any expression.
-- A row may be a condition with an element on every side. A new side makes a new row.
+- A row may be a condition with an element on every side.

@@ -178,16 +178,17 @@ export function $lost(own: string | undefined, file: string, position: string): 
   if (own?.includes(" data-o=") === true) throw new Error(`${file}:${position}: a component around this one passes it state or a handler, and the compiler has seen no use with that which comes to this \`return\`. Give the props that lead here by their names where the component is used, not in an object.`);
 }
 
-type Component = (props: object, ctx: RenderContext, load?: string, own?: string, fed?: boolean) => unknown;
+type Component = (props: object, ctx: RenderContext, load?: string, own?: string, fed?: boolean | number) => unknown;
 
-export function $k(tag: unknown, props: object, load?: string, own?: string | Outer, fed?: boolean): Part {
+// `fed` says whether the live props have a value. `sent` has a bit for each of them that the list sends to a built row at its first pass.
+export function $k(tag: unknown, props: object, load?: string, own?: string | Outer, fed?: boolean | number, sent?: number): Part {
   if (typeof tag === "object" && tag !== null) return (ctx, out) => add($tag(tag as HeldName, props as Readonly<Record<string, unknown>>, ctx), ctx, out);
   if (typeof tag !== "function") throw new Error(`A component in this markup is ${tag === null ? "null" : typeof tag}, not a function.`);
   return (at, out) => {
     const outer = typeof own === "object" ? own : undefined;
     const ctx = enter(at, tag.name, load, outer);
     // A component with nothing live in this usage tells by `own` that a parent needs it, so the space stands for one.
-    const part = $t((tag as Component)(props, ctx, load, typeof own === "object" ? " " : own, fed));
+    const part = $t((tag as Component)(props, ctx, load, typeof own === "object" ? " " : own, sent ?? (fed && true)));
     add(outer === undefined ? part : map(part, (html) => outer.place(html, tag.name)), ctx, out);
   };
 }

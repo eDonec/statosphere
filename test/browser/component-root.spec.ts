@@ -74,6 +74,18 @@ export function Boxed() {
   return <Box size={size} />;
 }
 `,
+  "src/components/watched.tsx": `import type { Children } from "statosphere";
+function Watch({ children, name }: { children: Children; name: string }) {
+  return <form onChange={() => { document.title = name; }}>{children}<hr /></form>;
+}
+function Chip({ onPress }: { onPress?: () => void }) {
+  return <button type="button" onClick={onPress}>x</button>;
+}
+export function Watched() {
+  return <Watch name="changed"><input /><Chip onPress={() => { document.title = "pressed"; }} /></Watch>;
+}
+`,
+  "src/pages/watched.tsx": page('import { Watched } from "../components/watched.tsx";', "<Watched />"),
   "src/pages/bare.tsx": 'import { Panel } from "../components/panel.tsx";\nexport default function () {\n  let open = $state(false);\n  return <Panel open={open} label="Bare" onToggle={() => (open = !open)}><em>{open ? "in" : "out"}</em></Panel>;\n}\n',
   "src/pages/index.tsx": page('import { Drawer } from "../components/drawer.tsx";\nimport { Outer, Theme, Twice } from "../components/deep.tsx";\nimport { Boxed } from "../components/pressed.tsx";', '<div id="one"><Drawer start={false} label="More" /></div><div id="two"><Outer label="Deep" /></div><Twice start={2} /><Theme /><Boxed />'),
 };
@@ -137,6 +149,16 @@ test("a page with no name may return a live component too", async ({ page: on })
   await panel.getByRole("button").click();
   await expect(panel).toHaveAttribute("aria-expanded", "true");
   await expect(panel.locator("em")).toHaveText("in");
+  expect(problems).toEqual([]);
+});
+
+test("a component that returns one with a captured value and elements after its children", async ({ page: on }) => {
+  await on.goto(`${server.url.replace(/\/$/, "")}/watched/`);
+  await on.getByRole("button").click();
+  await expect(on).toHaveTitle("pressed");
+  await on.locator("input").fill("a");
+  await on.locator("input").blur();
+  await expect(on).toHaveTitle("changed");
   expect(problems).toEqual([]);
 });
 

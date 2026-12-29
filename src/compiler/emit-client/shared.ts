@@ -1,4 +1,5 @@
 import type { Channel, ChannelField, ClientList, ComponentModel, FlushBlock, RowPart, StateVariable } from "../analyse/model.ts";
+import { hasInstances } from "../analyse/rows.ts";
 import { sendsOf } from "../analyse/shared.ts";
 import type { Splice } from "../splice.ts";
 import { copyCode, indent, linkOf, type Rewrite } from "./attach.ts";
@@ -8,9 +9,6 @@ import { effectMask, isReentrant } from "./effects.ts";
 import { hasDirty, needsFlush, writeBlocks } from "./flush.ts";
 
 export const partsOf = (list: ClientList): RowPart[] => [list, ...list.shapes].flatMap(({ parts }) => parts);
-
-// Whether its rows need a first pass at attach.
-export const hasInstances = (list: ClientList): boolean => list.keeps || partsOf(list).some(({ instance }) => instance);
 
 export const hasStarted = (list: ClientList): boolean => partsOf(list).some(({ started }) => started);
 
@@ -208,8 +206,11 @@ const isPlain = (block: FlushBlock): boolean => block.mask === undefined;
 
 export const passesDown = (component: ComponentModel): boolean => component.gives.length > 0 || component.bindings.some(({ target }) => target.kind === "pass");
 
+// Code that runs after a delivery, in a handler or a getter of one, may read a prop, which then has to be kept.
+const readsLater = ({ handlers, gives }: ComponentModel): boolean => handlers.some(({ source }) => source.kind !== "given") || gives.some(({ source }) => source.kind === "expression");
+
 export function receivesInPlace(component: ComponentModel): boolean {
-  return component.passive && component.channels.length === 0 && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0);
+  return component.passive && component.channels.length === 0 && !readsLater(component) && component.lists.length + component.projections.length === 0 && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0);
 }
 
 // JSON has no `undefined`, which the default of a prop needs.

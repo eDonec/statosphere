@@ -1,11 +1,11 @@
-import { $a, $anchor, $c, $get, $given, $h, $k, $o, $p, $t, $x, type RenderContext } from "statosphere/render";
+import { $a, $anchor, $c, $get, $given, $h, $k, $o, $p, $t, $takes, $x, type RenderContext } from "statosphere/render";
 import type { Children } from "statosphere";
 const $file = "input.tsx";
 
 export const Menu = $x("Menu", "ubptfu");
 
 export function Root({ open, size = "m", onOpenChange, children }: { open: boolean; size?: string; onOpenChange?: (open: boolean) => void; children: Children }, $ctx: RenderContext, $load?: string, $own?: string) {
-  $ctx.used($file);
+  $ctx.used($file), $takes({ onOpenChange: onOpenChange }, $file, "5:22");
   const label = open ? "Close" : "Open";
   const toggle = () => onOpenChange?.(!open);
   return $anchor("kknh ubptfu", $h($c($ctx, "kknh", $file, [open, size], [215, 491], $load), " data-x=\"ubptfu\"", $own ?? ""), $o([Menu], $h($p($ctx, Menu, { open, size, label, onOpenChange, toggle }, $h($t(children)), $file, "8:11"))));

@@ -1,7 +1,7 @@
 import { sideOf } from "../analyse/branches.ts";
 import type { ClientList, ComponentModel, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
 import { isPassed, isSideComponent, markerOf } from "../analyse/ids.ts";
-import { listsIn } from "../analyse/rows.ts";
+import { borrowsTemplate, hasInstances, listsIn } from "../analyse/rows.ts";
 import { isWithin, rangeOf, refusalOf } from "../analyse/index.ts";
 import { initialOf } from "../analyse/resource.ts";
 import type { Diagnostic } from "../diagnostics/index.ts";
@@ -39,7 +39,7 @@ import {
 import { writeRowBranch } from "./branches.ts";
 import { headTargets } from "./head.ts";
 import { emitJsx, guardOf, emitTop, type LiveParts, literal, type Piece, positionOf, propertyKey, type ServerEmit, type SideState } from "./jsx.ts";
-import { isOwned, markerParts, ownTest, parametersOf, rootPart, rootTest, stillParameter, stillTest, writeOuter } from "./markers.ts";
+import { isOwned, markerParts, maxSent, ownTest, parametersOf, rootPart, rootTest, sentBit, stillParameter, stillTest, writeOuter } from "./markers.ts";
 
 export interface EmitServerInput {
   file: string;
@@ -199,13 +199,26 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
       if (isPassed(component, element.marker)) return undefined;
       return markerParts(out, helpers, component, element, source).slice(0, 1);
     },
-    stillTest(node: Node) {
+    bare(node: Node) {
       const component = ownerAt(node);
       return component?.passive === true ? stillTest(component) : undefined;
     },
     rootOf(opening: JsxTagged) {
       const root = roots.get(opening.getStart());
       return root === undefined ? undefined : rootTest(root);
+    },
+    sent(opening: JsxTagged) {
+      const [component, element] = marked.get(opening.getStart()) ?? [];
+      if (component === undefined || element === undefined || component.passive) return 0;
+      const top = component.lists.find((list) => listsIn({ lists: [list] }).some(({ elements }) => elements.includes(element)));
+      if (top === undefined || !hasInstances(top)) return 0;
+      const slots = listsIn({ lists: [top] }).flatMap(({ bindings }) => bindings).flatMap(({ element: marker, target }) => (marker === element.marker && target.kind === "pass" ? [target.slot] : []));
+      return [...new Set(slots)].filter((slot) => slot <= maxSent).reduce((all, slot) => all | sentBit(slot), 0);
+    },
+    borrows(list: ClientList, site: Node) {
+      const component = ownerAt(site);
+      if (component === undefined || component.passive) return false;
+      return listsIn(component).some((outer) => outer.lists.includes(list) && borrowsTemplate(component, outer, list));
     },
     island: (opening: JsxTagged) => !["never", "late"].includes(roots.get(opening.getStart())?.island ?? "never"),
     provided(node: Node): readonly string[] {
@@ -294,7 +307,11 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const notesOutside = input.library === true || (components.length > 0 && imports.length > 0);
   const formsAt = new Map<number, ComponentModel[]>();
   for (const component of input.model?.components ?? []) if (component.live || component.idle) formsAt.set(component.fn.start, [...(formsAt.get(component.fn.start) ?? []), component]);
-  const takenOf = (fn: Node): [string, string][] => (isComponentFunction(fn, { pageModule: true }) ? [...handlerProps(fn)] : []);
+  const takenOf = (fn: Node): [string, string][] => {
+    if (!isComponentFunction(fn, { pageModule: true })) return [];
+    const read = (formsAt.get(fn.getStart()) ?? []).flatMap(({ takes }) => takes).flatMap(({ prop, reads: [first] }): [string, string][] => (first === undefined ? [] : [[prop, source.slice(first.range.start, first.range.end)]]));
+    return [...new Map([...read, ...handlerProps(fn)])].sort(([one], [other]) => (one < other ? -1 : 1));
+  };
   const usedText = (fn: Node): string => {
     const { reflects = [] } = formsAt.get(fn.getStart())?.[0] ?? {};
     const taken = takenOf(fn);

@@ -24,8 +24,7 @@ export function refuseHeadSpreads(work: Work): void {
 function targetOf(work: Work, component: ComponentWork, opening: JsxTagged, spread: JsxSpreadAttribute, prop: string): BindingTarget | undefined {
   const lower = prop.toLowerCase();
   const why = passedTo(work, component.fn, prop);
-  const problem = (hostNames(work.tags, opening) ?? []).map((tag) => spreadProblem(tag, prop)).find((found) => found !== undefined);
-  const base = spread.expression.getText();
+  const problem = spreadProblem(prop);
   if (problem !== undefined) {
     refuse(
       work,
@@ -38,15 +37,6 @@ function targetOf(work: Work, component: ComponentWork, opening: JsxTagged, spre
   const control = oneAnswer(work, opening, (tag) => isControl(tag, lower), `\`${lower}\` bound to state`);
   if (control === undefined) return undefined;
   const tags = hostNames(work.tags, opening) ?? [];
-  if (control && !tags.every((tag) => tag === "input")) {
-    refuse(
-      work,
-      spread,
-      `A spread that gives \`<${jsxTagName(opening)}>\` a \`${lower}\` that follows state, which has to be written on the element${why || ","}`,
-      `The build marks the option, or writes the text, that \`${lower}\` names, so it has to see the attribute.`,
-      `Write it after the spread: \`<${jsxTagName(opening)} {...${base}} ${lower}={${base}.${prop}}>\`.`,
-    );
-  }
   if (lower === "value" && inputType(opening) === "file") refuseFileValue(work, spread);
   if (control) return { kind: "property", name: lower, optional: true };
   if (scriptUrls.has(lower) && tags.includes("script")) {
