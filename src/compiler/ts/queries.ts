@@ -22,6 +22,10 @@ export interface Queries {
   // Whether the key is a number and the base an array, so that the read is of one item.
   picksItem(base: Type, key: Type): boolean;
   shape(type: Type): Shape;
+  // The shape of what is left of a type without `undefined`.
+  givenShape(type: Type): Shape;
+  // Whether a value of it may be `null` or `undefined`, or anything.
+  absent(type: Type): boolean;
   // The type of a property, which may then be asked about like a primed one.
   member(type: Type, name: string): Type | undefined;
   // Whether every value is a string, a number, a boolean, `null` or `undefined`.
@@ -265,6 +269,18 @@ export function createQueries(session: Session): Queries {
     shape(type) {
       current();
       return shapeOf(type);
+    },
+    givenShape(type) {
+      current();
+      const members = (type.flags & TypeFlags.Union) === 0 ? [type] : (about(type).members ?? []);
+      const shapes = new Set(members.filter(({ flags }) => (flags & TypeFlags.Undefined) === 0).map(shapeOf));
+      const [only] = shapes;
+      return shapes.size === 1 && only !== undefined ? only : "general";
+    },
+    absent(type) {
+      current();
+      const isAbsent = ({ flags }: Type): boolean => (flags & (TypeFlags.AnyOrUnknown | TypeFlags.Undefined | TypeFlags.Null)) !== 0;
+      return isAbsent(type) || ((type.flags & TypeFlags.Union) !== 0 && (about(type).members ?? []).some(isAbsent));
     },
     member(type, name) {
       const found = session.properties(type).members.find((member) => member.name === name)?.type;

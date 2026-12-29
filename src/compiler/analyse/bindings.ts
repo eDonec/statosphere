@@ -34,7 +34,7 @@ import {
 import { checkBranchPosition } from "./branches.ts";
 import type { Names } from "./captures.ts";
 import { callsMask, maskOf } from "./classify.ts";
-import { inputType, isControl } from "./controls.ts";
+import { inputType, isControl, isOptional } from "./controls.ts";
 import { placeInFlush } from "./flush.ts";
 import { attempt, type BindingSyntax, type ComponentWork, type HostElement, rangeOf, refuse, reportAt, reportForm, rootedComponents, type Work } from "./index.ts";
 import { failedIn, readsFailed } from "./failed.ts";
@@ -261,7 +261,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
             );
           }
           if (lower === "value" && inputType(opening) === "file") refuseFileValue(work, parent);
-          add(component, nodes, { ...found, control }, { kind: "property", name: lower }, value, found.reads);
+          add(component, nodes, { ...found, control }, { kind: "property", name: lower, ...(isOptional(work, component, value) && { optional: true }) }, value, found.reads);
           return;
         }
         if (lower === "srcdoc") {
@@ -348,6 +348,7 @@ export function setShapes(work: Work, types: ReadonlyMap<Node, Type>): void {
       const given = types.get(node);
       const type = held === undefined || binding.target.kind === "pass" || given === undefined ? given : work.input.queries.member(given, held.prop);
       binding.shape = type === undefined ? "general" : work.input.queries.shape(type);
+      if (binding.target.kind === "property" && type !== undefined) binding.shape = work.input.queries.givenShape(type);
       const { target, shape } = binding;
       if (target.kind === "text" && found.inRow !== undefined && !isRowText(work, node, type)) return;
       if (target.kind === "text" && shape !== "string" && shape !== "number") {

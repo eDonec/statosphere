@@ -150,6 +150,15 @@ export interface Channel {
 export interface Controls {
   reads: readonly ControlRead[];
   written: number;
+  meets: readonly Meeting[];
+  // The components that have to know when this one has started, by their markers.
+  wakes: readonly number[];
+}
+
+// A control that is written, and the handlers on it that take what a visitor did before the script.
+export interface Meeting {
+  binding: Binding;
+  handlers: readonly Handler[];
 }
 
 export interface ControlRead {
@@ -240,6 +249,7 @@ export interface StateVariable {
   declaration: Range;
   initialiser: Range;
   capture: number | undefined;
+  absent?: true;
 }
 
 export interface DerivedConstant {
@@ -447,6 +457,8 @@ export interface Capture {
   pick: { each: boolean; fields: Fields } | undefined;
   // An expression the build evaluates: client code reads it under a generated name.
   built: boolean;
+  // A use may give no value, which is written as `null`.
+  absent?: true;
 }
 
 export interface Fields {

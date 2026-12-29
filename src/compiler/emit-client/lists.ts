@@ -1,7 +1,7 @@
 import { conditionsOf, sideOf } from "../analyse/branches.ts";
 import { isWithin } from "../analyse/index.ts";
 import { isPassed } from "../analyse/ids.ts";
-import { listsIn } from "../analyse/rows.ts";
+import { borrowsTemplate, listsIn } from "../analyse/rows.ts";
 import type { Binding, ClientList, ComponentModel, Conditional, ConditionalBlock, ConditionalTest, FlushBlock, Given, Handler, Projection, ProjectionBlock, Range, RowParameter, RowPart } from "../analyse/model.ts";
 import { innerCaptures } from "../html-tables.ts";
 import { createSplice, type Splice, writeIndex } from "../splice.ts";
@@ -9,6 +9,7 @@ import { anyMarker, copyCode, indent, lookupName, markerSelector, templateSelect
 import { writeGivenTo, writeRowListener } from "./events.ts";
 import { bindingStatement, makesText, mediaFlag, placeFunction, putStatement, rowUrlLines } from "./bindings.ts";
 import { copiesIn, writeShows } from "./branches.ts";
+import { boundName, meetsOf, writeRowMeets } from "./controls.ts";
 import { hasStarted, partsOf, pulls } from "./shared.ts";
 import { needsFlush, writePush, writeStatement, writeValue } from "./flush.ts";
 
@@ -239,6 +240,7 @@ function writeKept(out: Splice, component: ComponentModel, source: string, list:
   for (const handler of attached) writeRowListener(out, component, source, handler, nameOf(handler.element), depth);
   for (const inner of list.lists) {
     out.insert(`${depth}const $t${inner.marker} = ${inner.scope === undefined ? "$row" : lookupName(inner.scope)}.querySelector(${templateSelector(component, inner.marker)});\n`);
+    if (borrowsTemplate(component, list, inner)) out.insert(`${depth}$t${inner.marker}.content.firstChild || $t${inner.marker}.content.append($t${list.marker}.content.querySelector(${templateSelector(component, inner.marker)}).content.cloneNode(true));\n`);
     writeListFunction(out, component, source, inner, true, depth);
   }
 }
@@ -298,7 +300,9 @@ function writeShapeFill(out: Splice, component: ComponentModel, source: string, 
   if (list.ends) out.insert(`${depth}$w${marker}.add($row);\n`);
   const gated = isGated(component, main);
   writeRowState(out, component, list, "$row", depth);
+  writeRowMeets(out, component, source, list, "$row", depth);
   writeKept(out, component, source, list, depth);
+  for (const element of component.controls.wakes) if (list.elements.some(({ marker }) => marker === element)) out.insert(`${depth}$wake(${element === list.root ? "$row" : lookupName(element)});\n`);
   const kept = new Set(list.keeps ? keptParameters(component, list).map((parameter) => list.parameters.indexOf(parameter)) : []);
   out.insert(`${depth}return (`);
   writeParameters(out, list, gated, kept);
@@ -425,6 +429,14 @@ function writeRowBinding(fill: Fill, index: number, depth: string): void {
   }
   const html = isHtml(list, marker);
   if (!keepsValue(binding)) {
+    if (meetsOf(component, list).some((meeting) => meeting.binding === binding)) {
+      const bound = boundName(list, binding);
+      out.insert(`${depth}${bound} = `);
+      writeValue(out, component, source, binding);
+      const statement = bindingStatement(target, shape, html, el, bound, true);
+      out.insert(`;\n${depth}${statement}${statement.endsWith("}") ? "" : ";"}\n`);
+      return;
+    }
     writeStatement(out, component, source, binding, el, depth, html);
     return;
   }

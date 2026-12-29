@@ -192,6 +192,98 @@ describe("the live props of a component", () => {
   });
 });
 
+const control = 'export function Field({ value, busy }: { value?: string; busy?: boolean }) {\n  return <input value={value} disabled={busy} />;\n}\n';
+const spreadField = 'export function Field(props: { value?: string | null; busy?: boolean }) {\n  return <textarea {...props} />;\n}\n';
+const giving = (value: string, type = "string", start = '""', before = ""): string =>
+  `${before}export function User({ fixed }: { fixed?: string }) {\n  let text = $state<${type}>(${start});\n  let busy = $state(false);\n  void fixed;\n  return <p><button onClick={() => { text = ${start}; busy = !busy; }}>+</button><Field value={${value}} busy={busy} /><Field busy={busy} /></p>;\n}\n`;
+const middle = 'export function Middle({ text, busy }: { text?: string; busy?: boolean }) {\n  return <p><Field value={text} busy={busy} /></p>;\n}\n';
+const throughMiddle = giving("text", "string | undefined", "undefined").replace(/<Field value=\{text\}/, "<Middle text={text}");
+const inRow = (item: string, value: string): string => `export function User() {\n  let rows = $state<{ id: number; text${item}: string }[]>([]);\n  return <div><button onClick={() => (rows = [...rows, { id: rows.length, text: "" }])}>+</button><ul>{rows.map((row) => <li key={row.id}><Field value={${value}} /></li>)}</ul></div>;\n}\n`;
+
+const optional: readonly (readonly [string, string, readonly string[]])[] = [
+  ["a string", control + giving("text"), []],
+  ["a string, held in a spread", spreadField + giving("text"), []],
+  ["a fixed value that may be missing", control + giving("fixed"), []],
+  ["a condition made a string", control + giving('(busy ? text : undefined) ?? ""'), []],
+  ["state that may be undefined", control + giving("text", "string | undefined", "undefined"), ["SS1142"]],
+  ["state that may be null, held in a spread", spreadField + giving("text", "string | null", "null"), ["SS1142"]],
+  ["a value that a condition takes away", control + giving("busy ? text : undefined"), ["SS1142"]],
+  ["an optional prop of a component between", control + middle + giving("text"), []],
+  ["state that may be undefined, through a component between", control + middle + throughMiddle, ["SS1142"]],
+  ["a value that a condition takes away, to a prop with a default", control.replace("{ value,", '{ value = "",') + giving("busy ? text : undefined"), []],
+  ["the text of a row", control + inRow("", "row.text"), []],
+  ["the text of a row that may have none", control + inRow("?", "row.text"), ["SS1142"]],
+  ["a type no control holds", control.replace("value?: string", "value?: string | number") + giving("text"), ["SS1142"]],
+  ["a prop that is an attribute of another element", "export function Field({ value, busy }: { value?: string; busy?: boolean }) {\n  return <button value={value} disabled={busy} />;\n}\n" + giving("busy ? text : undefined"), []],
+];
+
+describe("a control that some uses give no value", () => {
+  const controls = openEmitter("live-props-optional", Object.fromEntries(optional.map(([, source], index) => [`${index}.tsx`, source])));
+  after(() => controls.close());
+  optional.forEach(([name, , codes], index) => {
+    test(`given ${name}: ${codes[0] ?? "compiles"}`, () => {
+      const { diagnostics } = controls.emit(`${index}.tsx`, { pageModule: false });
+      assert.deepEqual(diagnostics.map(({ code }) => code), codes, diagnostics.map(({ message }) => message).join("\n"));
+    });
+  });
+
+  test("the browser tests for the value before it writes one", () => {
+    const { client, server } = controls.emit("0.tsx", { pageModule: false });
+    assert.match(client?.code ?? "", /value == null \|\| \(\$root\.value = value\)/);
+    assert.match(server.code, /\[value \?\? null\]/);
+  });
+});
+
+const lists = (row: string, before = ""): string =>
+  `${before}export function List({ items, onPick }: { items: string[]; onPick?: (item: string) => void }) {\n  void onPick;\n  return <ul>{items.map((item) => ${row})}</ul>;\n}\nexport function User() {\n  let items = $state<string[]>([]);\n  return <div><button onClick={() => (items = ["a"])}>+</button><List items={items} /></div>;\n}\n`;
+const kept: readonly (readonly [string, string, boolean])[] = [
+  ["of text", lists("<li key={item}>{item}</li>"), true],
+  ["of a condition", lists('<li key={item}>{item === "a" ? <b>a</b> : <i>b</i>}</li>'), true],
+  ["of components with text", lists("<li key={item}><Item text={item} /></li>", "function Item({ text }: { text: string }) {\n  return <b>{text}</b>;\n}\n"), true],
+  ["of components with children", lists("<Item key={item}><i>{item}</i></Item>", 'import type { Children } from "statosphere";\nfunction Item({ children }: { children: Children }) {\n  return <li>{children}</li>;\n}\n'), true],
+  ["with a handler of its own", lists("<li key={item} onClick={() => console.log(item)}>{item}</li>"), false],
+  ["of components with a handler", lists("<li key={item}><Item text={item} /></li>", "function Item({ text }: { text: string }) {\n  return <b onClick={() => console.log(1)}>{text}</b>;\n}\n"), false],
+  ["of components with state", lists("<li key={item}><Item text={item} /></li>", "function Item({ text }: { text: string }) {\n  let n = $state(0);\n  return <b onClick={() => n++}>{text + n}</b>;\n}\n"), false],
+  ["of a projection", lists("<li key={item}>{item}</li>").replace("items.map", "items.filter((item) => item !== \"\").map"), true],
+];
+
+describe("a component with a list", () => {
+  const emitted = openEmitter("live-props-lists", Object.fromEntries(kept.map(([, source], index) => [`${index}.tsx`, source])));
+  after(() => emitted.close());
+  kept.forEach(([name, , passive], index) => {
+    test(`${name} ${passive ? "is plain HTML where the list is fixed" : "always attaches"}`, () => {
+      const { model, diagnostics } = emitted.emit(`${index}.tsx`, { pageModule: false });
+      assert.deepEqual(diagnostics, []);
+      assert.equal(model?.components.find((component) => component.name === "List")?.passive, passive);
+    });
+  });
+});
+
+const imported = 'import type { Children, JSX } from "statosphere";\n';
+const passing = imported + 'function Row({ class: look, children, ...props }: { children?: Children } & Omit<JSX.IntrinsicElements["tr"], "children">) {\n  return <tr class={["row", look]} {...props}>{children}</tr>;\n}\nfunction Body({ children }: { children?: Children }) {\n  return <table><tbody>{children}</tbody></table>;\n}\n';
+const names = (row: string, open = "<Body>", close = "</Body>"): string => `export function Names({ names, more }: { names: string[]; more: { id?: string } }) {\n  let query = $state("");\n  void more;\n  return <div><input value={query} onInput={(event) => (query = event.currentTarget.value)} />${open}{names.filter((name) => name.includes(query)).map((name) => ${row})}${close}</div>;\n}\n`;
+const projected: readonly (readonly [string, string, string | undefined])[] = [
+  ["passes its props on", passing + names("<Row key={name}><td>{name}</td></Row>", "<table><tbody>", "</tbody></table>"), undefined],
+  ["passes its props on, in the children of a component", passing + names("<Row key={name} id={name}><td>{name}</td></Row>"), undefined],
+  ["follows state in what it passes on", passing + names('<Row key={name} data-state={query === name ? "selected" : undefined}><td>{name}</td></Row>'), undefined],
+  ["takes `hidden` out of its props", passing.replace("{ class: look,", "{ hidden: gone, class: look,").replace("return <tr", "void gone;\n  return <tr") + names("<Row key={name} hidden><td>{name}</td></Row>"), undefined],
+  ["is given `hidden`", passing + names("<Row key={name} hidden={name === \"\"}><td>{name}</td></Row>"), "A `hidden` attribute on the row of a projection, which sets it,"],
+  ["is given an object", passing + names("<Row key={name} {...more}><td>{name}</td></Row>"), "A spread attribute on the row of a projection"],
+  ["spreads another object", passing.replace("return <tr", 'const more = { id: "a" };\n  return <tr {...more}') + names("<Row key={name}><td>{name}</td></Row>"), "A spread attribute on the element of `<Row>` as the row of a projection"],
+  ["hides with state elsewhere", passing + names("<Row key={name}><td>{name}</td></Row>") + "export function Other() {\n  let shut = $state(false);\n  return <div><button onClick={() => (shut = !shut)}>x</button><table><tbody><Row hidden={shut} /></tbody></table></div>;\n}\n", "`<Row>` as the row of a projection, where another use passes it a `hidden` that follows state,"],
+];
+
+describe("a component as the row of a projection", () => {
+  const rows = openEmitter("live-props-rows", Object.fromEntries(projected.map(([, source], index) => [`${index}.tsx`, source])));
+  after(() => rows.close());
+  projected.forEach(([name, , what], index) => {
+    test(`that ${name}: ${what === undefined ? "compiles" : "refused"}`, () => {
+      const { diagnostics } = rows.emit(`${index}.tsx`, { pageModule: false });
+      assert.deepEqual(diagnostics.map(({ code, message }) => [code, message.split("\n")[0]]), what === undefined ? [] : [["SS1900", `${what} is not supported.`]]);
+    });
+  });
+});
+
 const layout = 'import type { LayoutProps } from "statosphere";\nexport default ({ children }: LayoutProps) => <html lang="en"><head><title>x</title></head><body>{children}</body></html>;\n';
 const partSite = (config: string, href: string, name: string): string =>
   writeSite(name, {
