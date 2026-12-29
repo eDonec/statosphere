@@ -354,3 +354,14 @@ describe("a static component in a client-list row, in a build", () => {
     }
   });
 });
+
+test("a live prop that a handler or a handler passed on reads is kept, not only received", () => {
+  const user = (props: string): string => `export function User() {\n  let id = $state("a");\n  return <div><button onClick={() => (id += "b")}>+</button><Item ${props} /></div>;\n}\n`;
+  const files = {
+    "call.tsx": `export function Item({ id, onPick }: { id: string; onPick?: (id: string) => void }) {\n  return <button onClick={() => onPick?.(id)}>{id}</button>;\n}\n${user("id={id} onPick={(value) => console.log(value)}")}`,
+    "passed.tsx": `function Leaf({ onPick }: { onPick?: () => void }) {\n  return <b onClick={onPick}>x</b>;\n}\nexport function Item({ id, onPick }: { id: string; onPick?: () => void }) {\n  return <p title={id}><Leaf onPick={id === "" ? undefined : onPick} /></p>;\n}\n${user("id={id} onPick={() => console.log(1)}")}`,
+  };
+  const kept = openEmitter("live-props-kept", files);
+  after(() => kept.close());
+  for (const file of Object.keys(files)) assert.match(kept.emit(file, { pageModule: false }).client?.code ?? "", /let id = \$p0;[\s\S]*\bid = \$n0;/, file);
+});

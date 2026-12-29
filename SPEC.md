@@ -694,6 +694,7 @@ The statement is fixed by the attribute, the element and the shape of the expres
 | `tabindex` | HTML | `number` | `el.tabIndex = v` |
 | An `aria-*` name in `ariaProperties` | any | `boolean`, `string`, `number` | `el.ariaPressed = v` |
 | An `aria-*` name in `ariaProperties` | any | general | `el.ariaPressed = v ?? null` |
+| `hidden` | SVG | `string`, or more than one type | `v ? el.setAttribute("hidden", /^until-found$/i.test(v) ? "until-found" : "") : el.removeAttribute("hidden")` |
 | A name in `booleanAttributes` not matched above | any | `boolean` | `el.toggleAttribute(name, v)` |
 | A name in `booleanAttributes` not matched above | any | other | `el.toggleAttribute(name, !!v)` |
 | `class` | HTML | `string` | `el.className = v` |

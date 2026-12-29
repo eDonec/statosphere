@@ -36,6 +36,18 @@ export function Lines({ lines, onOpen }: { lines: string[]; onOpen?: (line: stri
   return <ol class="lines">{lines.map((line) => <li key={line}>{onOpen !== undefined ? <b>{line}</b> : <i>{line}</i>}</li>)}</ol>;
 }
 
+export function Press({ id, onPress }: { id: string; onPress?: (id: string) => void }) {
+  return <button type="button" class="press" onClick={() => onPress?.(id)}>{id}</button>;
+}
+
+function Leaf({ onPress }: { onPress?: () => void }) {
+  return <b class="leaf" onClick={onPress}>leaf</b>;
+}
+
+export function Gate({ shut, onPress }: { shut: boolean; onPress?: () => void }) {
+  return <p title={String(shut)}><Leaf onPress={shut ? undefined : onPress} /></p>;
+}
+
 export function Demo() {
   let text = $state("a");
   let name = $state("");
@@ -50,8 +62,10 @@ export function Demo() {
       {[1, 2].map((day) => <Cell day={day} note={tone} onPick={(at) => (picked = String(at))} />)}
       {items.map((item, index) => <Cell key={item} day={index} />)}
       <Lines lines={items} />
+      <Press id={text} onPress={(id) => (picked = id)} />
+      <Gate shut={items.length > 1} onPress={() => (picked = "leaf")} />
       <output>{picked}</output>
-      <button type="button" onClick={() => { items = [...items, "three"]; tone = tone === undefined ? "red" : undefined; text += "b"; }}>Change</button>
+      <button type="button" class="change" onClick={() => { items = [...items, "three"]; tone = tone === undefined ? "red" : undefined; text += "b"; }}>Change</button>
     </div>
   );
 }
@@ -121,7 +135,7 @@ for (const kind of ["build", "dev"] as const) {
       expect(await textOf(page, "label")).toBe("XY");
       await page.getByLabel("Loud").pressSequentially("z");
       await expect(page.getByLabel("Loud")).toHaveValue("XYZ");
-      await page.getByRole("button").click();
+      await page.locator(".change").click();
       await expect(page.getByLabel("Loud")).toHaveValue("XYZB");
       expect(await textOf(page, "label")).toBe("XYZB");
       await expect(page.getByLabel("Name")).toHaveValue("Ada");
@@ -133,11 +147,11 @@ for (const kind of ["build", "dev"] as const) {
       await input.fill("Bo");
       await expect(input).toHaveAttribute("class", "red");
       await expect.poll(() => textOf(page, ".name")).toBe("Bo2");
-      await page.getByRole("button").click();
+      await page.locator(".change").click();
       await expect(input).not.toHaveAttribute("class");
       await expect(input).not.toHaveAttribute("title");
       await expect(input).toHaveValue("Bo");
-      await page.getByRole("button").click();
+      await page.locator(".change").click();
       await expect(input).toHaveAttribute("class", "red");
     });
 
@@ -145,7 +159,7 @@ for (const kind of ["build", "dev"] as const) {
       await page.goto(server?.url ?? dev?.url ?? "");
       await page.locator(".picks li").first().click();
       await expect(page.locator("output")).toHaveText("one");
-      await page.getByRole("button").click();
+      await page.locator(".change").click();
       await page.locator(".picks li").nth(1).click();
       await expect(page.locator("output")).toHaveText("three");
       expect(await page.locator(".picks li").evaluateAll((rows) => rows.map((row) => row.innerHTML.replace(/ data-r="[^"]*"|<\/?span[^>]*>/g, "")))).toEqual(["one<b>3</b>", "three<b>5</b>"]);
@@ -154,6 +168,21 @@ for (const kind of ["build", "dev"] as const) {
       await page.locator(".cell").nth(1).click();
       await expect(page.locator("output")).toHaveText("2");
       expect(await page.locator(".cell").allTextContents()).toEqual(["1day", "2day", "0day", "1day"]);
+    });
+
+    test("a handler reads the prop as it is after a change, in the component and in what it passes on", async ({ page }) => {
+      await page.goto(server?.url ?? dev?.url ?? "");
+      const output = page.locator("output");
+      await page.locator(".press").click();
+      await expect(output).toHaveText("a");
+      await page.locator(".leaf").click();
+      await expect(output).toHaveText("leaf");
+      await page.locator(".change").click();
+      await expect(page.locator(".press")).toHaveText("ab");
+      await page.locator(".press").click();
+      await expect(output).toHaveText("ab");
+      await page.locator(".leaf").click();
+      await expect(output).toHaveText("ab");
     });
 
     if (kind === "dev") return;
