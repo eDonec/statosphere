@@ -225,7 +225,7 @@ export function writeReceive(out: Splice, component: ComponentModel, source: str
       out.insert(hasDirty(component) ? `${two}Object.is(${local}, ${local} = $n${slot}) || ($dirty |= ${1 << state.bit});\n` : `${two}${local} = $n${slot};\n`);
     });
     writeStarts(out, component, source, two);
-    if (component.dev || liveReads(component) || (waits(component) && needsFlush(component))) out.insert(`${two}$flush();\n`);
+    if (needsFlush(component) && (component.dev || liveReads(component) || waits(component))) out.insert(`${two}$flush();\n`);
   }
   out.insert(`${indent}});\n`);
 }
