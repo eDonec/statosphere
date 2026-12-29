@@ -38,7 +38,7 @@ import type { SourceRoot } from "../source-packages.ts";
 import type { Session } from "../ts/session.ts";
 import { type BranchForm, setConditionals } from "./branches.ts";
 import { checkReserved, checkStyleNames, findBindings, setShapes } from "./bindings.ts";
-import { buildCaptures, type CapturedFields, checkCaptureTypes, findClientJsx, type NameInfo, reachStores, resolveNames, setIslands } from "./captures.ts";
+import { buildCaptures, type CapturedFields, checkCaptureTypes, findClientJsx, type NameInfo, type Names, reachStores, resolveNames, setIslands } from "./captures.ts";
 import { candidates, classify, setInlined } from "./classify.ts";
 import { findComponents, findHeadless, renderedNodes, setNested } from "./components.ts";
 import { readContexts } from "./context.ts";
@@ -48,7 +48,7 @@ import { checkControls, findControls } from "./controls.ts";
 import { isInFailedCall, spreadFailure } from "./failed.ts";
 import { findLifecycle, type LifecycleSyntax, readLifecycle } from "./effects.ts";
 import { planFlush } from "./flush.ts";
-import { checkLiveProps, explainFollowed, type HeldProps, keepLiveProps, passedTo, type PassSyntax, readLiveProps, resolveProps, setPassive } from "./live-props.ts";
+import { checkLiveProps, checkPassed, explainFollowed, type HeldProps, keepLiveProps, passedTo, type PassSyntax, readLiveProps, resolveProps, setPassive } from "./live-props.ts";
 import { type FieldWork, type ChannelWork, readConsumers, resolveShared, sharedNames } from "./shared.ts";
 import { readStores } from "./stores.ts";
 import { setIds } from "./ids.ts";
@@ -223,6 +223,8 @@ export interface ComponentSyntax {
   // It has a template of its own only for what a static component gives back.
   apart: boolean;
   initials: Map<StateVariable, Node>;
+  // What a prop or a field that follows state is given, with the words for its place.
+  passed: Map<Node, string>;
   // States whose first value may be worked out in the browser, once a parent has given what it reads.
   waiting: Set<StateVariable>;
   derivedCalls: Map<DerivedConstant, { arguments: readonly Node[] }>;
@@ -556,13 +558,15 @@ function typesStep(
   captureNodes: readonly Node[],
   bindingNodes: readonly Node[],
   props: ReadonlyMap<ComponentWork, Node>,
+  names: Names,
 ): void {
   const rendered = new Map(liveComponents(work).map((component) => [component, renderedNodes(work, component)]));
-  const nodes = [...captureNodes, ...bindingNodes, ...props.values(), ...[...rendered.values()].flat(), ...work.keyless.flatMap(({ item, fields }): readonly Node[] => (item === undefined ? fields : [item]))];
+  const nodes = [...captureNodes, ...bindingNodes, ...liveComponents(work).flatMap(({ syntax }) => [...syntax.passed.keys()]), ...props.values(), ...[...rendered.values()].flat(), ...work.keyless.flatMap(({ item, fields }): readonly Node[] => (item === undefined ? fields : [item]))];
   retryOnce(work, () => {
     const types = typesOf(work, nodes, () => (work.components.some(({ forms }) => forms > 1) ? hiding(new Set(), () => nodesTypesStepMayAsk(work)) : []));
     work.input.queries.prime(nodes.map((node) => types.get(node) as Type));
     checkCaptureTypes(work, types, checkControls(work, types));
+    checkPassed(work, types, names);
     setShapes(work, types);
     setKeyFixes(work, types);
     if (hasErrors(work)) return;
@@ -697,7 +701,7 @@ function analyseWork(work: Work): Analysis {
     const parameter = component.fn.parameters[0];
     if (parameter !== undefined) props.set(component, parameter);
   }
-  run(() => typesStep(work, captureNodes, bindingNodes, props));
+  run(() => typesStep(work, captureNodes, bindingNodes, props, names));
   run(numberMarkers, () => setConditionals(work, names), setProjections, setPassive, setIslands);
   if (hasErrors(work)) return finish();
   findControls(work, names);

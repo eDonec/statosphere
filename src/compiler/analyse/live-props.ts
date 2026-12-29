@@ -1,10 +1,12 @@
 import { holdsFunction, readsBuiltContext } from "./shared.ts";
 import type { Diagnostic } from "../diagnostics/index.ts";
+import ss1131 from "../diagnostics/ss1131.ts";
 import ss1141 from "../diagnostics/ss1141.ts";
 import {
   attributeValue,
   type BindingElement,
   type ComponentFunction,
+  type Expression,
   functionNameOf,
   functionIn,
   handlerIn,
@@ -30,6 +32,7 @@ import {
   jsxAttributeName,
   jsxTagName,
   type Node,
+  unwrap,
   walk,
   unwrapAll,
 } from "../ts/nodes.ts";
@@ -44,6 +47,7 @@ import { fieldPlace, type SharedFact, splitFollowed } from "./facts.ts";
 import type { Binding, StateVariable } from "./model.ts";
 import { type Follow, isReached } from "./passes.ts";
 import { isHostElement } from "./tags.ts";
+import type { Type } from "../ts/queries.ts";
 import { isStarted, keepsInstance, rowRoot } from "./parts.ts";
 import { listsIn } from "./rows.ts";
 import { accessOf } from "./state.ts";
@@ -455,9 +459,34 @@ export function passOf(work: Work, component: ComponentWork, opening: JsxTagged,
     attributes: fact.live.map((name) => {
       const written = attributes.find((attribute) => jsxAttributeName(attribute) === name);
       if (written !== undefined) checkBefore(work, component, written, spreads);
+      const value = written === undefined ? undefined : attributeValue(written);
+      if (value !== undefined) component.syntax.passed.set(value, `prop \`${name}\` of \`<${tag}>\``);
       return written ?? held?.states.get(name);
     }),
   };
+}
+
+// What a prop or a field of the type `unknown` holds is known only where it is given.
+export function checkPassed(work: Work, types: ReadonlyMap<Node, Type>, names: Names): void {
+  const { queries, session } = work.input;
+  const found = liveComponents(work).flatMap(({ syntax }) => [...syntax.passed].flatMap(([node, to]) => {
+    const type = types.get(node);
+    return type === undefined || queries.serialisable(type, true) === "yes" || (queries.open(type) && isPassedOn(names, node)) ? [] : [{ node, to, type }];
+  }));
+  if (found.length === 0) return;
+  const declared = session.declared(found.map(({ node }) => node as Expression));
+  queries.prime(declared.filter((one) => one !== undefined));
+  found.forEach(({ node, to, type }, index) => {
+    const place = declared[index];
+    if (place !== undefined && queries.open(place)) reportAt(work, ss1131, node, to, session.typeToString(type), "", undefined, undefined, true);
+  });
+}
+
+// A live prop or a field that is passed on as it is was judged where it was given.
+function isPassedOn(names: Names, node: Node): boolean {
+  const inner = unwrap(node);
+  const own = names.get(isPropertyAccessExpression(inner) ? inner.expression : inner)?.own;
+  return own?.kind === "state" && (own.state.origin === "live" || own.state.origin === "context");
 }
 
 // A spread of the props wins over what is written before it, and only the build knows what it holds.

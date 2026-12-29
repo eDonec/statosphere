@@ -34,6 +34,8 @@ export interface Queries {
   names(type: Type, field?: string): boolean;
   // Whether it is a function, or a function that may be missing.
   callable(type: Type): boolean;
+  // `unknown`, or arrays of it.
+  open(type: Type): boolean;
   // A function that may be absent.
   maybeCallable(type: Type): boolean;
   holdsHtml(type: Type): boolean;
@@ -232,6 +234,13 @@ export function createQueries(session: Session): Queries {
     callable(type) {
       current();
       return callableType(type);
+    },
+    open(type) {
+      current();
+      const isOpenArray = (inner: Type): boolean => inner.isObjectType() && ((element) => element !== undefined && (element.flags & TypeFlags.Unknown) !== 0)(about(inner).elements?.[0]) && about(inner).elements?.length === 1;
+      if ((type.flags & TypeFlags.Union) === 0) return (type.flags & TypeFlags.Unknown) !== 0 || isOpenArray(type);
+      const present = (about(type).members ?? []).filter(({ flags }) => (flags & (TypeFlags.Null | TypeFlags.Undefined)) === 0);
+      return present.length > 0 && present.every(isOpenArray);
     },
     maybeCallable(type) {
       current();

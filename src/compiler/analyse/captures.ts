@@ -934,6 +934,11 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
         capture.optional = true;
         continue;
       }
+      if (type !== undefined && queries.open(type) && component.states.some((state) => state.origin === "live" && component.syntax.initials.get(state) === node)) {
+        capture.optional = true;
+        component.syntax.unbounded = true;
+        continue;
+      }
       const read = withoutIndexes(work, types, component.syntax.captureFields.get(capture));
       const checked = read === undefined ? [node] : read.reads.map((field) => field.node);
       const fields = read === undefined ? undefined : namedFields(work, types, read.reads);

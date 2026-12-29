@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { isShorthandPropertyAssignment, type Node, ScriptKind, type SourceFile, type SyntaxKind } from "typescript/ast";
+import { type Expression, isShorthandPropertyAssignment, type Node, ScriptKind, type SourceFile, type SyntaxKind } from "typescript/ast";
 import { createFileSystemLayer } from "typescript/fs";
 import { API, type Project, SignatureKind, type Snapshot, type Type, type TypeReference } from "typescript/sync";
 
@@ -38,6 +38,8 @@ export interface Session {
   files(): readonly string[];
   tree(file: string): SourceFile;
   types(nodes: readonly Node[]): readonly Type[];
+  // The type that the place of each expression declares, such as that of the prop it is given to.
+  declared(nodes: readonly Expression[]): readonly (Type | undefined)[];
   typeToString(type: Type): string;
   declarations(nodes: readonly Node[], ownFile: string): readonly (readonly DeclarationSite[])[];
   unionMembers(type: Type): readonly Type[] | undefined;
@@ -258,6 +260,14 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
       if (first === undefined) return [];
       const file = first.getSourceFile().fileName;
       return run([file], (current) => current.project.checker.getTypeAtLocation(currentNodes(current, nodes, file)));
+    },
+    declared(nodes) {
+      const file = nodes[0]?.getSourceFile().fileName;
+      if (file === undefined) return [];
+      return run([file], (current) => {
+        const { checker } = current.project;
+        return current.api.batch(...(currentNodes(current, nodes, file) as Expression[]).map((node) => checker.getContextualType.gen(node))) as (Type | undefined)[];
+      });
     },
     typeToString(type) {
       return aboutType((current) => current.project.checker.typeToString(type));

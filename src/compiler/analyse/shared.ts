@@ -202,7 +202,12 @@ export function settleProvided(work: Work, component: ComponentWork, names: Name
     } else if (!isObjectLiteralExpression(literal)) reportAt(work, ss1400, literal, channel.name, false);
     else if (unnamed !== undefined) reportAt(work, ss1400, unnamed, channel.name, true);
   }
-  for (const { value, field } of syntax.provided) if (!isFunctionValue(names, value)) field.mask = readMask(component, names, value);
+  for (const { value, field } of syntax.provided) {
+    if (isFunctionValue(names, value)) continue;
+    field.mask = readMask(component, names, value);
+    const channel = component.channels.find(({ followed, fields }) => followed !== undefined && fields.includes(field));
+    if (channel !== undefined && field.mask !== 0) syntax.passed.set(value, `field \`${field.name}\` of \`<${channel.name}.Provider>\``);
+  }
 }
 
 // The site-wide search follows names, and what it could not follow would keep its first value with no word.
