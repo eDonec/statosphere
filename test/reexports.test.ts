@@ -53,6 +53,24 @@ describe("client code that imports what a component module re-exports", () => {
     assert.equal(once(code), 1);
   });
 
+  test("asks a plugin that asks esbuild itself, which stops by its own mark", { timeout: 60_000 }, async () => {
+    const { codes, code } = await built("reexport-plugin", {
+      "stato.config.ts": `const own = { name: "own", setup(build: any) {
+  build.onResolve({ filter: /size/ }, async (args: any) => {
+    if (args.pluginData === own) return undefined;
+    return build.resolve(args.path.replace("#", "./"), { importer: args.importer, namespace: args.namespace, resolveDir: args.resolveDir, kind: args.kind, pluginData: own });
+  });
+} };
+export default { site: "https://example.com", esbuildPlugins: [own] };\n`,
+      "src/types.d.ts": 'declare module "#size.ts" { export const size: (id: string) => string; }\n',
+      "src/box.tsx": box('export { size } from "#size.ts";'),
+      "src/size-of.ts": 'export { size } from "./box.tsx";\n',
+      "src/pages/index.tsx": page('import { Box } from "../box.tsx";\nimport { size } from "../size-of.ts";', 'size("a")'),
+    });
+    assert.deepEqual(codes, []);
+    assert.equal(once(code), 1);
+  });
+
   test("reports a Node module where it is re-exported", async () => {
     const { codes } = await built("reexport-builtin", { "src/box.tsx": box('export { readFileSync } from "node:fs";'), "src/pages/index.tsx": page('import { Box, readFileSync } from "../box.tsx";', 'String(readFileSync("a"))') });
     assert.deepEqual(codes, ["SS1134 src/box.tsx"]);

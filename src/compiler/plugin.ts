@@ -20,7 +20,7 @@ import { emitPart, partPrefix } from "./emit-client/parts.ts";
 import { type ClientModule, setupReexports } from "./reexports.ts";
 import { emitServer } from "./emit-server/index.ts";
 import { besideImporter, createPluginModules, markWritten, type PluginModules, placeOf } from "./plugin-modules.ts";
-import { Asking, type ModuleAddress, type SiteResolve } from "./site-resolve.ts";
+import { Asking, isAskedAgain, type ModuleAddress, type SiteResolve } from "./site-resolve.ts";
 import { forgetPackages, modulePath, resolveInPackage, resolveSourcePackage, type SourceRoot, sourcePackageOf } from "./source-packages.ts";
 import { withSourceMap } from "./sourcemap.ts";
 import type { CopiedRange } from "./splice.ts";
@@ -753,7 +753,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   build.onStart(() => options.siteResolve?.forget());
 
   build.onResolve({ filter: /.*/ }, async (args) => {
-    if (args.importer === "" || args.pluginData instanceof Asking) return undefined;
+    if (args.importer === "" || isAskedAgain(args.pluginData)) return undefined;
     const importer = placeOf(root, { path: args.importer, namespace: args.namespace, suffix: "" });
     const provided = options.siteResolve !== undefined && session.provides(importer);
     if (args.namespace !== "file" && !provided) return undefined;
@@ -770,7 +770,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   });
 
   build.onResolve({ filter: /^statosphere(?:\/|$)/ }, async ({ path, kind, importer, pluginData }) => {
-    if (importer === "" || pluginData instanceof Asking) return undefined;
+    if (importer === "" || isAskedAgain(pluginData)) return undefined;
     const found = await build.resolve(path, { kind, importer, resolveDir: root, pluginData: new Asking(pluginData) });
     return found.errors.length === 0 ? found : undefined;
   });
@@ -907,7 +907,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
       const file = toRootPath(root, path);
       const analysis = options.models().get(file) ?? analyseStores(file, path);
       const model = analysis && { ...analysis.model, clientReads: [...analysis.model.clientReads, ...(partReads.get(file) ?? [])] };
-      return { file, tree: session.tree(path), model, resolveDir: analysis?.written?.resolveDir ?? (namespace === "file" ? dirname(path) : undefined) };
+      return { file, tree: session.tree(path), model, resolveDir: analysis?.written?.resolveDir ?? (namespace === "file" ? dirname(path) : undefined), pluginData: analysis?.written?.pluginData };
     },
   });
 

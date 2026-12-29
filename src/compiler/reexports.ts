@@ -1,5 +1,6 @@
 import type { OnResolveArgs, PluginBuild, ResolveResult } from "esbuild";
 import type { ModuleModel } from "./analyse/model.ts";
+import { Asking, Following } from "./site-resolve.ts";
 import { exportEdges, type SourceFile, valueImports } from "./ts/nodes.ts";
 
 export interface ClientModule {
@@ -8,6 +9,7 @@ export interface ClientModule {
   // What the server build or a store found of it, or nothing for a module that is bundled as it is written.
   model: ModuleModel | undefined;
   resolveDir: string | undefined;
+  pluginData: unknown;
 }
 
 export interface ReexportOptions {
@@ -22,7 +24,6 @@ interface Found {
   isLeftOut: boolean;
 }
 
-const probe = Symbol("re-export probe");
 const compiled = /^(?:stato:|statosphere(?:\/|$))|\.css$/;
 
 // Whether the browser gets the client variant of a module, as `emitClient` decides it.
@@ -31,45 +32,46 @@ const isVariant = (model: ModuleModel | undefined): boolean => model !== undefin
 const keyOf = ({ path, namespace, suffix }: ResolveResult): string => `${namespace}:${path}${suffix}`;
 
 export function setupReexports(build: PluginBuild, { moduleAt }: ReexportOptions): void {
-  const resolved = new Map<string, Promise<string | undefined>>();
+  // Only what is settled: a plugin that asks esbuild from its own `onResolve` would wait for itself.
+  const resolved = new Map<string, string | undefined>();
   const targets = new Map<string, ResolveResult>();
   const written = new Map<string, string>();
   build.onStart(() => {
     for (const map of [resolved, targets, written]) map.clear();
   });
 
-  const resolve = (specifier: string, { path: importer, namespace }: { path: string; namespace: string }, resolveDir: string | undefined): Promise<string | undefined> => {
-    const key = JSON.stringify([namespace, importer, specifier]);
-    const known = resolved.get(key);
-    if (known !== undefined) return known;
-    const found = build.resolve(specifier, { importer, namespace, kind: "import-statement", pluginData: probe, ...(resolveDir === undefined ? {} : { resolveDir }) }).then((result) => {
-      if (result.errors.length > 0) return undefined;
-      targets.set(keyOf(result), result);
-      return keyOf(result);
-    });
-    resolved.set(key, found);
-    return found;
+  const resolve = async (specifier: string, { path: importer, namespace }: { path: string; namespace: string }, resolveDir: string | undefined, pluginData: unknown): Promise<string | undefined> => {
+    const result = await build.resolve(specifier, { importer, namespace, kind: "import-statement", pluginData: new Following(pluginData), ...(resolveDir === undefined ? {} : { resolveDir }) });
+    if (result.errors.length > 0) return undefined;
+    targets.set(keyOf(result), result);
+    return keyOf(result);
+  };
+
+  const step = async (specifier: string, address: { path: string; namespace: string }, { resolveDir, pluginData }: ClientModule): Promise<string | undefined> => {
+    const key = JSON.stringify([address.namespace, address.path, specifier]);
+    if (!resolved.has(key)) resolved.set(key, await resolve(specifier, address, resolveDir, pluginData));
+    return resolved.get(key);
   };
 
   const follow = async (target: string, name: string, seen: ReadonlySet<string>): Promise<Found | undefined> => {
     const address = targets.get(target) as ResolveResult;
     const module = moduleAt(address);
-    const step = `${target} ${name}`;
-    if (module === undefined || seen.has(step)) return undefined;
+    const at = `${target} ${name}`;
+    if (module === undefined || seen.has(at)) return undefined;
     const { own, names, stars } = exportEdges(module.tree);
     if (own.has(name)) return { target, name, isLeftOut: false };
     const isLeftOut = isVariant(module.model);
     const named = names.filter(({ exported }) => exported === name).map(({ specifier, imported }) => ({ specifier, imported }));
     const outside: string[] = [];
     for (const { specifier, imported } of named.length > 0 ? named : name === "default" ? [] : stars.map((specifier) => ({ specifier, imported: name }))) {
-      const next = await resolve(specifier, address, module.resolveDir);
+      const next = await step(specifier, address, module);
       if (next === undefined) continue;
       if (moduleAt(targets.get(next) as ResolveResult) === undefined) {
         if (named.length > 0) return { target: next, name: imported, isLeftOut };
         outside.push(next);
         continue;
       }
-      const found = await follow(next, imported, new Set([...seen, step]));
+      const found = await follow(next, imported, new Set([...seen, at]));
       if (found !== undefined) return { ...found, isLeftOut: isLeftOut || found.isLeftOut };
     }
     // The names of a package are not read, so one alone is taken to have it, and esbuild reports it when it has not.
@@ -78,13 +80,13 @@ export function setupReexports(build: PluginBuild, { moduleAt }: ReexportOptions
   };
 
   build.onResolve({ filter: /.*/ }, async (args: OnResolveArgs) => {
-    if (args.kind !== "import-statement" || args.pluginData === probe || compiled.test(args.path)) return undefined;
+    if (args.kind !== "import-statement" || args.pluginData instanceof Asking || compiled.test(args.path)) return undefined;
     const importer = moduleAt({ path: args.importer, namespace: args.namespace });
     if (importer === undefined) return undefined;
     const reads = isVariant(importer.model) ? importer.model?.clientReads : undefined;
     const names = new Set(valueImports(importer.tree).filter(({ specifier, local }) => specifier === args.path && (reads === undefined || reads.includes(local))).map(({ name }) => name));
     if (names.size === 0) return undefined;
-    const target = await resolve(args.path, { path: args.importer, namespace: args.namespace }, args.resolveDir);
+    const target = await resolve(args.path, { path: args.importer, namespace: args.namespace }, args.resolveDir, args.pluginData);
     if (target === undefined || moduleAt(targets.get(target) as ResolveResult) === undefined) return undefined;
     const found = await Promise.all([...names].map(async (name) => ({ name, at: await follow(target, name, new Set()) })));
     if (!found.some(({ at }) => at?.isLeftOut)) return undefined;
