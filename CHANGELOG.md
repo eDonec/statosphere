@@ -21,6 +21,8 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - The page of a list in state is smaller where its rows hold components with a script or a list of their own. The data of a row is in the list alone, and a list in a row has its template once. A page of 1000 rows went from 661 KB to 335 KB, and one with a list in each row from 962 KB to 591 KB.
 - The error for a component that writes what a row gives it nowhere, or more than once, names the component and the prop, with line and column. So does the one for a component whose rows hold itself.
 - A component may return one whose event handler reads a prop and whose children stand before other elements: `<Watch name="a"><Chip onPress={…} /></Watch>`, where `Watch` writes `<form onChange={() => save(name)}>{children}<hr /></form>`. The build stopped with "Cannot create property 'write' on string".
+- A state variable has its declared type wherever it is read, and no longer that of its first value. After `let on = $state(false)`, `title={!on && "a"}` wrote `title="false"`, and `href={!on && "/a"}` stopped every update of the component. After `let name: string | null = $state(null)`, `{name && name.length}` was an error of `stato check` and of the build.
+- To change: a text such as `{!on && "a"}` after `let on = $state(false)` is now `SS1900`, as it is for any other boolean. It compiled, and showed "false". Write `{on ? "" : "a"}`.
 
 ## 0.7.0 (2026-12-29)
 
