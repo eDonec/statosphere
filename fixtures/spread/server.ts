@@ -17,7 +17,7 @@ function Button(props: ButtonProps, $ctx: RenderContext) {
 function Anchor({ to, ...rest }: { to: string; class?: string; title?: string }, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<a", $s("a", { class: "link", ...rest, href: undefined, rel: undefined }, $ctx, $file, 356, "16:21"), $u("href", to, $ctx, $file, 366, "a"), " rel=\"next\">Next</a>")
+    $h("<a", $s("a", { class: "link", ...rest, href: undefined, rel: undefined }, $ctx, $file, 356, "16:21", { later: [$u("href", to, $ctx, $file, 366, "a"), " rel=\"next\""].join("") }), ">Next</a>")
   );
 }
 
@@ -25,7 +25,7 @@ function Toggle({ label, ...rest }: { label: string; id?: string; class?: string
   $ctx.used($file);
   let on = false;
   return (
-    $h("<button", $s("button", { type: "button", ...rest, class: undefined, onClick: undefined }, $ctx, $file, 565, "25:27", { root: true }), $a("class", on ? "on" : "off"), $c($ctx, "kfyh", $file, [], [], $load), ">", $t(label), "</button>")
+    $h("<button", $s("button", { type: "button", ...rest, class: undefined, onClick: undefined }, $ctx, $file, 565, "25:27", { root: true, later: $a("class", on ? "on" : "off") }), $c($ctx, "kfyh", $file, [], [], $load), ">", $t(label), "</button>")
   );
 }
 

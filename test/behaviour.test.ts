@@ -177,6 +177,8 @@ describe("a behaviour in a spread", () => {
       '<s use={bar} load="idle" {...{ id: "s" }}>x</s>',
       '<em use={bar} load="idle" {...{ id: "em" }} />',
       "<u use={bar} {...{ use: undefined }}>x</u>",
+      '<q use={bar} load="idle" {...{ id: "q" }} class="c" title="t">x</q>',
+      '<a {...{ use: bar }} href="/about/" />',
     ].join("");
     const { result, texts } = await built("spread-use", jsx, { "src/pages/about.tsx": page(imports, "<Bare id=\"a\" />") });
     assert.deepEqual(result.diagnostics, []);
@@ -184,7 +186,7 @@ describe("a behaviour in a spread", () => {
     const props = 'data-c data-p="{&quot;loop&quot;:true}"';
     assert.equal(
       /<main>(.*)<\/main>/s.exec(html)?.[1],
-      `<div role="menubar" ${props}></div><nav role="menubar" ${props}></nav><p role="menubar" ${props}>x</p><i data-c>x</i><b data-c>x</b><s id="s" data-c data-l="idle">x</s><em id="em" data-c data-l="idle"></em><u>x</u>`,
+      `<div role="menubar" ${props}></div><nav role="menubar" ${props}></nav><p role="menubar" ${props}>x</p><i data-c>x</i><b data-c>x</b><s id="s" data-c data-l="idle">x</s><em id="em" data-c data-l="idle"></em><u>x</u><q id="q" class="c" title="t" data-c data-l="idle">x</q><a href="/about/" data-c></a>`,
     );
     assert.match(html, /<link rel="stylesheet"/);
     assert.match(html, /<script type="module">/);

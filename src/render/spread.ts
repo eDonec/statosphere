@@ -49,7 +49,7 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
     const at = own?.loadAt ?? start;
     reportOnce(ctx, { code: ss1210.code, severity: ss1210.severity, file, start: at, end: at, message: ss1210.message(tag, "element"), fix: ss1210.fix(tag, "element") });
   }
-  return text + (behaviour ?? "");
+  return text + (own?.later ?? "") + (behaviour ?? "");
 }
 
 interface Own {
@@ -60,6 +60,8 @@ interface Own {
   root?: boolean;
   load?: string | undefined;
   loadAt?: number;
+  // The attributes written after the spread.
+  later?: string;
 }
 
 function contentOf(tag: string, children: Part, own: Own | undefined): Part {

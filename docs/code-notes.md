@@ -284,6 +284,7 @@ Terms are defined in `SPEC.md` section 3.
 - A JSX value that a row changes is found by its marker, so it must be in the template once: `once` in `writeTemplate` counts `data-t` first, because the root of a whole component that is a side carries that and `data-o`.
 - A component whose rows hold itself is found when its template is written: `Template.lists` in `render/context.ts` holds the lists around the component by file and offset.
 - `$without` in `render/spread.ts` is written only where an attribute bound to state stands before a spread. It gives the object back unchanged, or refuses the name.
+- `$s` and `$w` get the attributes after the last spread as `later`, since a behaviour in the object is written after every attribute of the author (SPEC 16.5) and only the render knows whether the object has one.
 - `parts.ts` in a feature fixture holds the row variant of every component of `input.tsx` that a row uses.
 - `holdsInstances` makes a component flush once at attach, and need a flush even when its list never changes: the rows the build wrote have no instance until then.
 - A branch in a row is a binding of the row with `branch` set, and its `Conditional` is in the list's `conditionals`, never in the component's. Its `scope`, and that of the elements in its sides, stops at the row (`rowPlaceOf`): a branch around the list is no side of the row. The row has no initial side, because a row is made at any time.

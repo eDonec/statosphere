@@ -377,6 +377,12 @@ function contentPieces(
     const urls = given.flatMap((property) => (isJsxSpreadAttribute(property) ? (e.live?.urlsOf(property.expression) ?? []) : []));
     const writeGiven = (): void => writeSpread(e, tag, spread, given, [...own.map(jsxAttributeName), ...urls.map(({ prop }) => prop)]);
     const uses = (use !== undefined && own.includes(use)) ? [] : useEntries(e, opening);
+    const later: Piece[] = urls.map(({ prop, text }) => () => {
+      e.helpers.add("$url");
+      e.out.insert(`$url(${literal(prop.toLowerCase())}, ${text}, ${literal(tag)})`);
+    });
+    for (const attribute of own) if (isWritten(attribute)) attributePieces(e, attribute, tag, later);
+    if (later.length > 0) uses.push(() => writeLater(e, later));
     if (takesChildren) {
       written.push(writeGiven, () => {
         const entries = [...ownEntries(e, e.live?.island(opening) === true, held, e.headTargets.some(({ element }) => element === node)), ...uses];
@@ -396,13 +402,7 @@ function contentPieces(
       });
     }
   }
-  for (const { prop, text } of spread === undefined ? [] : properties.flatMap((property) => (isJsxSpreadAttribute(property) ? (e.live?.urlsOf(property.expression) ?? []) : []))) {
-    written.push(() => {
-      e.helpers.add("$url");
-      e.out.insert(`$url(${literal(prop.toLowerCase())}, ${text}, ${literal(tag)})`);
-    });
-  }
-  for (const attribute of own) if (isWritten(attribute)) attributePieces(e, attribute, tag, written);
+  if (spread === undefined) for (const attribute of own) if (isWritten(attribute)) attributePieces(e, attribute, tag, written);
   written.push(...(e.live?.after(opening) ?? []));
   if (use !== undefined && (spread === undefined || own.includes(use))) written.push(() => writeUse(e, opening, use));
   if (takesChildren) {
@@ -539,6 +539,14 @@ function ownEntries(e: ServerEmit, island: boolean, held: JsxAttribute | undefin
     });
   }
   return entries;
+}
+
+// The attributes after the last spread, which the behaviour of a spread follows.
+function writeLater(e: ServerEmit, later: readonly Piece[]): void {
+  const isOne = merge(later).length === 1;
+  e.out.insert(isOne ? "later: " : "later: [");
+  writePieces(e, later);
+  if (!isOne) e.out.insert('].join("")');
 }
 
 // What the behaviour of a spread needs to know of the element.
