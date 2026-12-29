@@ -1,18 +1,14 @@
 import type { Type } from "../ts/queries.ts";
 import {
-  type CallExpression,
   type Identifier,
   identifiersIn,
   importedName,
-  isBinaryExpression,
   isCallExpression,
-  isConditionalExpression,
   isDeleteExpression,
   isElementAccessExpression,
   isExportAssignment,
   isFunctionLikeDeclaration,
   isIdentifier,
-  isIfStatement,
   isImportDeclaration,
   isNamespaceImport,
   isObjectBindingPattern,
@@ -20,17 +16,13 @@ import {
   isStatement,
   isStringLiteral,
   isVariableDeclaration,
-  isWrapper,
   moduleConstants,
   runeOf,
   type Node,
   type SourceFile,
-  SyntaxKind,
   topLevelNames,
-  unwrap,
-  unwrapAll,
 } from "../ts/nodes.ts";
-import { aliasesIn } from "./given.ts";
+import { aliasesIn, aroundValue, isPassedOver } from "./given.ts";
 import type { Names } from "./captures.ts";
 import { assignmentOf, isCallee } from "./classify.ts";
 import { isFunctionLike } from "./components.ts";
@@ -55,52 +47,26 @@ interface Found {
   call: Node | undefined;
 }
 
-const listens: ReadonlySet<string> = new Set(["addEventListener", "addListener", "on", "once"]);
-const browserNames: ReadonlySet<string> = new Set(["window", "document"]);
-
-// What a test on `typeof window` says of the browser, or nothing for another test.
-function browserTest(test: Node): boolean | undefined {
-  const node = unwrap(test);
-  if (!isBinaryExpression(node)) return undefined;
-  const { kind } = node.operatorToken;
-  if (kind === SyntaxKind.AmpersandAmpersandToken) return browserTest(node.left) === true || browserTest(node.right) === true ? true : undefined;
-  const same = kind === SyntaxKind.EqualsEqualsEqualsToken || kind === SyntaxKind.EqualsEqualsToken;
-  if (!same && kind !== SyntaxKind.ExclamationEqualsEqualsToken && kind !== SyntaxKind.ExclamationEqualsToken) return undefined;
-  const asked = unwrap(node.left);
-  const name = asked.kind === SyntaxKind.TypeOfExpression ? (asked as Node & { expression: Node }).expression : undefined;
-  return name !== undefined && isIdentifier(name) && browserNames.has(name.text) && isStringLiteral(node.right) && node.right.text === "undefined" ? !same : undefined;
-}
-
-function calledName({ expression }: CallExpression): string | undefined {
-  return isPropertyAccessExpression(expression) ? expression.name.text : isIdentifier(expression) ? expression.text : undefined;
-}
-
-// The build does not come here as the module loads: a branch for the browser, or the callback of a listener.
-function isPassedOver(node: Node, root: Node): boolean {
-  for (let current = node; current !== root; current = current.parent) {
-    const { parent } = current;
-    if (isIfStatement(parent) && current !== parent.expression && browserTest(parent.expression) === (current === parent.thenStatement)) return true;
-    if (isConditionalExpression(parent) && current !== parent.condition && browserTest(parent.condition) === (current === parent.whenTrue)) return true;
-    if (isBinaryExpression(parent) && current === parent.right && parent.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken && browserTest(parent.left) === true) return true;
-    if (isCallExpression(parent) && isFunctionLikeDeclaration(current) && listens.has(calledName(parent) ?? "")) return true;
-  }
-  return false;
-}
-
 function changeAt(id: Identifier): { target: Node; method: string | undefined } | undefined {
   let node: Node = id;
   for (;;) {
     const { parent } = node;
     if (assignmentOf(node) !== undefined || isDeleteExpression(parent)) return { target: node, method: undefined };
     if (isPropertyAccessExpression(node) && isCallExpression(parent) && parent.expression === node) return { target: node.expression, method: node.name.text };
-    if (!isWrapper(parent) && !((isPropertyAccessExpression(parent) || isElementAccessExpression(parent)) && parent.expression === node)) return undefined;
-    node = parent;
+    const next = (isPropertyAccessExpression(parent) || isElementAccessExpression(parent)) && parent.expression === node ? parent : aroundValue(node);
+    if (next === undefined) return undefined;
+    node = next;
   }
 }
 
-function propertyOf(id: Identifier): string | undefined {
+function wholeOf(id: Identifier): Node {
   let node: Node = id;
-  while (isWrapper(node.parent)) node = node.parent;
+  for (let next = aroundValue(node); next !== undefined; next = aroundValue(node)) node = next;
+  return node;
+}
+
+function propertyOf(id: Identifier): string | undefined {
+  const node = wholeOf(id);
   const { parent } = node;
   if (isPropertyAccessExpression(parent) && parent.expression === node) return parent.name.text;
   if (isElementAccessExpression(parent) && parent.expression === node && isStringLiteral(parent.argumentExpression)) return parent.argumentExpression.text;
@@ -153,7 +119,7 @@ export function changedAtLoad(work: Work, names: Names): Changes {
 
   const changing = new Set<Found>();
   const owners = new Set<Found>();
-  const isPlace = ({ id, target }: Found): boolean => target === id || isWrapper(target.parent) && unwrapAll(target) === id;
+  const isPlace = ({ id, target }: Found): boolean => target === id || target === wholeOf(id);
   retryOnce(work, () => {
     changing.clear();
     owners.clear();

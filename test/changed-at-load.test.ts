@@ -41,6 +41,40 @@ const refused: Readonly<Record<string, readonly [source: string, name: string, s
   movedAfterCall: [`const list = [0];\nlet cur = list;\nfunction add() {\n  cur.push(1);\n}\nadd();\ncur = [];\n${own("list.length")}`, "list", "add();", 6],
   givenLater: [`const list = [0];\nlet cur: number[] = [];\ncur = list;\ncur.push(1);\n${own("list.length")}`, "list", "cur.push(1);", 4],
   givenByNullish: [`const list = [0];\nconst spare: number[] | undefined = undefined;\nconst cur = spare ?? list;\ncur.push(1);\n${own("list.length")}`, "list", "cur.push(1);", 4],
+  onNullish: [`const list = [0];\nconst given: number[] | undefined = undefined;\n(given ?? list).push(1);\n${own("list.length")}`, "list", "(given ?? list).push(1);", 3],
+  onOr: [`const list = [0];\nconst given: number[] | undefined = undefined;\n(given || list).push(1);\n${own("list.length")}`, "list", "(given || list).push(1);", 3],
+  onChoice: [`const list = [0];\nconst given: number[] | undefined = undefined;\n(Date.now() > 0 ? list : [1])!.push(1);\n${own("list.length")}`, "list", "(Date.now() > 0 ? list : [1])!.push(1);", 3],
+  onAnd: [`const list = [0];\nconst given: number[] | undefined = undefined;\n(list.length > 0 && (list as number[]) || [1]).push(1);\n${own("list.length")}`, "list", "(list.length > 0 && (list as number[]) || [1]).push(1);", 3],
+  onAssignment: [`const list = [0];\nlet other: number[] = [];\n(other = list).push(1);\n${own("list.length")}`, "list", "(other = list).push(1);", 3],
+  onItem: [`const list = [0];\nconst given: number[] | undefined = undefined;\n(given ?? list)[0] = 1;\n${own("list.length")}`, "list", "(given ?? list)[0] = 1;", 3],
+  onDeleted: [`const list: { n?: number } = { n: 1 };\nconst given: { n?: number } | undefined = undefined;\ndelete (given ?? list).n;\n${own("list.n")}`, "list", "delete (given ?? list).n;", 3],
+  onDeeper: [`const list = { all: [0] };\nconst given: { all: number[] } | undefined = undefined;\n(given ?? list).all.push(1);\n${own("list.all.length")}`, "list", "(given ?? list).all.push(1);", 3],
+  onAliasOfChoice: [`const list = [0];\nconst cur = list;\nconst given: number[] | undefined = undefined;\n(given ?? cur).push(1);\n${own("list.length")}`, "list", "(given ?? cur).push(1);", 4],
+  givenByAnd: [`const list = [0];\nconst cur = list.length > 0 && list;\nif (cur) cur.push(1);\n${own("list.length")}`, "list", "cur.push(1);", 3],
+  givenByComma: [`const list = [0];\nconst cur = (0, list);\ncur.push(1);\n${own("list.length")}`, "list", "cur.push(1);", 3],
+  givenByAssignment: [`const list = [0];\nlet other: number[] = [];\nconst cur = (other = list);\ncur.push(1);\n${own("list.length")}`, "list", "cur.push(1);", 4],
+  givenByLateAssignment: [`const list = [0];\nlet other: number[] | undefined;\nconst cur = (other ??= list);\ncur.push(1);\n${own("list.length")}`, "list", "cur.push(1);", 4],
+  givenInBuild: [`const list = [0];\nconst cur = typeof window === "undefined" ? list : [];\ncur.push(1);\n${own("list.length")}`, "list", "cur.push(1);", 3],
+  hoistedThroughOther: [`const list = [0];\nlet cur = list;\n{\n  run();\n  cur = [];\n  function run() {\n    fill();\n  }\n  function fill() {\n    cur.push(1);\n  }\n}\n${own("list.length")}`, "list", "cur.push(1);", 10],
+  hoistedInItsReset: [`const list = [0];\nlet cur = list;\n{\n  cur = [fill()];\n  function fill() {\n    return cur.push(1);\n  }\n}\n${own("list.length")}`, "list", "return cur.push(1);", 6],
+  hoistedInSwitch: [`const list = [0];\nlet cur = list;\nswitch (list.length) {\n  case 1:\n    fill();\n    break;\n  case 2:\n    cur = [];\n    function fill() {\n      cur.push(1);\n    }\n}\n${own("list.length")}`, "list", "cur.push(1);", 10],
+  storedThenGiven: [`const list = [0];\nlet cur = list;\nlet later: () => void = () => {};\n{\n  cur = [];\n  later = add;\n  function add() {\n    cur.push(1);\n  }\n}\ncur = list;\nlater();\n${own("list.length")}`, "list", "cur.push(1);", 8],
+  storedInLoop: [`const list = [0];\nlet cur = list;\nlet later: () => void = () => {};\nfor (const n of [1, 2]) {\n  later();\n  cur = [];\n  add();\n  function add() {\n    cur.push(1);\n  }\n  later = add;\n  cur = list;\n}\n${own("list.length")}`, "list", "cur.push(1);", 9],
+  storedArrow: [`const list = [0];\nlet cur = list;\nlet later: () => void = () => {};\n{\n  cur = [];\n  later = () => {\n    cur.push(1);\n  };\n}\ncur = list;\nlater();\n${own("list.length")}`, "list", "cur.push(1);", 7],
+  storedConstant: [`const list = [0];\nlet cur = list;\nlet later: () => void = () => {};\n{\n  cur = [];\n  const add = () => {\n    cur.push(1);\n  };\n  later = add;\n}\ncur = list;\nlater();\n${own("list.length")}`, "list", "cur.push(1);", 7],
+  storedShorthand: [`const list = [0];\nlet cur = list;\nconst box: { add?: () => void } = {};\n{\n  cur = [];\n  Object.assign(box, { add });\n  function add() {\n    cur.push(1);\n  }\n}\ncur = list;\nbox.add?.();\n${own("list.length")}`, "list", "cur.push(1);", 8],
+  storedHandler: [`const list = [0];\nlet cur = list;\nconst target = new EventTarget();\n{\n  cur = [];\n  target.addEventListener("x", add);\n  function add() {\n    cur.push(1);\n  }\n}\ncur = list;\ntarget.dispatchEvent(new Event("x"));\n${own("list.length")}`, "list", "cur.push(1);", 8],
+  storedCaller: [`const list = [0];\nlet cur = list;\nlet later: () => void = () => {};\n{\n  cur = [];\n  later = run;\n  function run() {\n    add();\n  }\n  function add() {\n    cur.push(1);\n  }\n}\ncur = list;\nlater();\n${own("list.length")}`, "list", "cur.push(1);", 11],
+  laterOverloaded: [`const list = [0];\nlet cur: number[] = [];\nlet later: () => void = () => {};\nfunction add(): void;\nfunction add(n: number): void;\nfunction add() {\n  cur.push(1);\n}\nadd();\nlater = add;\ncur = list;\nlater();\n${own("list.length")}`, "list", "add();", 9],
+  laterExported: [`const list = [0];\nlet cur: number[] = [];\nfunction add() {\n  cur.push(1);\n}\nexport { add as more };\nadd();\ncur = list;\n${own("list.length")}`, "list", "add();", 7],
+  asyncPastWait: [`const list = [0];\nlet cur: number[] = [];\nasync function add() {\n  await null;\n  cur.push(1);\n}\nvoid add();\ncur = list;\n${own("list.length")}`, "list", "void add();", 7],
+  asyncWaitsInCall: [`const list = [0];\nlet cur: number[] = [];\nasync function add() {\n  cur.push(await 1);\n}\nvoid add();\ncur = list;\n${own("list.length")}`, "list", "void add();", 6],
+  asyncUnnamed: [`const list = [0];\nlet cur: number[] = [];\nvoid (async () => {\n  await null;\n  cur.push(1);\n})();\ncur = list;\n${own("list.length")}`, "list", "cur.push(1);", 5],
+  asyncCalls: [`const list = [0];\nlet cur: number[] = [];\nfunction add() {\n  cur.push(1);\n}\nasync function run() {\n  await null;\n  add();\n}\nvoid run();\ncur = list;\n${own("list.length")}`, "list", "void run();", 10],
+  asyncWaitsWithin: [`const list = [0];\nlet cur: number[] = [];\nasync function add() {\n  await null;\n  cur.push(1);\n}\nasync function run() {\n  await add();\n}\nvoid run();\ncur = list;\n${own("list.length")}`, "list", "void run();", 10],
+  generatorSteps: [`const list = [0];\nlet cur: number[] = [];\nlet it: Generator | undefined;\nfunction* steps() {\n  yield 0;\n  cur.push(1);\n}\nit = steps();\nit.next();\ncur = list;\nit.next();\n${own("list.length")}`, "list", "it = steps();", 8],
+  storedInCalled: [`const list = [0];\nlet cur = list;\nlet later: () => void = () => {};\nfunction setup() {\n  later();\n  cur = [];\n  add();\n  function add() {\n    cur.push(1);\n  }\n  later = add;\n  cur = list;\n}\nsetup();\nsetup();\n${own("list.length")}`, "list", "setup();", 14],
+  storedExport: [`const list = [0];\nlet cur = list;\nconst all: { run?: () => void } = {};\nexport function fill() {\n  cur.push(1);\n}\ncur = [];\nfill();\nall.run = fill;\ncur = list;\nall.run();\n${own("list.length")}`, "list", "fill();", 8],
   givenByChoice: [`const list = { all: [0] };\nconst cur = Date.now() > 0 ? (list || { all: [] }).all : [];\ncur.push(1);\n${own("list.all.length")}`, "list", "cur.push(1);", 3],
   movedInOneBranch: [`const list = [0];\nlet cur = list;\nif (Date.now() > 0) cur = [];\nelse void 0;\ncur.push(1);\n${own("list.length")}`, "list", "cur.push(1);", 5],
   hoistedInBlock: [`const list = [0];\nlet cur = list;\n{\n  fill();\n  cur = [];\n  function fill() {\n    cur.push(1);\n  }\n}\n${own("list.length")}`, "list", "cur.push(1);", 7],
@@ -66,6 +100,29 @@ const kept: Readonly<Record<string, string>> = {
   moved: `const list = [0];\nlet cur = list;\ncur = [];\ncur.push(1);\n${own("list.length")}`,
   movedApart: `const list = [0];\nlet cur = list;\n[cur] = [[9]];\ncur.push(1);\n${own("list.length")}`,
   movedInCase: `const list = [0];\nlet cur = list;\nswitch (list.length) {\n  case 1:\n    cur = [];\n    cur.push(1);\n    break;\n  default:\n    cur = [2];\n    cur.push(3);\n}\n${own("list.length")}`,
+  onChoiceInBrowser: `const list = [0];\n(typeof window === "undefined" ? [1] : list).push(1);\n${own("list.length")}`,
+  onTested: `const list = [0];\n(list && [1]).push(1);\n(list.length > 0 ? [1] : [2]).push(1);\n${own("list.length")}`,
+  onReadOnly: `const list = [0];\nconst given: number[] | undefined = undefined;\nvoid (given ?? list).slice();\nvoid (given ?? list).length;\n${own("list.length")}`,
+  hoistedAfterReset: `const list = [0];\nlet cur = list;\n{\n  cur = [];\n  fill();\n  function fill() {\n    cur.push(1);\n  }\n}\n${own("list.length")}`,
+  hoistedInCalled: `const list = [0];\nlet cur = list;\nsetup();\nfunction setup() {\n  cur = [];\n  add(1);\n  function add(n: number) {\n    cur.push(n);\n  }\n}\n${own("list.length")}`,
+  hoistedInInnerBlock: `const list = [0];\nlet cur = list;\ncur = [];\n{\n  fill();\n  function fill() {\n    cur.push(1);\n  }\n}\n${own("list.length")}`,
+  hoistedInLoop: `const list = [0];\nlet cur = list;\nfor (const n of [1, 2]) {\n  cur = [];\n  add();\n  function add() {\n    cur.push(n);\n  }\n}\n${own("list.length")}`,
+  storedOnly: `const list = [0];\nlet cur = list;\nconst target = new EventTarget();\n{\n  cur = [];\n  target.addEventListener("x", add);\n  function add() {\n    cur.push(1);\n  }\n}\n${own("list.length")}`,
+  storedArrowOnly: `const list = [0];\nlet cur = list;\nlet later: () => void = () => {};\ncur = [];\nlater = () => {\n  cur.push(1);\n};\nlater();\n${own("list.length")}`,
+  passedInLoop: `const list = [0];\nlet cur = list;\nfor (const n of [1, 2]) {\n  cur = [];\n  [n].forEach(add);\n  function add() {\n    cur.push(1);\n  }\n}\n${own("list.length")}`,
+  storedNameParameter: `const list = [0];\nlet cur: number[] = [];\nfunction add() {\n  cur.push(1);\n}\nconst twice = [1].map((add) => add * 2);\nadd();\nvoid twice;\ncur = list;\n${own("list.length")}`,
+  storedNameLoop: `const list = [0];\nlet cur: number[] = [];\nfunction add() {\n  cur.push(1);\n}\nlet sum = 0;\nadd();\nfor (const add of [1, 2]) sum += add;\ncur = list;\n${own("list.length")}`,
+  storedNameCatch: `const list = [0];\nlet cur: number[] = [];\nfunction add() {\n  cur.push(1);\n}\nadd();\ntry {\n  JSON.parse("{");\n} catch (add) {\n  void add;\n}\ncur = list;\n${own("list.length")}`,
+  storedNameLocal: `const list = [0];\nlet cur: number[] = [];\nfunction add() {\n  cur.push(1);\n}\nfunction other() {\n  const add = 1;\n  return add;\n}\nadd();\nvoid other();\ncur = list;\n${own("list.length")}`,
+  asyncBeforeWait: `const list = [0];\nlet cur: number[] = [];\nasync function add() {\n  cur.push(1);\n  await null;\n}\nvoid add();\ncur = list;\n${own("list.length")}`,
+  asyncWaitedFor: `const list = [0];\nlet cur: number[] = [];\nasync function add() {\n  await null;\n  cur.push(1);\n}\nawait add();\ncur = list;\n${own("list.length")}`,
+  callEachOther: `const list = [0];\nlet cur: number[] = [];\nfunction one(n: number) {\n  cur.push(1);\n  if (n > 0) two(n - 1);\n}\nfunction two(n: number) {\n  if (n > 0) one(n - 1);\n}\none(3);\ncur = list;\n${own("list.length")}`,
+  resetsInside: `const list = [0];\nlet cur = list;\nlet later: () => void = () => {};\n{\n  later = add;\n  function add() {\n    cur = [];\n    cur.push(1);\n  }\n}\ncur = list;\nlater();\n${own("list.length")}`,
+  callbackThenGiven: `const list = [0];\nlet cur = list;\ncur = [];\n[1, 2].forEach((n) => cur.push(n));\ncur = list;\n${own("list.length")}`,
+  hoistedCallsOther: `const list = [0];\nlet cur = list;\nfunction fill() {\n  cur.push(1);\n}\n{\n  cur = [];\n  run();\n  function run() {\n    fill();\n  }\n}\n${own("list.length")}`,
+  givenInBrowser: `const list = [0];\nconst cur = typeof window === "undefined" ? [] : list;\ncur.push(1);\n${own("list.length")}`,
+  givenByAndInBrowser: `const list = [0];\nconst cur = typeof window !== "undefined" && list;\nif (cur) cur.push(1);\n${own("list.length")}`,
+  testedByAnd: `const list = [0];\nconst cur = list && [1];\ncur.push(1);\n${own("list.length")}`,
   movedInBoth: `const list = [0];\nlet cur = list;\nif (list.length > 5) cur = [];\nelse {\n  cur = [7];\n}\ncur.push(1);\n${own("list.length")}`,
   movedBeforeCall: `const list = [0];\nlet cur = list;\nfunction add() {\n  cur.push(1);\n}\ncur = [];\nadd();\n${own("list.length")}`,
   movedInCall: `const list = [0];\nlet cur = list;\nfunction add() {\n  cur = [];\n  cur.push(1);\n}\nadd();\n${own("list.length")}`,
@@ -89,7 +146,8 @@ const overloads: Readonly<Record<string, string>> = {
   listed: `${over}export { over as shown };\n${quiet}`,
 };
 
-const files = Object.fromEntries([["row.tsx", row], ...Object.entries(refused).map(([key, [source]]) => [`refused-${key}.tsx`, source]), ...Object.entries(kept).map(([key, source]) => [`kept-${key}.tsx`, source]), ...Object.entries(overloads).map(([key, source]) => [`overload-${key}.tsx`, source])]);
+const chain = Array.from({ length: 300 }, (_, at) => `function f${at}() {\n  cur.push(1);\n${at === 299 ? "" : `  f${at + 1}();\n`}}\n`).join("");
+const files = Object.fromEntries([["row.tsx", row], ["chain.tsx", `const list = [0];\nlet cur = list;\n${chain}cur = [];\nf0();\ncur = list;\nf0();\n${own("list.length")}`], ...Object.entries(refused).map(([key, [source]]) => [`refused-${key}.tsx`, source]), ...Object.entries(kept).map(([key, source]) => [`kept-${key}.tsx`, source]), ...Object.entries(overloads).map(([key, source]) => [`overload-${key}.tsx`, source])]);
 const emitter = openEmitter(name, { ...files, "changed.ts": "export const changed: number[] = [];\nchanged.push(1);\n", "shared.ts": "export const shared: number[] = [];\nexport function twice(n: number) {\n  return n * 2;\n}\ntwice.label = '';\n" });
 after(() => {
   emitter.close();
@@ -122,6 +180,12 @@ for (const key of Object.keys(overloads)) {
     assert.match(client?.code ?? "", /return `over \$\{n\}`;/);
   });
 }
+
+test("a module with many functions that call each other takes no time to speak of", () => {
+  const start = performance.now();
+  assert.deepEqual(emitter.emit("chain.tsx").diagnostics.map(({ code }) => code), ["SS1134"]);
+  assert.ok(performance.now() - start < 4000);
+});
 
 test("so is a row of a component", () => {
   const { diagnostics } = emitter.part("row.tsx", "Row");
