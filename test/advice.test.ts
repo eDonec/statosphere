@@ -114,6 +114,18 @@ const cases: readonly (Advice & { page: string })[] = [
     refused: chosen("on ? 1 : undefined"),
     applied: [chosen('String((on ? 1 : undefined) ?? "")')],
   },
+  ...([
+    ["a text or a number", 'on ? label : 1', 'String(on ? label : 1)'],
+    ["a number that is given a text where it is nothing", '(on ? 1 : undefined) ?? ""', 'String((on ? 1 : undefined) ?? "")'],
+    ["a text, a number or nothing", 'on ? label : [1, null][0]', 'String((on ? label : [1, null][0]) ?? "")'],
+  ] as const).map(([name, refused, applied]) => ({
+    name,
+    code: "SS1900",
+    fix: new RegExp(`^Make one text of both: \`\\{${applied.replace(/[()[\]?]/g, "\\$&")}\\}\`\\.$`),
+    page: page("<Page />"),
+    refused: chosen(refused),
+    applied: [chosen(applied)],
+  })),
   {
     name: "a value of an unknown type",
     code: "SS1131",

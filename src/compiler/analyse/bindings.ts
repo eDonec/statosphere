@@ -528,12 +528,13 @@ export function setShapes(work: Work, types: ReadonlyMap<Node, Type>, names: Nam
           );
         }
         const text = isConditionalExpression(node) || isBinaryExpression(node) ? `(${node.getText()})` : node.getText();
+        const mixed = type === undefined ? undefined : work.input.queries.mixed(type);
         refuse(
           work,
           node,
           "A text binding whose type is not `string` or `number`",
           `The browser writes this text itself${causeOf(work, component, binding)}, and \`${node.getText()}\` has the type \`${type === undefined ? "unknown" : work.input.session.typeToString(type)}\`.`,
-          `Make a text of it: \`{${text} ?? ""}\` where it can be empty, \`{String(${text} ?? "")}\` where that is a number, \`{String(${node.getText()})}\` for any other value, or \`{test ? "yes" : "no"}\` for a boolean.`,
+          mixed !== undefined ? `Make one text of both: \`{String(${mixed.empty ? `${text} ?? ""` : node.getText()})}\`.` : `Make a text of it: \`{${text} ?? ""}\` where it can be empty, \`{String(${text} ?? "")}\` where that is a number, \`{String(${node.getText()})}\` for any other value, or \`{test ? "yes" : "no"}\` for a boolean.`,
         );
       }
       const optional = binding.mix !== undefined || (shape === "general" && type !== undefined && work.input.queries.plain(type));

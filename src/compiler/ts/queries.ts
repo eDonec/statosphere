@@ -31,6 +31,8 @@ export interface Queries {
   plain(type: Type): boolean;
   // Whether every value is a string or a number, so that it can name a row.
   names(type: Type, field?: string): boolean;
+  // Whether some values are strings and the others numbers, and whether it may be nothing besides.
+  mixed(type: Type): { empty: boolean } | undefined;
   // Whether it is a function, or a function that may be missing.
   callable(type: Type): boolean;
   // The other members of a type that has a function among them, without `undefined`.
@@ -381,6 +383,13 @@ export function createQueries(session: Session): Queries {
     plain(type) {
       current();
       return plainType(type);
+    },
+    mixed(type) {
+      current();
+      const members = (type.flags & TypeFlags.Union) === 0 ? [] : (about(type).members ?? []);
+      const present = members.filter(({ flags }) => (flags & (TypeFlags.Null | TypeFlags.Undefined)) === 0);
+      const shapes = new Set(present.map(shapeOf));
+      return shapes.size === 2 && shapes.has("string") && shapes.has("number") ? { empty: present.length < members.length } : undefined;
     },
     names(type, field) {
       current();
