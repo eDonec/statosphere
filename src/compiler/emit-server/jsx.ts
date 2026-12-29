@@ -5,6 +5,7 @@ import { type Diagnostic, location } from "../diagnostics/index.ts";
 import ss1010 from "../diagnostics/ss1010.ts";
 import ss1011 from "../diagnostics/ss1011.ts";
 import {
+  booleanAttribute,
   booleanAttributes,
   decodeReferences,
   isUrlAttribute,
@@ -495,7 +496,7 @@ function rawTextPieces(e: ServerEmit, tag: string, children: readonly Child[], p
 }
 
 function constantAttribute(name: string, value: string | true): string {
-  if (booleanAttributes.has(name)) return value === true || value !== "" ? ` ${name}` : "";
+  if (booleanAttributes.has(name)) return booleanAttribute(name, value);
   if (value === true) return writesFalse(name) ? ` ${name}="true"` : ` ${name}=""`;
   return ` ${name}="${escapeConstant(value, true)}"`;
 }

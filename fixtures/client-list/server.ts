@@ -41,7 +41,7 @@ export function Later($props: unknown, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
   let found = null;
   return (
-    $h("<div", $c($ctx, "gjed", $file, [], [], $load), "><button type=\"button\" data-r=\"gjed0\">Find</button>", $rows($ctx, $file, 1832, 1920, "gjed1", found, (p) => $row(p.id, $h("<a", $url("href", p.image, "a"), "><img", $url("src", p.image, "img"), " alt=\"\" data-r=\"gjed3\"><span data-r=\"gjed4\">", $t(p.name), "</span></a>")), $h("<a><img alt=\"\" data-r=\"gjed3\"><span data-r=\"gjed4\"> </span></a>")), "</div>")
+    $h("<div", $c($ctx, "gjed", $file, [], [], $load), "><button type=\"button\" data-r=\"gjed0\">Find</button>", $rows($ctx, $file, 1832, 1920, "gjed1", found, (p) => $row(p.id, $h("<a", $url("href", p.image, "a"), "><img", $url("src", p.image, "img"), " alt=\"\" data-r=\"gjed3\">", $t(p.name), "</a>")), $h("<a><img alt=\"\" data-r=\"gjed3\"> </a>")), "</div>")
   );
 }
 

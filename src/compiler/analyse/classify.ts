@@ -757,7 +757,7 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
       partForm(work, component, names);
     }
     const expressions = new Set<JsxExpression>();
-    for (const { region } of work.input.part === undefined ? reads : []) if (region.kind === "jsx") expressions.add(region.expression);
+    for (const { id, region } of work.input.part === undefined ? reads : []) if (region.kind === "jsx" && names.get(id)?.own?.kind !== "given") expressions.add(region.expression);
     const rows: ClientListForm[] = [];
     const passes = new Set<JsxTagged>();
     for (const expression of expressions) attempt(() => {

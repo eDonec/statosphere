@@ -36,6 +36,18 @@ export function Choice({ value, onPick }: { value: string; onPick?: (value: stri
   );
 }
 
+export function Detail({ id, onOpen }: { id: string; onOpen?: (id: string, open: boolean) => void }) {
+  let seen = $state(0);
+  return (
+    <details onClick={() => (seen += 1)}>
+      <summary>{onOpen !== undefined ? <b>{seen}</b> : <i>{id}</i>}</summary>
+      <button type="button" onClick={(event) => onOpen?.(id, event.isTrusted)}>
+        Open
+      </button>
+    </details>
+  );
+}
+
 export function Picker({ values }: { values: string[] }) {
   let picked = $state("none");
   function pick(value: string) {
@@ -60,6 +72,9 @@ export default function Page() {
       <Counter />
       <Picker values={["a", "b"]} />
       <Button class="plain">Static</Button>
+      <Choice value="alone" />
+      <Detail id="x" onOpen={(id) => console.log(id)} />
+      <Detail id="y" />
     </main>
   );
 }

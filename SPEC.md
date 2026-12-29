@@ -541,7 +541,7 @@ The same rules apply at build time and to bindings in the browser.
 
 | Attribute kind                               | `true`         | `false`   | `null`, `undefined` | Other             |
 | -------------------------------------------- | -------------- | --------- | ------------------- | ----------------- |
-| HTML boolean (`hidden`, `disabled`, `open`…) | present        | absent    | absent              | present if truthy |
+| HTML boolean (`hidden`, `disabled`, `open`…) | present        | absent    | absent              | present if truthy; `hidden="until-found"` keeps its word |
 | `aria-*`                                     | `"true"`       | `"false"` | absent              | string            |
 | `draggable`, `contenteditable`, `spellcheck`, `writingsuggestions` | `"true"` | `"false"` | absent | string |
 | `data-*`                                     | present, empty | absent    | absent              | string            |
@@ -549,9 +549,9 @@ The same rules apply at build time and to bindings in the browser.
 
 - HTML has no `value` attribute on `<select>` and `<textarea>`. At build time `value` on a `<select>` marks the matching `<option>` as `selected`, and `value` on a `<textarea>` is written as its text. A `<textarea>` with both `value` and children is a build error with no `SS` code.
 - The four names of the third row take the words `true` and `false` in HTML, and leaving them out means something else than `false`: an image without `draggable` can be dragged ([28.2](#282-decided)).
-- `hidden` is an HTML boolean, so `hidden="until-found"` renders as `hidden`.
+- `hidden` takes a boolean or the word `until-found`, which hides a text that the browser's own search can still find. It is written as `hidden="until-found"`, from a constant, a computed value, a spread and a binding. Any other word is `hidden`. No other HTML boolean takes a word.
 - `class` accepts a string, an array (falsy entries dropped, nested arrays flattened) or an object of `name: boolean`.
-- `style` accepts a string or an object. In the object form, keys are CSS property names as written in CSS, including custom properties: `style={{ "--progress": pct }}`. An entry whose key is no property name, or whose value would end its declaration or run into the next one (a `;` outside quotes and brackets, an unclosed quote, bracket or comment), is left out of the HTML, as `setProperty` ignores it in the browser. A string is written as it is.
+- `style` accepts a string or an object. In the object form, keys are CSS property names as written in CSS, including custom properties: `style={{ "--progress": pct }}`. A name in camel case, `backgroundColor`, is no name of CSS and the browser ignores it, so it is refused in an object written in place, on every element, with a fixed value and with one that follows state (`SS1900`). The fix gives the name: `"background-color"`, and `"-webkit-line-clamp"` for `WebkitLineClamp`. A name that starts with `--` is free. The type of `style` refuses the camel-case names of the DOM too, so an editor marks them. An entry whose key is no property name, or whose value would end its declaration or run into the next one (a `;` outside quotes and brackets, an unclosed quote, bracket or comment), is left out of the HTML, as `setProperty` ignores it in the browser. A string is written as it is.
 - `key` is consumed by the compiler ([section 11](#11-lists)): it is removed from the output on every tag, components included, and is required only on the rows of [section 11](#11-lists). A `key` that reads state is refused. `ref`, `use` and `load` are reserved ([sections 8.5](#85-refs), [14](#14-behaviours-the-escape-hatch), [10.3](#103-load-strategies)).
 
 **Spread attributes.** `{...props}` on a host element gives it the entries of an object that the build evaluates, by the table above:
@@ -686,7 +686,7 @@ The statement is fixed by the attribute, the element and the shape of the expres
 
 | Attribute | Element | Shape | Statement |
 | --------- | ------- | ----- | --------- |
-| `hidden` | HTML | `boolean` | `el.hidden = v` |
+| `hidden` | HTML | any | `el.hidden = v` |
 | `disabled` | `button`, `input`, `select`, `textarea`, `fieldset`, `optgroup`, `option` | `boolean` | `el.disabled = v` |
 | `tabindex` | HTML | `number` | `el.tabIndex = v` |
 | An `aria-*` name in `ariaProperties` | any | `boolean`, `string`, `number` | `el.ariaPressed = v` |
@@ -695,8 +695,10 @@ The statement is fixed by the attribute, the element and the shape of the expres
 | A name in `booleanAttributes` not matched above | any | other | `el.toggleAttribute(name, !!v)` |
 | `class` | HTML | `string` | `el.className = v` |
 | `class` | SVG or MathML | `string` | `el.setAttribute("class", v)` |
+| `class` | any | `string` with `undefined`, `null` or `false` | `v == null \|\| v === false ? el.removeAttribute("class") : ` and the statement for a `string`, with `""` for `true` |
 | `class`, an array literal or object literal | any | any | The same statement with `v` replaced by `[<entries>].filter(Boolean).join(" ")`. An array entry is a string literal, `<expression> && <string literal>` or `<expression> ? <string literal> : <string literal>`. An object entry `name: <expression>` becomes `<expression> && "name"`, and the short form `{ name }` is `{ name: name }` |
 | `style` | any | `string` | `el.style.cssText = v` |
+| `style` | any | `string` with `undefined`, `null` or `false` | `v == null \|\| v === false ? el.removeAttribute("style") : el.style.cssText = v` |
 | `style`, an object literal | any | per entry | One statement per entry that reads state, in the short form `{ width }` too: `el.style.setProperty(key, value)` for a `string` or `number` value, otherwise `value == null \|\| value === false ? el.style.removeProperty(key) : el.style.setProperty(key, value)` |
 | A URL attribute ([section 21](#21-security)) | any | `string`, `number` | `el.setAttribute(name, safeUrl(v, media))`, where `media` says whether it is a media `src`; a number is passed as its string form |
 | A URL attribute | any | general | `v == null \|\| v === false ? el.removeAttribute(name) : el.setAttribute(name, safeUrl(v === true ? "" : v, media))` |
@@ -706,12 +708,14 @@ The statement is fixed by the attribute, the element and the shape of the expres
 | An `aria-*` name not in `ariaProperties` | any | `boolean`, general | `v == null ? el.removeAttribute(name) : el.setAttribute(name, v)`, which writes `"true"` and `"false"` as [7.3](#73-attribute-values) says |
 | `data-*` or any other name | any | general | `v == null \|\| v === false ? el.removeAttribute(name) : el.setAttribute(name, v === true ? "" : v)` |
 | Text | any | `string`, `number` | `el.textContent = v` |
+| Text beside elements, found by its place ([8.6](#86-text-bindings)) | any | `number` | `el.firstChild.textContent = v`, with `lastChild`, `nextSibling` or `previousSibling` for another place |
+| Text beside elements, found by its place | any | `string` | The same, after `/#\|FONT/.test(el.firstChild?.nodeName) \|\| el.prepend("")`, with `append`, `after` or `before` for another place. A component with two or more holds it in one function |
 
 Where a statement reads `v` more than once and `v` is more than a name, the value is put in a local first, so the expression is evaluated once: `{ const u = v; (u ?? false) === false ? … : … }`.
 
 A property row applies only where assigning the property gives the attribute the table of [7.3](#73-attribute-values) gives: `el.tabIndex = undefined` sets `0`, and `div.disabled = true` sets no attribute, so neither is emitted. The `aria-*` property rows need a browser with ARIA reflection, a floor that `target` does not express.
 
-Refused until a milestone builds them ([section 26](#26-milestones)): a `class` binding that is neither a string nor an array or object literal of the entries above, and a `style` binding that is neither a string nor an object literal.
+Refused until a milestone builds them ([section 26](#26-milestones)): a `class` binding that is neither a string, where it has a value, nor an array or object literal of the entries above, and a `style` binding that is neither a string, where it has a value, nor an object literal.
 
 ### 8.5 Refs
 
@@ -734,14 +738,22 @@ const tabs = $ref.all<HTMLButtonElement>();
 ### 8.6 Text bindings
 
 - When the expression is the **only child** of its element, the flush sets that element's `textContent`.
-- When it is mixed with other children, as in `<p>Clicked {count} times</p>`, the compiler wraps the value in `<span data-r>` and updates the span. The fixed text stays in the HTML and out of the script.
+- When it touches only elements and the ends of its element, as in `<em>{day}<small>note</small></em>`, it is a text node of its own and nothing is added around it. The script finds it by its place: the first or the last node of the element, or the node beside an element, which then carries the `data-r`. An empty text has no node in the HTML, so the first write makes one at that place. White space that JSX drops is no text.
+- When it touches other text, as in `<p>Clicked {count} times</p>`, the HTML parser would join the two, so the compiler wraps the value in `<span data-r>` and updates the span. The fixed text stays in the HTML and out of the script.
 - When it is a direct child of a component, as in `<Card>{count}</Card>`, the parent has no host element to own it, so it is wrapped the same way.
+
+What counts as an element beside a text: a host element, and a component whose one result is a host element. A condition whose sides are such elements or nothing, `{noted && <small>…</small>}`, is an element or absent, and the text needs no wrapper as long as its place is the same in both cases: `<i>{day}{noted && <small>note</small>}</i>` is `<i>1</i>` where `noted` is false. `null`, `false` and `undefined` are nothing. The wrapper stays where the place is not certain:
+
+- beside a list, `{children}`, another expression, or a component that may give a text, several nodes or nothing;
+- beside `{units && <b>…</b>}` where the type of `units` holds a string or a number, because `0` is then written as text;
+- between two conditions, and after a condition at the end of the root of the component, where the build may put the data of the component;
+- in `<table>`, `<thead>`, `<tbody>`, `<tfoot>`, `<tr>` and `<colgroup>`, which the parser moves a text out of.
 
 This is the one place the compiler wraps your content in an element. Comment anchors were rejected because proxies and HTML minifiers strip comments, which breaks principle 1. An author who needs exact markup writes the element themselves and gets the only-child case.
 
 The wrapper is `<span data-r>` with no other attribute, except `data-i` and `data-v` when it sits in a loop ([8.8](#88-captures)).
 
-A wrapper is refused where the HTML parser would not keep a `<span>`: anywhere inside `<svg>` or `<math>`, and as a child of `<option>`, `<textarea>` or `<title>`. There the author writes the element (a `<tspan>` in SVG text) or builds the whole text in one expression, such as ``<option>{`Item ${n}`}</option>``, and gets the only-child case.
+A text beside other children is refused where it needs the wrapper and the HTML parser would not keep a `<span>`, anywhere inside `<svg>` or `<math>`, and always as a child of `<option>`, `<textarea>` or `<title>`. There the author writes the element (a `<tspan>` in SVG text) or builds the whole text in one expression, such as ``<option>{`Item ${n}`}</option>``, and gets the only-child case.
 
 Text bindings set text only. There is no way to set HTML from client code. A text binding's static type is `string` or `number`; any other type is refused until a milestone builds it ([section 26](#26-milestones)).
 
@@ -765,7 +777,7 @@ Text bindings set text only. There is no way to set HTML from client code. A tex
 - A side that is a component whose one element already carries a marker of this component, because it was passed in as `children`, is a build error at render that names the usage. It has no `SS` code.
 - Conditions nest. Bindings in an inner branch run only while every enclosing condition holds.
 - **In a client-list row** ([11.2](#112-client-lists)) each side keeps its `<template data-t>` in the row at all times: while the side is active its element stands right before the template, and while it is not the element is inside the template. When a row is made, the fill function reads which is the case from the row itself. A side moves only when its condition changed, and its bindings run in the fill only while the condition holds.
-- A conditional that holds no JSX, such as `{open ? "Hide" : "Show"}`, is a text binding.
+- A conditional that holds no JSX, such as `{open ? "Hide" : "Show"}`, is a text binding. A condition that reads only a handler prop, such as `{onPick !== undefined && <b>…</b>}`, is not one that follows state: whether a use gives a handler is known in the build, which writes the side it needs.
 
 An inactive branch is outside the document. It is not displayed whatever the site's CSS says, it is not in the accessibility tree, and its images are not fetched. Its build-time content is still in the HTML source, so do not use a branch to hold content that should not ship.
 
@@ -969,7 +981,7 @@ In the browser:
 - Pushed values are passed by reference. Nothing is serialised after the initial capture.
 - The channel is one shared module of about 120 bytes holding a `WeakMap` from root to pending values and receiver. Only components that pass or have a live prop import it.
 
-An instance attaches only when it has to. If a component's only client code is bindings and branches on its live props and passing them on, and a usage passes build-time values to all of them, that instance is written without `data-c`, with no marker and with only the side of a branch that is shown, and the page does not load the chunk for it. A `load` on that usage is dropped with the root. The components it passes them to are then written in the same way. The wrapper `<span>` of a text binding stays, so the elements are the same in both forms. A component with a client list or a projection always attaches.
+An instance attaches only when it has to. If a component's only client code is bindings and branches on its live props, the handlers it is given and passing either on, and a usage passes build-time values to all of its live props and no handler, that instance is written without `data-c`, with no marker and with only the side of a branch that is shown, and the page does not load the chunk for it. A `load` on that usage is dropped with the root. The components it passes them to are then written in the same way. A handler of a host element that does nothing but call a handler prop with `?.`, as in `onClick={(event) => onPick?.(event, id)}`, counts as one that is given: where the prop is absent, JavaScript does not evaluate the arguments either. Anything more in its body, or a parameter with a pattern or a default, keeps the script. The wrapper `<span>` of a text binding stays, so the elements are the same in both forms. A component with a client list or a projection always attaches.
 
 Live props go one way. A child reaches its parent through a handler the parent gives it ([9.1](#91-handlers)), or through a live context or a store ([section 13](#13-shared-state)).
 
@@ -2650,7 +2662,7 @@ None. The questions once listed here are answered in [28.2](#282-decided).
 - **Public files that clash.** A public file with the output path of a file the build writes is `SS2005`, not a silent replacement ([15.2](#152-assets), [20](#20-diagnostics)).
 - **Links without a trailing slash.** `/about` matches the page `/about/` in the link check and in the `urls: "file"` rewrite ([6.6](#66-links-and-redirects)).
 - **Media `src` and URL attribute names.** `data:image/` and `blob:` pass on `src` of `img`, `video`, `audio`, `source` and `track`. `xlink:href` is a URL attribute. URL attribute names are matched in any case and written in lower case ([21](#21-security)).
-- **`hidden`.** It stays an HTML boolean, so `hidden="until-found"` renders as `hidden` ([7.3](#73-attribute-values)).
+- **`hidden`.** It is an HTML boolean that also takes the word `until-found` ([7.3](#73-attribute-values)). Until 0.6.0 that word rendered as `hidden`; changed on 2026-12-29, because the browser's search then never finds the text, and nothing said so.
 - **`csp`, `budgets` and `load` before their milestones.** Only their defaults are accepted until the milestone that builds each one fixes its shape ([5.3](#53-statoconfigts), [26](#26-milestones)).
 - **Route edge cases.** An empty catch-all value is refused. Only the top-level `404.tsx` is the not-found page; a nested one is an ordinary page. `404.html` is not in the `routes` of a non-HTML route, which may have params since 0.5.0 ([6.1](#61-files-to-routes), [6.2](#62-page-modules), [6.5](#65-non-html-routes)).
 - **Character references.** A string that becomes a JavaScript value decodes numeric references and the XHTML table of 253 names, as TypeScript's JSX does; constant HTML text keeps them as written ([7.4](#74-children-and-escaping)).
@@ -2966,3 +2978,8 @@ Decided on 2026-12-28, for a port of shadcn/ui, whose owner had authorised exten
 - **What costs nothing.** The components a row took before are compiled as before, so js-framework-benchmark, the ceilings of [25.1](#251-framework-ceilings) and every list that was compiled keep their bytes. What is new is paid by the lists that use it.
 - **`$client` in a row** was refused because its body has no cleanup. It has none anywhere, and a component that works on a page should work in a row. The guide says to use `$effect` for what must stop.
 - **Captures of any depth.** JSON has no limit, so the limit of three levels is gone ([8.8](#88-captures)). It refused `modifiers={{ booked: [{ dayOfWeek: [0, 6] }] }}`. A type that holds itself stays refused, as it was.
+- **A handler in a value.** A value that reads a handler prop, as in `$derived(onPick ? value : own)`, is a value and is followed as one ([8.12](#812-live-props)). Only a prop whose name starts with `on` holds a handler ([9.1](#91-handlers)).
+- **A text that touches no text has no wrapper.** An extension of the rule for the port of shadcn/ui, whose styles use `[&>span]`, `:first-child` and `gap`: an element that the author did not write is hit by them. The `<span>` stays for a text that touches other text, and comment anchors stay rejected. A text between elements is found by its place, which costs script and saves HTML ([8.6](#86-text-bindings)).
+- **A style name in camel case is refused.** `style={{ backgroundColor: x }}` compiled and did nothing ([7.3](#73-attribute-values)). Turning it into `background-color` was the other way: it would give two spellings of each name.
+- **A `style` or a `class` without a value** is no attribute, as `title` and `data-*` have it.
+- **A handler that only serves an absent prop** ships no script ([8.12](#812-live-props)). `onClick={onPick && ((event) => …)}` on a host element stays `SS1200`: the optional call says the same.

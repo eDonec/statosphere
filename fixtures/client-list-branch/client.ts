@@ -13,19 +13,18 @@ export function $Tasks($root) {
     const $e2 = $t2.content.firstChild || $t2.previousSibling;
     const $t3 = $e2.querySelector("[data-t=lpjy3]");
     const $e3 = $t3.content.firstChild || $t3.previousSibling;
-    const $e4 = $e2.querySelector("[data-r=lpjy4]");
+    const $t4 = $row.querySelector("[data-t=lpjy4]");
+    const $e4 = $t4.content.firstChild || $t4.previousSibling;
     const $t5 = $row.querySelector("[data-t=lpjy5]");
     const $e5 = $t5.content.firstChild || $t5.previousSibling;
-    const $t6 = $row.querySelector("[data-t=lpjy6]");
-    const $e6 = $t6.content.firstChild || $t6.previousSibling;
-    const $e7 = $e6.querySelector("[data-r=lpjy7]");
-    const $t8 = $row.querySelector("[data-t=lpjy8]");
-    const $e8 = $t8.content.firstChild || $t8.previousSibling;
+    const $e6 = $e5.querySelector("[data-r=lpjy6]");
+    const $t7 = $row.querySelector("[data-t=lpjy7]");
+    const $e7 = $t7.content.firstChild || $t7.previousSibling;
     let $on2 = !$t2.content.firstChild;
     let $on3 = !$t3.content.firstChild;
-    const $s5 = [[$e5, $t5], [$e6, $t6]];
-    let $i5 = $s5.findIndex(([, $t]) => !$t.content.firstChild);
-    let $on8 = !$t8.content.firstChild;
+    const $s4 = [[$e4, $t4], [$e5, $t5]];
+    let $i4 = $s4.findIndex(([, $t]) => !$t.content.firstChild);
+    let $on7 = !$t7.content.firstChild;
     let $v0 = $row, $v1 = $row, $v2 = $row, $v3 = $row, $v4 = $row;
     return (t, i, $now) => {
       if ($now < 0) {
@@ -47,23 +46,23 @@ export function $Tasks($root) {
           }
         }
         if ($now < 0) {
-          if ($v3 !== ($v3 = label)) $text($e4, $v3);
+          if ($v3 !== ($v3 = label)) (/#|FONT/.test($e2.lastChild?.nodeName) || $e2.append(""), $e2.lastChild).textContent = $v3;
         }
       }
       if ($now < 0) {
-        const $n5 = (t.done) ? 0 : 1;
-        if ($n5 !== $i5) {
-          $s5[$i5]?.[1].content.append($s5[$i5][0]);
-          $s5[$i5 = $n5]?.[1].before($s5[$i5][0]);
+        const $n4 = (t.done) ? 0 : 1;
+        if ($n4 !== $i4) {
+          $s4[$i4]?.[1].content.append($s4[$i4][0]);
+          $s4[$i4 = $n4]?.[1].before($s4[$i4][0]);
         }
       }
-      if ($i5 === 1) {
+      if ($i4 === 1) {
         if ($now < 0) {
-          if ($v4 !== ($v4 = t.name)) $text($e7, $v4);
+          if ($v4 !== ($v4 = t.name)) $text($e6, $v4);
         }
       }
       if ($now & 2) {
-        if (!!(picked === "") !== $on8) ($now = -1, $on8 = !$on8) ? $t8.before($e8) : $t8.content.append($e8);
+        if (!!(picked === "") !== $on7) ($now = -1, $on7 = !$on7) ? $t7.before($e7) : $t7.content.append($e7);
       }
     };
   };
@@ -81,14 +80,14 @@ export function $Tasks($root) {
   };
   $root.addEventListener("click", ($ev) => {
     let $hit;
-    if (($hit = $ev.target.closest("[data-r=lpjy6]"))) {
+    if (($hit = $ev.target.closest("[data-r=lpjy5]"))) {
       const $it = $at0($hit);
       if ($it) {
         let [t] = $it;
         (($dirty |= 2, picked = t.id));
         $flush();
       }
-    } else if (($hit = $ev.target.closest("[data-r=lpjy9]"))) {
+    } else if (($hit = $ev.target.closest("[data-r=lpjy8]"))) {
       const $it = $at0($hit);
       if ($it) {
         let [t] = $it;

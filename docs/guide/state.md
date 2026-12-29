@@ -46,14 +46,15 @@ export function Details({ text }: { text: string }) {
 - Each side of a condition on state is one element, one component, another condition or `null`. A fragment or a text beside an element is not: wrap it in an element.
 - Only the shown side is evaluated: `{error && <p>{error.message}</p>}` is safe.
 - A side may be any component, live or not. It keeps its state while hidden. The first `load` starts when it is first shown.
-- `hidden={…}` keeps the element in the page. Add `[hidden] { display: none !important; }` to the CSS.
+- `hidden={…}` keeps the element in the page. Add `[hidden] { display: none !important; }` to the CSS. For a text that the browser's search should find, write `hidden={open ? false : "until-found"}` and leave it out of that rule: `[hidden]:not([hidden="until-found"])`.
 
 ## Classes, styles and text
 
-- `class` takes a string, an array `["tab", active && "is-active"]` or an object `{ tab: true, "is-active": active }`.
-- `style={{ "--progress": pct, width: `${pct}%` }}` with CSS names.
+- `class` takes a string, an array `["tab", active && "is-active"]` or an object `{ tab: true, "is-active": active }`. `undefined` or `false` leaves the attribute out.
+- `style={{ "--progress": pct, width: `${pct}%` }}` with CSS names, or a string. `undefined` leaves the attribute out.
 - `true` and `false` on `aria-*` are written as words.
 - A text that follows state is a string or a number. To show a boolean write `{on ? "yes" : "no"}`.
+- A text that follows state and touches other text, `<p>Clicked {n} times</p>`, is put in a `<span>` of its own. So is one beside a list, `{children}` or anything whose place the compiler cannot be sure of. A text that touches only elements, `<em>{n}<small>note</small></em>`, or nothing gets no `<span>`. To avoid it, write one template string: ``<p>{`Clicked ${n} times`}</p>``.
 - Inside `<option>`, `<textarea>`, `<title>` and SVG, write one template string: ``<option>{`Size ${n}`}</option>``.
 
 ## Forms

@@ -620,7 +620,7 @@ export function holdsIsland(work: Work, component: ComponentWork): boolean {
   const root = component.syntax.rootElement as SideElement;
   if (component.core !== undefined || isJsxSelfClosingElement(root) || !component.rootHtml) return false;
   const names = hostNames(work.tags, openingOf(root)) ?? [];
-  return !names.some((name) => noScript.has(name) || voidElements.has(name)) && !component.bindings.some(({ element, target }) => element === -1 && target.kind === "text");
+  return !names.some((name) => noScript.has(name) || voidElements.has(name)) && !component.bindings.some(({ element, target }) => element === -1 && target.kind === "text" && target.place === undefined);
 }
 
 export function checkListPosition(work: Work, component: ComponentWork, expression: JsxExpression, what: "A projection" | "A client list", inRow?: SideElement): void {
