@@ -1818,6 +1818,19 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     }
     return true;
   };
+  const callers = new Set([...modules].flatMap(([file, { calls }]) => [...calls].flatMap(([name, props]) => [...props].map((prop) => `${keyOf(file, name)}\n${prop}`))));
+  for (let size = -1; size !== callers.size; ) {
+    size = callers.size;
+    for (const [key, found] of edges) {
+      for (const { to, prop, except, called, rename } of found) {
+        if (except === undefined) for (const origin of callers.has(`${to}\n${prop}`) ? (called?.props ?? []) : []) if (origin.kind === "prop") callers.add(`${key}\n${origin.name}`);
+        if (except !== undefined) for (const one of [...callers]) {
+          const name = one.startsWith(`${to}\n`) ? sourceName(one.slice(to.length + 1), rename) : undefined;
+          if (name !== undefined && !except.includes(name) && !isTooLong(name)) callers.add(`${key}\n${name}`);
+        }
+      }
+    }
+  }
   // Parents come before children, so one pass settles all but components that render each other.
   for (let changed = true; changed; ) {
     changed = false;
@@ -1876,7 +1889,10 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     for (const key of order) {
       for (const edge of edges.get(key) ?? []) {
         const { file, to, prop, place, value, row, whole, inner, handler, functions = [], except, given, spreads, handed: passedOn, needs, opening, hidden, settledBy, called, named, rename, tag: held } = edge;
-        if (!isWhole(modules, find, { whole, inner }, to) && follows(key, file, needs, row)) {
+        const isRow = follows(key, file, needs, row);
+        // A new row is written in the browser, which calls there what the build called for the others.
+        if (isRow && called !== undefined && callers.has(`${to}\n${prop}`) && askFor(key, file, value, calledIf.always)) changed = true;
+        if (isRow && !isWhole(modules, find, { whole, inner }, to)) {
           if (called !== undefined) inRows.set(key, (inRows.get(key) ?? new Set<number>()).add(opening));
           continue;
         }
@@ -1986,7 +2002,6 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     return isRun ? [[name, onRoot.get(`${key}\n${name}`) ?? key.slice(key.lastIndexOf("\n") + 1)]] : [];
   }))]));
   // A component that calls a prop takes it from its root, also where no use gives a function that the compiler can name.
-  const callers = new Set([...modules].flatMap(([file, { calls }]) => [...calls].flatMap(([name, props]) => [...props].map((prop) => `${keyOf(file, name)}\n${prop}`))));
   for (let size = -1; size !== callers.size; ) {
     size = callers.size;
     for (const [key, found] of edges) {

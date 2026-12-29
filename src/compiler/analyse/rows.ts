@@ -64,9 +64,9 @@ export const hasInstances = (list: ClientList): boolean => list.keeps || [list, 
 export const wokenAlone = ({ gives, controls }: Pick<ComponentModel, "gives" | "controls">, marker: number): boolean => controls.shown.includes(marker) && !gives.some(({ element }) => element === marker);
 
 // The lists whose rows hold a control that a visitor may have changed before the script, and that need the row to be filled for it.
-export function metLists<List extends ClientList>({ lists, gives, controls }: { lists: readonly List[] } & Pick<ComponentModel, "gives" | "controls">): List[] {
+export function metLists<List extends ClientList>({ lists, controls }: { lists: readonly List[] } & Pick<ComponentModel, "controls">): List[] {
   const met = new Set(controls.meets.map(({ binding }) => binding));
-  return lists.filter((list) => listsIn({ lists: [list as ClientList] }).some(({ elements, bindings, parts }) => elements.some(({ marker }) => controls.shown.includes(marker) && !wokenAlone({ gives, controls }, marker)) || parts.some((part) => part.met) || bindings.some((binding) => met.has(binding))));
+  return lists.filter((list) => listsIn({ lists: [list as ClientList] }).some(({ bindings, parts }) => parts.some((part) => part.met) || bindings.some((binding) => met.has(binding))));
 }
 
 // Whether a row that the build wrote can take the template of a list in it from the template of the row.
