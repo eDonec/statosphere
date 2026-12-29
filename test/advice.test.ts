@@ -155,6 +155,6 @@ describe("the fix of an error is one that builds", () => {
   });
   test("needs none where client code calls a function of another component", async () => {
     const taken = meter('{ value, show: (n) => n + "%", text: "" }', "show(value)").replace("const bar =", "const { show, value } =");
-    for (const [index, source] of [taken, does("write"), picks("(n) => { console.log(n); }")].entries()) assert.deepEqual(await compile(`none-${index}`, source, page("<Page />")), [], source);
+    for (const [index, source] of [taken, does("write"), picks("(n) => { console.log(n); }"), named(picks("(n) => { console.log(n); }"))].entries()) assert.deepEqual(await compile(`none-${index}`, source, page("<Page />")), [], source);
   });
 });

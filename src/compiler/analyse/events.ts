@@ -307,7 +307,7 @@ export function membersGiven(work: Work): GivenMember[] {
     const given = attribute === undefined ? undefined : attributeValue(attribute);
     const value = given === undefined ? undefined : unwrapAll(given);
     if (value === undefined || !isObjectLiteralExpression(value)) return [];
-    return value.properties.map(entryOf).flatMap((entry) => (entry === undefined || !isIdentifier(entry.name) || isHandlerName(entry.name.text) || !isGotIn(work, opening, entry.name.text) ? [] : membersOf(entry.value, opening, entry.name.text)));
+    return value.properties.map(entryOf).flatMap((entry) => (entry === undefined || !isIdentifier(entry.name) || !isGotIn(work, opening, entry.name.text) ? [] : membersOf(entry.value, opening, entry.name.text)));
   });
 }
 
