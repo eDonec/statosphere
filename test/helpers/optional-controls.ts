@@ -43,14 +43,31 @@ export function Form() {
   let amount = $state(1);
   let on = $state(false);
   let busy = $state(false);
-  let rows = $state([{ id: 1, text: "one" }]);
+  let maybe = $state<string | undefined>("start");
+  let ticked = $state<boolean | null>(true);
+  let late = $state("");
+  let shown = $state(false);
+  let rows = $state<{ id: number; text?: string }[]>([{ id: 1, text: "one" }]);
   const options = <><option value="a">A</option><option value="b">B</option><option value="c">C</option></>;
   return (
     <form>
       <button type="button" class="busy" onClick={() => (busy = !busy)}>Busy</button>
       <button type="button" class="set" onClick={() => { text = "set"; pick = "c"; amount = 5; on = true; }}>Set</button>
       <button type="button" class="more" onClick={() => (rows = [...rows, { id: rows.length + 1, text: "new" }])}>More</button>
+      <button type="button" class="none" onClick={() => { maybe = undefined; ticked = null; shown = false; rows = rows.map(({ id }) => ({ id })); }}>None</button>
+      <button type="button" class="empty" onClick={() => { maybe = ""; ticked = false; late = ""; shown = true; rows = rows.map(({ id }) => ({ id, text: "" })); }}>Empty</button>
+      <button type="button" class="again" onClick={() => { maybe = "b"; ticked = true; late = "b"; shown = true; }}>Again</button>
       <output>{text}</output>
+      <div class="loose">
+        <Field value={maybe} />
+        <Spread value={maybe} />
+        <Spread type="checkbox" checked={ticked ?? undefined} />
+        <Check label="Loose" checked={ticked ?? undefined} />
+        <Area value={maybe} />
+        <Group value={maybe} />
+        <Spread value={shown ? late : undefined} />
+        <NativeSelect value={shown ? late : undefined}><option value="a">A</option><option value="b">B</option><option value="">None</option></NativeSelect>
+      </div>
       <div class="given">
         <Field value={text} aria-label="Field" onInput={(event) => (text = event.currentTarget.value)} />
         <Spread value={text} />

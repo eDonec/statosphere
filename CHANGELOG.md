@@ -4,12 +4,11 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 ## Unreleased
 
-- A component may take an optional `value` or `checked` and give it to an `<input>`, `<select>` or `<textarea>`, alone or in a spread. A use that passes none leaves the control alone: what the visitor typed and the `selected` option stay. It was `SS1142`. State that may be `undefined` or `null` is still `SS1142`, where it is passed. This now holds for a spread on an `<input>` too, which compiled and left the control as it was.
+- A component may take an optional `value` or `checked` and give it to an `<input>`, `<select>` or `<textarea>`, alone or in a spread. A use that passes none leaves the control alone: what the visitor typed and the `selected` option stay. It was `SS1142`. State that becomes `undefined` or `null` leaves it alone too, as a spread on an `<input>` did, so the last text or tick stays, and `""` or `false` empties it.
 - A spread on a `<select>` or `<textarea>` may hold `value`. It marks the option or is the text. It was a build error.
 - A `<select>` with a `value` and another attribute that follow props no longer sets that attribute when its script starts. A `disabled` that followed a prop turned the control off until the prop changed.
 - A component whose list is fixed on one page and follows state on another is plain HTML on the first: no marker, data, `<template>` or script.
 - The row of a list that the build knows may be a component that puts its props on its element: `<TableRow key={row.id}>` with `<tr {...props}>`. It was `SS1900`. It is still refused where the row gives `hidden` or a spread.
-- What a visitor types, ticks or chooses before the script starts, or what the browser puts back after a visit elsewhere, is kept where a control is bound to a prop, an expression, a context or the item of a row. Its `onInput` or `onChange` runs once with the control as `currentTarget`. Until now only a control bound to a state variable of its own component kept it.
 - The page of a list in state is smaller where its rows hold components with a script or a list of their own. The data of a row is in the list alone, and a list in a row has its template once. A page of 1000 rows went from 661 KB to 335 KB, and one with a list in each row from 962 KB to 591 KB.
 - The dev client no longer reports a JSON error when a page is left while it is connected.
 - The error for a component that writes what a row gives it nowhere, or more than once, names the component and the prop, with line and column. So does the one for a component whose rows hold itself.

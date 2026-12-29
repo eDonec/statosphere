@@ -100,6 +100,25 @@ for (const kind of ["build", "dev"] as const) {
       await expect(page.locator(".given textarea")).toHaveValue("abc");
     });
 
+    test("state that becomes `undefined` leaves the control as it is, and an empty value empties it", async ({ page }) => {
+      await page.goto(at("/"));
+      await page.waitForLoadState("networkidle");
+      expect(await values(page, "loose")).toEqual(["start", "start", true, true, "start", "start", "", "a"]);
+      await expect(page.locator(".loose input").nth(5)).not.toHaveAttribute("value");
+      await page.locator(".none").click();
+      expect(await values(page, "loose")).toEqual(["start", "start", true, true, "start", "start", "", "a"]);
+      await expect(page.locator("li input:not([type])")).toHaveValue("one");
+      await page.locator(".loose input").first().fill("typed");
+      await page.locator(".busy").click();
+      await page.evaluate("void dispatchEvent(new Event('pageshow'))");
+      expect((await values(page, "loose"))[0]).toBe("typed");
+      await page.locator(".again").click();
+      expect(await values(page, "loose")).toEqual(["b", "b", true, true, "b", "b", "b", "b"]);
+      await page.locator(".empty").click();
+      expect(await values(page, "loose")).toEqual(["", "", false, false, "", "", "", ""]);
+      await expect(page.locator("li input:not([type])")).toHaveValue("");
+    });
+
     test("a row that gives none keeps what was typed when the list changes", async ({ page }) => {
       await page.goto(at("/"));
       await page.waitForLoadState("networkidle");
