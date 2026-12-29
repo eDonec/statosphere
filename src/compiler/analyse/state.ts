@@ -44,6 +44,7 @@ import { failNames, isInFailedCall } from "./failed.ts";
 import { attempt, type ComponentWork, contains, guarded, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { DerivedConstant, Range, StateVariable } from "./model.ts";
 import { readResource } from "./resource.ts";
+import { readOnlyFix } from "./shared.ts";
 
 export const accessOf = (id: Node, { local, origin, name }: StateVariable): Node =>
   local === undefined || (origin === "context" && !name.startsWith(`${(id as { text?: string }).text}.`)) ? id : id.parent;
@@ -353,6 +354,15 @@ function memberFix(work: Work, changed: Node, resource: string | undefined): str
   return `Keep what the component changes in a \`$state\` of its own${resource === undefined ? "" : `, or call \`${resource}.refresh()\` for new data`}.`;
 }
 
+function replacingFix(work: Work, component: ComponentWork, node: Node, state: StateVariable, { range, fix }: { range: Node; fix: string }, inBody: boolean): string {
+  const { origin, local, name } = state;
+  if (origin === "live") return memberFix(work, range, undefined);
+  if (origin === undefined && local !== undefined) return memberFix(work, range, (node as Identifier).text);
+  const readOnly = origin === "context" ? readOnlyFix(work, component, state, name, inBody) : undefined;
+  if (readOnly !== undefined || !inBody) return readOnly ?? fix;
+  return `${origin === undefined ? "Make it part of the first value, `$state(…)`, or do" : "Do"} it in a handler: \`${fix}\``;
+}
+
 function givesValueOf(parent: Node, node: Node): boolean {
   if (isWrapper(parent)) return true;
   if (isConditionalExpression(parent)) return parent.condition !== node;
@@ -488,7 +498,7 @@ export function checkState(work: Work, names: Map<Node, NameInfo>): void {
         const { origin, local } = own.state;
         const changed = mutation(work, access, name);
         if (changed !== undefined) {
-          reportAt(work, ss1102, changed.range, name, changed.method, origin === "live" ? memberFix(work, changed.range, undefined) : origin === undefined && local !== undefined ? memberFix(work, changed.range, node.text) : changed.fix);
+          reportAt(work, ss1102, changed.range, name, changed.method, replacingFix(work, component, node, own.state, changed, isServer(region)));
           return undefined;
         }
         if (region.kind === "failed") return undefined;

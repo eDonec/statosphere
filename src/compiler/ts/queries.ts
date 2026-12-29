@@ -44,6 +44,8 @@ export interface Queries {
 export interface Obstacle {
   path: string;
   type: Type | undefined;
+  // A function, or a type that says nothing of what the value is: `unknown`, `any` or a type parameter.
+  kind?: "function" | "open";
 }
 
 interface Known {
@@ -150,6 +152,11 @@ export function createQueries(session: Session): Queries {
     return answer;
   };
 
+  const kindOf = (type: Type): Pick<Obstacle, "kind"> => {
+    if ((type.flags & (TypeFlags.AnyOrUnknown | TypeFlags.TypeParameter)) !== 0) return { kind: "open" };
+    return callableType(type) ? { kind: "function" } : {};
+  };
+
   const obstacleIn = (type: Type, property: boolean, path: string, around: readonly number[]): Obstacle | undefined => {
     if (verdict(type, property) === "yes") return undefined;
     if (around.includes(type.id) || endless.has(type.id)) return { path, type: undefined };
@@ -161,7 +168,7 @@ export function createQueries(session: Session): Queries {
     const { members, parts, elements, object } = (type.flags & (TypeFlags.UnionOrIntersection | TypeFlags.Object)) === 0 ? nothing : about(type);
     const same = members ?? parts;
     if (same !== undefined) return firstOf(same, property, () => path);
-    if (elements === undefined && (object === undefined || isForeign(type as ObjectType, object))) return { path, type };
+    if (elements === undefined && (object === undefined || isForeign(type as ObjectType, object))) return { path, type, ...kindOf(type) };
     return (
       firstOf(elements ?? [], false, () => `${path}[]`) ??
       firstOf(object?.members.map((member) => member.type) ?? [], true, (index) => `${path}.${object?.members[index]?.name}`) ??

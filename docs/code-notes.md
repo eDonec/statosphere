@@ -545,6 +545,7 @@ Terms are defined in `SPEC.md` section 3.
   The message's own line breaks are kept and indented; the first line of the message is the one-line message, the rest is why it is refused.
 - `print` names `npx statosphere guide <code>` and not `npx stato`, because another npm package has the name `stato` (SPEC 5.4).
 - A code's file exports its definition with `satisfies DiagnosticDefinition<...>`, not a type annotation, so the stage that reports it calls `fix` without a check for `undefined`.
+- `test/advice.test.ts` holds the fixes that were once wrong or of no use: each case has the source that is refused, the text of the fix, and the source after each way that the text offers, which has to build. A new fix that says how to rewrite code belongs there.
 - `SS2001` is about whole files, so it is reported at offset 0 of the later file, with an empty range.
 - `SS1010` is checked on host elements only, against `reactAttributeNames` in `html-tables.ts`, and its range is the attribute's name; its fix is the attribute as written with the HTML name in place of the React one.
   A name not in that table is left alone, upper-case letters or not.

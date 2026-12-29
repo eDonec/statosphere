@@ -2,6 +2,14 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- The fix in an error is now one that builds, in four places where it did not help:
+  - `SS1102` for a field of a context that its provider computes no longer says to assign it, which is refused. It says to work the value out at the provider, or to give a function too. For a change in the component body, it says that the body runs only in the build.
+  - `SS1131` for a function, and for `unknown` or a type parameter, says what to write.
+  - `SS1003` for a list or an object names the field that may hold JSX.
+  - `SS1900` for props that are copied into an object also offers `{...props}` in JSX.
+
 ## 0.9.0 (2026-12-29)
 
 - To change: a site gets errors after the update where a `$context` is given state, by a page or through a component of a library, and a component reads that field in a way the browser cannot follow. It built before, and showed the first value for good. The error names the provider, and each use between it and the state.
