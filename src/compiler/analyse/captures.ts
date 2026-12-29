@@ -40,6 +40,7 @@ import {
   topLevelNames,
   unwrap,
   type VariableDeclaration,
+  runeOf,
   walk,
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
@@ -470,6 +471,21 @@ function builtSources(work: Work, component: ComponentWork, names: Names, source
   });
 }
 
+// `const own = id ?? $id()` runs again in the browser, which has no ids to give.
+function idsIn(work: Work, component: ComponentWork): Found[] {
+  return component.derived.filter(({ declaration, reads }) => work.derive.has(declaration.start) && reads.length > 0).flatMap((derived) => {
+    const calls: Node[] = [];
+    walk(component.syntax.derivedCalls.get(derived)?.arguments[0] as Node, (node) => {
+      if (runeOf(node) === "$id") calls.push(node);
+      return undefined;
+    });
+    return calls.map((node): Found => {
+      const range = rangeOf(node);
+      return { first: range.start, node, capture: { scope: "instance", element: undefined, expression: range, reads: [range], offset: range.start, shape: "general", pick: undefined, optional: false, built: true, id: true } };
+    });
+  });
+}
+
 // Client code that reads the array behind a source the build cuts would get a second copy of it, with the rows left out.
 function checkPartialRead(work: Work, names: Names, partial: readonly Identifier[], id: Identifier): void {
   const name = names.get(id);
@@ -584,7 +600,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     }
   }
 
-  const found = [...chainCaptures(instance.values(), "instance"), ...builtSources(work, component, names, built)];
+  const found = [...chainCaptures(instance.values(), "instance"), ...builtSources(work, component, names, built), ...idsIn(work, component)];
   for (const [state, argument] of syntax.initials) {
     if (isLiteralInitialiser(argument) || isUndefined(names, argument) || readsFailed(names, argument) || failedIn(component, argument)) continue;
     const variable = envIn(component, names, argument, new Set());

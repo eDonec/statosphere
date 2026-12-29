@@ -18,13 +18,16 @@ function copyChain(out: Splice, source: string, range: Range, optional: boolean)
   if (links > 0 && !optional) out.insert(" ?? null");
 }
 
-function writeCapture(out: Splice, helpers: Set<string>, source: string, { expression, pick, built, optional }: Capture): void {
+export const idName = (start: number): string => `$id_${start}`;
+
+function writeCapture(out: Splice, helpers: Set<string>, source: string, { expression, pick, built, optional, id }: Capture): void {
   if (optional) openMaybe(out, helpers);
   if (pick !== undefined) {
     helpers.add("$pick");
     out.insert("$pick(");
   }
-  if (built) out.copy(expression.start, expression.end);
+  if (id === true) out.insert(idName(expression.start));
+  else if (built) out.copy(expression.start, expression.end);
   else copyChain(out, source, expression, optional);
   if (pick !== undefined) out.insert(`, ${JSON.stringify(pick.fields)}${pick.each ? ", true" : ""})`);
   if (optional) out.insert(")");

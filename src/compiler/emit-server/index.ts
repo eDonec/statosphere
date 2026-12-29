@@ -31,6 +31,7 @@ import {
   runeOf,
   type SourceFile,
   headImportNames,
+  isVariableStatement,
   openStatements,
   importsTestHelpers,
   unwrapAll,
@@ -39,7 +40,7 @@ import {
 import { writeRowBranch } from "./branches.ts";
 import { headTargets } from "./head.ts";
 import { emitJsx, guardOf, emitTop, type LiveParts, literal, type Piece, positionOf, propertyKey, type ServerEmit, type SideState } from "./jsx.ts";
-import { isOwned, markerParts, maxSent, ownTest, parametersOf, rootPart, rootTest, sentBit, stillParameter, stillTest, writeOuter } from "./markers.ts";
+import { idName, isOwned, markerParts, maxSent, ownTest, parametersOf, rootPart, rootTest, sentBit, stillParameter, stillTest, writeOuter } from "./markers.ts";
 
 export interface EmitServerInput {
   file: string;
@@ -393,6 +394,16 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   // The forms that no use comes to with something that follows state, where another form has such a use.
   const lost = models.filter((component) => !models.some((other) => other.root.start === component.root.start && isOwned(other)) && (formsAt.get(component.fn.start) ?? []).some(isOwned)).map(({ root }) => root);
   const calls = models.flatMap(({ built }) => built);
+  const ids = new Set(models.flatMap(({ captures }) => captures.flatMap(({ id, expression }) => (id === true ? [expression.start] : []))));
+  if (ids.size > 0) {
+    walk(tree, (node) => {
+      if (!ids.has(node.getStart()) || runeOf(node) !== "$id") return undefined;
+      let statement: Node = node;
+      while (!isVariableStatement(statement)) statement = statement.parent;
+      insert(statement.getStart(), `const ${idName(node.getStart())} = $ctx.id(); `);
+      return undefined;
+    });
+  }
   const checked = new Set<Node>();
   const wrapped = new Set<Node>();
   const e: ServerEmit = {
@@ -477,6 +488,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     }
     const rune = runeOf(node);
     if (rune === "$id") {
+      if (ids.has(node.getStart())) return () => out.insert(idName(node.getStart()));
       return () => {
         e.readsContext = true;
         out.insert("$ctx.id()");

@@ -207,3 +207,59 @@ for (const kind of kinds) {
     });
   });
 }
+
+const idPage = `const Ids = $context<{ id: string | undefined }>({ id: undefined });
+function Field({ id, name }: { id?: string; name: string }) {
+  const own = id ?? $id();
+  const label = \`\${own}-label\`;
+  let log = $state("-");
+  return <p id={name} aria-labelledby={label}><label id={label} for={own}>x</label><input id={own} /><button type="button" onClick={() => (log = own)}>{log}</button></p>;
+}
+function FromContext() {
+  const { id } = $use(Ids);
+  const own = id ?? $id();
+  let log = $state("-");
+  return <p id="ctx"><label for={own}>x</label><input id={own} /><button type="button" onClick={() => (log = own)}>{log}</button></p>;
+}
+function Demo() {
+  let id = $state<string>();
+  let n = $state(0);
+  return (
+    <section>
+      <button type="button" id="set" onClick={() => (id = id === undefined ? "given" : undefined)}>set</button>
+      <button type="button" id="other" onClick={() => (n += 1)}>{n}</button>
+      <Field name="prop" id={id && id + "1"} />
+      <Ids.Provider value={{ id }}><FromContext /></Ids.Provider>
+      <Field name="free" />
+    </section>
+  );
+}
+export default function Page() {
+  return <main><Demo /></main>;
+}
+`;
+
+for (const kind of kinds) {
+  test(`an id that the build gives is the same in the script, in a ${kind}`, async ({ page }) => {
+    await onSite("own-ids", kind, page, idPage, async () => {
+      const response = await page.request.get(page.url());
+      const written = [...(await response.text()).matchAll(/<input id="([^"]+)"/g)].map(([, id]) => id);
+      expect(new Set(written).size).toBe(3);
+      const shown = (): Promise<string[]> => page.locator("input").evaluateAll((all) => all.map(({ id }) => id));
+      const linked = async (): Promise<void> => expect(await page.locator("p").evaluateAll((all) => all.every((p) => p.querySelector("label")?.htmlFor === p.querySelector("input")?.id && (p.getAttribute("aria-labelledby") ?? "") === (p.querySelector("label")?.id ?? "")))).toBe(true);
+      expect(await shown()).toEqual(written);
+      await page.locator("#other").click();
+      expect(await shown()).toEqual(written);
+      await page.locator("#prop button").click();
+      await expect(page.locator("#prop button")).toHaveText(written[0] ?? "");
+      await page.locator("#set").click();
+      expect(await shown()).toEqual(["given1", "given", written[2]]);
+      await linked();
+      await page.locator("#ctx button").click();
+      await expect(page.locator("#ctx button")).toHaveText("given");
+      await page.locator("#set").click();
+      expect(await shown()).toEqual(written);
+      await linked();
+    });
+  });
+}

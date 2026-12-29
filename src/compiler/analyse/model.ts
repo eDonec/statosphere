@@ -502,6 +502,8 @@ export interface Capture {
   optional: boolean;
   // An expression the build evaluates: client code reads it under a generated name.
   built: boolean;
+  // The call of `$id()` in a constant that follows a prop, which the build makes once, before the constant.
+  id?: true;
   // A use may give no value, which is written as `null`.
   absent?: true;
 }

@@ -1,6 +1,7 @@
 import ss1031 from "../diagnostics/ss1031.ts";
 import {
   calledProp,
+  runeOf,
   isJsxElement,
   isConditionalExpression,
   absenceTest,
@@ -639,6 +640,7 @@ const computing: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.CallExpression, S
 function computes(node: Node): boolean {
   let found = false;
   walk(node, (inner) => {
+    if (runeOf(inner) === "$id") return false;
     found ||= computing.has(inner.kind) || isFunctionLike(inner);
     return found ? false : undefined;
   });
