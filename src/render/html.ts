@@ -1,5 +1,5 @@
 import ss2006 from "../compiler/diagnostics/ss2006.ts";
-import { enter, type Outer, type RenderContext, stateOf } from "./context.ts";
+import { asWritten, enter, type Outer, type RenderContext, stateOf } from "./context.ts";
 import { inert, withoutHeads } from "./tokens.ts";
 
 export class Html {
@@ -122,13 +122,23 @@ export function $y(helper: Helper, ...args: readonly unknown[]): Part {
 
 type Component = (props: object, ctx: RenderContext, load?: string, own?: string, fed?: boolean) => unknown;
 
+// The markup that one component gives to another.
+function given(props: object, author: RenderContext): object {
+  const written = (value: unknown): unknown => {
+    if (value instanceof Html) return typeof value.html === "string" ? value : new Html((ctx, out) => add(value.html, asWritten(ctx, author), out));
+    return Array.isArray(value) && value.some((item) => item instanceof Html) ? value.map(written) : value;
+  };
+  return Object.fromEntries(Object.entries(props).map(([name, value]) => [name, written(value)]));
+}
+
 export function $k(tag: unknown, props: object, load?: string, own?: string | Outer, fed?: boolean): Part {
   if (typeof tag !== "function") throw new Error(`A component in this markup is ${tag === null ? "null" : typeof tag}, not a function.`);
   return (at, out) => {
     const outer = typeof own === "object" ? own : undefined;
-    const ctx = enter(at, tag.name, load, outer);
+    const ctx = enter(at, tag.name, load, outer, own === "");
+    const all = stateOf(at).late ? given(props, at) : props;
     // A component with nothing live in this usage tells by `own` that a parent needs it, so the space stands for one.
-    const part = $t((tag as Component)(props, ctx, load, typeof own === "object" ? " " : own, fed));
+    const part = $t((tag as Component)(all, ctx, load, typeof own === "object" ? " " : own, fed));
     add(outer === undefined ? part : map(part, (html) => outer.place(html, tag.name)), ctx, out);
   };
 }

@@ -62,7 +62,7 @@ export async function renderPage<Props extends object>(
 
   const [file = component.name] = modules;
   const hashed = { ...usage, inline: inlineHashes(inline) };
-  const entry = pageEntry(usage.components, chunks, library.load, { branches: usage.branches, shared: usage.shared });
+  const entry = pageEntry(usage.components, chunks, library.load, { branches: usage.branches, shared: usage.shared, nested: usage.nested });
   const finished = finalisePage(html, hashed, {
     stylesheets: stylesheets.map(urlOf),
     layout: file,

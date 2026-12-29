@@ -5,7 +5,7 @@ import { build } from "../src/build/index.ts";
 import type { SiteInfo } from "../src/build/protocol.ts";
 import { idOf } from "../src/compiler/analyse/ids.ts";
 import { format } from "../src/compiler/diagnostics/index.ts";
-import { $b, $get, $h, $k, $o, $p, $t, $x, createContext, finish, type Html, type Part, type RenderContext, write } from "../src/render/index.ts";
+import { $b, $c, $get, $h, $k, $o, $p, $t, $x, createContext, finish, type Html, type Part, type RenderContext, write } from "../src/render/index.ts";
 import { type Emitter, openEmitter } from "./helpers/emit.ts";
 import { copySite, removeSite, repoRoot } from "./helpers/site.ts";
 
@@ -75,18 +75,26 @@ describe("a context in the render", () => {
     await assert.rejects(render(nested($h($k(Size, {})))), missing(/\nIt is inside the component that provides `Config`, but not inside its `<Config\.Provider>`\.\n/));
   });
 
-  test("SS2030 is reported once for a consumer of a lazy provider, and not for a lazy provider nothing reads", async () => {
-    const codes = async (html: Html): Promise<string[]> => {
-      const ctx = createContext(site);
-      await render(html, ctx);
-      return finish(ctx, "").usage.diagnostics.map(({ code, message }) => `${code} ${message.split("\n")[0]}`);
+  test("a reader waits for a late provider, and SS2030 is reported once where only a row reads it", async () => {
+    const live = (id: string) => ({ children }: { children?: Html }, ctx: RenderContext, load?: string) => $h("<p", $c(ctx, id, "src/a.tsx", [], [], load), ">", $t(children), "</p>");
+    const Late = ({ children }: { children: Html }, ctx: RenderContext, load?: string) =>
+      $h("<form", $c(ctx, "late", "src/a.tsx", [], [], load), ">", $p(ctx, Config, { n: 2 }, $h($t(children)), "src/a.tsx", "1:2"), "</form>");
+    const Reader = (_: object, ctx: RenderContext) => {
+      const { n } = get(ctx, Config) as { n: number };
+      return $h("<i", $c(ctx, "read", "src/a.tsx", [], []), ">", $t(n), "</i>");
     };
-    const lazy = (load: string, children: Html) => $h($k(Provider, { children }, load));
-    assert.deepEqual(await codes(lazy("idle", $h($k(Size, {}), $k(Size, {})))), [
-      'SS2030 `Size` uses the live context `Config`, and the component that provides it is loaded with `load="idle"`.',
-    ]);
-    assert.match((await codes(lazy("media:print", $h($k(Size, {})))))[0] ?? "", /`load=\{\{ media: "print" \}\}`/);
-    assert.deepEqual(await codes(lazy("idle", $h("x"))), []);
+    const done = async (children: Html, load?: string) => {
+      const ctx = createContext(site);
+      const html = await render($h($k(Late, { children }, load)), ctx);
+      return { html, codes: finish(ctx, "").usage.diagnostics.map(({ code, message }) => `${code} ${message.split("\n")[0]}`) };
+    };
+    const reader = '<i data-c="read" data-w="late">2</i>';
+    assert.deepEqual(await done($h($k(Reader, {}), $k(live("side"), {})), "idle"), { html: `<form data-c="late" data-l="idle">${reader}<p data-c="side"></p></form>`, codes: [] });
+    assert.deepEqual(await done($h($k(Reader, {}))), { html: '<form data-c="late"><i data-c="read">2</i></form>', codes: [] });
+    const row = $k(Size, {}, undefined, "");
+    const List = (_: object, ctx: RenderContext) => $h("<ul", $c(ctx, "list", "src/a.tsx", [], []), ">", row, row, "</ul>");
+    assert.deepEqual((await done($h($k(List, {})), "idle")).codes, ["SS2030 `Size` reads the live context `Config` in a row of a client list, and the component that provides it starts later than the list."]);
+    assert.deepEqual((await done($h($k(List, {})))).codes, []);
   });
 
   test("what is not a context is refused with its place", () => {

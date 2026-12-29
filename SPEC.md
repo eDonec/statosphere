@@ -587,6 +587,7 @@ The compiler owns these names. Writing one by hand is `SS1012`.
 | `data-b`        | root                 | Ids of the components this root's component returns, one inside the other ([7.1](#a-component-as-the-root)) |
 | `data-p-<id>`   | root                 | Captures of one of those components, as JSON           |
 | `data-l`        | root                 | Load strategy, when not eager                          |
+| `data-w`        | root                 | Ids of the late roots around this one that start before it ([10.3](#103-load-strategies)) |
 | `data-u`        | root                 | Id of a behaviour on the root of a live component, with its props in `data-p-<id>` and its strategy in `data-l-<id>` ([14](#14-behaviours-the-escape-hatch)) |
 | `data-x`        | root                 | Ids of the live contexts this root provides            |
 | `data-o`        | root                 | Marker of the parent that passes this root a live prop or a handler |
@@ -1153,7 +1154,12 @@ A component that throws during attach is reported with `reportError` and skipped
 - A component used with two strategies on one page, one of them eager, is imported statically, once. Its lazy roots still wait for their trigger.
 - Only the strategies a page uses appear in its entry.
 - `"interact"` does not replay the event that triggered the import. A first tap on a touch device can arrive before the chunk does. Use it for hover and keyboard paths, not where the first tap must count.
-- A root that provides a live context to components on the page must be eager (`SS2030`).
+- **What stands in a late component waits with it.** A live component or a behaviour that a component with a `load` writes in its own markup is not in the first script because of that place. Its chunk is fetched together with that of the outer one, and it starts straight after it, so a prop or a handler that the outer one gives is there when it does. This holds at any depth, through components with no script too.
+  - One with a `load` of its own keeps it. Its trigger is watched once the outer one has started, never before.
+  - A component that is used elsewhere on the page as eager is imported once, statically. Its places in a late component still wait.
+  - Where the outer one fails to load or to start, those inside start all the same.
+  - JSX that is given to the late component as a child or a prop belongs to the one that wrote it, and does not wait: `<Panel load={{ media: "(min-width: 60rem)" }}><Theme /></Panel>` in a page starts `Theme` at once, since on a narrow screen `Panel` never starts and the button of `Theme` would do nothing for good. What the outer component does hand to such a child is a live context, and a component that reads one waits for its provider. JSX inside an object, or made by a function that the late component calls, counts as its own.
+- A provider of a live context may be late. Each component that reads the context waits for it as above. A component in a row of a client list has no start of its own, so where only the row reads the context of a late provider, and the component with the list is not in the markup of that provider and does not read the context itself, it is `SS2030`.
 
 ### 10.4 Back/forward cache
 
@@ -1789,7 +1795,7 @@ For each component module:
 - A behaviour's id is made the same way, with the export name `default`. In dev it starts with the file's base name up to the first dot (`carousel_abcd`).
 - In a library the hash is taken from the package name and the path inside the package, as for a source package, so two libraries give different ids to files of the same path ([17.8](#178-libraries)).
 - An element has at most one marker. All of its bindings, handlers and refs share it. The root has no marker: its bindings and handlers use the attach function's parameter.
-- The compiler's attributes follow the author's: `data-c`, `data-p`, `data-l`, `data-x` with its ids separated by spaces, then `data-o` on a root, with `data-i` and `data-v` after `data-o` when the child is in a loop of its parent; `data-r`, `data-i`, `data-v` on a marked element. On a root that several components share, `data-p-<id>` of each inner one comes before `data-c`, and `data-b` after `data-p` and `data-l` of the outermost. `data-u` with its `data-p-<id>` and `data-l-<id>` comes before those of the component.
+- The compiler's attributes follow the author's: `data-c`, `data-p`, `data-l`, `data-w`, `data-x` with its ids separated by spaces, then `data-o` on a root, with `data-i` and `data-v` after `data-o` when the child is in a loop of its parent; `data-r`, `data-i`, `data-v` on a marked element. On a root that several components share, `data-p-<id>` of each inner one comes before `data-c`, and `data-b` after `data-p` and `data-l` of the outermost. `data-u` with its `data-p-<id>` and `data-l-<id>` comes before those of the component.
 - Marker numbers follow source order.
 
 ### 16.6 Determinism
@@ -1865,6 +1871,7 @@ Q("[data-l^=v]", (r) => new IntersectionObserver((s, o) =>
 </script>
 ```
 
+- **Roots that wait for a root around them** ([10.3](#103-load-strategies)): a page with one has an entry that looks for roots again after each late start and passes over those whose `data-w` names a root that has not started. A late root fetches its own chunk and those of the roots without a `load` that wait for it, and all of them start in one task, so no click falls between.
 - **A behaviour on the root of a live component:** a page with one ([14](#14-behaviours-the-escape-hatch)) has an entry of another form, which passes over `[data-c]` and then over `[data-u]` and keeps for each root the start of its component, which the behaviour waits for.
 - `entry: "inline"` puts the entry in the HTML. `entry: "file"` writes it to `_stato/entry-<hash>.js`, shared by pages with the same component set, and allows a CSP with no script hashes, unless the page also holds an inline script of the author's, a `reflect` script or speculation rules. The page then preloads its eager chunks too, which the HTML no longer names.
 - The entry sits in `<head>`. Module scripts are deferred, so it does not block parsing.
@@ -2240,7 +2247,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS2006` | The text inside `<style>` or `<script>` could end the element early                               |
 | `SS2010` | A broken internal link                                                                            |
 | `SS2020` | A captured value is not JSON-serialisable at build time                                           |
-| `SS2030` | A live context provider with a lazy `load`                                                        |
+| `SS2030` | A row of a client list reads the live context of a provider that starts later than the list        |
 | `SS2040` | Duplicate or invalid keys in a list                                                               |
 | `SS2050` | `$use` with no provider and no fallback                                                           |
 | `SS2060` | A budget is exceeded                                                                              |
@@ -2966,3 +2973,4 @@ Decided on 2026-12-28, for a port of shadcn/ui, whose owner had authorised exten
 - **What costs nothing.** The components a row took before are compiled as before, so js-framework-benchmark, the ceilings of [25.1](#251-framework-ceilings) and every list that was compiled keep their bytes. What is new is paid by the lists that use it.
 - **`$client` in a row** was refused because its body has no cleanup. It has none anywhere, and a component that works on a page should work in a row. The guide says to use `$effect` for what must stop.
 - **Captures of any depth.** JSON has no limit, so the limit of three levels is gone ([8.8](#88-captures)). It refused `modifiers={{ booked: [{ dayOfWeek: [0, 6] }] }}`. A type that holds itself stays refused, as it was.
+- **`load` and what stands inside.** A component in the markup of a late component was in the first script and started before it: it cost its bytes at once, and a click in between called a handler that was not there yet. It waits now ([10.3](#103-load-strategies)). JSX that another component gives as a child or a prop does not wait, because of `media` and `"interact"`: such a child would do nothing for a visitor for whom the outer one never starts. A reader of a live context waits for its provider, so a provider may be late, and `SS2030` is left for a row of a client list. Decided by the coordinator of the port on 2026-12-29, to be confirmed by the owner.

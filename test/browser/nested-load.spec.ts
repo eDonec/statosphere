@@ -1,0 +1,216 @@
+import { join } from "node:path";
+import { expect, type Page, test } from "@playwright/test";
+import { build } from "../../src/build/index.ts";
+import { startStaticServer, type StaticServer } from "../../src/dev/static.ts";
+import { type DevProject, openDev } from "../helpers/dev.ts";
+import { devFiles } from "../helpers/dev-site.ts";
+import { removeSite, writeSite } from "../helpers/site.ts";
+
+const parts = `import type { Children } from "statosphere";
+import mark from "../mark.client";
+
+export const Size = $context.live<{ size: string }>();
+
+export function Day({ day, onPick }: { day: number; onPick?: (day: number) => void }) {
+  let seen = $state(false);
+  return <button type="button" class="day" data-seen={seen} onPointerEnter={() => (seen = true)} onClick={() => onPick?.(day)}>{day}</button>;
+}
+function Week({ children }: { children: Children }) {
+  return <p>{children}</p>;
+}
+export function Month({ id = "month" }: { id?: string }) {
+  let picked = $state(1);
+  return (
+    <div id={id}>
+      <Week><Day day={1} onPick={(day) => (picked = day)} /></Week>
+      <Day day={2} onPick={(day) => (picked = day)} />
+      <i class="mark" use={mark}>mark</i>
+      <output>{picked}</output>
+    </div>
+  );
+}
+export function Count({ id, children }: { id: string; children?: Children }) {
+  let n = $state(0);
+  return <section id={id}><button type="button" onClick={() => (n += 1)}>{n}</button>{children}</section>;
+}
+export function Deep() {
+  let n = $state(0);
+  return <div id="deep"><b onClick={() => (n += 1)}>{n}</b><Count id="touch" load="interact" /><Month id="inner" /></div>;
+}
+export function Sizes({ children }: { children: Children }) {
+  let size = $state("m");
+  return <form id="sizes"><Size.Provider value={{ size }}>{children}</Size.Provider></form>;
+}
+export function Pick() {
+  const config = $use(Size);
+  return <button type="button" id="pick" onClick={() => (config.size = config.size + "l")}>{config.size}</button>;
+}
+export function Many() {
+  const config = $use(Size);
+  let ids = $state(["a", "b"]);
+  return <ul id="many" title={config.size} onClick={() => (ids = [...ids, "c"])}>{ids.map((id) => <li key={id}><Cell /></li>)}</ul>;
+}
+function Cell() {
+  const config = $use(Size);
+  return <b>{config.size}</b>;
+}
+function Noted() {
+  let n = $state(3);
+  return <u id="noted" use={mark} onClick={() => (n += 1)}>{n}</u>;
+}
+export function Notes() {
+  let n = $state(0);
+  return <div id="notes"><b onClick={() => (n += 1)}>{n}</b><Noted /></div>;
+}
+export function Fold() {
+  let open = $state(false);
+  return <div id="fold"><button type="button" id="open" onClick={() => (open = !open)}>open</button>{open && <Month id="folded" />}</div>;
+}
+`;
+const page = (jsx: string): string =>
+  `import { Count, Deep, Fold, Many, Month, Notes, Pick, Sizes } from "../components/parts";\nvoid [Count, Deep, Fold, Many, Month, Notes, Pick, Sizes];\nexport default function Page() {\n  return <main>${jsx}</main>;\n}\n`;
+const far = '<div style="height: 3000px">Far above</div>';
+const files: Readonly<Record<string, string>> = {
+  ...devFiles,
+  "src/mark.client.ts": 'export default (root: HTMLElement) => {\n  root.title = root.closest("[id]")?.hasAttribute("data-enhanced") ? "after" : "before";\n};\n',
+  "src/components/parts.tsx": parts,
+  "src/pages/index.tsx": page(`${far}<Month load="visible" />`),
+  "src/pages/deep.tsx": page(`${far}<Deep load="visible" />`),
+  "src/pages/both.tsx": page('<Month /><Month id="late" load="interact" />'),
+  "src/pages/child.tsx": page('<Count id="never" load={{ media: "(max-width: 1px)" }}><Count id="child" /></Count>'),
+  "src/pages/context.tsx": page('<Sizes load="interact"><Pick /><Many /><Count id="beside" /></Sizes>'),
+  "src/pages/notes.tsx": page('<Notes load="interact" />'),
+  "src/pages/fold.tsx": page('<Fold load="interact" />'),
+};
+
+let site = "";
+let served: StaticServer;
+let project: DevProject;
+
+test.describe.configure({ mode: "serial" });
+test.beforeAll(async ({ browserName }, info) => {
+  site = `nested-load-${browserName}-${info.workerIndex}`;
+  const root = writeSite(site, files);
+  expect((await build({ root })).diagnostics).toEqual([]);
+  served = await startStaticServer({ root: join(root, "dist"), port: 0, level: 1 });
+  project = await openDev(root);
+});
+test.afterAll(async () => {
+  await served.close();
+  await project.close();
+  removeSite(site);
+});
+
+const started = (page: Page, selector: string) => expect(page.locator(selector)).toHaveAttribute("data-enhanced", "");
+const asleep = (page: Page, selector: string) => expect(page.locator(selector)).not.toHaveAttribute("data-enhanced");
+
+for (const where of ["build", "dev"] as const) {
+  const open = async (page: Page, path = ""): Promise<{ scripts: string[]; errors: string[] }> => {
+    const scripts: string[] = [];
+    const errors: string[] = [];
+    page.on("request", (request) => {
+      if (/parts|mark|chunk-/.test(request.url())) scripts.push(request.url());
+    });
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`${where === "build" ? served.url : project.url}${path}`);
+    await page.waitForLoadState("networkidle").catch(() => {});
+    return { scripts, errors };
+  };
+  // Clicks in the task that follows the start, before anything else can run.
+  const clickAtStart = (page: Page, root: string, target: string): Promise<void> =>
+    page.evaluate(`void new MutationObserver(() => document.querySelector(${JSON.stringify(target)}).click()).observe(document.querySelector(${JSON.stringify(root)}), { attributeFilter: ["data-enhanced"] })`);
+
+  test.describe(where, () => {
+    test("what stands in a late component is fetched with it and takes a click straight after its start", async ({ page }) => {
+      const { scripts, errors } = await open(page);
+      if (where === "build") expect(scripts).toEqual([]);
+      for (const day of [0, 1]) await expect(page.locator(".day").nth(day)).not.toHaveAttribute("data-enhanced");
+      await clickAtStart(page, "#month", ".day:nth-child(2)");
+      await page.locator("#month").scrollIntoViewIfNeeded();
+      await expect(page.locator("output")).toHaveText("2");
+      await page.locator(".day").first().click();
+      await expect(page.locator("output")).toHaveText("1");
+      await expect(page.locator(".mark")).toHaveAttribute("title", "after");
+      expect(errors).toEqual([]);
+    });
+
+    test("one with a load of its own keeps it, but not before the outer one, and the rest starts at any depth", async ({ page }) => {
+      await open(page, "deep/");
+      await page.locator("#touch").dispatchEvent("pointerenter");
+      await page.waitForTimeout(200);
+      await asleep(page, "#touch");
+      await page.locator("#deep").scrollIntoViewIfNeeded();
+      await started(page, "#inner .day >> nth=1");
+      await asleep(page, "#touch");
+      await page.locator("#touch").hover();
+      await started(page, "#touch");
+      await page.locator("#inner .day").nth(1).click();
+      await expect(page.locator("#inner output")).toHaveText("2");
+    });
+
+    test("a component that is eager elsewhere is there at once, and its places in a late one wait", async ({ page }) => {
+      await open(page, "both/");
+      await started(page, "#month .day >> nth=1");
+      await asleep(page, "#late");
+      for (const day of [0, 1]) await asleep(page, `#late .day >> nth=${day}`);
+      await page.locator("#late output").hover();
+      await started(page, "#late .day >> nth=1");
+      await page.locator("#late .day").nth(1).click();
+      await expect(page.locator("#late output")).toHaveText("2");
+    });
+
+    test("a child that takes nothing from a late component does not wait for it", async ({ page }) => {
+      await open(page, "child/");
+      await started(page, "#child");
+      await page.locator("#child button").click();
+      await expect(page.locator("#child button")).toHaveText("1");
+      await asleep(page, "#never");
+    });
+
+    test("a reader waits for a late provider, and a child beside it does not", async ({ page }) => {
+      const { errors } = await open(page, "context/");
+      await started(page, "#beside");
+      await asleep(page, "#pick");
+      await page.locator("#sizes").dispatchEvent("pointerenter");
+      await started(page, "#pick");
+      await page.locator("#pick").click();
+      await expect(page.locator("#pick")).toHaveText("ml");
+      await expect(page.locator("#many b")).toHaveText(["ml", "ml"]);
+      await page.locator("#many").click();
+      await expect(page.locator("#many b")).toHaveText(["ml", "ml", "ml"]);
+      expect(errors).toEqual([]);
+    });
+
+    test("a behaviour on the root of one that waits comes after both", async ({ page }) => {
+      const { scripts } = await open(page, "notes/");
+      if (where === "build") expect(scripts).toEqual([]);
+      await expect(page.locator("#noted")).not.toHaveAttribute("title");
+      await clickAtStart(page, "#notes", "#noted");
+      await page.locator("#notes b").hover();
+      await expect(page.locator("#noted")).toHaveAttribute("title", "after");
+      await expect(page.locator("#noted")).toHaveText("4");
+    });
+
+    test("one in a branch of a late component starts when that shows it", async ({ page }) => {
+      await open(page, "fold/");
+      await page.locator("#fold").hover();
+      await started(page, "#fold");
+      await page.locator("#open").click();
+      await started(page, "#folded .day >> nth=1");
+      await page.locator("#folded .day").nth(1).click();
+      await expect(page.locator("#folded output")).toHaveText("2");
+    });
+  });
+}
+
+test("what stands in a late component whose script does not arrive starts all the same", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route(/parts_fold/, (route) => route.abort());
+  await page.route(/parts_month/, (route) => route.abort());
+  await page.goto(served.url);
+  await page.locator("#month").scrollIntoViewIfNeeded();
+  await started(page, ".day >> nth=1");
+  await asleep(page, "#month");
+  expect(errors.length).toBeGreaterThan(0);
+});

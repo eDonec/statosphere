@@ -21,7 +21,15 @@ export const scrollThrough = async (): Promise<void> => {
 export const unstarted = (): Unstarted[] =>
   [...document.querySelectorAll<HTMLElement>("[data-c]:not([data-enhanced])")].map((root) => {
     const load = root.dataset.l ?? "eager";
-    const waits = load === "interact" || (load.startsWith("media:") && !matchMedia(load.slice(6)).matches) || (load === "visible" && root.getClientRects().length === 0);
+    const isWaiting = (at: HTMLElement): boolean => {
+      const own = at.dataset.l ?? "eager";
+      if (own === "interact" || (own.startsWith("media:") && !matchMedia(own.slice(6)).matches) || (own === "visible" && at.getClientRects().length === 0)) return true;
+      return (at.dataset.w ?? "").split(" ").some((id) => {
+        const around = id === "" ? undefined : at.parentElement?.closest<HTMLElement>(`[data-c="${id}"]`);
+        return around !== null && around !== undefined && !around.hasAttribute("data-enhanced") && isWaiting(around);
+      });
+    };
+    const waits = isWaiting(root);
     return { id: root.dataset.c ?? "", load, waits };
   });
 
@@ -80,6 +88,7 @@ export const meet = (element: Element): Met => {
 export const startsAround = (element: Element, touched: boolean): boolean => {
   for (let root = element.closest<HTMLElement>("[data-c]:not([data-enhanced])"); root !== null; root = root.parentElement?.closest<HTMLElement>("[data-c]:not([data-enhanced])") ?? null) {
     const load = root.dataset.l ?? "eager";
+    if (root.dataset.w !== undefined && load !== "interact") continue;
     if (load === "interact" ? touched : !load.startsWith("media:") || matchMedia(load.slice(6)).matches) return true;
   }
   return false;
