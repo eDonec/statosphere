@@ -1,12 +1,14 @@
 import ss1142 from "../diagnostics/ss1142.ts";
-import { findJsxAttribute, isIdentifier, isJsxAttribute, isJsxElement, isJsxExpression, isStringLiteral, type JsxTagged, jsxAttributeName, type Node, optionalPropAt, unwrap } from "../ts/nodes.ts";
+import { findJsxAttribute, isIdentifier, isJsxAttribute, isJsxElement, isJsxExpression, isStringLiteral, type JsxTagged, jsxAttributeName, jsxOpenings, type Node, optionalPropAt, unwrap } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import { sideOf } from "./branches.ts";
 import type { Names } from "./captures.ts";
 import { readMask } from "./classify.ts";
 import { type BindingOrigin, type ComponentWork, liveComponents, reportAt, type Work } from "./index.ts";
 import { factOf } from "./load.ts";
-import type { Binding, ControlRead, Range } from "./model.ts";
+import type { Binding, ControlRead, Meeting, Range } from "./model.ts";
+import { listsIn } from "./rows.ts";
+import { isHostElement } from "./tags.ts";
 
 const valueControls: ReadonlySet<string> = new Set(["input", "select", "textarea"]);
 const fixedValues: ReadonlySet<string> = new Set(["checkbox", "radio", "button", "submit", "reset", "hidden", "image"]);
@@ -92,11 +94,39 @@ function contentsMask(component: ComponentWork, select: Range): number {
   return inside.filter(({ start, end }) => select.start < start && end < select.end).reduce((all, { mask }) => all | mask, 0);
 }
 
+// Each written control with the handlers on it that take what a visitor did.
+function meetingsOf(component: ComponentWork, bindings: readonly Binding[]): Meeting[] {
+  const { bindingFor, handlerFor, direct } = component.syntax;
+  return bindings.flatMap((binding) => {
+    const element = bindingFor.get(binding)?.element;
+    const handlers = component.handlers.filter((handler) => (handler.event === "input" || handler.event === "change") && handlerFor.get(handler)?.element === element);
+    if (handlers.length === 0) return [];
+    for (const handler of handlers) {
+      if (handler.list !== undefined || component.row) continue;
+      direct.add(handler);
+      handler.delegated = false;
+    }
+    return [{ binding, handlers: handlers.sort((one, other) => Number(one.event === "change") - Number(other.event === "change")) }];
+  });
+}
+
+function wakesOf(work: Work, component: ComponentWork): number[] {
+  const given = new Set([...component.gives.map(({ element }) => element), ...component.bindings.filter(({ target }) => target.kind === "pass").map(({ element }) => element), ...listsIn(component).flatMap(({ bindings }) => bindings).filter(({ target }) => target.kind === "pass").map(({ element }) => element)]);
+  if (given.size === 0) return [];
+  const { marked } = component.syntax;
+  return jsxOpenings(component.fn).flatMap((opening) => {
+    if (isHostElement(work.tags, opening) || factOf(work, opening)?.early !== true) return [];
+    const marker = marked.get(opening) ?? marked.get(opening.parent) ?? -1;
+    return given.has(marker) ? [marker] : [];
+  });
+}
+
 export function findControls(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     const reads: ControlRead[] = [];
     const others: Binding[] = [];
     const own = work.input.part === undefined ? component.bindings : component.lists.flatMap(({ bindings }) => bindings);
+    const inLists = work.input.part === undefined ? listsIn(component).flatMap(({ bindings }) => bindings).filter((binding) => component.syntax.bindingFor.get(binding)?.control === true && isEditable(component, binding)) : [];
     for (const binding of own) {
       if (component.syntax.bindingFor.get(binding)?.control !== true || !isEditable(component, binding)) continue;
       const read = readOf(component, names, binding);
@@ -107,11 +137,12 @@ export function findControls(work: Work, names: Names): void {
     for (const [binding, { control, element }] of component.syntax.bindingFor) {
       if (control === true && isJsxElement(element)) binding.mask |= contentsMask(component, { start: element.openingElement.end, end: element.end });
     }
+    const meets = meetingsOf(component, [...others, ...inLists]);
     const ownBit = 1 << (component.states.length + 1);
     if (written !== 0 && component.effects.some(({ mask }) => mask !== 0) && component.states.length < 30) {
       for (const binding of others) binding.mask |= ownBit;
       written = ownBit;
     }
-    component.controls = { reads, written };
+    component.controls = { reads, written, meets, wakes: [...new Set(wakesOf(work, component))].sort((a, b) => a - b) };
   }
 }

@@ -35,7 +35,10 @@ for (const kind of ["build", "dev"] as const) {
     });
     test.beforeEach(({ page }) => {
       errors.length = 0;
-      page.on("pageerror", ({ message }) => errors.push(message));
+      page.on("pageerror", ({ message }) => {
+        const isCutConnection = message.endsWith("/_stato/events due to access control checks.");
+        if (!isCutConnection) errors.push(message);
+      });
     });
     test.afterEach(() => expect(errors).toEqual([]));
 
@@ -120,7 +123,7 @@ for (const kind of ["build", "dev"] as const) {
       await expect(page.locator("select")).toHaveValue("b");
       await expect(page.locator("[data-c], [data-p]")).toHaveCount(0);
       await page.goBack();
-      await page.waitForLoadState("networkidle");
+      await expect(page.locator("[data-enhanced] input").first()).toBeVisible();
       const restored = (await page.locator(".plain").inputValue()) === "kept";
       expect(restored || kind === "dev", "only a page of the dev server, which is not stored, may lose what a plain input held").toBe(true);
       if (restored) await expect.poll(() => values(page, "free")).toEqual(typed);

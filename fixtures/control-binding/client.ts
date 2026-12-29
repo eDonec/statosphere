@@ -1,3 +1,4 @@
+import { meet as $meet } from "stato:helper/early";
 export function $Search($root) {
   let query = "";
   const $e0 = $root.querySelector("[data-r=sxxz0]");
@@ -93,41 +94,55 @@ export function $Order($root) {
       $busy = 0;
     }
   };
+  const $h3 = ($ev) => {
+    (($dirty |= 8, note = $ev.currentTarget.value));
+    $flush();
+  };
+  const $h4 = ($ev) => {
+    const name = $ev.currentTarget.dataset.v;
+    (($dirty |= 16, plan = name));
+    $flush();
+  };
   const $sync = () => {
-    $dirty |= 256;
     if (size !== (size = $e0.value)) $dirty |= 1;
     if (count !== (count = +$e1.value)) $dirty |= 2;
     if (gift !== (gift = $e2.checked)) $dirty |= 4;
     if (extra !== (extra = $e5.value)) $dirty |= 32;
+    if ($meet([
+      ...Array.from($on3 ? [$e3] : [], ($el) => {
+        return [$el, note, ["input", $h3]];
+      }),
+      ...Array.from($e4, ($el) => {
+        const name = $el.dataset.v;
+        return [$el, plan === name, ["change", $h4]];
+      }),
+    ])) {
+      $dirty &= -257;
+      setTimeout(() => $flush($dirty |= 256));
+    } else $dirty |= 256;
     $flush();
   };
   $sync();
   addEventListener("pageshow", $sync);
   $root.addEventListener("change", ($ev) => {
-    const $in = ($n) => $ev.target.closest("[data-r=cfcm" + $n + "]");
     let $hit;
-    if (($hit = $in(0))) {
+    if (($hit = $ev.target.closest("[data-r=cfcm0]"))) {
       ((Object.is(size, size = $hit.value) || ($dirty |= 1)));
       $flush();
-    } else if (($hit = $in(2))) {
+    } else if (($hit = $ev.target.closest("[data-r=cfcm2]"))) {
       (($dirty |= 4, gift = $hit.checked));
-      $flush();
-    } else if (($hit = $in(4))) {
-      const name = $hit.dataset.v;
-      (($dirty |= 16, plan = name));
       $flush();
     }
   });
   $root.addEventListener("input", ($ev) => {
-    let $hit;
-    if (($hit = $ev.target.closest("[data-r=cfcm1]"))) {
+    const $hit = $ev.target.closest("[data-r=cfcm1]");
+    if ($hit) {
       ((Object.is(count, count = +$hit.value) || ($dirty |= 2)));
-      $flush();
-    } else if (($hit = $ev.target.closest("[data-r=cfcm3]"))) {
-      (($dirty |= 8, note = $hit.value));
       $flush();
     }
   });
+  $e3.addEventListener("input", $h3);
+  $e4.forEach(($el) => $el.addEventListener("change", $h4));
   $e7.addEventListener("click", () => {
     ($dirty |= 32, extra = ""); ($dirty |= 64, max = 5);
     $flush();

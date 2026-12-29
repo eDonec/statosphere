@@ -71,7 +71,7 @@ export function planFlush(work: Work): void {
     const masks = new Set([...component.bindings, ...component.conditionals, ...component.projections, ...component.lists].map(({ mask }) => mask));
     const reentrant = movesRunHandlers(component);
     const selects = component.lists.some(({ given, mask }) => (mask & ~given) !== 0);
-    const masked = masks.size > 1 || reentrant || selects || (component.receives.length > 0 && !(component.passive && component.lists.length + component.projections.length === 0)) || component.effects.some((effect) => effect.mask !== 0);
+    const masked = component.controls.meets.length > 0 || masks.size > 1 || reentrant || selects || (component.receives.length > 0 && !(component.passive && component.lists.length + component.projections.length === 0)) || component.effects.some((effect) => effect.mask !== 0);
     for (const list of listsIn(component)) {
       const { elements, bindings, conditionals, lists } = list;
       list.fill = blocksOf({ elements, bindings, conditionals, projections: [], lists, syntax: component.syntax }, undefined, false);

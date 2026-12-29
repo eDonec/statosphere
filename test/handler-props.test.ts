@@ -34,7 +34,6 @@ const refused: readonly (readonly [string, string, RegExp])[] = [
   ["the source of a script in a spread", child("{ ...rest }: { src?: string }", "<p><script {...rest} /></p>", "src={text}"), /A spread that gives a `<script>` element the live prop `src`/],
   ["the value of a file input in a spread", child(rest, '<input type="file" {...rest} />', "value={text}"), /`value` bound to state on a file input/],
   ["`srcdoc` in a spread", child(rest, "<iframe {...rest} />", "srcdoc={text}"), /A spread that holds the live prop `srcdoc`/],
-  ["the value of a `<select>` in a spread", child(rest, "<select {...rest} />", "value={text}"), /A spread that holds the live prop `value` \(The `value` of a `<select>` is no attribute in HTML/],
   ["text under the name of a handler", child("{ ...rest }: { onclick?: string }", "<p {...rest} />", "onclick={text}"), /A spread that holds the live prop `onclick` \(A handler is written on the element itself/],
   ["a React name in a spread", child("{ ...rest }: { className?: string }", "<p {...rest} />", "className={text}"), /A spread that holds the live prop `className` \(The name in HTML is `class`\)/],
   ["a name of the compiler in a spread", child('{ ...rest }: { "data-c"?: string }', "<p {...rest} />", "data-c={text}"), /A spread that holds the live prop `data-c` \(The compiler owns this name/],

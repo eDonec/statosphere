@@ -178,7 +178,9 @@ function listen(id: string, page: PageInfo): void {
   const source = new EventSource(new URL("events", import.meta.url));
   const on = <T>(type: string, handle: (data: T & { server: string; version: number }) => void | Promise<void>): void => {
     source.addEventListener(type, (event) => {
-      const data = JSON.parse((event as MessageEvent<string>).data);
+      const text = (event as MessageEvent<string | undefined>).data;
+      if (text === undefined) return;
+      const data = JSON.parse(text);
       void enqueue(async () => {
         if (data.server !== id) return location.reload();
         if (page.html === "" && (type !== "error" || data.version !== page.version)) return location.reload();
