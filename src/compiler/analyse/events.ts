@@ -193,13 +193,14 @@ function checkFunction(work: Work, component: ComponentWork, names: Names, attri
   }
   const row = identifiersIn(body).find((id) => names.get(id)?.class === "row");
   const read = states[0]?.name ?? row?.text;
+  const name = own?.kind === "function" && states.length > 0 && isIdentifier(inner) ? inner.text : undefined;
   if (read !== undefined) {
     refuse(
       work,
       value,
       `A function that reads ${row === undefined || states.length > 0 ? "state" : "the item of a row"}, given as \`${prop}\` to \`<${tag}>\`,`,
-      `\`${tag}\` calls \`${prop}\` in its own script, and would not hear that \`${read}\` has changed.`,
-      `Give the value beside it, \`${/^[\w$]+$/.test(read) ? read : "value"}={${read}}\`, and let \`${tag}\` hand it to the function as one more argument.`,
+      name === undefined ? `\`${tag}\` calls \`${prop}\` in its own script, and would not hear that \`${read}\` has changed.` : `A function given by its name is given once, and \`${tag}\` would not hear that \`${read}\` has changed.`,
+      `${name === undefined ? "Give" : `Write it in place, \`${prop}={(...given) => ${name}(...given)}\`, if \`${tag}\` calls it in no handler and no effect. Or give`} the value beside it, \`${/^[\w$]+$/.test(read) ? read : "value"}={${read}}\`, and let \`${tag}\` hand it to the function as one more argument.`,
     );
   }
   const load = findJsxAttribute(opening, "load");

@@ -59,6 +59,14 @@ describe("a function that a page gives to a component", () => {
     }
   });
 
+  it("is refused where a name stands for one that reads state, with the form that is followed", async () => {
+    const { result } = await built("by-name", only('<button type="button" onClick={() => { mark += "!"; one = { code: "FR", name: "France" }; }}>x</button><Direct value={one} textOf={said} />', 'let one = $state(all[0] as Country); let mark = $state("-"); const said = (it: Country) => mark + it.name;'));
+    deepEqual(result.diagnostics.map(({ code, file }) => `${code} ${file}`), ["SS1900 src/pages/index.tsx"]);
+    match(result.diagnostics[0]?.fix ?? "", /`textOf=\{\(\.\.\.given\) => said\(\.\.\.given\)\}`/);
+    const { result: placed } = await built("in-place", only('<button type="button" onClick={() => { mark += "!"; one = { code: "FR", name: "France" }; }}>x</button><Direct value={one} textOf={(...given) => said(...given)} />', 'let one = $state(all[0] as Country); let mark = $state("-"); const said = (it: Country) => mark + it.name;'));
+    deepEqual(placed.diagnostics, []);
+  });
+
   it("is refused where the browser cannot run it", async () => {
     const { result } = await built("node", only('<button type="button" onClick={() => (one = { code: "FR", name: "France" })}>x</button><Direct value={one} textOf={(it) => basename(it.name)} />', "let one = $state(all[0] as Country);", 'import { basename } from "node:path";'));
     deepEqual(result.diagnostics.map(({ code, file }) => `${code} ${file}`), ["SS1134 src/pages/index.tsx"]);
