@@ -1,3 +1,4 @@
+import { rootlessLoad } from "../rootless-load.ts";
 import { chosenIn, severalAt } from "./shapes.ts";
 import { readsBuiltContext } from "./shared.ts";
 import ss1210 from "../diagnostics/ss1210.ts";
@@ -105,8 +106,7 @@ export function checkLoad(work: Work): void {
         work,
         load,
         `The \`load\` attribute on \`<${tag}>\`${chosen === "" ? ", which has no element of its own" : `${chosen} and has no element of its own then`},`,
-        "It returns a provider or several elements there, and nothing of those can come into view or be touched. The components inside it read what it provides, so it starts with the page.",
-        `Remove \`load\`, or write it on a component inside \`<${tag}>\` that uses no live context.`,
+        ...rootlessLoad(tag),
       );
       continue;
     }
