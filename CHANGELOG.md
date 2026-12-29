@@ -2,6 +2,13 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## 0.8.3 (2026-12-29)
+
+- To change: in a module that holds a component with a script, a module-scope value that a bare statement changes, `let size = 1; size = 2;` or `map.set("a", 1);`, is `SS1134` where code in the browser reads it. The page had 2 and the browser 1. Write the value where it is declared, or let a function make it: `const map = make();`. An export of such a value cannot be imported by code in the browser: move it to a module without a component, with the statement.
+- `export { default } from "./other"`, or a named one, of a value that the browser cannot have fails the build where client code imports it, as a direct import does. It passed, and the script stopped with "c is not defined". The error of both says why the browser cannot have the value.
+- In dev, a text that reads a global whose name starts with `$`, such as `$shop.label`, before the script that makes it has run no longer reports an error as the page loads. 0.8.2 did.
+- A site with many redirects and links builds faster: the documentation of a component library, with 44000 links and some hundred redirects, spent 48 of 125 seconds on checking them. So does a component with some hundred elements that follow state.
+
 ## 0.8.2 (2026-12-29)
 
 - To change: `$id()` where the browser would run it is `SS1900`: in a handler, an effect, an expression that follows state or a row of a list in state. It compiled, and the script stopped with "$id is not defined". Write `const id = $id();` in the component, or make the row a component.

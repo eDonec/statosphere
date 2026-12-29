@@ -49,7 +49,36 @@ function ownPath(to: string, { site, base }: RedirectSite): string | undefined {
 }
 
 export function redirectFrom(redirects: readonly Redirect[], path: string): Redirect | undefined {
-  return redirects.find(({ from, file }) => samePath(from, path) || plainPath(path) === `/${file}`);
+  return redirectTable(redirects).at(path);
+}
+
+interface RedirectTable {
+  // The first redirect that leaves the path, also under the name of its own file.
+  at(path: string): Redirect | undefined;
+  // The first one of the same path or file, which is the redirect itself where it has no twin.
+  first(redirect: Redirect): Redirect | undefined;
+  above(file: string): Redirect | undefined;
+}
+
+function redirectTable(redirects: readonly Redirect[]): RedirectTable {
+  const byPath = new Map<string, number>();
+  const byFile = new Map<string, number>();
+  const paths = new Map<Redirect, string>();
+  for (const [index, redirect] of redirects.entries()) {
+    const path = plainPath(redirect.from);
+    paths.set(redirect, path);
+    if (!byPath.has(path)) byPath.set(path, index);
+    if (!byFile.has(redirect.file)) byFile.set(redirect.file, index);
+  }
+  const earliest = (found: readonly (number | undefined)[]): Redirect | undefined => redirects[Math.min(...found.map((index) => index ?? redirects.length))];
+  return {
+    at(path) {
+      const plain = plainPath(path);
+      return earliest([byPath.get(plain), plain.startsWith("/") ? byFile.get(plain.slice(1)) : undefined]);
+    },
+    first: (redirect) => earliest([byPath.get(paths.get(redirect) ?? ""), byFile.get(redirect.file)]),
+    above: (file) => earliest([...file.matchAll(/\//g)].map(({ index }) => byFile.get(file.slice(0, index)))),
+  };
 }
 
 export function redirectProblem(redirects: Readonly<Record<string, string>>, site: RedirectSite): string | undefined {
@@ -60,12 +89,13 @@ export function redirectProblem(redirects: Readonly<Record<string, string>>, sit
     if (wrong !== undefined) return `has ${JSON.stringify(from)}, whose new path ${wrong}`;
   }
   const all = redirectsOf(redirects, site.urls);
-  for (const [index, redirect] of all.entries()) {
+  const table = redirectTable(all);
+  for (const redirect of all) {
     const { from, file } = redirect;
-    const twin = all.slice(0, index).find((other) => samePath(other.from, from) || other.file === file);
-    const above = all.find((other) => file.startsWith(`${other.file}/`));
+    const twin = table.first(redirect);
+    const above = table.above(file);
     if (above !== undefined) return `has ${JSON.stringify(from)}, which is below ${JSON.stringify(above.from)}, and that is a file`;
-    if (twin !== undefined) return `has ${JSON.stringify(twin.from)} and ${JSON.stringify(from)}, which are one path`;
+    if (twin !== undefined && twin !== redirect) return `has ${JSON.stringify(twin.from)} and ${JSON.stringify(from)}, which are one path`;
   }
   for (const start of all) {
     const seen = new Set<Redirect>();
@@ -73,7 +103,7 @@ export function redirectProblem(redirects: Readonly<Record<string, string>>, sit
       if (seen.has(at)) return `has ${JSON.stringify(start.from)}, which leads back to ${JSON.stringify(at.from)}`;
       seen.add(at);
       const path = ownPath(at.to, site);
-      at = path === undefined ? undefined : redirectFrom(all, path);
+      at = path === undefined ? undefined : table.at(path);
     }
   }
   return undefined;

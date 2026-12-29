@@ -11,6 +11,8 @@ export interface Lookups {
   used: ReadonlySet<number>;
   // Elements inside the copies of a branch that code outside the copies needs.
   listed: ReadonlySet<number>;
+  // Whether three or more elements are found by the one short function.
+  shares: boolean;
 }
 
 // The nearest conditional around an element that has zero or several copies.
@@ -168,7 +170,7 @@ export function writeLookupsIn(look: Lookups, scope: number | undefined, depth: 
     } else if ("marker" in item) {
       const name = lookupName(item.marker);
       const many = item.each === "many";
-      out.insert(`${depth}const ${name} = ${lookupOf(component, item, used)};\n`);
+      out.insert(`${depth}const ${name} = ${lookupOf(component, item, look.shares)};\n`);
       if (listed.has(item.marker)) out.insert(`${depth}$l${item.marker}.push(${many ? "..." : ""}${name});\n`);
     } else if (item.each === "many") {
       writeCopies(look, item, depth);

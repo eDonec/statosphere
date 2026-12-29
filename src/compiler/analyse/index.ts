@@ -32,6 +32,7 @@ import {
   walk,
   valueImports,
 } from "../ts/nodes.ts";
+import type { LeftOut } from "./model.ts";
 import type { Queries, Type } from "../ts/queries.ts";
 import type { SourceRoot } from "../source-packages.ts";
 import type { Session } from "../ts/session.ts";
@@ -288,6 +289,7 @@ export interface ModuleWork {
   types: Range[];
   clientScope: Range[];
   clientExports: Range[][];
+  leftOut: LeftOut[];
   clientOnlyImports: Range[];
   stores: StoreModel[];
   contexts: ContextModel[];
@@ -485,7 +487,7 @@ function strip(component: ComponentWork): ComponentModel {
   return { ...rest, refs, resources, fn: rangeOf(fn), open: component.live ? openStatements(fn).map(rangeOf) : [] };
 }
 
-function typesOf(work: Work, nodes: readonly Node[]): ReadonlyMap<Node, Type> {
+export function typesOf(work: Work, nodes: readonly Node[]): ReadonlyMap<Node, Type> {
   const { fetched, input } = work;
   if (fetched?.generation === input.session.generation() && nodes.every((node) => fetched.types.has(node))) return fetched.types;
   const answers = input.session.types(nodes);
@@ -538,7 +540,7 @@ export function analyse(input: AnalyseInput): Analysis {
     diagnostics: [],
     failed: noFailures(),
     keyless: [],
-    module: { clientImports: [], clientReads: [], clientScope: [], clientExports: [], clientOnlyImports: [], stores: [], contexts: [], types: [...input.tree.statements].filter((statement) => isInterfaceDeclaration(statement) || isTypeAliasDeclaration(statement)).map(rangeOf) },
+    module: { clientImports: [], clientReads: [], clientScope: [], clientExports: [], leftOut: [], clientOnlyImports: [], stores: [], contexts: [], types: [...input.tree.statements].filter((statement) => isInterfaceDeclaration(statement) || isTypeAliasDeclaration(statement)).map(rangeOf) },
   };
   const finish = (): Analysis => ({
     source: input.tree.text,
