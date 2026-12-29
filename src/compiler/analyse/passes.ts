@@ -342,9 +342,6 @@ function exportedAs(tree: SourceFile, name: string): string {
   return (declaration && exportNameOfDeclaration(declaration, name)) ?? name;
 }
 
-// Of a name that gets a new value and is not read.
-const isOverwritten = (id: Identifier): boolean => isBinaryExpression(id.parent) && id.parent.left === id && id.parent.operatorToken.kind === SyntaxKind.EqualsToken;
-
 function originsIn(tree: SourceFile, fn: ComponentFunction, inJsx = false): { of(node: Node): Origin[]; isState(node: Node): boolean; listOf(node: Node): Origin[]; isFunctionName(node: Node): boolean } {
   const parameter = fn.parameters[0];
   const declared = new Map<string, Identifier[]>();
@@ -418,7 +415,6 @@ function originsIn(tree: SourceFile, fn: ComponentFunction, inJsx = false): { of
     if (value === undefined) return [];
     const rune = runeOf(unwrap(value));
     // What nothing assigns keeps its first value, and so does a constant made from it.
-    if (rune === "$state" && isOverwritten(id)) return [];
     if (rune === "$state") return [{ kind: "state", fixed: !inJsx && variable !== undefined && isFirstValue(variable) }];
     return rune === "$resource" ? [{ kind: "state" }] : enter(value).filter((origin) => origin.kind !== "state" || origin.fixed !== true);
   };
