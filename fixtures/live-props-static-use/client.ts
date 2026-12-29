@@ -1,8 +1,8 @@
 import { push as $push, receive as $receive } from "stato:helper/props";
 export function $Amount($root) {
-  $receive($root, ([count]) => {
+  $receive($root, ([count], [$node = $root, $more] = $root.childNodes) => {
     $root.hidden = count === 0;
-    ($root.lastChild || $root).textContent = count;
+    ($more ? $root : $node).textContent = count;
   });
 }
 
