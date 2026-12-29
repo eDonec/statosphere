@@ -125,7 +125,9 @@ describe("a function that gives the root", () => {
   });
 
   test("a function that the compiler did not see is an error of the render, which names those it knows", async () => {
-    await assert.rejects(built("render-spread", box("<Trigger {...made}>x</Trigger><Trigger render={(props) => <button {...props} />}>y</Trigger>", "", "const made = { render: ((n: number) => (props: Rest) => <a {...(props as object)} data-n={n} />)(1) };\n")), /app\.tsx:6:10: This tag holds .* It has seen `App\$render`\./);
+    const { diagnostics } = await built("render-spread", box("<Trigger {...made}>x</Trigger><Trigger render={(props) => <button {...props} />}>y</Trigger>", "", "const made = { render: ((n: number) => (props: Rest) => <a {...(props as object)} data-n={n} />)(1) };\n"));
+    assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1001"]);
+    assert.match(diagnostics[0]?.message ?? "", /returns what `render` makes, and the compiler cannot find a function that is given for it[\s\S]* It has seen `App\$render`\./);
   });
 
   test("a spread in a default function gives what that function is given, in a row too", async () => {
@@ -147,7 +149,7 @@ describe("a function that gives the root", () => {
   });
 
   const refused: readonly (readonly [string, string, RegExp])[] = [
-    ["state of the component around it", box("<Trigger render={(props) => <button {...props} disabled={busy} />}>x</Trigger>"), /SS1900.*`busy` of `App`, read in a function that makes the root of another component/],
+    ["state of the component around it", box("<Trigger render={(props) => <button {...props} disabled={busy} />}>x</Trigger>"), /SS1900.*`busy` of `App`, read in a function that another component calls/],
     ["a function that assigns that state", box("<Trigger render={(props) => <button {...props} onFocus={go} />}>x</Trigger>", "const go = () => { busy = true; };"), /SS1900.*`go` of `App`, read in a function/],
     ["the item of a row of a client list", box("<ul>{rows.map((row) => <li key={row}><Trigger render={(props) => <button {...props} title={row} />}>x</Trigger></li>)}</ul><u onClick={() => (rows = [])} />", 'let rows = $state(["a"]);'), /SS1310.*The function given as `render` in a row of this list reads `row`/],
     ["a function that a call made", box("<Trigger render={made}>x</Trigger>", "", "const made = ((n: number) => (props: Rest) => <a {...(props as object)} data-n={n} />)(1);\n"), /SS1001.*`Trigger` is a live component and returns what `render` makes, and the compiler cannot find a function/],

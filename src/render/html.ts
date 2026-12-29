@@ -1,5 +1,6 @@
+import ss1001 from "../compiler/diagnostics/ss1001.ts";
 import ss2006 from "../compiler/diagnostics/ss2006.ts";
-import { asWritten, enter, lentOf, mayStartAlone, type Outer, type RenderContext, settleLent, stateOf } from "./context.ts";
+import { asWritten, enter, lentOf, mayStartAlone, type Outer, type RenderContext, RenderProblem, settleLent, stateOf } from "./context.ts";
 import { settled } from "./serialize.ts";
 import { $tag } from "./spread.ts";
 import { inert, withoutHeads } from "./tokens.ts";
@@ -160,13 +161,19 @@ export function $named<T extends object>(component: T, key: string): T {
 }
 
 // The place in `keys` of what a tag holds: a component by its name, or the name of an element.
-export function $which(tag: unknown, keys: readonly string[], file: string, position: string): number {
+// A tag that is a call says where it stands too, because a function that makes no element is the fault of the one that gives it.
+export function $which(tag: unknown, keys: readonly string[], file: string, position: string, call?: readonly [component: string, prop: string, start: number, end: number]): number {
   const key = typeof tag === "function" ? named.get(tag) : tag;
   const found = typeof key === "string" ? keys.indexOf(key) : -1;
   if (found !== -1) return found;
   const nameOf = (known: string): string => (known.includes("#") ? `\`${known.split("#")[1]}\`` : JSON.stringify(known));
+  const seen = keys.some((known) => known !== "") ? `It has seen ${keys.filter((known) => known !== "").map(nameOf).join(", ")}.` : "No page or component of the site gives it one that it can see.";
+  if (call !== undefined && typeof tag === "function") {
+    const [component, prop, start, end] = call;
+    throw new RenderProblem({ file, start, end, code: ss1001.code, severity: ss1001.severity, message: `${ss1001.message(component, prop, true)} ${seen}`, fix: ss1001.fix(component, prop, true) });
+  }
   const given = typeof tag === "function" ? `a component that no page or component of the site gives it by name${tag.name === "" ? "" : `, \`${tag.name}\``}` : typeof tag === "string" ? JSON.stringify(tag) : String(tag);
-  throw new Error(`${file}:${position}: This tag holds ${given}. Client code of the component around it reaches the tag, so the compiler has to see each value where it is given. ${keys.some((known) => known !== "") ? `It has seen ${keys.map(nameOf).join(", ")}.` : "No page or component of the site gives it one that it can see."}`);
+  throw new Error(`${file}:${position}: This tag holds ${given}. Client code of the component around it reaches the tag, so the compiler has to see each value where it is given. ${seen}`);
 }
 
 // Two tags of one component hold values that the compiler has seen, and never in one use.

@@ -4,6 +4,8 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 ## Unreleased
 
+- A component may give its state to a function that it gets as children or as a prop: `{children({ payload })}` with `<Root>{({ payload }) => <p>{payload ?? "none"}</p>}</Root>`. The function is a component of its own, with contexts, ids, effects and state, and follows what it is given. `typeof children === "function" ? children({ payload }) : children` takes both, and a use with plain children has no more script than before. It was `SS1900` and `SS1131`.
+- A function given as `render` or `as` may read a live context. The component that takes it was told that the prop follows state, and stopped with `SS1104`.
 - A function in a field of a context may have a name that starts with `on`, `<Bar.Provider value={{ value, onPick: (n) => { … } }}>`, and readers call it as they call one named `pick`. It was `SS1131`.
 - A component that wraps a part with `render ? <Part … /> : <div {...props} />` may spread into it and give a handler or state beside: `<Box {...own} onClick={…}>` and `<Badge {...props} onKeyDown={…} />` build where no use gives `render`. It was `SS1900`. Where the text does not tell what a spread holds, the error names the spread and the prop, and `render={undefined}` after it settles the matter.
 - A component that reads a context may calculate on a field that follows a live prop, `{ctx.name.toUpperCase()}`, where its provider stands in a row of a client list or in a side that is hidden at first. The build failed there with `Cannot read properties of null`.

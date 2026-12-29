@@ -1,4 +1,5 @@
 import {
+  calledTags,
   type BindingElement,
   isHandlerProp,
   isWrapper,
@@ -46,6 +47,8 @@ import {
   genericProps,
   importsAt,
   namespaceImports,
+  isPlacedFunction,
+  type Identifier,
   placedFunctions,
   type Node,
   ownExports,
@@ -63,7 +66,7 @@ import {
 } from "../ts/nodes.ts";
 import { isLiveNode } from "./first.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
-import { formsOf, handsOf, heldBy, type HeldValues, isHeldTag, rootedLeaves } from "./forms.ts";
+import { formsOf, handsOf, heldBy, type HeldValues, isHeldTag, rootedLeaves, type TaggedLeaf } from "./forms.ts";
 import { type ContextMoves, type Follow, followsState, type SitePasses } from "./passes.ts";
 import type { TagValues } from "./index.ts";
 import type { Place } from "./places.ts";
@@ -103,6 +106,10 @@ export interface ComponentFact {
   runs: readonly (readonly [prop: string, by: string])[];
   // Its props whose type is a type parameter, which each use fills.
   generics: readonly string[];
+  // The names that a function given to a tag takes out of its object, where it takes no others.
+  picks?: readonly string[];
+  // The props that hold a function which makes an element of it: `{children({ payload })}`.
+  makes?: readonly string[];
 }
 
 // Of a context of the build that follows state, `live` is true too: it has the forms and the browser code of a live one.
@@ -152,7 +159,7 @@ interface Gives {
   from: readonly NamedImport[];
 }
 
-type OwnComponent = Omit<ComponentFact, "calls" | "file" | "live" | "handlers" | "late" | "rootless" | "forms" | "ends" | "ids" | "asked" | "always" | "runs"> & Gives & { leaves?: readonly (readonly string[])[]; uses: readonly NamedImport[]; handlers: readonly NamedImport[]; consumes: ReadonlyMap<string, readonly string[]>; contexts: readonly ContextRead[] };
+type OwnComponent = Omit<ComponentFact, "calls" | "file" | "live" | "handlers" | "late" | "rootless" | "forms" | "ends" | "ids" | "asked" | "always" | "runs"> & Gives & { leaves?: readonly TaggedLeaf<undefined>[]; uses: readonly NamedImport[]; handlers: readonly NamedImport[]; consumes: ReadonlyMap<string, readonly string[]>; contexts: readonly ContextRead[] };
 
 type Own = RefusedFact | (Omit<FunctionFact, "makes"> & { makes?: string }) | OwnComponent | (FunctionsFact & { imports: readonly NamedImport[] }) | (Omit<GivingFact, "makes"> & Gives & { makes?: string; imports?: readonly NamedImport[] }) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
 
@@ -332,6 +339,18 @@ export function givingOf(tree: SourceFile): (root: Node | string, name?: string)
   };
 }
 
+// The props that the component calls for an element, asked before a form leaves out one of its sides.
+export const calledProps = (tree: SourceFile, fn: ComponentFunction): string[] => jsxOpenings(fn).filter((opening) => calledTags.has(opening)).flatMap(({ tagName }) => heldBy(tree, tagName).props);
+
+export function picksOf(fn: ComponentFunction): Pick<ComponentFact, "picks"> {
+  if (!isPlacedFunction(fn)) return {};
+  const [parameter] = fn.parameters;
+  if (parameter === undefined) return { picks: [] };
+  if (!isObjectBindingPattern(parameter.name) || parameter.name.elements.some(({ dotDotDotToken }) => dotDotDotToken !== undefined)) return {};
+  const keys = parameter.name.elements.map(({ propertyName, name }) => propertyName ?? name);
+  return keys.every((key) => key !== undefined && (isIdentifier(key) || isStringLiteral(key))) ? { picks: keys.map((key) => (key as Identifier).text) } : {};
+}
+
 export function isLeaf(fn: ComponentFunction): boolean {
   let consumes = false;
   walk(fn, (node) => {
@@ -441,8 +460,9 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
       const own = fields === undefined ? undefined : sharedAs(name);
       return own?.kind === "context" ? [{ name: own.name, fields: [...(fields ?? [])] }] : [];
     });
-    const leaves = rootedLeaves(tree, rootLeaves(fn)).map(({ tags }) => tags);
-    return { kind: "component", liveness: shared ? "live" : livenessOf(fn, local), shared, built: [...used].some((name) => isBuilt(sharedAs(name))), name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), generics: genericProps(fn), uses: [...used].flatMap(importOf), consumes: new Map([...consumes].map(([name, fields]) => [aliasedName(tree, name), [...fields]])), contexts, handlers: handlerImports(tree, fn), ...givesOf(fn), ...((leaves.length > 1 || leaves.some(({ length }) => length > 0)) && { leaves }) };
+    const leaves = rootedLeaves(tree, rootLeaves(fn)).map(({ tags, tested }) => ({ leaf: undefined, tags, tested }));
+    const makes = calledProps(tree, fn);
+    return { kind: "component", liveness: shared ? "live" : livenessOf(fn, local), shared, built: [...used].some((name) => isBuilt(sharedAs(name))), name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), generics: genericProps(fn), uses: [...used].flatMap(importOf), consumes: new Map([...consumes].map(([name, fields]) => [aliasedName(tree, name), [...fields]])), contexts, handlers: handlerImports(tree, fn), ...givesOf(fn), ...picksOf(fn), ...(makes.length > 0 && { makes }), ...((leaves.length > 1 || leaves.some(({ tags }) => tags.length > 0)) && { leaves }) };
   };
   const exported = exportedComponents(tree);
   for (const [name, fn] of exported) facts.set(name, ownFact(fn));
@@ -528,13 +548,13 @@ function finder({ factsOf, fileOf, followedOf, placeOf, movesOf, tagsOf }: Links
     const place = placeOf?.(from, declared);
     const passed = splitFollowed(followedOf(from, declared));
     const { live, handlers } = passed;
-    const forms = fact.leaves === undefined ? 1 : formsOf(fact.leaves.map((tags) => ({ leaf: undefined, tags })), tagsOf?.(from, declared)).length;
+    const forms = fact.leaves === undefined ? 1 : formsOf(fact.leaves, tagsOf?.(from, declared)).length;
     const reads = (matches: (fact: Fact | undefined, local: string) => boolean) => ({ local, specifier, name: imported }: NamedImport): boolean => {
       const target = fileOf(specifier, from);
       return target !== undefined && matches(find(target, imported, new Set(seen))?.fact, local);
     };
     const shared = fact.shared || fact.contexts.some(({ name, fields }) => fields.some((field) => fieldPlace(movesOf?.(from, name), field, `${from}\n${declared}`) !== undefined)) || uses.some(reads((read, local) => makesLive(read, fact.consumes.get(local), `${from}\n${declared}`)));
-    return { kind, ...passed, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, calls: place === undefined ? [] : [...place.calls].sort(), rootless: place?.rootless === true, ends: place?.ends === true, ids: place?.ids === true, generics: fact.generics, asked: place?.asked ?? [], runs: place?.runs ?? [], always: place?.always ?? [], liveness: shared || place?.gives === true || fact.handlers.some(isFunctionIn) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness, ...(forms > 1 && { forms }) };
+    return { kind, ...passed, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, calls: place === undefined ? [] : [...place.calls].sort(), rootless: place?.rootless === true, ends: place?.ends === true, ids: place?.ids === true, generics: fact.generics, ...(fact.picks && { picks: fact.picks }), ...(fact.makes && { makes: fact.makes }), asked: place?.asked ?? [], runs: place?.runs ?? [], always: place?.always ?? [], liveness: shared || place?.gives === true || fact.handlers.some(isFunctionIn) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness, ...(forms > 1 && { forms }) };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
     const located = locate(from, name, seen);

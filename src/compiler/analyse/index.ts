@@ -43,7 +43,7 @@ import { type BranchForm, setConditionals } from "./branches.ts";
 import { checkReserved, checkStyleNames, findBindings, setShapes } from "./bindings.ts";
 import { buildCaptures, type CapturedFields, checkCaptureTypes, checkPlaced, findClientJsx, type NameInfo, type Names, reachStores, resolveNames, setIslands } from "./captures.ts";
 import { candidates, classify, setInlined } from "./classify.ts";
-import { findComponents, findHeadless, renderedNodes, setNested } from "./components.ts";
+import { checkReturned, findComponents, findHeadless, renderedNodes, setNested } from "./components.ts";
 import { readContexts } from "./context.ts";
 import { type Facts, functionPaths, type SharedFact, isFollowed, type ComponentFact } from "./facts.ts";
 import { delegateLoops, findGiven, findHandlers, refuseUnfollowed, givenInRows, keptByBuild, membersGiven, noteUntold, objectsGiven, toldBy, unfollowedIn } from "./events.ts";
@@ -227,6 +227,7 @@ export type BindingOrigin = Omit<BindingSyntax, "expression"> & { expression: Js
 export type PartWork = { -readonly [Key in keyof RowPart]: RowPart[Key] };
 
 export interface ComponentSyntax {
+  makes: readonly string[];
   returns: ReturnStatement[];
   returned: Node | undefined;
   rootElement: HostElement | undefined;
@@ -708,7 +709,7 @@ function analyseWork(work: Work): Analysis {
     for (const step of steps) stage(work, () => step(work));
   };
   work.shared = sharedNames(work);
-  run(findReact, findTags, refuseHeadSpreads, readStores, findComponents, findHeadless, failReact, readContexts, checkLiveTags, refuseOutsideHandlers, refuseLiveShapes, checkLoad);
+  run(findReact, findTags, refuseHeadSpreads, readStores, findComponents, findHeadless, checkReturned, failReact, readContexts, checkLiveTags, refuseOutsideHandlers, refuseLiveShapes, checkLoad);
   run(readLiveProps, readState, readConsumers, refuseLateFirsts, readLifecycle, readRefs, checkReserved, checkStyleNames);
   if (liveComponents(work).length === 0) {
     run(() => unfollowedStep(work));

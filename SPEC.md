@@ -576,6 +576,27 @@ A component may return the result of a call of a prop, `return render({ … })`.
 - It may read what the build knows around it, such as the props of the component it is written in, which it then captures ([8.8](#88-captures)). State of that component, a derived constant and a function that reads either is refused (`SS1900`): the function has a script of its own, which nothing there reaches. A row of a client list may write one too, that reads nothing around it but names of the module: what it would read of the row or the component is `SS1310`, because the browser makes that row and has one copy of what the function makes.
 - A component whose tag or call no use in the site gives a value is built all the same, so a library may hold one that its own pages do not use. A value that reaches it at render is the build error of a tag.
 
+#### A function that is given state
+
+```tsx
+function Root({ children }: { children?: Children | ((given: { payload: string | null }) => Children) }) {
+  let payload = $state<string | null>(null);
+  return <div>{typeof children === "function" ? children({ payload }) : children}</div>;
+}
+
+<Root>{({ payload }) => <p>Chosen {payload ?? ""}</p>}</Root>
+```
+
+The call [above](#a-function-that-gives-the-root) may also stand as a child of an element, and the prop may be `children`, so the function stands between the tags. It means what `<Render payload={payload} />` would in that place, for a tag `Render` that holds the prop.
+
+- The function is a component of its own, and each entry of the object is a prop of it, live where it follows state ([8.12](#812-live-props)). The build calls the function once, with the first values. A change writes only what reads it, so no element is made again and the focus stays.
+- An entry whose name starts with `on` is a handler, so a function may change the state of the component that calls it, `children({ payload, onReset: () => (payload = null) })`. A function need not take every entry.
+- `typeof children === "function"` and `render ? … : …` are fixed for each use. A component may take a function or plain children, and a use without a function has the script of a component that takes none.
+- This holds where the type of the call is JSX. A function that returns a string or a number is a text ([9.1](#91-handlers)).
+- Where the component that calls it is live, it returns one element, whose place does not hang on state. Several elements are `SS1001`, and so is a function whose type says that it returns only a text or nothing, at the place where it is given. Where the type does not tell, as in `value as Children`, the render of the build reports `SS1001` at the call. A root chosen by what the function is given is `SS1900`. A component without a script writes whatever the function returns.
+- An argument that is not one object literal is `SS1900`, and a call in a row of a client list is `SS1310`.
+- What it reads of the component it is written in follows the rules above: what the build knows is a capture, and state is `SS1900`, also where a handler assigns it.
+
 **Tags held in a variable.** A JSX tag may be a name whose value is a host element's name:
 
 ```tsx
@@ -3162,6 +3183,7 @@ The owner asked for Milestone 15 on 2026-12-28, after a trial of the programming
 Decided on 2026-12-29, for the same library:
 
 - **A function that gives the root.** `render={(props) => <Button {...props} />}` is the main form of the `render` prop of Base UI, on which the library stands, and what it is called with follows state. It is read as the tag it stands for, so there is one set of rules, and nothing is sent that a tag would not send. The other way, HTML that the browser makes from the function, would need a second compiler of JSX in the browser. The function sees no state of the component around it, because it is started like any component, from the page ([7.1](#a-function-that-gives-the-root)).
+- **A function that is given state.** `children: (given: { payload }) => …` is how the popups of Base UI hand on what the trigger that opened them holds. It is the same component as a function that gives the root, in another place, so it needs no code in the browser of its own. A component has a form of its own for the uses that give no function, so these pay nothing. It returns one element, because a script starts on one ([7.1](#a-function-that-is-given-state)). Decided by the coordinator of the port on 2026-12-29, to be confirmed by the owner.
 - **`undefined` in a capture.** `open?: boolean` is how every controlled part of such a library is typed, and `null` in its place would differ from the build, where a default and a test for `undefined` see `undefined`. An array around the value costs a few bytes, and only where the type asks for it. Leaving items out at the end of the list of captures would cost less there, but it says nothing about one in the middle ([8.8](#88-captures)).
 
 Decided on 2026-12-28, for a port of shadcn/ui, whose owner had authorised extending the framework. Its chat could not be written: a row took one component, with no children, no handler and no list.

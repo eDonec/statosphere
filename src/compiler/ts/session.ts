@@ -2,8 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { type Expression, isShorthandPropertyAssignment, type Node, ScriptKind, type SourceFile, type SyntaxKind } from "typescript/ast";
 import { createFileSystemLayer } from "typescript/fs";
-import { API, type Project, SignatureKind, type Snapshot, type Type, type TypeReference } from "typescript/sync";
-import { shorthandOf, showCalls } from "./calls.ts";
+import { API, type Project, type Signature, SignatureKind, type Snapshot, type Type, type TypeReference } from "typescript/sync";
+import { callOf, shorthandOf, showCalls } from "./calls.ts";
 import { nameFunctions } from "./nodes.ts";
 import { type ConfigStamps, stampOf, stampsOf } from "./configs.ts";
 import { isSignature } from "./nodes.ts";
@@ -44,6 +44,7 @@ export interface Session {
   types(nodes: readonly Node[]): readonly Type[];
   // The type that the place of each expression declares, such as that of the prop it is given to.
   declared(nodes: readonly Expression[]): readonly (Type | undefined)[];
+  returned(functions: readonly Node[]): readonly (Type | undefined)[];
   typeToString(type: Type): string;
   declarations(nodes: readonly Node[], ownFile: string): readonly (readonly DeclarationSite[])[];
   unionMembers(type: Type): readonly Type[] | undefined;
@@ -241,7 +242,13 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
     return tree;
   };
 
-  const currentNodes = (current: Open, nodes: readonly Node[], file: string): readonly Node[] => {
+  const makesJsx = ({ api, project: { checker } }: Open, calls: readonly Node[]): readonly boolean[] => {
+    const isHtml = (type: Type): boolean => type.isUnionType() ? type.getTypes().some(isHtml) : type.getSymbol()?.name === "Html";
+    return (api.batch(...calls.map((call) => checker.getTypeAtLocation.gen(call))) as readonly Type[]).map(isHtml);
+  };
+
+  const currentNodes = (current: Open, given: readonly Node[], file: string): readonly Node[] => {
+    const nodes = given.map(callOf);
     const owner = nodes[0]?.getSourceFile();
     if (owner === undefined || (treeGeneration.get(owner) ?? generation) === generation) return nodes;
     const byKey = new Map<string, Node>();
@@ -284,7 +291,7 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
         return tree;
       }
       return run([file], (current) => {
-        const tree = showCalls(sourceFile(current, name ?? file));
+        const tree = showCalls(sourceFile(current, name ?? file), (calls) => makesJsx(current, calls));
         treeGeneration.set(tree, generation);
         nameFunctions(tree, functions.get(file) ?? []);
         return tree;
@@ -302,6 +309,19 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
       return run([file], (current) => {
         const { checker } = current.project;
         return current.api.batch(...(currentNodes(current, nodes, file) as Expression[]).map((node) => checker.getContextualType.gen(node))) as (Type | undefined)[];
+      });
+    },
+    returned(functions) {
+      const file = functions[0]?.getSourceFile().fileName;
+      if (file === undefined) return [];
+      return run([file], (current) => {
+        const { checker } = current.project;
+        const types = checker.getTypeAtLocation(currentNodes(current, functions, file));
+        const signatures = current.api.batch(...types.map((type) => checker.getSignaturesOfType.gen(type, SignatureKind.Call))) as (readonly Signature[])[];
+        const single = signatures.flatMap(([only, second], at) => (only === undefined || second !== undefined ? [] : [{ only, at }]));
+        const answers = single.length === 0 ? [] : (current.api.batch(...single.map(({ only }) => checker.getReturnTypeOfSignature.gen(only))) as Type[]);
+        const found = new Map(single.map(({ at }, index) => [at, answers[index]]));
+        return functions.map((_, at) => found.get(at));
       });
     },
     typeToString(type) {

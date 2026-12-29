@@ -74,6 +74,8 @@ const arrayChanges: ReadonlySet<string> = new Set(["push", "pop", "shift", "unsh
 const keyedChanges: ReadonlySet<string> = new Set(["set", "add", "append", "delete", "clear", "sort"]);
 const accepted =
   TypeFlags.StringLike | TypeFlags.NumberLike | TypeFlags.BooleanLike | TypeFlags.Null | TypeFlags.EnumLike;
+// What a page shows as text or not at all.
+export const textLike = accepted | TypeFlags.Undefined | TypeFlags.Void | TypeFlags.BigIntLike;
 const notComponent = TypeFlags.AnyOrUnknown | TypeFlags.StringLike | TypeFlags.Never | TypeFlags.Instantiable;
 const rank: readonly Verdict[] = ["unknown", "html", "promise", "no", "yes"];
 const htmlFile = fileURLToPath(new URL("../../../dist/render/html.d.ts", import.meta.url));

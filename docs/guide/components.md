@@ -115,3 +115,5 @@ export function Toggle({ as: Tag = Button, children }: { as?: typeof Button | "a
 ```
 
 Write the value where it is given, `as={Card}` or `as="a"`: the compiler looks for it in the source. A function works too: `return render({ ...rest, "aria-pressed": on, children })`, given as `render={(props) => <a {...props} />}`.
+
+`<div>{children({ payload })}</div>` gives state to a function between the tags, `<Root>{({ payload }) => <p>{payload ?? "none"}</p>}</Root>`. It returns one element and has a script of its own: state of the page around it is `SS1900`, so pass it in the object. Test `typeof children === "function"` to take plain children too.

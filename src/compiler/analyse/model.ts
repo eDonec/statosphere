@@ -186,6 +186,8 @@ export interface Core {
 export interface TagPick {
   tag: string;
   key: string;
+  // It has no value, which the component tests like this before it comes to the tag.
+  test?: "function" | "given";
 }
 
 export interface Received {

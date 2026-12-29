@@ -1,6 +1,7 @@
 import { relative, resolve, sep } from "node:path";
 import ss1001 from "../diagnostics/ss1001.ts";
 import {
+  attributeValue,
   calledTags,
   type ComponentFunction,
   exportNameOf,
@@ -41,14 +42,14 @@ import {
 } from "../ts/nodes.ts";
 import { isLiveNode } from "./first.ts";
 import { foreignElements, rawTextElements, voidElements } from "../html-tables.ts";
-import type { Type } from "../ts/queries.ts";
+import { textLike, type Type } from "../ts/queries.ts";
 import { holdsJsx } from "./classify.ts";
 import { type ComponentSyntax, type ComponentWork, contains, type HostElement, liveComponents, rangeOf, reportAt, reportForm, type Work } from "./index.ts";
 import { isFailedTag, isInFailedCall } from "./failed.ts";
 import { factOf, mayGive } from "./load.ts";
 import { givenTo } from "./live-props.ts";
 import { formsOf, rootedLeaves, propsNeeded } from "./forms.ts";
-import type { ComponentFact } from "./facts.ts";
+import { calledProps, type ComponentFact } from "./facts.ts";
 import type { Place } from "./places.ts";
 import { reflectedBy, usesShared } from "./shared.ts";
 import { checkMembers, hostNames, isHostElement } from "./tags.ts";
@@ -94,8 +95,9 @@ export function returnsOf(fn: ComponentFunction): ReturnStatement[] {
   return found;
 }
 
-function emptySyntax(): ComponentSyntax {
+function emptySyntax(makes: readonly string[]): ComponentSyntax {
   return {
+    makes,
     returns: [],
     returned: undefined,
     rootElement: undefined,
@@ -157,6 +159,11 @@ function chooseForm(work: Work, component: ComponentWork): void {
   if (component.chosen) component.bare = leaves.filter(({ element }) => element === undefined).map(({ node, guard }) => ({ range: rangeOf(node), guard, empty: isReturnStatement(node) }));
   const facts = new Map<string, ComponentFact>();
   for (const { tag, value } of form.picks) {
+    if ("none" in value) {
+      for (const opening of jsxOpenings(fn).filter((one) => jsxTagName(one) === tag)) work.hidden.add(isJsxSelfClosingElement(opening) ? opening : opening.parent);
+      component.picks.push({ tag, key: "", test: value.none });
+      continue;
+    }
     if ("fact" in value) facts.set(tag, value.fact);
     component.picks.push({ tag, key: "fact" in value ? `${siteFile(work, value.fact)}#${value.fact.name}` : value.element });
     const names = "fact" in value ? undefined : [value.element];
@@ -325,7 +332,7 @@ export function findComponents(work: Work): void {
       row: part !== undefined,
       reflects: reflectedBy(work, node),
       channels: [],
-      syntax: emptySyntax(),
+      syntax: emptySyntax(calledProps(work.input.tree, node)),
     };
     work.components.push(component);
     return undefined;
@@ -353,6 +360,30 @@ export function findHeadless(work: Work): void {
     const returned = returnsOf(fn)[0]?.expression;
     reportAt(work, ss1001, returned ?? (isFunctionDeclaration(fn) && fn.name !== undefined ? fn.name : fn), name || "default");
     return undefined;
+  });
+}
+
+// A component calls a function that it is given for an element, and this one returns a text.
+export function checkReturned(work: Work): void {
+  const { session, tree } = work.input;
+  const given = jsxOpenings(tree).flatMap((opening) => {
+    const fact = isHostTag(opening) ? undefined : factOf(work, opening);
+    if (fact?.makes === undefined || fact.liveness !== "live") return [];
+    const { makes, name } = fact;
+    return makes.flatMap((prop) => {
+      const attribute = findJsxAttribute(opening, prop);
+      const [child, second] = prop === "children" && isJsxElement(opening.parent) ? significant(opening.parent.children) : [];
+      const between = child !== undefined && second === undefined && isJsxExpression(child.node) ? child.node.expression : undefined;
+      const value = attribute === undefined ? between : attributeValue(attribute);
+      return value === undefined ? [] : [{ value: unwrap(value), prop, name }];
+    });
+  });
+  if (given.length === 0) return;
+  const returned = session.returned(given.map(({ value }) => value));
+  const isText = (type: Type): boolean => (type.isUnionType() ? (session.unionMembers(type) ?? []).every(isText) : (type.flags & textLike) !== 0);
+  given.forEach(({ value, prop, name }, at) => {
+    const type = returned[at];
+    if (type !== undefined && isText(type)) reportAt(work, ss1001, value, name, prop, "text");
   });
 }
 
