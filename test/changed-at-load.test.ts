@@ -65,6 +65,14 @@ const refused: Readonly<Record<string, readonly [source: string, name: string, s
   storedShorthand: [`const list = [0];\nlet cur = list;\nconst box: { add?: () => void } = {};\n{\n  cur = [];\n  Object.assign(box, { add });\n  function add() {\n    cur.push(1);\n  }\n}\ncur = list;\nbox.add?.();\n${own("list.length")}`, "list", "cur.push(1);", 8],
   storedHandler: [`const list = [0];\nlet cur = list;\nconst target = new EventTarget();\n{\n  cur = [];\n  target.addEventListener("x", add);\n  function add() {\n    cur.push(1);\n  }\n}\ncur = list;\ntarget.dispatchEvent(new Event("x"));\n${own("list.length")}`, "list", "cur.push(1);", 8],
   storedCaller: [`const list = [0];\nlet cur = list;\nlet later: () => void = () => {};\n{\n  cur = [];\n  later = run;\n  function run() {\n    add();\n  }\n  function add() {\n    cur.push(1);\n  }\n}\ncur = list;\nlater();\n${own("list.length")}`, "list", "cur.push(1);", 11],
+  laterOverloaded: [`const list = [0];\nlet cur: number[] = [];\nlet later: () => void = () => {};\nfunction add(): void;\nfunction add(n: number): void;\nfunction add() {\n  cur.push(1);\n}\nadd();\nlater = add;\ncur = list;\nlater();\n${own("list.length")}`, "list", "add();", 9],
+  laterExported: [`const list = [0];\nlet cur: number[] = [];\nfunction add() {\n  cur.push(1);\n}\nexport { add as more };\nadd();\ncur = list;\n${own("list.length")}`, "list", "add();", 7],
+  asyncPastWait: [`const list = [0];\nlet cur: number[] = [];\nasync function add() {\n  await null;\n  cur.push(1);\n}\nvoid add();\ncur = list;\n${own("list.length")}`, "list", "void add();", 7],
+  asyncWaitsInCall: [`const list = [0];\nlet cur: number[] = [];\nasync function add() {\n  cur.push(await 1);\n}\nvoid add();\ncur = list;\n${own("list.length")}`, "list", "void add();", 6],
+  asyncUnnamed: [`const list = [0];\nlet cur: number[] = [];\nvoid (async () => {\n  await null;\n  cur.push(1);\n})();\ncur = list;\n${own("list.length")}`, "list", "cur.push(1);", 5],
+  asyncCalls: [`const list = [0];\nlet cur: number[] = [];\nfunction add() {\n  cur.push(1);\n}\nasync function run() {\n  await null;\n  add();\n}\nvoid run();\ncur = list;\n${own("list.length")}`, "list", "void run();", 10],
+  asyncWaitsWithin: [`const list = [0];\nlet cur: number[] = [];\nasync function add() {\n  await null;\n  cur.push(1);\n}\nasync function run() {\n  await add();\n}\nvoid run();\ncur = list;\n${own("list.length")}`, "list", "void run();", 10],
+  generatorSteps: [`const list = [0];\nlet cur: number[] = [];\nlet it: Generator | undefined;\nfunction* steps() {\n  yield 0;\n  cur.push(1);\n}\nit = steps();\nit.next();\ncur = list;\nit.next();\n${own("list.length")}`, "list", "it = steps();", 8],
   storedInCalled: [`const list = [0];\nlet cur = list;\nlet later: () => void = () => {};\nfunction setup() {\n  later();\n  cur = [];\n  add();\n  function add() {\n    cur.push(1);\n  }\n  later = add;\n  cur = list;\n}\nsetup();\nsetup();\n${own("list.length")}`, "list", "setup();", 14],
   storedExport: [`const list = [0];\nlet cur = list;\nconst all: { run?: () => void } = {};\nexport function fill() {\n  cur.push(1);\n}\ncur = [];\nfill();\nall.run = fill;\ncur = list;\nall.run();\n${own("list.length")}`, "list", "fill();", 8],
   givenByChoice: [`const list = { all: [0] };\nconst cur = Date.now() > 0 ? (list || { all: [] }).all : [];\ncur.push(1);\n${own("list.all.length")}`, "list", "cur.push(1);", 3],
@@ -102,6 +110,13 @@ const kept: Readonly<Record<string, string>> = {
   storedOnly: `const list = [0];\nlet cur = list;\nconst target = new EventTarget();\n{\n  cur = [];\n  target.addEventListener("x", add);\n  function add() {\n    cur.push(1);\n  }\n}\n${own("list.length")}`,
   storedArrowOnly: `const list = [0];\nlet cur = list;\nlet later: () => void = () => {};\ncur = [];\nlater = () => {\n  cur.push(1);\n};\nlater();\n${own("list.length")}`,
   passedInLoop: `const list = [0];\nlet cur = list;\nfor (const n of [1, 2]) {\n  cur = [];\n  [n].forEach(add);\n  function add() {\n    cur.push(1);\n  }\n}\n${own("list.length")}`,
+  storedNameParameter: `const list = [0];\nlet cur: number[] = [];\nfunction add() {\n  cur.push(1);\n}\nconst twice = [1].map((add) => add * 2);\nadd();\nvoid twice;\ncur = list;\n${own("list.length")}`,
+  storedNameLoop: `const list = [0];\nlet cur: number[] = [];\nfunction add() {\n  cur.push(1);\n}\nlet sum = 0;\nadd();\nfor (const add of [1, 2]) sum += add;\ncur = list;\n${own("list.length")}`,
+  storedNameCatch: `const list = [0];\nlet cur: number[] = [];\nfunction add() {\n  cur.push(1);\n}\nadd();\ntry {\n  JSON.parse("{");\n} catch (add) {\n  void add;\n}\ncur = list;\n${own("list.length")}`,
+  storedNameLocal: `const list = [0];\nlet cur: number[] = [];\nfunction add() {\n  cur.push(1);\n}\nfunction other() {\n  const add = 1;\n  return add;\n}\nadd();\nvoid other();\ncur = list;\n${own("list.length")}`,
+  asyncBeforeWait: `const list = [0];\nlet cur: number[] = [];\nasync function add() {\n  cur.push(1);\n  await null;\n}\nvoid add();\ncur = list;\n${own("list.length")}`,
+  asyncWaitedFor: `const list = [0];\nlet cur: number[] = [];\nasync function add() {\n  await null;\n  cur.push(1);\n}\nawait add();\ncur = list;\n${own("list.length")}`,
+  callEachOther: `const list = [0];\nlet cur: number[] = [];\nfunction one(n: number) {\n  cur.push(1);\n  if (n > 0) two(n - 1);\n}\nfunction two(n: number) {\n  if (n > 0) one(n - 1);\n}\none(3);\ncur = list;\n${own("list.length")}`,
   resetsInside: `const list = [0];\nlet cur = list;\nlet later: () => void = () => {};\n{\n  later = add;\n  function add() {\n    cur = [];\n    cur.push(1);\n  }\n}\ncur = list;\nlater();\n${own("list.length")}`,
   callbackThenGiven: `const list = [0];\nlet cur = list;\ncur = [];\n[1, 2].forEach((n) => cur.push(n));\ncur = list;\n${own("list.length")}`,
   hoistedCallsOther: `const list = [0];\nlet cur = list;\nfunction fill() {\n  cur.push(1);\n}\n{\n  cur = [];\n  run();\n  function run() {\n    fill();\n  }\n}\n${own("list.length")}`,
@@ -124,7 +139,8 @@ const kept: Readonly<Record<string, string>> = {
   made: `const make = () => {\n  const list: number[] = [];\n  list.push(1);\n  return list;\n};\nconst list = make();\n${own("list.length")}`,
 };
 
-const files = Object.fromEntries([["row.tsx", row], ...Object.entries(refused).map(([key, [source]]) => [`refused-${key}.tsx`, source]), ...Object.entries(kept).map(([key, source]) => [`kept-${key}.tsx`, source])]);
+const chain = Array.from({ length: 300 }, (_, at) => `function f${at}() {\n  cur.push(1);\n${at === 299 ? "" : `  f${at + 1}();\n`}}\n`).join("");
+const files = Object.fromEntries([["row.tsx", row], ["chain.tsx", `const list = [0];\nlet cur = list;\n${chain}cur = [];\nf0();\ncur = list;\nf0();\n${own("list.length")}`], ...Object.entries(refused).map(([key, [source]]) => [`refused-${key}.tsx`, source]), ...Object.entries(kept).map(([key, source]) => [`kept-${key}.tsx`, source])]);
 const emitter = openEmitter(name, { ...files, "changed.ts": "export const changed: number[] = [];\nchanged.push(1);\n", "shared.ts": "export const shared: number[] = [];\nexport function twice(n: number) {\n  return n * 2;\n}\ntwice.label = '';\n" });
 after(() => {
   emitter.close();
@@ -148,6 +164,12 @@ test("what the fix advises is not refused", () => {
   assert.match(diagnostics[0]?.fix ?? "", /^Declare it with its final value, `const map = …;`, or let a function make it: `const map = make\(\);`\.$/);
   assert.match(emitter.emit("refused-imported.tsx").diagnostics[0]?.fix ?? "", /^Write the change in the module that declares `shared`, .* if that module holds no component, or read what you need of the value into a local in the component body\.$/);
   for (const key of ["fixed-final", "made", "fixed-imported", "fixed-local"]) assert.deepEqual(emitter.emit(`kept-${key}.tsx`).diagnostics, [], key);
+});
+
+test("a module with many functions that call each other takes no time to speak of", () => {
+  const start = performance.now();
+  assert.deepEqual(emitter.emit("chain.tsx").diagnostics.map(({ code }) => code), ["SS1134"]);
+  assert.ok(performance.now() - start < 4000);
 });
 
 test("so is a row of a component", () => {
