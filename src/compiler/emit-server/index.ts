@@ -348,6 +348,9 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const picked = new Map<number, ComponentModel[]>();
   for (const component of models) if (component.picks.length > 0) picked.set(component.root.start, [...(picked.get(component.root.start) ?? []), component]);
   const bare = models.filter((component) => component.form === 0 && (formsAt.get(component.fn.start) ?? []).some(isOwned)).flatMap((component) => component.bare);
+  // The forms that no use comes to with something that follows state, where another form has such a use.
+  const lost = models.filter((component) => !models.some((other) => other.root.start === component.root.start && isOwned(other)) && (formsAt.get(component.fn.start) ?? []).some(isOwned)).map(({ root }) => root);
+  const checked = new Set<Node>();
   const wrapped = new Set<Node>();
   const e: ServerEmit = {
     file,
@@ -528,6 +531,15 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   };
 
   const rewriteOf = (node: Node): (() => void) | undefined => {
+    if (!checked.has(node) && lost.some((root) => isAt(node, root))) {
+      return () => {
+        checked.add(node);
+        e.helpers.add("$lost");
+        out.insert(`($lost($own, $file, ${positionOf(node)}), `);
+        emitNode(node);
+        out.insert(")");
+      };
+    }
     const forms = picked.get(node.getStart());
     if (forms !== undefined && isAt(node, (forms[0] as ComponentModel).root)) {
       const run = once(node, () => writeForms(node, forms));

@@ -621,6 +621,13 @@ export function providedElement(opening: JsxTagged): JsxElement | JsxSelfClosing
   return providedContext(inner) !== undefined ? providedElement(inner) : isHostTag(inner) ? node : undefined;
 }
 
+// The names of the props that the text of a use gives, with `children` where something stands between the tags.
+export function givenNames(opening: JsxTagged): string[] {
+  const { parent } = opening;
+  const names = opening.attributes.properties.filter(isTsJsxAttribute).map(jsxAttributeName);
+  return isJsxElement(parent) && parent.openingElement === opening && significant(parent.children).length > 0 ? [...names, "children"] : names;
+}
+
 // Whether more than one thing stands between the tags.
 export function holdsSeveral(opening: JsxTagged): boolean {
   const { parent } = opening;

@@ -173,6 +173,11 @@ export function $apart(tags: Readonly<Record<string, unknown>>, file: string, po
   throw new Error(`${file}:${position}: ${held.join(" and ")}, and the compiler has seen no use that gives them together. Client code of the component around these tags reaches them, so each use has to name the values where it gives them.`);
 }
 
+// A parent reaches the element that carries its mark, and this one has nothing that takes what the parent passes.
+export function $lost(own: string | undefined, file: string, position: string): void {
+  if (own?.includes(" data-o=") === true) throw new Error(`${file}:${position}: a component around this one passes it state or a handler, and the compiler has seen no use with that which comes to this \`return\`. Give the props that lead here by their names where the component is used, not in an object.`);
+}
+
 type Component = (props: object, ctx: RenderContext, load?: string, own?: string, fed?: boolean) => unknown;
 
 export function $k(tag: unknown, props: object, load?: string, own?: string | Outer, fed?: boolean): Part {

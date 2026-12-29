@@ -247,6 +247,39 @@ function Title({ children }: { children?: Children }) {
   });
 });
 
+describe("what stands between the tags of a use", () => {
+  const parts = `import type { Children } from "statosphere";
+function Box({ children, value }: { children?: Children; value: number }) {
+  return children ? <div data-val={value}>{children}</div> : <span data-val={value} />;
+}
+function Badge({ n }: { n: number }) {
+  return <b>{n}</b>;
+}
+function Item({ children, count }: { children?: Children; count: number }) {
+  return <li>{children && <Badge n={count} />}<i>{count}</i></li>;
+}
+`;
+  const app = (uses: string, more = ""): string => `${parts}${more}export function App() {\n  let n = $state(1);\n  return <div onClick={() => (n += 1)}>${uses}</div>;\n}\n`;
+
+  test("counts as the prop that it is, so the form that it leads to gets the state of the use", async () => {
+    const result = await built("between-form", app("<Box value={n}>kids</Box>"));
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("between-form"), /<div data-val="1" data-c="\w+" data-o="\w+">kids<\/div>/);
+  });
+
+  test("counts where the component tests it in its JSX", async () => {
+    const result = await built("between-test", app("<Item count={n}>x</Item><Item count={n} />"));
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("between-test"), /<li[^>]*><b[^>]*>1<\/b><i[^>]*>1<\/i><\/li><li[^>]*><i[^>]*>1<\/i><\/li>/);
+  });
+
+  test("counts through a component that spreads its props", async () => {
+    const result = await built("between-spread", app("<Outer value={n}>kids</Outer>", "function Outer(props: { children?: Children; value: number }) {\n  return <Box {...props} />;\n}\n"));
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("between-spread"), /<div data-val="1" data-c=/);
+  });
+});
+
 describe("a test for whether a prop is given", () => {
   const popup = `import type { Children } from "statosphere";
 const Pop = $context<{ begins: boolean }>();
@@ -326,6 +359,41 @@ describe("a first value that nothing assigns", () => {
       assert.deepEqual(props(id), [data]);
     });
   }
+
+  test("may be read by a statement and by a constant, which makes nothing live", async () => {
+    const source = box("const label = `tab-${first}`;\n  if (first === \"never\") throw new Error(label);\n  return <p title={label}>{first}</p>;").replace("  let n = $state(0);\n", "");
+    const result = await built("still-statement", source);
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("still-statement"), /<p title="tab-zzz">zzz<\/p>/);
+    assert.doesNotMatch(htmlOf("still-statement"), /<script|data-c/);
+  });
+
+  const hidden = (body: string): string => box(body, "<button onClick={() => (at = \"b\")}>b</button>{at && <Box value={at} />}", 'let at = $state("");\n  ');
+  const row = (body: string): string => `function Row({ value }: { value: string }) {\n  let first = $state(value);\n  ${body}\n}\nexport function App() {\n  let rows = $state(["a"]);\n  return <ul onClick={() => (rows = [...rows, "b"])}>{rows.map((value) => <Row key={value} value={value} />)}</ul>;\n}\n`;
+  for (const [name, source] of [
+    ["a side that the build hides", hidden(`const loud = first.length * 2;\n  return <p title={String(loud)}>${count}</p>;`)],
+    ["a row of a list in state", row("const loud = first.toUpperCase();\n  return <li title={loud}>{value}</li>;")],
+  ] as const) {
+    test(`is not worked out from nothing by a constant in ${name}`, async () => {
+      const { diagnostics } = await built(`still-constant-${name.split(" ")[1]}`, source);
+      assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1105"]);
+      assert.match(diagnostics[0]?.fix ?? "", /\$derived\(first\./);
+    });
+  }
+
+  test("is a value of the build in a hidden side too, where what it comes from never follows state", async () => {
+    const source = `function Box({ value, seen }: { value: string; seen: string }) {\n  let first = $state(value);\n  const loud = first.toUpperCase();\n  return <p title={loud}>{seen}</p>;\n}\nexport function App() {\n  let at = $state("");\n  return <div onClick={() => (at = "b")}>{at && <Box value="k" seen={at} />}</div>;\n}\n`;
+    const result = await built("still-known", source);
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("still-known"), /<p title="K"/);
+  });
+
+  test("is refused in a context of the build in such a side, where it has no value yet", async () => {
+    const source = 'import type { Children } from "statosphere";\nconst Ctx = $context<{ first: string }>({ first: "" });\nfunction Root({ value, children }: { value: string; children: Children }) {\n  let first = $state(value);\n  return <Ctx.Provider value={{ first }}>{children}</Ctx.Provider>;\n}\nfunction Read() {\n  const { first } = $use(Ctx);\n  return <i>{first}</i>;\n}\nexport function App() {\n  let at = $state("");\n  return <div onClick={() => (at = "b")}>{at && <Root value={at}><Read /></Root>}</div>;\n}\n';
+    const { diagnostics } = await built("still-provided", source);
+    assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1900"]);
+    assert.match(diagnostics[0]?.message ?? "", /The first value of `first` in the value of `<Ctx\.Provider>`/);
+  });
 
   test("is given to another component as before", async () => {
     const result = await built("still-given", box(`return <p><Show text={first} />${count}</p>;`));

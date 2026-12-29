@@ -10,6 +10,7 @@ import {
   findJsxAttribute,
   holdsSeveral,
   functionNameOf,
+  givenNames,
   handlerIn,
   type Identifier,
   identifiersIn,
@@ -220,6 +221,8 @@ export interface ModulePasses {
   components: ReadonlyMap<string, readonly Pass[]>;
   // The props each component can read, or undefined for all of them.
   takes: ReadonlyMap<string, readonly string[] | undefined>;
+  // The props that lead to one of the things a component of it returns.
+  leads: readonly string[];
   imports: readonly string[];
 }
 
@@ -661,7 +664,7 @@ function passesOf(tree: SourceFile, file: string, fn: ComponentFunction, opening
         origins ??= originsIn(tree, fn);
         return origins.listOf(source);
       });
-    const on = { target, whole: isWholeUse(opening), inner: isInner(fn, opening), hidden: isInSide(fn, opening), opening: opening.getStart(), given: opening.attributes.properties.filter(isJsxAttribute).map(jsxAttributeName), open: opening.attributes.properties.some((attribute) => isJsxSpreadAttribute(attribute) && propsBase(attribute.expression) === undefined), needs: propsNeeded(fn, opening) };
+    const on = { target, whole: isWholeUse(opening), inner: isInner(fn, opening), hidden: isInSide(fn, opening), opening: opening.getStart(), given: givenNames(opening), open: opening.attributes.properties.some((attribute) => isJsxSpreadAttribute(attribute) && propsBase(attribute.expression) === undefined), needs: propsNeeded(fn, opening) };
     for (const attribute of opening.attributes.properties) {
       if (isJsxSpreadAttribute(attribute)) {
         const base = propsBase(attribute.expression);
@@ -738,6 +741,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
   const provides = new Map<string, readonly Provides[]>();
   const traits = new Map<string, Traits>();
   const traitOf = traitsOf(tree);
+  const leads = new Set<string>();
   walk(tree, (node) => {
     if (!isComponentFunction(node, { pageModule: true })) return undefined;
     const parameter = node.parameters[0]?.name;
@@ -750,6 +754,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
     const own = functionNameOf(node) ?? "default";
     takes.set(own, whole ? undefined : names);
     traits.set(own, traitOf(node));
+    for (const leaf of rootLeaves(node)) for (const name of propsNeeded(node, leaf.node)) leads.add(name);
     const tucked = parameter === undefined ? [] : tucksOf(tree, node);
     if (tucked.length > 0) tucks.set(own, tucked);
     const placed = slotsOf(tree, node, placing.get(node) ?? []);
@@ -774,7 +779,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
       return undefined;
     });
   }
-  return { ...rootsOf(tree), components, takes, tucks, slots, uses, traits, provides, held, hands, loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports] };
+  return { ...rootsOf(tree), components, leads: [...leads], takes, tucks, slots, uses, traits, provides, held, hands, loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports] };
 }
 
 export type Find = (specifier: string, name: string, importer: string) => Fact | undefined;
@@ -998,7 +1003,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     return known;
   };
   const live = new Map<string, Map<string, Follow>>();
-  const asked = new Set([...modules.values()].flatMap(({ components, provides }) => [...[...components.values()].flat(), ...[...provides.values()].flat()].flatMap(({ needs }) => needs)));
+  const asked = new Set([...modules.values()].flatMap(({ components, provides, leads }) => [...leads, ...[...[...components.values()].flat(), ...[...provides.values()].flat()].flatMap(({ needs }) => needs)]));
   const givenWith = (names: readonly string[]): string => [...new Set(names)].filter((name) => asked.has(name)).sort().join(" ");
   const follows = (key: string, file: string, needs: readonly string[], origins: readonly Origin[], handler = false): boolean =>
     origins.some((origin) => {
