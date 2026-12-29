@@ -85,6 +85,7 @@ interface Graphs {
   config: ResolvedConfig;
   configInputs: ReadonlySet<string>;
   session: Session;
+  settings: string;
   cache: ModelCache<Compiled>;
   siblings: SiblingCache;
   surfaces: Surfaces;
@@ -197,7 +198,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const client = createClientGraph({ config, root, session, sourceMaps: true, devUrl: `${devPrefix(config)}dev.js` });
     const css = createCssGraph(config, root);
     try {
-      return withServer({ config, configInputs: new Set(inputs), session, cache: createModelCache<Compiled>(), siblings: createSiblingCache((file) => !ignored(root, config.outDir, file)), surfaces: createSurfaces(session), client, css });
+      return withServer({ config, configInputs: new Set(inputs), session, settings: session.settings(), cache: createModelCache<Compiled>(), siblings: createSiblingCache((file) => !ignored(root, config.outDir, file)), surfaces: createSurfaces(session), client, css });
     } catch (error) {
       session.close();
       throw error;
@@ -280,7 +281,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
 
   const prepare = async ({ added, changed, removed }: FileChanges): Promise<{ current: Opened; outside: boolean; rebuild: boolean }> => {
     const all = [...added, ...changed, ...removed];
-    if (opened === undefined || all.some(isConfig)) {
+    if (opened === undefined || all.some(isConfig) || opened.session.settings() !== opened.settings) {
       opened = await open();
       return { current: opened, outside: true, rebuild: true };
     }

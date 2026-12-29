@@ -2,6 +2,14 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## 0.8.1 (2026-12-29)
+
+- An attribute or a text that reads two props which follow state no longer loses one of them when the script starts: `data-both={JSON.stringify({ theme, look })}` became `{"theme":{},"look":"wide"}`. It took a prop that is also read in the rows of a list with a list or a handler of its own, in the value of a control such as `<input value={look}>`, or in a handler of a component that stands in a condition.
+- In dev, a change of `paths` in a config that `tsconfig.json` extends, such as `config/base.json` or one above the site, counts at the next change. The page took the new file with the types of the old one, so a text could stay as it was with no error.
+- Two keys of `paths` that agree up to their `*`, such as `lib/*` and `lib/*x`: the compiler takes the longer one, as esbuild does. A component could be built from one file and get the script of another.
+- A key of `paths` may start with `#`, also for a stylesheet: `import "#/styles.css"`. The build stopped with "Cannot find module".
+- `SS1142` for a prop that may be `null` advises on the type of the prop, and no longer on a first value of state.
+
 ## 0.8.0 (2026-12-29)
 
 - `hidden="until-found"` is written as it stands, from a constant, a computed value, a spread and a binding. It was written as `hidden`, so the search of the browser never found the text.

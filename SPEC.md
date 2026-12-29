@@ -335,6 +335,8 @@ A site gets the settings its package manager needs: for pnpm, a `pnpm-workspace.
 
 The `tsconfig.json` of every site gives `src/` the short name `@/`, so `@/components/card` is `src/components/card.tsx` from any folder.
 
+Where a name fits several keys of `paths`, the one with the longest text before its `*` counts. Two keys can agree there, as `lib/*` and `lib/*x` do: then the longer key counts, as in esbuild, which bundles the module. TypeScript takes the first of them for the types. A change of `paths` counts in dev at the next change of a file, also where it is made in a config that the `tsconfig.json` of the site extends.
+
 Every site has an `AGENTS.md` of three lines for coding agents, which names `stato guide`, `stato check` and the tests and says that the compiled code of the package is not documentation, and a `CLAUDE.md` that only includes it. They hold no knowledge of the framework, which would go out of date in the site; `stato guide` does.
 
 With tests, the site has a test for every component and for every page of its build, run by Node's test runner, with `jsdom` for what happens in the browser. Node runs the site and its tests under every package manager.
@@ -960,7 +962,7 @@ In the child:
 - It is read-only. Assigning it is `SS1141`.
 - Top-level statements must not read it (`SS1104`), and a plain constant made from it is `SS1105`; `$derived` follows it. A `$state` initialiser that reads it takes the build-time value and does not follow later changes, so a prop such as `start` gives a first value only, taken in the browser where the build has none ([8.7](#87-conditional-rendering)); the same holds for a field of a store or of a live context.
 - A component with a live prop is live, so it returns one host root. Each live prop takes one of the 31 bits ([8.2](#82-state)).
-- The type of a live prop must be JSON-serialisable (`SS1131`), because the initial value may be captured. It is captured only when client code can read the prop before a push arrives: in a handler, an effect, `$client`, a client function, a client list, a binding that also reads other state, or a side of a branch whose condition does. `children` and a prop given JSX are never live: state inside that JSX is bound by the component that wrote it.
+- The type of a live prop must be JSON-serialisable (`SS1131`), because the initial value may be captured. It is captured only when client code can read the prop before a push arrives: in a handler, an effect, `$client`, a client function, a client list, a binding that also reads other state, or a side of a branch whose condition does. A prop that is not captured has no value in the browser before the push, and nothing that reads it is written until then, whatever else a flush writes: the first pass of the rows of a list, a control that is put back, a change of the component's own state. `children` and a prop given JSX are never live: state inside that JSX is bound by the component that wrote it.
 
 In the parent:
 
@@ -2994,3 +2996,5 @@ Decided on 2026-12-29, for the same port, whose inputs are one component each.
 - **A list of the build stays plain HTML.** `<List items={["a"]} />` got a marker, its data, a `<template>` and a script as soon as another page passed `items` from state, although a text or a condition in its place did not. The rule of [8.12](#812-live-props) now holds for client lists and projections too. The chunk of a use that follows state keeps its bytes.
 - **A row that passes its props on.** `<TableRow key={row.id}>`, where `TableRow` ends in `<tr {...props}>`, was refused as the row of a projection, because the object could hold `hidden`. No table of a component library could sort. The use names the props it gives, so only one that gives `hidden`, or an object, is refused ([11.1](#111-projections)).
 - **A built row holds no data.** Each row of 1000 repeated its item in `data-p`, and a list in a row its template: 661 KB and 962 KB of HTML, where the list alone needs 335 KB and 591 KB. The first pass runs in any case ([11.2](#112-client-lists)).
+- **Two keys of `paths` that agree up to their `*`.** The compiler took the first, as TypeScript does, and esbuild the longer one, so a component was compiled from one file and bundled from another, with no error. It now goes with esbuild, whose choice is in the output ([5.5](#55-starting-a-site)). The types still come from the first key. To be confirmed by the owner.
+- **A changed config that `tsconfig.json` extends** counts in dev at the next change of a file. It may have any name and lie above the site, where dev watches nothing, so dev looks at the dates of these configs whenever a file changes ([5.5](#55-starting-a-site)). To be confirmed by the owner.
