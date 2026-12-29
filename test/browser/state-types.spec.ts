@@ -76,7 +76,7 @@ for (const kind of ["build", "dev"] as const) {
             const copy = element.cloneNode(true) as unknown as { querySelectorAll(css: string): Iterable<{ remove(): void; attributes: Iterable<{ name: string }>; removeAttribute(name: string): void }>; innerHTML: string };
             for (const template of copy.querySelectorAll("template")) template.remove();
             for (const inner of copy.querySelectorAll("*")) {
-              for (const { name } of [...inner.attributes]) if (/^data-.$/.test(name)) inner.removeAttribute(name);
+              for (const { name } of [...inner.attributes]) if (/^data-(.|enhanced)$/.test(name)) inner.removeAttribute(name);
             }
             return copy.innerHTML;
           }),
