@@ -1114,6 +1114,11 @@ Terms are defined in `SPEC.md` section 3.
   Enforced by `freeNames` (`test/helpers/free-names.ts`) over every script of the output and the client code of every fixture (`test/invariants.test.ts`), and by `close` of `openEmitter` over all that a test had emitted, in dev and for a late part too; guarded by the guard case beside the first. It strips the types with esbuild and asks `tsc` for the names it cannot find, against a fixed list of globals and not the DOM library. That library has `name`, `event`, `open` and `status`, which would hide a lost variable. A global that is missing in the list is added to it when generated code or a fixture starts to use it.
   Exceptions: `test/all-errors.test.ts` closes the session itself, since its modules import from modules that are refused.
   Source: SPEC 16.4 and 23.2.
+- The first value of a state, a prop or a channel is read from the page under the number at which the server writes that value.
+  Why: `$p1` for a value that was dropped stops the script, and `$p1` for the value beside it is silent: a name is there, and `freeNames` sees nothing. 80 of 263 generated components with a function as a prop were so.
+  Enforced by `strayValues` (`test/helpers/slots.ts`), which reads the model, over every module of the examples (`test/invariants.test.ts`) and by `close` of `openEmitter` over all that a test had emitted, the fixtures included; guarded by the guard case beside the first.
+  Exceptions: none.
+  Source: SPEC 8.8 and 23.2.
 - No output file contains the text `innerHTML`, read byte for byte as Latin-1 so binary files are scanned too.
   Why: generated code that assigns HTML strings in the browser would bypass escaping and `safeUrl`.
   Enforced by `innerHtmlUses` over every file of the output (`test/invariants.test.ts`); guarded by the guard case beside it, with text and binary input.

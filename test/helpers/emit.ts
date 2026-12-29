@@ -14,6 +14,7 @@ import { createQueries } from "../../src/compiler/ts/queries.ts";
 import { runtimeImports } from "../../src/compiler/ts/nodes.ts";
 import { openSession, type Session } from "../../src/compiler/ts/session.ts";
 import { freeNames } from "./free-names.ts";
+import { strayValues } from "./slots.ts";
 import { throwRefusal } from "./refusal.ts";
 import { repoRoot, writeSite } from "./site.ts";
 
@@ -102,6 +103,7 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
       }),
     );
   const written = new Map<string, string>();
+  const stray: string[] = [];
   const keep = (path: string, code: string): string => {
     if (code !== "") written.set(`${path} (${written.size})`, code);
     return code;
@@ -131,6 +133,7 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
         ? emitClient({ sourceText: tree.text, model })
         : undefined;
       keep(path, client?.code ?? "");
+      if (model !== undefined) stray.push(...strayValues(model).map((found) => `${path} ${found}`));
       return { server, client, model, diagnostics: [...analysis.diagnostics, ...server.diagnostics] };
     },
     refuse(path, options) {
@@ -145,10 +148,11 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
     refusePart(path, name) {
       throwRefusal(this.part(path, name).diagnostics, root);
     },
-    // Every module a test had emitted is read for names that nothing declares.
+    // Every module a test had emitted is read for names that nothing declares, and for first values of another number.
     close() {
       session.close();
       assert.deepEqual(freeNames(written), []);
+      assert.deepEqual(stray, []);
     },
   };
 }
