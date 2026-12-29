@@ -81,7 +81,7 @@ export function Player({ src }: { src: string }) {
 | `load={{ interact: id }}` | The same, on the element with that id: for a popup, on the button that opens it. It may be open by then, `root.matches(":popover-open")` |
 | `load={{ media: "(min-width: 60rem)" }}` | When the query matches |
 
-- What a component with `load` writes in its own markup waits with it: the script of an inner component comes with that of the outer one, and starts after it. An inner one may have a `load` of its own, which counts from then on.
+- What a component with `load` writes in its own markup waits for it. An inner one may have a `load` of its own that counts from then on. With `load="eager"` it does not wait, and has no handler of the outer one until that has started.
 - What you give it as children, or as a prop with JSX, does not wait. A component that reads a live context waits for the one that provides it.
 - `load` on a component with no script is `SS1210`.
 

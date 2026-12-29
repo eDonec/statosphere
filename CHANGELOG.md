@@ -4,14 +4,14 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 ## Unreleased
 
-- What stands in the markup of a component with a `load` waits with it. An inner component was in the first script and started before the outer one, so a click in between was lost. Now its script comes with that of the outer one and it starts straight after it. Children that another component gives do not wait.
 - A component that provides a live context may have a `load`: its readers wait for it. `SS2030` is left for a row of a client list whose list does not wait.
 - A late component is no longer in the first script because another component of its file is.
 - `load={{ interact: id }}` starts a component or a behaviour when another element is first hovered, focused or touched, for a popup that is hidden until its trigger is used.
 - A page loads fewer files: a component whose code is in a chunk with others no longer has a file of its own that only names an export of that chunk.
 - A late component and all the chunks it imports are fetched together. They were fetched level by level, one round trip for each.
 - `$id()` or an address in JSX that a function called at once makes in the default of a parameter, `({ icon = (() => <b id={$id()} />)() })`, is `SS1900`. The build failed with "Cannot access '$ctx' before initialization".
-- `data-w` is reserved for the compiler: a site that writes it by hand gets `SS1012`.
+- To change: what stands in the markup of a component with a `load` waits with it. An inner component was in the first script and worked before the outer one, though without the handlers that one gives it. Now its script comes with that of the outer one and it starts straight after it, so with `load={{ media: "(…)" }}` it does nothing where the query does not match. Write `load="eager"` on an inner component or behaviour that must work at once. Children that another component gives do not wait.
+- To change: `data-w` is reserved for the compiler: a site that writes it by hand gets `SS1012`.
 
 ## 0.8.0 (2026-12-29)
 
