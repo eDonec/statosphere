@@ -2,6 +2,30 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## 0.8.0 (2026-12-29)
+
+- `hidden="until-found"` is written as it stands, from a constant, a computed value, a spread and a binding. It was written as `hidden`, so the search of the browser never found the text.
+- A style name in camel case, `style={{ backgroundColor: x }}`, is an error that names the right one, `"background-color"`. It compiled and the browser ignored it. The build refuses an object written in the `style` of an element. An object that comes from elsewhere, as through a prop, is only an error of its type, in an editor and in `stato check`.
+- `style` and `class` may follow state and be `undefined`, `null` or `false`: the element then has no such attribute, as in `style={on && "color: red"}`. It was `SS1900`.
+- A condition that reads only whether a handler is given, `{onPick !== undefined ? <b>{n}</b> : <i>{n}</i>}`, is one that the build knows. It was `SS1900`. In a row the browser makes it was `SS1131` where no use of the component gives `onPick`; the row now shows what it shows without one. The error of a text whose type is no text now names what it follows, and the parent that passes it.
+- `onClick={(event) => onPick?.(event, id)}` on an element ships no script where a use of the component does not give `onPick` and it has nothing else to do.
+- A site from `create-stato-site` can import from `src/` with `@/`, as in `import { Card } from "@/components/card"`.
+- A package that a library of the workspace imports is found from the library, as Node does. It was looked up from the site, so with pnpm the build stopped with "Cannot find package". One that is not installed for the library, such as a peer dependency of a linked library, is still found from the site. A linked library with a `node_modules` of its own now uses its own copy in the build too, as it did in the browser: a package that keeps something in memory for both, such as a registry, has two instances. Make it a peer dependency that is not installed for the library, or link both to one folder.
+- `import "@/styles.css"` finds a stylesheet by the `paths` of `tsconfig.json`. The build stopped with "Cannot find module".
+- A dev server starts as fast for a site that imports its own modules by an alias of `paths`, such as `@/`, as for one that imports them by path. A large site waited five times as long.
+- A component may take an optional `value` or `checked` and give it to an `<input>`, `<select>` or `<textarea>`, alone or in a spread. A use that passes none leaves the control alone: what the visitor typed and the `selected` option stay. It was `SS1142`. State that becomes `undefined` or `null` leaves it alone too, as a spread on an `<input>` did, so the last text or tick stays, and `""` or `false` empties it.
+- A spread on a `<select>` or `<textarea>` may hold `value`. It marks the option or is the text. It was a build error.
+- A `<select>` with a `value` and another attribute that follow props no longer sets that attribute when its script starts. A `disabled` that followed a prop turned the control off until the prop changed.
+- A component whose list is fixed on one page and follows state on another is plain HTML on the first: no marker, data, `<template>` or script.
+- The row of a list that the build knows may be a component that puts its props on its element: `<TableRow key={row.id}>` with `<tr {...props}>`. It was `SS1900`. It is still refused where the row gives `hidden` or a spread.
+- The page of a list in state is smaller where its rows hold components with a script or a list of their own. The data of a row is in the list alone, and a list in a row has its template once. A page of 1000 rows went from 661 KB to 335 KB, and one with a list in each row from 962 KB to 591 KB.
+- The error for a component that writes what a row gives it nowhere, or more than once, names the component and the prop, with line and column. So does the one for a component whose rows hold itself.
+- A component may return one whose event handler reads a prop and whose children stand before other elements: `<Watch name="a"><Chip onPress={…} /></Watch>`, where `Watch` writes `<form onChange={() => save(name)}>{children}<hr /></form>`. The build stopped with "Cannot create property 'write' on string".
+- A state variable has its declared type wherever it is read, and no longer that of its first value. After `let on = $state(false)`, `title={!on && "a"}` wrote `title="false"`, and `href={!on && "/a"}` stopped every update of the component. After `let name: string | null = $state(null)`, `name && name.length` was an error of `stato check` and of the build, also in an attribute, where it now compiles. As a text, `{name && name.length}` is still `SS1900`, because it may be `null`.
+- In dev, a component that reads a prop from state only in a handler no longer stops the update of its parent with "$flush is not defined".
+- To change: a text such as `{!on && "a"}` after `let on = $state(false)` is now `SS1900`, as it is for any other boolean. It compiled, and showed "false". Write `{on ? "" : "a"}`.
+- To change: a state that is declared wider than its first value has the declared type too. After `let v: string | null = $state("a")`, the text `{v}` is `SS1900`, as for `string | undefined`, `string | number` and `boolean | "mixed"`: write what stands there for the other type, `{v ?? ""}`, or `{String(v)}` for a number. After `let user: User | undefined = $state(first)`, `user.name` is an error of `stato check`, since `user` may be `undefined`.
+
 ## 0.7.0 (2026-12-29)
 
 - A component may pass on a value that depends on whether it was given a handler, `const chosen = $derived(onPick ? value : own)` and `<Part text={chosen} />`. It was refused as state that arrives "by a way the compiler does not follow".

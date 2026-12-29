@@ -15,7 +15,7 @@ export function Stepper({ max }: { max: number }, $ctx: RenderContext, $load?: s
   );
 }
 
-export function Meter(props: { value: number; unit: string }, $ctx: RenderContext, $load?: string, $own?: string, $data = $island("auto")) {
+export function Meter(props: { value: number; unit: string }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   let open = false;
   

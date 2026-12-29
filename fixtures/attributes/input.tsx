@@ -5,6 +5,7 @@ export default function Page() {
   const missing = undefined;
   const text = "yes";
   const zero = 0;
+  const word = "until-found";
   const unsafe = "javascript:alert(1)";
   const guide = "https://example.org/guide.pdf";
   return (
@@ -16,6 +17,10 @@ export default function Page() {
       <input hidden={missing} />
       <input hidden={text} />
       <input hidden={zero} />
+      <p hidden="until-found">Found by a search</p>
+      <p hidden={word}>Computed</p>
+      <p {...{ hidden: word }}>Spread</p>
+      <p hidden="yes">Any other word</p>
       <div aria-hidden={on} aria-expanded={off} aria-label={nothing} aria-describedby={missing} aria-roledescription={text}></div>
       <div data-on={on} data-off={off} data-none={nothing} data-missing={missing} data-text={text} data-zero={zero} data-empty></div>
       <div title={on} lang={off} dir={nothing} translate={missing} id={text} tabindex={zero}></div>

@@ -59,6 +59,7 @@ export default () => <Badge text="New" fresh />;
 - `css: "site"` in the config makes one stylesheet for all pages.
 - With script on, `[data-enhanced]` is on every live element that has started.
 - A list of a live component may hold a `<template>` beside its rows, so `:last-child` may not match the last row. Use `:last-of-type`.
+- A text that follows state gets a `<span>` around it where anything stands beside it, as in `<p>Clicked {n} times</p>`. Selectors such as `p > span` and `:first-child` see it, and it is an item of a flex box. `guide state` says when, and how to avoid it.
 
 ## Values that follow state
 

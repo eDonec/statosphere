@@ -203,7 +203,7 @@ function placeOf(file: string, source: string, marker: string): string {
 }
 
 describe("the model of a client list", () => {
-  const source = box(`<p title={q}>{label}</p>{q === "" && <ol>${row("a<b>{p.name}</b>{label}", ' class={p.id} onKeydown={() => (q = p.id + i)}', "items?.filter((x) => x.name !== q)")}</ol>}`);
+  const source = box(`<p title={q}>{label}</p>{q === "" && <ol>${row("a<b>{p.name}</b>of {label}", ' class={p.id} onKeydown={() => (q = p.id + i)}', "items?.filter((x) => x.name !== q)")}</ol>}`);
 
   test("is a record of its own, and nothing of its row is in the lists of the component", () => {
     const own = openEmitter("client-lists-model", { "box.tsx": source });

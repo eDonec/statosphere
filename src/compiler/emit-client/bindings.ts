@@ -47,14 +47,20 @@ export function bindingStatement(
       return shape === "general" ? `${element}.${target.property} = (${value}) ?? null` : `${element}.${target.property} = ${value}`;
     case "boolean": {
       const name = JSON.stringify(target.name);
+      if (target.name.toLowerCase() === "hidden" && (shape === "string" || shape === "general")) return once(value, isName, (v) => `${v} ? ${element}.setAttribute(${name}, /^until-found$/i.test(${v}) ? "until-found" : "") : ${element}.removeAttribute(${name})`);
       return shape === "boolean" ? `${element}.toggleAttribute(${name}, ${value})` : `${element}.toggleAttribute(${name}, !!(${value}))`;
     }
     case "class":
+      if (target.form === "string" && shape === "general") {
+        const given = (v: string): string => `${v} === true ? "" : ${v}`;
+        return absentOrSet(`${element}.removeAttribute("class")`, (v) => (html ? `${element}.className = ${given(v)}` : `${element}.setAttribute("class", ${given(v)})`));
+      }
       if (target.form === "string" && shape !== "string") return unsupported(target, shape);
       return html ? `${element}.className = ${value}` : `${element}.setAttribute("class", ${value})`;
     case "style": {
       if (target.form === "string") {
-        return shape === "string" ? `${element}.style.cssText = ${value}` : unsupported(target, shape);
+        if (shape === "string") return `${element}.style.cssText = ${value}`;
+        return shape === "general" ? absentOrSet(`${element}.removeAttribute("style")`, (v) => `${element}.style.cssText = ${v}`) : unsupported(target, shape);
       }
       const key = JSON.stringify(target.property);
       if (shape === "string" || shape === "number") return `${element}.style.setProperty(${key}, ${value})`;

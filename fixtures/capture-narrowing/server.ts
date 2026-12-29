@@ -15,7 +15,7 @@ export function Greeting({ labels }: { labels: Record<string, string> }, $ctx: R
   return $h("<button type=\"button\"", $own === "" ? "" : $c($ctx, "ccxg", $file, [$pick(labels, {"en":true,"fr":true})], [373], $load), ">", $t(labels[lang]), "</button>");
 }
 
-export function Cities({ cities }: { cities: City[] }, $ctx: RenderContext, $load?: string, $data = $island("always")) {
+export function Cities({ cities }: { cities: City[] }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("always")) {
   $ctx.used($file);
   let age = 0;
   return (
@@ -23,7 +23,7 @@ export function Cities({ cities }: { cities: City[] }, $ctx: RenderContext, $loa
   );
 }
 
-export function Names({ names }: { names: { first: string; last: string }[] }, $ctx: RenderContext, $load?: string, $data = $island("always")) {
+export function Names({ names }: { names: { first: string; last: string }[] }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("always")) {
   $ctx.used($file);
   let query = "";
   return (

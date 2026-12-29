@@ -1,5 +1,5 @@
 import { safeUrl } from "../client/safe-url.ts";
-import { booleanAttributes, isMediaUrl, writesFalse } from "../compiler/html-tables.ts";
+import { booleanAttribute, booleanAttributes, isMediaUrl, writesFalse } from "../compiler/html-tables.ts";
 import { fileForm, isInternal } from "../router/routes.ts";
 import { type RenderContext, stateOf } from "./context.ts";
 import { isPropertyName, isWholeValue } from "./css.ts";
@@ -39,7 +39,7 @@ function styleText(value: unknown): string {
 export function $a(name: string, value: unknown): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "string" && name === "class") return write(name, value);
-  if (booleanAttributes.has(name)) return value ? ` ${name}` : "";
+  if (booleanAttributes.has(name)) return booleanAttribute(name, value);
   if (writesFalse(name)) return write(name, String(value));
   if (value === false) return "";
   if (value === true) return ` ${name}=""`;
