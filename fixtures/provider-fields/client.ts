@@ -68,7 +68,7 @@ export function $Counted($root) {
   const $own = ($el) => $el.closest("[data-c=bowv]") === $root;
   const $e0 = [...$root.querySelectorAll("[data-r=bowv0]")].find($own);
   const $flush = ($v) => {
-    $e0.textContent = count;
+    ($e0.childNodes[1] ? $e0 : $e0.lastChild || $e0).textContent = count;
     if ($out & 1) {
       $out &= -2;
       $y0.forEach(($f) => $f !== $flush && $f());
@@ -98,7 +98,7 @@ export function $Demo($root) {
   const $e1 = [...$root.querySelectorAll("[data-r=mvoz1]")].find($own);
   const $flush = ($v) => {
     $push($e0, [open]);
-    $e1.textContent = String(open);
+    ($e1.childNodes[1] || !$e1.textContent ? $e1 : $e1.lastChild).textContent = String(open);
     return $v;
   };
   $e0.$given = {

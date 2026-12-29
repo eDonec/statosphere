@@ -42,7 +42,7 @@ export function $Read($root) {
       $root.setAttribute("title", $d_shown());
     }
     if ($mask & 1) {
-      $root.textContent = log;
+      ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = log;
     }
   };
   $y0.add($flush);

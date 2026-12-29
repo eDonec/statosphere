@@ -58,6 +58,7 @@ export default () => <Badge text="New" fresh />;
 - `@import` and `url()` work, and nesting is plain CSS.
 - `css: "site"` in the config makes one stylesheet for all pages.
 - With script on, `[data-enhanced]` is on every live element that has started.
+- The stylesheets of a page arrive before its components start, so an effect may measure an element. That holds for one you link in the layout or in `<Head>` too, but not for an `@import` in a `<style>`. There are two exceptions: with `entry: "file"` Safari may start them first, and with `scripts: "inline"` no browser waits for one linked in the layout.
 - A list of a live component may hold a `<template>` beside its rows, so `:last-child` may not match the last row. Use `:last-of-type`.
 - A text that follows state gets a `<span>` around it where anything stands beside it, as in `<p>Clicked {n} times</p>`. Selectors such as `p > span` and `:first-child` see it, and it is an item of a flex box. `guide state` says when, and how to avoid it.
 

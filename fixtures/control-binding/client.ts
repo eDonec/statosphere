@@ -4,7 +4,7 @@ export function $Search($root) {
   const $e1 = $root.querySelector("[data-r=sxxz1]");
   const $flush = () => {
     $e0.value = query;
-    $e1.textContent = query;
+    ($e1.childNodes[1] || !$e1.textContent ? $e1 : $e1.lastChild).textContent = query;
   };
   const $sync = () => {
     if (query !== (query = $e0.value)) $flush();

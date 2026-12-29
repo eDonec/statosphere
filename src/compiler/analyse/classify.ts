@@ -81,7 +81,7 @@ import type { DerivedConstant, DerivedRead, Range, StateVariable } from "./model
 import { type ClientListForm, clientListForm, isChain, listForm } from "./lists.ts";
 import { partForm } from "./parts.ts";
 import { isReached } from "./passes.ts";
-import { givenTo, ownOf, heldBy, isCalled, isGiven, isState, passOf } from "./live-props.ts";
+import { givenTo, ownOf, heldBy, isCalled, isGiven, isState, isWrittenIn, passOf } from "./live-props.ts";
 import { factOf } from "./load.ts";
 import { loadingMask } from "./resource.ts";
 import { listsIn } from "./rows.ts";
@@ -824,15 +824,25 @@ function mixOnSlots(work: Work, component: ComponentWork, names: Map<Node, NameI
 export const changesState = (component: ComponentWork, names: Names, body: Node): boolean =>
   identifiersIn(body).some((id) => names.get(id)?.own?.kind === "state" && assignmentOf(id) !== undefined) || callsMask(maskOf(component, names, body).calls, "assigns") !== 0;
 
+// Whether a push brings the function that is given here, or the row that its component is written into.
+function isPushed(work: Work, attribute: JsxAttribute): boolean {
+  const [name, opening] = [jsxAttributeName(attribute), attribute.parent.parent as JsxTagged];
+  return !isHandlerName(name) && (factOf(work, opening)?.live.includes(name) === true || isWrittenIn(work, opening));
+}
+
 // The function of the component that is given by its name where a push brings it, and what it reads.
 export function pushedName(work: Work, component: ComponentWork, names: Names, attribute: JsxAttribute): { name: string; reads: number } | undefined {
   const value = attributeValue(attribute);
   const inner = value === undefined ? undefined : unwrap(value);
   const own = inner !== undefined && isIdentifier(inner) ? names.get(inner)?.own : undefined;
-  const name = jsxAttributeName(attribute);
-  if (inner === undefined || own?.kind !== "function" || isHandlerName(name) || factOf(work, attribute.parent.parent as JsxTagged)?.live.includes(name) !== true || changesState(component, names, own.fn.fn)) return undefined;
+  if (inner === undefined || own?.kind !== "function" || !isPushed(work, attribute) || changesState(component, names, own.fn.fn)) return undefined;
   const { reads, calls } = maskOf(component, names, own.fn.fn);
   return { name: inner.getText(), reads: reads | callsMask(calls, "reads") };
+}
+
+export function givenMask(work: Work, component: ComponentWork, names: Names, attribute: JsxAttribute): number {
+  const value = attributeValue(attribute);
+  return value === undefined ? 0 : (pushedName(work, component, names, attribute)?.reads ?? readMask(component, names, value));
 }
 
 export function classify(work: Work, names: Map<Node, NameInfo>): void {
@@ -902,10 +912,10 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
       const element = isJsxSelfClosingElement(opening) ? opening : opening.parent;
       const maskIn = (attribute: JsxAttribute): number => {
         const value = attributeValue(attribute);
-        const inner = value === undefined ? undefined : unwrap(value);
-        const pushed = isCalled(work, attribute) ? undefined : pushedName(work, component, names, attribute);
-        if (pushed !== undefined) return pushed.reads;
-        return value === undefined || (!isCalled(work, attribute) && (isGiven(work, component, attribute) || (inner !== undefined && names.get(inner)?.own?.kind === "function"))) ? 0 : readMask(component, names, value);
+        if (isCalled(work, attribute)) return value === undefined || changesState(component, names, value) ? 0 : readMask(component, names, value);
+        const isFunction = value !== undefined && names.get(unwrap(value))?.own?.kind === "function";
+        const isPlain = !isFunction || pushedName(work, component, names, attribute) !== undefined;
+        return isGiven(work, component, attribute) || !isPlain ? 0 : givenMask(work, component, names, attribute);
       };
       const pass = passOf(work, component, opening, (attribute) => maskIn(attribute) !== 0);
       if (pass === undefined) return;

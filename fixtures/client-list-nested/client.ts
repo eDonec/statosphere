@@ -85,7 +85,7 @@ export function $Thread($root) {
     const $mask = $dirty;
     $dirty = 0;
     if ($mask & 2) {
-      $e0.textContent = picked;
+      $text($e0, picked);
     }
     if ($mask & 1) {
       $list1(0);

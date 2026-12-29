@@ -7,7 +7,7 @@ export function $Fields($root) {
   const $r_items = [...$root.querySelectorAll("[data-r=mrtw2]")];
   const $r_parts = [...$root.querySelectorAll("[data-r=mrtw3],[data-r=mrtw4]")];
   const $flush = () => {
-    $e8.textContent = seen;
+    ($e8.childNodes[1] ? $e8 : $e8.lastChild || $e8).textContent = seen;
   };
   $root.addEventListener("click", ($ev) => {
     const $in = ($n) => $ev.target.closest("[data-r=mrtw" + $n + "]");

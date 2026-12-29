@@ -29,10 +29,15 @@ const live = `export function Part({ render, children, ...rest }: Props) {
 }`;
 const page = (use: string): string => `export default () => <main>${use}</main>;`;
 
+const namesIn = (text: string): string => {
+  const names = new Set([...text.matchAll(/<(?:parts\.)?([A-Z]\w*)/g)].map(([, name]) => name));
+  return text.replace(/import \* as parts from "(.*)";\nconst \{ (.*) \} = parts;/, `import { ${[...names].join(", ")} } from "$1";`).replaceAll("parts.", (found, at: number, whole: string) => (whole[at - 1] === "<" ? "" : found));
+};
+
 let count = 0;
 async function built<T>(files: Record<string, string>, read: (root: string, diagnostics: Awaited<ReturnType<typeof build>>["diagnostics"]) => T): Promise<T> {
   const site = `given-elements-${process.pid}-${count++}`;
-  const root = writeSite(site, { ...files, "src/pages/index.tsx": (files["src/pages/index.tsx"] as string).replace(/import \* as parts from "(.*)";\nconst \{ (.*) \} = parts;/, 'import { $2 } from "$1";') });
+  const root = writeSite(site, { ...files, "src/pages/index.tsx": namesIn(files["src/pages/index.tsx"] as string) });
   try {
     return read(root, (await build({ root })).diagnostics);
   } finally {
@@ -53,28 +58,31 @@ describe("an element given to a component that adds to it", () => {
     ["an element with its own children", plain, `<Part render={<a href="#x">own</a>}>a</Part>`, `<a data-part="" href="#x">own</a>`],
     ["an element with a style", plain, `<Part render={<i style="top: 1px" />} style="left: 0">a</Part>`, `<i style="left: 0;top: 1px" data-part="">a</i>`],
     ["an own attribute that is undefined", plain, `<Part render={<i title={undefined} />} title="use">a</Part>`, `<i title="use" data-part="">a</i>`],
+    ["an own attribute that is null", plain, `<Part render={<i title={null} />} title="use">a</Part>`, `<i title="use" data-part="">a</i>`],
+    ["the rest on an element beside it, without what the given element has", `export function Part({ render, children, ...rest }: Props) {
+  return <span {...rest as object}><Slot of={render ?? <b />}>{children}</Slot></span>;
+}`, `<Part id="use" render={<a href="#x" class="own" />}>a</Part>`, `<span id="use"><a href="#x" class="own">a</a></span>`],
+    ["the props as one object, without the element among them", `export function Part(props: Props) {
+  return <Slot of={props.render ?? <b />} {...props} />;
+}`, `<Part title="use" render={<a href="#x" />}>a</Part>`, `<a title="use" href="#x">a</a>`],
     ["the default of the parameter", `export function Part({ render = <b title="spare" />, children, ...rest }: Props) {
   return <Slot of={render} {...rest}>{children}</Slot>;
 }`, "<Part>a</Part>", `<b title="spare">a</b>`],
     ["a function", plain, `<Part render={(given: object) => <em {...given} id="f" />}>a</Part>`, `<em data-part="" id="f">a</em>`],
-    ["another prop name", `export function Inner({ as, children, ...rest }: Omit<Props, "render"> & { as?: JSX.Element }) {
-  return <Slot of={as ?? <b />} {...rest}>{children}</Slot>;
-}
-export function Part({ render, children }: Props) {
-  return <Inner as={render} title="part">{children}</Inner>;
-}`, `<Part render={<a href="#x" />}>a</Part>`, ""],
     ["another prop name, with the rest", `export function Inner({ as, children, ...rest }: Omit<Props, "render"> & { as?: JSX.Element }) {
   return <Slot of={as ?? <b />} {...rest}>{children}</Slot>;
 }
 export function Part({ render, children, ...rest }: Props) {
   return <Inner as={render} title="part" id={rest.id}>{children}</Inner>;
 }`, `<Part id="p" render={<a href="#x" class="own" />}>a</Part><Part>b</Part>`, `<a title="part" id="p" href="#x" class="own">a</a><b title="part">b</b>`],
+    ["a <Slot> in a row that has nothing of the item", `export function Part({ render, ...rest }: Props) {
+  return <ul>{["a", "b"].map((item) => <li key={item}><Slot of={render ?? <b />} {...rest}>{item}</Slot></li>)}</ul>;
+}`, `<Part render={<a href="#x" />} />`, `<ul><li><a href="#x">a</a></li><li><a href="#x">b</a></li></ul>`],
     ["two <Slot>s in a choice of the root", `export function Part({ render, children, href, ...rest }: Props & { href?: string }) {
   return href ? <Slot of={render ?? <a />} href={href} {...rest}>{children}</Slot> : <Slot of={render ?? <button type="button" />} {...rest}>{children}</Slot>;
 }`, `<Part href="#x">a</Part><Part>b</Part><Part render={<i id="i" />}>c</Part>`, `<a href="#x">a</a><button type="button">b</button><i id="i">c</i>`],
   ];
   for (const [name, parts, use, html] of written) {
-    if (html === "") continue;
     it(`writes ${name}, with no script`, async () => {
       equal(await mainOf(siteOf(parts, page(use))), html);
     });
@@ -95,6 +103,24 @@ export function Part({ render, children, ...rest }: Props) {
 export function Part({ render, children }: Props) {
   return <Inner render={render}>{children}</Inner>;
 }`, page(`<Part render={<a href="#x" />}>a</Part>`), /`render`, passed to `<Inner>` by a component that does not take the rest/, /<Inner render=\{render\} \{\.\.\.rest\}>/],
+    ["one that gives it another name and does not take the rest", `export function Inner({ as, children, ...rest }: Omit<Props, "render"> & { as?: JSX.Element }) {
+  return <Slot of={as ?? <b />} {...rest}>{children}</Slot>;
+}
+export function Part({ render, children }: Props) {
+  return <Inner as={render} title="part">{children}</Inner>;
+}`, page(`<Part render={<a href="#x" />}>a</Part>`), /`render`, passed to `<Inner>` by a component that does not take the rest/, /<Inner as=\{render\} \{\.\.\.rest\}>/],
+    ["a choice that follows state", `${live}
+export function Demo() { let n = $state(0); return <p onClick={() => (n += 1)}><Part render={n > 0 ? <a href="#a" /> : <b />}>a</Part></p>; }`, page("<Demo />"), /A choice of elements given as `render` to `<Part>`/, /n > 0 \? <Part render=\{<a href="#a" \/>\} … \/> : <Part render=\{<b \/>\} … \/>/],
+    ["`<Slot>` in a client-list row", `export function Part({ render, ...rest }: Props) {
+  let items = $state(["a"]);
+  return <ul onClick={() => (items = [...items, "b"])}>{items.map((item) => <li key={item}><Slot of={render ?? <b />} {...rest} title={item}>{item}</Slot></li>)}</ul>;
+}`, page(`<Part render={<a href="#x" />} />`), /^`<Slot>` in a client-list row, with an attribute that follows the item/, /<Item render=/],
+    ["a component that drops what it is given", `${live}\nexport const Icon = () => <i />;`, page("<Part render={<parts.Icon />}>a</Part>"), /^`onClick` on `<Slot of=\{render\}>`, which is given a component that does not take it/, /given as `render` take the rest of its props/],
+    ["`Slot` as a member of a namespace", `import * as stato from "statosphere";\n${plain.replace("<Slot ", "<stato.Slot ").replace("</Slot>", "</stato.Slot>")}`, page("<Part>a</Part>"), /^`stato\.Slot` is not supported/, /import \{ Slot \} from "statosphere"/],
+    ["`Slot` exported again", `${plain}\nexport { Slot };`, page("<Part>a</Part>"), /^`Slot`, exported by a module of the site/, /import \{ Slot \} from "statosphere"/],
+    ["`Slot` as a value", `${plain}\nexport const Mine = Slot;`, page("<Part>a</Part>"), /^`Slot` used as a value/, /import \{ Slot \} from "statosphere"/],
+    ["class names by a name", `${live}
+export function Demo() { let n = $state(0); const names = $derived({ hot: n > 0 }); return <p onClick={() => (n += 1)}><Part render={<a href="#a" class={names} />}>a</Part></p>; }`, page("<Demo />"), /^A `class` for an element that `<Slot>` writes/, /Write the names in place/],
     ["the prop placed as markup too", plain.replace("{children}</Slot>", "{render}{children}</Slot>"), page(`<Part render={<a href="#x" />}>a</Part>`), /`render` placed as markup/, /only in `of`/],
     ["a ref on a given element", `${live.replace("function Part", "function Inner")}
 export function Part() {
@@ -118,6 +144,22 @@ export function Part({ render, children, ...rest }: Props) {
       deepEqual(more, []);
     });
   }
+
+  it("refuses a spread that holds what the part changes, where no use shows the script that name", async () => {
+    const spread = { ...siteOf(live, ""), "src/pages/index.tsx": `import { Part } from "../parts.tsx";\nconst extra = { "aria-pressed": "true" as const, lang: "de" };\n${page(`<Part render={<a href="#x" {...extra} />}>a</Part>`)}\n` };
+    await rejects(mainOf(spread), /src\/parts\.tsx:\d+:\d+: This `<Slot>` changes `aria-pressed` in the browser, and the element in `render` has a `aria-pressed` of its own, which comes by a spread.*Write `aria-pressed=\{…\}` on the element/s);
+    match(await mainOf({ ...spread, "src/pages/index.tsx": (spread["src/pages/index.tsx"] as string).replace(`"aria-pressed": "true" as const, `, "") }), /^<a [^>]*href="#x"[^>]* lang="de"/);
+  });
+
+  it("refuses an attribute of the default that the part changes", async () => {
+    await rejects(mainOf(siteOf(live.replace(`<button type="button" />`, `<button type="button" aria-pressed="true" />`), page("<Part>a</Part>"))), /changes `aria-pressed` in the browser, and the element after `\?\?` has a `aria-pressed` of its own.*Write it on `<Slot>`/s);
+  });
+
+  it("says that `<Slot>` beside elements of the other kind needs a component of its own", async () => {
+    const [found] = await built(siteOf(live, page(`<Part render={<input name="v" />} />`)), (_, diagnostics) => diagnostics);
+    equal(found?.code, "SS1013");
+    match(found?.fix ?? "", /^Give `<Slot of=\{render\}>` elements of one kind, and write a second component/);
+  });
 
   const behaviours = (use: string): Record<string, string> => ({
     ...siteOf(`import focusable from "./focusable.client.ts";

@@ -59,7 +59,7 @@ import {
 import type { Type } from "../ts/queries.ts";
 import { type BranchForm, branchForm, type SideElement, type Test, testOf } from "./branches.ts";
 import { accessedFrom, awaitIn, chainOf, type FieldRead, type Names, reportCaptureAssigned } from "./captures.ts";
-import { assignmentOf, holdsJsx, hostOf, readMask } from "./classify.ts";
+import { assignmentOf, givenMask, holdsJsx, hostOf, readMask } from "./classify.ts";
 import { isFunctionLike } from "./components.ts";
 import { attempt, type BindingSyntax, type ComponentWork, contains, type HostElement, leave, type PartWork, rangeOf, refuse, reportAt, reportForm, rootedComponents, type Work } from "./index.ts";
 import { isFailedTag } from "./failed.ts";
@@ -453,10 +453,10 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
     const { part: model, filled } = found;
     if (filled.length > 0 || model.instance) form.model.parts.push(model);
     if (filled.length === 0 && model.instance) bindings.push({ expression: tag as JsxExpression, element, reads: 0, parts: [], inRow: form, part: model, bare: true });
-    for (const { initializer } of filled) {
-      const expression = initializer as JsxExpression;
+    for (const attribute of filled) {
+      const expression = attribute.initializer as JsxExpression;
       if (checkRowValue(work, expression.expression as Node) === "reported") reported = true;
-      else bindings.push({ expression, element, reads: readMask(component, names, expression.expression as Node), inRow: form, part: model });
+      else bindings.push({ expression, element, reads: givenMask(work, component, names, attribute), inRow: form, part: model });
     }
   };
   const isRead = (node: Node): boolean => readMask(component, names, node) !== 0 || identifiersIn(node).some((id) => names.get(id)?.class === "row");
@@ -485,7 +485,7 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
     }
     const pass = passOf(work, component, opening, (given) => reading.has(given));
     const given = pass?.attributes.filter((entry) => entry !== undefined) ?? [];
-    const reads = given.reduce((mask, entry) => mask | (isState(entry) ? 1 << entry.bit : readMask(component, names, attributeValue(entry) ?? entry)), pass?.reads ?? 0);
+    const reads = given.reduce((mask, entry) => mask | (isState(entry) ? 1 << entry.bit : givenMask(work, component, names, entry)), pass?.reads ?? 0);
     const held = opening.attributes.properties.map((spread) => heldBy(component, spread)).find((found) => found !== undefined);
     if (pass !== undefined && held !== undefined) component.syntax.passes.push({ element: node, reads, pass, held, inRow: form });
     for (const entry of given) {
@@ -519,7 +519,7 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
       attribute(node);
       return false;
     }
-    if (isJsxSpreadAttribute(node) && slotUses.has(node.parent.parent)) refuse(work, node.parent.parent, "`<Slot>` in a client-list row", "The browser makes the rows, and what a component is given is known only to the build.", "Write the component that has the `<Slot>` in the row, and give it the element there: `<li key={item.id}><Item render={<a href={item.href} />}>{item.name}</Item></li>`.");
+    if (isJsxSpreadAttribute(node) && slotUses.has(node.parent.parent)) refuse(work, node.parent.parent, "`<Slot>` in a client-list row, with an attribute that follows the item or state,", "The browser makes the rows, and what a component is given is known only to the build.", "Write the component that has the `<Slot>` in the row, and give it the element there: `<li key={item.id}><Item render={<a href={item.href} />}>{item.name}</Item></li>`.");
     if (isJsxSpreadAttribute(node)) refuse(work, node, "A spread attribute in a client-list row", "The browser makes the rows, and the compiler writes one statement for each attribute it can see.", `Write out the attributes that \`${node.getText()}\` holds, such as \`title={item.title}\`.`);
     if (isJsxExpression(node)) {
       if (node.expression === undefined || isLiteralInitialiser(unwrap(node.expression))) return false;

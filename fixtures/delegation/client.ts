@@ -7,6 +7,9 @@ export function $Events($root) {
     ($dirty |= 1, n += 1);
   }
   const describe = (value: number) => `${label}: ${value}`;
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $one = ($n) => $root.querySelector("[data-r=vowp" + $n + "]");
   const $e0 = $one(0);
   const $e1 = $one(1);
@@ -22,10 +25,10 @@ export function $Events($root) {
     const $mask = $dirty;
     $dirty = 0;
     if ($mask & 1) {
-      $e0.textContent = describe(n);
+      $text($e0, describe(n));
     }
     if ($mask & 2) {
-      $e1.textContent = last;
+      $text($e1, last);
     }
   };
   $e2.addEventListener("dblclick", () => {

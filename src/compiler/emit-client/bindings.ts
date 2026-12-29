@@ -26,7 +26,7 @@ export function rowUrlLines(element: string, name: string, value: string, media:
   ];
 }
 
-export const textNode = (element: string): string => `(${element}.childNodes[1] || !${element}.textContent ? ${element} : ${element}.lastChild).textContent`;
+const textNode = (element: string): string => `(${element}.childNodes[1] || !${element}.textContent ? ${element} : ${element}.lastChild).textContent`;
 
 export const textFunction = `const $text = ($el, $value) => {
     ${textNode("$el")} = $value;
@@ -48,8 +48,8 @@ export function bindingStatement(
     case "pass":
       throw new Error("A pass and a part are written by the flush and by the fill of a row.");
     case "text":
-      if (shape === "string" || shape === "number") return `${element}.textContent = ${value}`;
-      return unsupported(target, shape);
+      if (shape !== "string" && shape !== "number") return unsupported(target, shape);
+      return `${guardsText({ target, shape }) ? textNode(element) : `(${element}.childNodes[1] ? ${element} : ${element}.lastChild || ${element}).textContent`} = ${value}`;
     case "property":
       if (target.optional === true) return once(value, isName, (v) => `${v} == null || ${target.name === "value" && shape !== "string" ? `Object.is(+${element}.value, ${v}) || ` : ""}(${element}.${target.name} = ${v})`);
       if (target.name === "value" && shape === "number") return once(value, isName, (v) => `Object.is(+${element}.value, ${v}) || (${element}.value = ${v})`);

@@ -883,6 +883,26 @@ test("a folder replaced within one collection is still watched", async () => {
   }
 });
 
+test("dev makes components wait for the stylesheets where the build does", async () => {
+  const root = writeSite("dev-styles-first", {
+    ...devFiles,
+    "src/look.css": "p { color: red; }\n",
+    "src/pages/index.tsx": 'import "../look.css";\nfunction Add() {\n  let n = $state(0);\n  return <button onClick={() => (n += 1)}>{n}</button>;\n}\nexport default () => <Add />;\n',
+  });
+  const project = await openDev(root);
+  try {
+    const waits = async (): Promise<boolean> => (await (await fetch(project.url)).text()).includes("document.currentScript.remove()");
+    assert.equal(await waits(), true);
+    await project.after(() => project.edit("stato.config.ts", "{ site", '{ entry: "file", site'));
+    assert.equal(await waits(), false);
+    await project.after(() => project.edit("stato.config.ts", 'entry: "file"', 'scripts: "inline"'));
+    assert.equal(await waits(), true);
+  } finally {
+    await project.close();
+    removeSite("dev-styles-first");
+  }
+});
+
 test("dev sends the site's policy with inline code allowed, answers an old path", async () => {
   const root = writeSite("dev-hosting", {
     ...devFiles,

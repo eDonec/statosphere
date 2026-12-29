@@ -11,6 +11,7 @@ import { listFiles } from "../src/build/write.ts";
 import { bindingStatement, rowUrlLines } from "../src/compiler/emit-client/bindings.ts";
 import { compilerAttributes, voidElements } from "../src/compiler/html-tables.ts";
 import { runes } from "../src/compiler/ts/nodes.ts";
+import { freeNames, pageNames } from "./helpers/free-names.ts";
 import { copySite, removeSite, repoRoot } from "./helpers/site.ts";
 
 type Tree = ReadonlyMap<string, Buffer>;
@@ -22,7 +23,7 @@ function scriptElements(html: string): number {
 }
 
 function compilerScripts(html: string): number {
-  return (html.match(/<script type="module">|<link rel="modulepreload"/g) ?? []).length;
+  return (html.match(/<script type="module">|<link rel="modulepreload"|<script>document\.currentScript\.remove\(\)<\/script>/g) ?? []).length;
 }
 
 function staticPageScripts(html: string): number {
@@ -310,6 +311,7 @@ describe("the output of examples/site", () => {
 
   test("the static-page scan finds the compiler's entry and preloads, and passes an author script and a live page", () => {
     assert.equal(staticPageScripts('<head><link rel="modulepreload" href="/_stato/a.js"><script type="module">x</script></head>'), 2);
+    assert.equal(staticPageScripts("<body><p>x</p><script>document.currentScript.remove()</script></body>"), 1);
     assert.equal(staticPageScripts('<script type="application/ld+json">{}</script><p>&lt;script type="module"&gt;</p>'), 0);
     assert.equal(staticPageScripts('<script type="module">x</script><div data-c="abcd"></div>'), 0);
   });
@@ -357,6 +359,33 @@ describe("the output of examples/site", () => {
   test("the rune scan finds a call, and not a member or a longer name", () => {
     assert.deepEqual(runeCalls("export const a=$store({n:1});let c=$context.live();x=y+$state(1)"), ["$store", "$context", "$state"]);
     assert.deepEqual(runeCalls("a.$store(1);$stores(2);x$store(3);$store;"), []);
+  });
+
+  test("no script of the output, and no client code of a fixture, reads a name that nothing declares", () => {
+    const folder = join(repoRoot, "fixtures");
+    const reviewed = listFiles(folder).filter((path) => /[\\/]client\.ts$/.test(path));
+    const scripts = [...first].filter(([path]) => path.endsWith(".js"));
+    assert.ok(reviewed.length > 50 && scripts.length > 0);
+    assert.deepEqual(freeNames(new Map([...scripts.map(([path, bytes]) => [path, bytes.toString("utf8")] as const), ...reviewed.map((path) => [path, readFileSync(join(folder, path), "utf8")] as const)])), []);
+  });
+
+  test("the scan of names finds one that is read, written, or given as a field, and passes what is declared, imported or of the browser", () => {
+    const lost = `import { $consume } from "stato:helper/context";
+const read = (k: number): boolean => Object.is(k, k = data.value);
+const set = ($v: number): void => { $out |= $v; };
+{ const inner = 1; read(inner); }
+export const all = { read, set, open, was: typeof gone, inner, again: $consume };
+`;
+    assert.deepEqual(freeNames(new Map([["a.ts", lost]])), ["a.ts: $out", "a.ts: data", "a.ts: gone", "a.ts: inner", "a.ts: open"]);
+    const sound = `import type { Kind } from "./kind.ts";
+import { $on } from "stato:helper/events";
+var late = 1;
+export function f(this: Kind, { a = late, ...rest }: Kind) { try { $on(a, rest, arguments, g); } catch (error) { console.error(error); } }
+function g(): Promise<Missing> { return new Promise((done) => setTimeout(done, 1, document.title, location.href)); }
+`;
+    assert.deepEqual(freeNames(new Map([["a.ts", sound], ["b.ts", "export const n = a;"]])), ["b.ts: a"]);
+    assert.deepEqual(freeNames(new Map([["page.ts", `export default [${pageNames.join(", ")}];`]])), []);
+    assert.throws(() => freeNames(new Map([["c.ts", "a?\n.b"]])), /c\.ts/);
   });
 
   test("every URL attribute a fixture's client code sets goes through safeUrl", () => {

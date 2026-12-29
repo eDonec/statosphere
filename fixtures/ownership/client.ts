@@ -17,7 +17,7 @@ export function $Badge($root) {
   let n = 0;
   const $e0 = $root.querySelector("[data-r=wgdd0]");
   const $flush = () => {
-    $e0.textContent = n;
+    ($e0.childNodes[1] ? $e0 : $e0.lastChild || $e0).textContent = n;
   };
   $e0.addEventListener("click", () => {
     (n += 1);
@@ -50,7 +50,7 @@ export function $Menu($root) {
   const $own = ($el) => $el.closest("[data-c=ubpt]") === $root;
   const $e1 = [...$root.querySelectorAll("[data-r=ubpt1]")].find($own);
   const $flush = () => {
-    $e1.textContent = last;
+    ($e1.childNodes[1] || !$e1.textContent ? $e1 : $e1.lastChild).textContent = last;
   };
   $root.addEventListener("click", ($ev) => {
     const $hit = $ev.composedPath().find(($el) => $el.matches?.("[data-r=ubpt0]") && $own($el));
@@ -67,7 +67,7 @@ export function $Tree($root) {
   const $own = ($el) => $el.closest("[data-c=cdkn]") === $root;
   const $e1 = [...$root.querySelectorAll("[data-r=cdkn1]")].find($own);
   const $flush = () => {
-    $e1.textContent = hits;
+    ($e1.childNodes[1] ? $e1 : $e1.lastChild || $e1).textContent = hits;
   };
   $root.addEventListener("click", ($ev) => {
     let $hit;

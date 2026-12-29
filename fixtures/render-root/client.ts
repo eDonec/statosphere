@@ -35,7 +35,7 @@ export function $Bar($root) {
   const $own = ($el) => $el.closest("[data-c=qfqa]") === $root;
   const $e0 = [...$root.querySelectorAll("[data-r=qfqa0]")].find($own);
   const $flush = () => {
-    $e0.textContent = uses;
+    ($e0.childNodes[1] ? $e0 : $e0.lastChild || $e0).textContent = uses;
   };
   $e0.addEventListener("click", () => {
     (uses += 1);

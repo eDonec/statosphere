@@ -14,7 +14,7 @@ export function $Counter($root) {
   const $e1 = $root.querySelector("[data-r=vdir1]");
   const $flush = ($v) => {
     $push($e0, [count > 2]);
-    $e1.textContent = count;
+    ($e1.childNodes[1] ? $e1 : $e1.lastChild || $e1).textContent = count;
     return $v;
   };
   $e0.$given = {
@@ -96,7 +96,7 @@ export function $Picker($root) {
   const $flush = ($v) => {
     $push($e2, [picked]);
     $push($e3, [picked === "none"]);
-    $e4.textContent = picked;
+    ($e4.childNodes[1] || !$e4.textContent ? $e4 : $e4.lastChild).textContent = picked;
     return $v;
   };
   $e0.forEach(($el) => {

@@ -9,7 +9,7 @@ import { build } from "../src/build/index.ts";
 import { devFiles } from "./helpers/dev-site.ts";
 import { copySite, removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
-const ceilings = { counter: 300, tabs: 450, ambientVideo: 400, signup: 450, stepper: 300, badge: 150, props: 150, context: 150, scopes: 350, deep: 150, turn: 250, pause: 200, store: 250, persist: 500, table: 1200, entry: 200, lazyEntry: 900, branchEntry: 200, reconcile: 1400, text: 120, safeUrl: 150, resource: 350 };
+const ceilings = { counter: 300, stylesFirst: 50, tabs: 450, ambientVideo: 400, signup: 450, stepper: 300, badge: 150, props: 150, context: 150, scopes: 350, deep: 150, turn: 250, pause: 200, store: 250, persist: 500, table: 1200, entry: 200, lazyEntry: 900, branchEntry: 200, reconcile: 1400, text: 120, safeUrl: 150, resource: 350 };
 
 function staticImports(source: string): string[] {
   return [...source.matchAll(/(?:\bfrom|\bimport)\s*"([^"]+)"/g)].map((match) => match[1] as string);
@@ -130,6 +130,12 @@ describe("the ceilings of SPEC 25.1 on examples/site", () => {
     assert.ok(Buffer.byteLength(entry) <= ceilings.lazyEntry, `the entry is ${Buffer.byteLength(entry)} bytes`);
   });
 
+  test(`the script that waits for the stylesheets is at most ${ceilings.stylesFirst} bytes`, () => {
+    const [, script = ""] = /(<script>[^<]*<\/script>)<\/body><\/html>$/.exec(index) ?? [];
+    assert.ok(script.includes("currentScript"), index.slice(-200));
+    assert.ok(Buffer.byteLength(script) <= ceilings.stylesFirst, `it is ${Buffer.byteLength(script)} bytes`);
+  });
+
   test(`a page with a live component in a branch adds at most ${ceilings.branchEntry} bytes to its entry`, () => {
     const uses = ["eager", "visible", "idle", "interact", "media"].map((load, index) => ({ id: `aaa${index}`, load }));
     const chunks = new Map(uses.map(({ id }) => [id, `/_stato/${id}.js`]));
@@ -208,7 +214,7 @@ describe("the ceiling of SPEC 25.1 on the inline cost of a resource", () => {
   let value = $state(initial);
   let loading = $state(false);
   let error = $state<unknown>(null);
-  return ${shown("value", "loading", "error", "() => (loading = true)")};
+  return ${shown("value", "loading", "error", "() => { loading = true; value = []; error = null; }")};
 }
 `;
   const page = (component: string, file: string): string =>
@@ -227,11 +233,17 @@ describe("the ceiling of SPEC 25.1 on the inline cost of a resource", () => {
     const { diagnostics } = await build({ root });
     assert.deepEqual(diagnostics, []);
     const dist = join(root, "dist");
-    const bytesOf = (path: string, file: string): number => {
+    const chunkOf = (path: string, file: string): string => {
       const url = new RegExp(`/_stato/${file}-[A-Z0-9]{8}\\.js`).exec(readFileSync(join(dist, path), "utf8"))?.[0];
       assert.ok(url !== undefined, `${path} imports the chunk of ${file}`);
-      return componentBytes(dist, url.slice(1)).bytes;
+      return url.slice(1);
     };
+    const bytesOf = (path: string, file: string): number => componentBytes(dist, chunkOf(path, file)).bytes;
+    for (const [path, file] of [["index.html", "one"], ["twin/index.html", "three"]] as const) {
+      const url = chunkOf(path, file);
+      const written = [...readFileSync(join(dist, url), "utf8").matchAll(/\.(ariaBusy|hidden|textContent)=(?!=)/g)].map((match) => match[1]);
+      assert.deepEqual(written.sort(), ["ariaBusy", "hidden", "textContent"], `${url} writes what each of its three states shows`);
+    }
     const [resource, twin] = [bytesOf("index.html", "one"), bytesOf("twin/index.html", "three")];
     assert.ok(resource > twin && resource - twin <= ceilings.resource, `a resource is ${resource - twin} bytes: ${resource} against ${twin}`);
   });

@@ -38,7 +38,8 @@ const isNone = (value: unknown): boolean => value === undefined || value === nul
 
 function joined(one: unknown, other: unknown, textOf: (value: unknown) => string, between: string): unknown {
   if (isNone(one)) return other;
-  return isNone(other) ? one : `${textOf(one)}${between}${textOf(other)}`;
+  if (isNone(other)) return one;
+  return [textOf(one), textOf(other)].filter(Boolean).join(between);
 }
 
 // What `<Slot>` writes: what it has itself, under what the given element has of its own.
