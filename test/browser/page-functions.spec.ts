@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { build } from "../../src/build/index.ts";
 import { startStaticServer, type StaticServer } from "../../src/dev/static.ts";
-import { page as index, parts, shapes, shapesPage } from "../helpers/page-functions.ts";
+import { early, earlyPage, page as index, parts, shapes, shapesPage } from "../helpers/page-functions.ts";
 import { type DevProject, openDev } from "../helpers/dev.ts";
 import { devFiles } from "../helpers/dev-site.ts";
 import { removeSite, writeSite } from "../helpers/site.ts";
@@ -14,7 +14,7 @@ for (const kind of ["build", "dev"] as const) {
     const errors: string[] = [];
 
     test.beforeAll(async () => {
-      const root = writeSite(site, { ...devFiles, "src/parts.tsx": parts, "src/pages/index.tsx": index, "src/pages/shapes.tsx": shapesPage });
+      const root = writeSite(site, { ...devFiles, "src/parts.tsx": parts, "src/pages/index.tsx": index, "src/pages/shapes.tsx": shapesPage, "src/early.tsx": early, "src/pages/early.tsx": earlyPage });
       if (kind === "dev") dev = await openDev(root);
       else {
         const result = await build({ root });
@@ -55,6 +55,23 @@ for (const kind of ["build", "dev"] as const) {
       await expect(texts).toHaveText(["UNITED STATES", "US", "United States"]);
       await press(page, "props");
       await expect(texts).toHaveText(["FRANCE", "FR", "France"]);
+    });
+
+    test("in a control, a row and a side that are written before anything of the page changes", async ({ page }) => {
+      await page.goto(new URL("/early/", server?.url ?? dev?.url).href);
+      await expect(page.getByLabel("control")).toHaveValue("a1");
+      for (const place of ["main > .rows", ".handed"]) {
+        await page.locator(place).getByRole("button", { name: "Add" }).click();
+        expect(await page.locator(`${place} li`).evaluateAll((rows) => rows.map((row) => row.title))).toEqual(["a1", "a2"]);
+      }
+      for (const place of ["main > .side", ".spread"]) {
+        await page.locator(place).getByRole("button", { name: "Turn" }).click();
+        await expect(page.locator(`${place} b`)).toHaveAttribute("title", "a3");
+      }
+      await press(page, "Mark");
+      await expect(page.getByLabel("control")).toHaveValue("ab1");
+      expect(await page.locator("li").evaluateAll((rows) => rows.map((row) => row.title))).toEqual(["ab1", "ab2", "ab1", "ab2"]);
+      for (const place of ["main > .side", ".spread"]) await expect(page.locator(`${place} b`)).toHaveAttribute("title", "ab3");
     });
 
     test("in a handler", async ({ page }) => {
