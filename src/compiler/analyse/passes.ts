@@ -1371,7 +1371,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
       }
     }
   }
-  // The props of functions that their component holds on its root, with the component whose script calls each, and those of the children it hands them to: no push can bring them.
+  // The props of functions that their component holds on its root, with the component whose script calls each, and those along the way to and from it: no push can bring them.
   const onRoot = new Map(scripted);
   const hold = (one: string, by: string): void => void (onRoot.has(one) || onRoot.set(one, by));
   const readers = new Map<string, string>();
@@ -1395,9 +1395,18 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     size = onRoot.size;
     for (const [key, found] of edges) {
       for (const { to, prop, except, value } of found) {
-        const start = `${key}\n`;
-        if (except === undefined) for (const origin of value) if (origin.kind === "prop" && onRoot.has(start + origin.name)) hold(`${to}\n${prop}`, onRoot.get(start + origin.name) ?? "");
-        if (except !== undefined) for (const [one, by] of [...onRoot]) if (one.startsWith(start) && !except.includes(one.slice(start.length))) hold(`${to}\n${one.slice(start.length)}`, by);
+        const link = (one: string, other: string): void => {
+          const by = onRoot.get(one) ?? onRoot.get(other);
+          if (by === undefined) return;
+          hold(one, by);
+          hold(other, by);
+        };
+        if (except === undefined) for (const origin of value) if (origin.kind === "prop") link(`${key}\n${origin.name}`, `${to}\n${prop}`);
+        if (except === undefined) continue;
+        for (const one of [...onRoot.keys()]) {
+          const [at, name] = [one.slice(0, one.lastIndexOf("\n")), one.slice(one.lastIndexOf("\n") + 1)];
+          if ((at === key || at === to) && !except.includes(name)) link(`${key}\n${name}`, `${to}\n${name}`);
+        }
       }
     }
   }
@@ -1543,8 +1552,8 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     }
   }
   const runs = new Map([...browserCalls].map(([key, names]) => [key, new Map([...names].flatMap((name): [string, string][] => {
-    const by = onRoot.get(`${key}\n${name}`) ?? ((levels.get(`${key}\n${name}`) ?? 0) > calledIf.state ? key.slice(key.lastIndexOf("\n") + 1) : undefined);
-    return by === undefined ? [] : [[name, by]];
+    const isRun = scripted.has(`${key}\n${name}`) || (levels.get(`${key}\n${name}`) ?? 0) > calledIf.state;
+    return isRun ? [[name, onRoot.get(`${key}\n${name}`) ?? key.slice(key.lastIndexOf("\n") + 1)]] : [];
   }))]));
   // A component that calls a prop takes it from its root, also where no use gives a function that the compiler can name.
   const callers = new Set([...modules].flatMap(([file, { calls }]) => [...calls].flatMap(([name, props]) => [...props].map((prop) => `${keyOf(file, name)}\n${prop}`))));

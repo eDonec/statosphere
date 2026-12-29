@@ -193,14 +193,16 @@ function checkFunction(work: Work, component: ComponentWork, names: Names, attri
   }
   const row = identifiersIn(body).find((id) => names.get(id)?.class === "row");
   const read = states[0]?.name ?? row?.text;
-  const by = factOf(work, opening)?.runs.find(([name]) => name === prop)?.[1] ?? tag;
+  const by = factOf(work, opening)?.runs.find(([name]) => name === prop)?.[1];
   if (read !== undefined) {
     refuse(
       work,
       value,
       `A function that reads ${row === undefined || states.length > 0 ? "state" : "the item of a row"}, given as \`${prop}\` to \`<${tag}>\`,`,
-      `The script of \`${by}\` calls \`${prop}\`${by === tag ? "" : `, which \`${tag}\` hands on`}, and would not hear that \`${read}\` has changed.`,
-      `Give the value beside it, \`${/^[\w$]+$/.test(read) ? read : "value"}={${read}}\`, and let \`${by}\` hand it to the function as one more argument.`,
+      by === undefined
+        ? `Another component hands \`${tag}\` a function that its own script calls too, so \`${prop}\` is given once in every use, and would not hear that \`${read}\` has changed.`
+        : `The script of \`${by}\` calls \`${prop}\`${by === tag ? "" : `, which \`${tag}\` hands on`}, and would not hear that \`${read}\` has changed.`,
+      `Give the value beside it, \`${/^[\w$]+$/.test(read) ? read : "value"}={${read}}\`, and let \`${by ?? tag}\` hand it to the function as one more argument.`,
     );
   }
   const load = findJsxAttribute(opening, "load");
