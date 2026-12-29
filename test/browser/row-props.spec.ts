@@ -106,8 +106,8 @@ const named = `function Named({ id }: { id?: string }) {
 }
 export function App() {
   let on = $state(false);
-  let items = $state([{ id: 1 }]);
-  return <div><button id="add" type="button" onClick={() => { items = [...items, { id: items.length + 1 }]; }}>add</button><button id="on" type="button" onClick={() => { on = !on; }}>on</button>{items.map((item) => <Named key={item.id} id={on ? "a" + item.id : undefined} />)}</div>;
+  let items = $state([{ id: 1 }, { id: 2 }]);
+  return <div><Named /><button id="drop" type="button" onClick={() => { items = items.slice(1); }}>drop</button><button id="clear" type="button" onClick={() => { items = []; }}>clear</button><button id="add" type="button" onClick={() => { items = [...items, { id: (items.at(-1)?.id ?? 0) + 1 }]; }}>add</button><button id="on" type="button" onClick={() => { on = !on; }}>on</button>{items.map((item) => <Named key={item.id} id={on ? "a" + item.id : undefined} />)}</div>;
 }
 `;
 
@@ -122,14 +122,71 @@ for (const kind of ["build", "dev"] as const) {
       const ids = (): Promise<string[]> => page.locator("label").evaluateAll((labels) => labels.map((label) => `${label.getAttribute("for")} ${label.firstElementChild?.id}`));
       await page.locator("#add").click();
       await page.locator("#add").click();
-      const first = await ids();
-      expect(first).toHaveLength(3);
-      expect(new Set(first).size).toBe(3);
-      for (const pair of first) expect(pair).toMatch(/^(\S+) \1$/);
+      const alone = async (count: number): Promise<string[]> => {
+        const found = await ids();
+        expect(found).toHaveLength(count);
+        expect(new Set(found).size).toBe(count);
+        for (const pair of found) expect(pair).toMatch(/^(\S+) \1$/);
+        return found;
+      };
+      const first = await alone(5);
       await page.locator("#on").click();
-      expect(await ids()).toEqual(["a1 a1", "a2 a2", "a3 a3"]);
+      expect(await ids()).toEqual([first[0], "a1 a1", "a2 a2", "a3 a3", "a4 a4"]);
       await page.locator("#on").click();
       expect(await ids()).toEqual(first);
+      await page.locator("#drop").click();
+      await page.locator("#add").click();
+      expect((await alone(5)).slice(0, 4)).toEqual([first[0], ...first.slice(2)]);
+      await page.locator("#clear").click();
+      await alone(1);
+      await page.locator("#add").click();
+      await page.locator("#add").click();
+      await alone(3);
+    } finally {
+      await server.close();
+      removeSite(site);
+    }
+  });
+}
+
+const tagged = `const make = (n: number, all: string[]) => ({ n, all });
+const Tag = $context<{ box: { n: number; all: string[] }; first: string }>();
+function Count() {
+  const tag = $use(Tag);
+  let seen = $state("");
+  $effect(() => { seen = tag.box.all.join("+") + " " + tag.box.n + " " + tag.first; });
+  return <output>{seen}</output>;
+}
+function Item({ n, tags }: { n: number; tags: string[] }) {
+  const box = make(n, tags);
+  return <li><Tag.Provider value={{ box, first: tags[0] ?? "none" }}><Count /></Tag.Provider><em>{tags.join("+") + " " + n + " " + (tags[0] ?? "none")}</em></li>;
+}
+export function App() {
+  let rows = $state([{ id: 1, tags: ["a"] }, { id: 2, tags: [] as string[] }]);
+  return <div><button id="step" type="button" onClick={() => { rows = rows.map((row, at) => (at === 1 ? { ...row, tags: ["b", ...row.tags] } : row)); }}>step</button><button id="add" type="button" onClick={() => { rows = [...rows, { id: 3, tags: ["c", "d"] }]; }}>add</button><ul>{rows.map((row) => <Item key={row.id} n={row.id} tags={row.tags} />)}</ul></div>;
+}
+`;
+
+for (const kind of ["build", "dev"] as const) {
+  test(`a row reads an entry of an array it is given, also for a context, in a ${kind}`, async ({ page }) => {
+    const site = `row-entries-${kind}-${process.pid}`;
+    const errors: string[] = [];
+    page.on("pageerror", ({ message }) => errors.push(message));
+    const root = writeSite(site, { ...devFiles, "src/components/app.tsx": tagged, "src/pages/index.tsx": 'import { App } from "../components/app.tsx";\nexport default () => <main><App /></main>;\n' });
+    if (kind === "build") expect((await build({ root })).diagnostics).toEqual([]);
+    const server = kind === "dev" ? await openDev(root) : await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
+    try {
+      await page.goto(server.url);
+      const reads = async (wanted: string[]): Promise<void> => {
+        await expect(page.locator("output")).toHaveText(wanted);
+        await expect(page.locator("em")).toHaveText(wanted);
+      };
+      await reads(["a 1 a", " 2 none"]);
+      await page.locator("#step").click();
+      await reads(["a 1 a", "b 2 b"]);
+      await page.locator("#add").click();
+      await reads(["a 1 a", "b 2 b", "c+d 3 c"]);
+      expect(errors).toEqual([]);
     } finally {
       await server.close();
       removeSite(site);
