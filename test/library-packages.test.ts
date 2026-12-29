@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writ
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { main } from "../src/cli/main.ts";
-import { createDevSite } from "../src/dev/site.ts";
+import { createDevSite, type DevSite } from "../src/dev/site.ts";
 import { repoRoot } from "./helpers/site.ts";
 
 type Files = Readonly<Record<string, string>>;
@@ -111,6 +111,17 @@ async function built(root: string): Promise<{ html: string; script: string; file
   return { html: readFileSync(join(out, "index.html"), "utf8"), script: Object.entries(files).filter(([path]) => path.endsWith(".js")).map(([, text]) => text).join(), files };
 }
 
+async function pageOf(dev: DevSite): Promise<string> {
+  const route = dev.build()?.routes.find(({ pattern }) => pattern === "/");
+  const page = route && (await dev.render(route, {}));
+  return page?.ok === true ? page.page : "";
+}
+
+function testOf(root: string): { status: number | null; stdout: string; stderr: string } {
+  const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+  return spawnSync(process.execPath, ["--import", "statosphere/register", "--test", "src/kit.test.tsx"], { cwd: root, encoding: "utf8", env });
+}
+
 describe("a package that a library of the workspace imports", { concurrency: false }, () => {
   for (const published of [false, true]) {
     test(`is found from the library, ${published ? "installed from a registry" : "linked from the workspace"}`, async () => {
@@ -175,6 +186,63 @@ describe("a package that a library of the workspace imports", { concurrency: fal
     assert.match((await built(root)).html, /class="a b 2\.0\.0"/);
   });
 
+  const live = 'import { words } from "words";\nexport function Kit() {\n  let n = $state("");\n  return <button title={words("Kit")} onClick={() => (n = words("Kit", n))}>{n}</button>;\n}\n';
+  const peer = { siteHas: ["words@1.0.0"], libraryHas: [], library: { "package.json": JSON.stringify({ ...JSON.parse(kit["package.json"] ?? ""), peerDependencies: { words: "*" } }), "src/index.tsx": live } };
+  const wordsTest = (version: string): string => `import assert from "node:assert/strict";\nimport { test } from "node:test";\nimport { render } from "statosphere/test";\nimport { Kit } from "kit";\ntest("kit", async () => assert.match((await render(<Kit />)).html, /title="Kit ${version}"/));\n`;
+
+  for (const [what, layouts, version] of [
+    ["is found from the site where only the site has it, as a peer", peer, "1.0.0"],
+    ["is the library's own where both have one", { ...peer, libraryHas: ["words@2.0.0"] }, "2.0.0"],
+  ] as const) {
+    test(`${what}, in the page, the browser, dev and a test`, async () => {
+      const { root, kitAt } = workspace(`library-packages-peer-${version}`, { ...layouts, site: { "src/kit.test.tsx": wordsTest(version.replaceAll(".", "\\.")) } });
+      const { code, err } = await run(root, "build");
+      assert.equal(code, 0, err);
+      assert.ok(readFileSync(join(root, "dist/index.html"), "utf8").includes(`title="Kit ${version}"`));
+      const scripts = readdirSync(join(root, "dist/_stato")).filter((name) => name.endsWith(".js")).map((name) => readFileSync(join(root, "dist/_stato", name), "utf8")).join();
+      assert.deepEqual(scripts.match(/\d\.0\.0/g), [version]);
+
+      const dev = createDevSite({ root, cacheDir: join(root, "node_modules/.cache/statosphere-dev/4000"), log: () => undefined });
+      try {
+        await dev.update({ added: [], changed: [], removed: [] });
+        assert.deepEqual(dev.errors(), []);
+        assert.ok((await pageOf(dev)).includes(`title="Kit ${version}"`));
+        writeFileSync(join(kitAt, "src/index.tsx"), live.replace("<button ", '<button lang="en" '));
+        await dev.update({ added: [], changed: [join(kitAt, "src/index.tsx")], removed: [] });
+        assert.ok((await pageOf(dev)).includes(`lang="en" title="Kit ${version}"`));
+      } finally {
+        await dev.close();
+      }
+      const { status, stdout, stderr } = testOf(root);
+      assert.equal(status, 0, stdout + stderr);
+    });
+  }
+
+  test("is found from the site also as an asset, a stylesheet and the source of another kit", async () => {
+    const { root } = workspace("library-packages-peer-kinds", {
+      libraryHas: [],
+      library: {
+        "src/kit.css": '@import "art/more.css";\n',
+        "src/index.tsx": '// @ts-nocheck\nimport logo from "art/logo.svg";\nimport "art/art.css";\nimport "./kit.css";\nimport { inner } from "inner";\nexport const Kit = () => <p><img src={logo} alt="" /><b>{inner()}</b></p>;\n',
+      },
+      site: {
+        "src/pages/other.tsx": 'import { inner } from "inner";\nexport default function Page() {\n  return <p>{inner()}</p>;\n}\n',
+        "node_modules/art/package.json": '{ "name": "art" }',
+        "node_modules/art/logo.svg": "<svg/>",
+        "node_modules/art/art.css": ".art { color: red; }\n",
+        "node_modules/art/more.css": ".more { color: blue; }\n",
+        "node_modules/inner/package.json": '{ "name": "inner", "statosphere": true, "exports": "./inner.ts" }',
+        "node_modules/inner/inner.ts": 'export const inner = (): string => "inner";\n',
+      },
+    });
+    const { code, err } = await run(root, "build");
+    assert.equal(code, 0, err);
+    const html = readFileSync(join(root, "dist/index.html"), "utf8");
+    assert.match(html, /<p><img src="\/_stato\/logo-\w+\.svg" alt=""><b>inner<\/b><\/p>/);
+    const styles = readdirSync(join(root, "dist/_stato")).filter((name) => name.endsWith(".css")).map((name) => readFileSync(join(root, "dist/_stato", name), "utf8")).join();
+    assert.match(styles, /\.art\b.*\.more\b/s);
+  });
+
   test("that the library does not have is an error that names the file of the library", async () => {
     const { root } = workspace("library-packages-missing", { libraryHas: [], siteHas: [], library: { "src/index.tsx": '// @ts-nocheck\nimport { words } from "words";\nexport const Kit = () => <p class={words("a")}>kit</p>;\n' } });
     const { code, err } = await run(root, "build");
@@ -202,11 +270,7 @@ describe("a package that a library of the workspace imports", { concurrency: fal
   test("is found in dev, also after an edit and after the package is installed", async () => {
     const { root, kitAt } = workspace("library-packages-dev", { libraryHas: [] });
     const dev = createDevSite({ root, cacheDir: join(root, "node_modules/.cache/statosphere-dev/4000"), log: () => undefined });
-    const html = async (): Promise<string> => {
-      const route = dev.build()?.routes.find(({ pattern }) => pattern === "/");
-      const page = route && (await dev.render(route, {}));
-      return page?.ok === true ? page.page : "";
-    };
+    const html = (): Promise<string> => pageOf(dev);
     try {
       await dev.update({ added: [], changed: [], removed: [] });
       assert.match(dev.errors()[0]?.text ?? "", /words/);
@@ -229,8 +293,7 @@ describe("a package that a library of the workspace imports", { concurrency: fal
   test("is found by a test of the site", () => {
     const own = 'import assert from "node:assert/strict";\nimport { test } from "node:test";\nimport { render } from "statosphere/test";\nimport { Kit } from "kit";\ntest("kit", async () => assert.match((await render(<Kit />)).html, /class="a b 2\\.0\\.0"/));\n';
     const { root } = workspace("library-packages-register", { siteHas: ["words@1.0.0"], site: { "src/kit.test.tsx": own } });
-    const { NODE_TEST_CONTEXT: _, ...env } = process.env;
-    const { status, stdout, stderr } = spawnSync(process.execPath, ["--import", "statosphere/register", "--test", "src/kit.test.tsx"], { cwd: root, encoding: "utf8", env });
+    const { status, stdout, stderr } = testOf(root);
     assert.equal(status, 0, stdout + stderr);
   });
 

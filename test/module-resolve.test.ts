@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { build } from "../src/build/index.ts";
 import { serverModuleResolver } from "../src/build/module-resolve.ts";
 import { importedFrom } from "../src/compiler/package-from.ts";
@@ -46,6 +47,37 @@ test("a package asked for from a file outside is looked up from there", () => {
     }
   }
   assert.deepEqual(asked, parents.flatMap(([, url]) => ["pkg/sub", "#own"].map((name) => [name, url, ["import"], { type: "json" }])));
+});
+
+test("a package that only the site has is found from the site, and the first error stays where no one has it", () => {
+  const root = writeSite("module-resolve-order", {
+    "web/node_modules/peer/package.json": '{ "name": "peer" }',
+    "web/node_modules/both/package.json": '{ "name": "both" }',
+    "kit/node_modules/both/package.json": '{ "name": "both" }',
+    "kit/a.tsx": "",
+  });
+  try {
+    const cache = join(root, "web/node_modules/.cache/statosphere/");
+    const site = pathToFileURL(cache).href;
+    const library = pathToFileURL(join(root, "kit/a.tsx")).href;
+    const resolve = serverModuleResolver(site);
+    const asked = (specifier: string): string[] => {
+      const parents: string[] = [];
+      const find = () =>
+        resolve(importedFrom(specifier, join(root, "kit/a.tsx"), cache), { parentURL: `${site}a-12345678.mjs`, conditions: [], importAttributes: {} }, (_, context) => {
+          parents.push(context?.parentURL ?? "");
+          if (context?.parentURL === library) throw new Error("not found from the library");
+          return { url: "file:///found" };
+        });
+      if (specifier === "peer/sub") assert.equal(find().url, "file:///found");
+      else assert.throws(find, /not found from the library/);
+      return parents;
+    };
+    assert.deepEqual(asked("peer/sub"), [library, site]);
+    for (const specifier of ["both", "neither", "#peer", "@/own"]) assert.deepEqual(asked(specifier), [library]);
+  } finally {
+    removeSite("module-resolve-order");
+  }
 });
 
 test("everything else is left to Node", () => {

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire, isBuiltin } from "node:module";
-import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type BuildFailure, build as esbuild, type Loader, type Message, type OnLoadResult, type OnResolveArgs, type PartialMessage, type Plugin, type PluginBuild } from "esbuild";
 import { urlOfFile } from "../render/tokens.ts";
@@ -20,7 +20,7 @@ import { emitPart, partPrefix } from "./emit-client/parts.ts";
 import { emitServer } from "./emit-server/index.ts";
 import { besideImporter, createPluginModules, folderOf, markWritten, type PluginModules, placeOf } from "./plugin-modules.ts";
 import { Asking, type ModuleAddress, type SiteResolve } from "./site-resolve.ts";
-import { importedFrom } from "./package-from.ts";
+import { importedFrom, onlyTheSiteHas } from "./package-from.ts";
 import { forgetPackages, isOutside, modulePath, resolveInPackage, resolveSourcePackage, type SourceRoot, sourcePackageOf } from "./source-packages.ts";
 import { withSourceMap } from "./sourcemap.ts";
 import type { CopiedRange } from "./splice.ts";
@@ -156,7 +156,7 @@ export function cssEntryPath(index: number): string {
   return `stato:${cssEntryPrefix}${index}`;
 }
 
-const cssImporter = ({ namespace, importer, resolveDir }: OnResolveArgs): string | undefined =>
+const importerPath = ({ namespace, importer, resolveDir }: OnResolveArgs): string | undefined =>
   namespace === "file" ? importer : resolveDir === "" ? undefined : besideImporter({ path: importer, namespace, resolveDir });
 
 const upperDrive = (path: string): string => path.replace(/^[a-z]:/, (drive) => drive.toUpperCase());
@@ -287,9 +287,22 @@ function renderEntrySource(routes: readonly Route[]): string {
   return `${lines.join("\n")}\nexport const routes = {\n${entries.join("\n")}\n};\n`;
 }
 
-function cssPath(specifier: string, importer: string): string {
+function cssPath(specifier: string, importer: string, root: string): string {
   if (specifier.startsWith(".") || isAbsolute(specifier)) return resolve(dirname(importer), specifier);
-  return createRequire(importer).resolve(specifier);
+  return createRequire(onlyTheSiteHas(specifier, importer, root) ? join(root, "package.json") : importer).resolve(specifier);
+}
+
+// For the builds whose packages esbuild finds: what a file of a library imports and only the site has.
+function findInSite(build: PluginBuild, root: string): void {
+  build.onResolve({ filter: /^[^./\\]/ }, async (args) => {
+    const { path, kind, namespace, pluginData } = args;
+    const importer = importerPath(args);
+    if (!importer || pluginData instanceof Asking || !isOutside(root, importer) || isForeign(importer) || !onlyTheSiteHas(path, importer, root)) return undefined;
+    const own = await build.resolve(path, { kind, importer: args.importer, namespace, resolveDir: args.resolveDir, pluginData: new Asking(pluginData) });
+    if (own.errors.length === 0) return undefined;
+    const found = await build.resolve(path, { kind, resolveDir: root, pluginData: new Asking(pluginData) });
+    return found.errors.length === 0 ? found : undefined;
+  });
 }
 
 async function loadAsset(
@@ -561,9 +574,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   }));
 
   build.onResolve({ filter: cssFilter }, (args) => {
-    const importer = cssImporter(args);
+    const importer = importerPath(args);
     if (importer === undefined) return undefined;
-    const path = cssPath(args.path, importer);
+    const path = cssPath(args.path, importer, root);
     return existsSync(path) ? { path, sideEffects: false } : undefined;
   });
   build.onLoad({ filter: cssFilter, namespace: "file" }, () => ({ contents: "", loader: "js" }));
@@ -640,7 +653,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const found: ModuleImport[] = [];
     for (const specifier of runtimeImports(tree)) {
       if (cssFilter.test(specifier)) {
-        found.push({ kind: "css", file: toRootPath(root, cssPath(specifier, besideOf(path))) });
+        found.push({ kind: "css", file: toRootPath(root, cssPath(specifier, besideOf(path), root)) });
         continue;
       }
       const resolved = await resolveSite(specifier, path);
@@ -674,7 +687,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const seen = new Set<string>([path]);
     for (const specifier of specifiers) {
       if (cssFilter.test(specifier)) {
-        records.push({ kind: "css", file: toRootPath(root, cssPath(specifier, besideOf(path))) });
+        records.push({ kind: "css", file: toRootPath(root, cssPath(specifier, besideOf(path), root)) });
         continue;
       }
       const resolved = await resolveSite(specifier, path);
@@ -780,6 +793,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     const found = await build.resolve(path, { kind, importer, resolveDir: root, pluginData: new Asking(pluginData) });
     return found.errors.length === 0 ? found : undefined;
   });
+  findInSite(build, root);
 
   if (options.removable === true) {
     // One module for the frame script and every chunk, so that they share the running instance.
@@ -819,9 +833,9 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   });
 
   build.onResolve({ filter: cssFilter }, (args) => {
-    const importer = cssImporter(args);
+    const importer = importerPath(args);
     if (importer === undefined) return undefined;
-    const path = cssPath(args.path, importer);
+    const path = cssPath(args.path, importer, root);
     return existsSync(path) ? { path, sideEffects: false } : undefined;
   });
   build.onLoad({ filter: cssFilter, namespace: "file" }, () => ({ contents: "", loader: "js" }));
@@ -918,6 +932,7 @@ function setupCss(build: PluginBuild, options: CssPluginOptions): void {
       loader: "css",
     };
   });
+  findInSite(build, options.root);
 }
 
 export function statoPlugin(options: PluginOptions): Plugin {

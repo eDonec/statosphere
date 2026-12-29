@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { build } from "esbuild";
+import { onlyTheSiteHas, packageNameOf } from "./package-from.ts";
 
 interface SourcePackage {
   name: string;
@@ -66,7 +67,7 @@ export function modulePath(srcDir: SourceRoot, path: string): string {
 function names(specifier: string, importer: string): boolean {
   if (/^[a-z][a-z\d+.-]*:/i.test(specifier)) return false;
   if (specifier.startsWith("#")) return sourcePackageOf(importer) !== undefined;
-  const name = specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
+  const name = packageNameOf(specifier);
   if (sourcePackageOf(importer)?.name === name) return true;
   return installedFrom(dirname(importer), name)?.name !== undefined;
 }
@@ -94,7 +95,8 @@ export async function resolveInPackage(specifier: string, importer: string, root
         name: "statosphere-packages",
         setup(resolver) {
           resolver.onStart(async () => {
-            const found = await resolver.resolve(specifier, { kind: "import-statement", importer, resolveDir: dirname(importer) });
+            const own = await resolver.resolve(specifier, { kind: "import-statement", importer, resolveDir: dirname(importer) });
+            const found = own.errors.length > 0 && onlyTheSiteHas(specifier, importer, root) ? await resolver.resolve(specifier, { kind: "import-statement", resolveDir: root }) : own;
             if (found.errors.length === 0 && !found.external) file = found.path;
             return { errors: found.errors };
           });
@@ -106,7 +108,7 @@ export async function resolveInPackage(specifier: string, importer: string, root
 }
 
 export async function resolveSourcePackage(specifier: string, importer: string, root: string): Promise<string | undefined> {
-  if (!names(specifier, importer)) return undefined;
+  if (!names(specifier, importer) && !(onlyTheSiteHas(specifier, importer, root) && names(specifier, join(root, "package.json")))) return undefined;
   const file = await resolveInPackage(specifier, importer, root, "node");
   return file === undefined || sourcePackageOf(file) === undefined ? undefined : file;
 }
