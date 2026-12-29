@@ -11,7 +11,7 @@ function add(item: Item) {
   cart.items = [...cart.items, item];
 }
 
-export function AddButton({ item }: { item: Item }, $ctx: RenderContext, $load?: string, $data = $island("auto")) {
+export function AddButton({ item }: { item: Item }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   return (
     $h("<button type=\"button\"", $c($ctx, "umkt", $file, [item], [295], $load, $data), ">", $d($data, "Add ", $t(item.name)), "</button>")

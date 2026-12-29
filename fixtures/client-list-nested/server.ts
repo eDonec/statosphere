@@ -16,7 +16,7 @@ function Line({ children }: { children?: Children }, $ctx: RenderContext, $load?
   return $h("<p", $a("id", name), $c($ctx, "zgqo", $file, [], [], $load), ">", $t(children), "</p>");
 }
 
-export function Thread({ first }: { first: { id: string; parts: Part[] }[] }, $ctx: RenderContext, $load?: string, $data = $island("auto")) {
+export function Thread({ first }: { first: { id: string; parts: Part[] }[] }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   let messages = first;
   let picked = "";

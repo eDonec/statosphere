@@ -2,6 +2,10 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- A component may return one whose event handler reads a prop and whose children stand before other elements: `<Watch name="a"><Chip onPress={…} /></Watch>`, where `Watch` writes `<form onChange={() => save(name)}>{children}<hr /></form>`. The build stopped with "Cannot create property 'write' on string".
+
 ## 0.7.0 (2026-12-29)
 
 - A component may pass on a value that depends on whether it was given a handler, `const chosen = $derived(onPick ? value : own)` and `<Part text={chosen} />`. It was refused as state that arrives "by a way the compiler does not follow".

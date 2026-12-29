@@ -19,7 +19,7 @@ function Badge({ text }: { text: string }, $ctx: RenderContext, $load?: string, 
   return $h($k(Bubble, { class: "badge", children: $h("<span data-r=\"wgdd0\">", $t($got ? text : null), "</span>") }, $load, $q($ctx, "wgdd", $file, [], [], $load, "", $own)));
 }
 
-export function Chat({ start }: { start: Entry[] }, $ctx: RenderContext, $load?: string, $data = $island("auto")) {
+export function Chat({ start }: { start: Entry[] }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   let entries = start;
   let mine = "user";

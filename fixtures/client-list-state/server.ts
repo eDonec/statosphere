@@ -15,7 +15,7 @@ function Money({ cents, note = "" }: { cents: number; note?: string }, $ctx: Ren
   );
 }
 
-function Note({ name, start = 0 }: { name: string; start?: number }, $ctx: RenderContext, $load?: string, $own?: string, $data = $island("auto")) {
+function Note({ name, start = 0 }: { name: string; start?: number }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   let open = false;
   let count = start;
@@ -36,7 +36,7 @@ const Like = ($props: unknown, $ctx: RenderContext, $load?: string, $own?: strin
   );
 };
 
-export function Lines({ first }: { first: Line[] }, $ctx: RenderContext, $load?: string, $data = $island("auto")) {
+export function Lines({ first }: { first: Line[] }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   let lines = first;
   const total = lines.reduce((sum, { cents }) => sum + cents, 0);

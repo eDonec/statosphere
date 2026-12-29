@@ -50,6 +50,25 @@ describe("a component as the root of a live component", () => {
     assert.deepEqual(result.diagnostics, []);
   });
 
+  // `Watch` writes its captures after its children, and takes them apart from what its parent gives.
+  const watch = (takes: string, own: string, given: string, after = "<hr />") =>
+    `import type { Children } from "statosphere";\nfunction Watch({ children, name${takes} }: { children: Children; name: string; count?: number; onSend?: () => void }) {\n  return <form onChange={() => console.log(name)}${own}>{children}${after}</form>;\n}\nfunction Chip({ onPress }: { onPress?: () => void }) {\n  return <b onClick={onPress}>x</b>;\n}\nexport function App() {\n  let n = $state(3);\n  return <Watch name="it's"${given}><Chip onPress={() => n++} /></Watch>;\n}\n`;
+  for (const [name, source, own, after] of [
+    ["neither", watch("", "", ""), "", "<hr>"],
+    ["neither, with nothing after the children", watch("", "", "", ""), "", ""],
+    ["a live prop", watch(", count", " tabindex={count}", " count={n}"), ' tabindex="3"', "<hr>"],
+    ["a handler", watch(", onSend", " onSubmit={onSend}", " onSend={() => n++}"), "", "<hr>"],
+    ["a live prop it does not read", watch("", "", " count={n}"), "", "<hr>"],
+  ] as const) {
+    test(`it keeps its captures where it is given ${name}`, async () => {
+      const result = await built(`given-${name.replaceAll(/\W+/g, "-")}`, source);
+      assert.ok(result.ok, JSON.stringify(result));
+      const [, form = "", inside = ""] = /<form([^>]*)>(.*)<\/form>/s.exec(htmlOf(`given-${name.replaceAll(/\W+/g, "-")}`)) ?? [];
+      assert.equal(form, `${own} data-p-sobc="[&quot;it's&quot;]" data-c="cbfi" data-b="sobc"`);
+      assert.equal(inside, `<b data-c="rtzt" data-o="cbfi0">x</b>${after}`);
+    });
+  }
+
   test("the report gives the captures of each of the two under its own name", async () => {
     const inner = "function Count({ from }: { from: number }) {\n  let own = $state(from);\n  return <b onClick={() => (own += 1)}>{own}</b>;\n}\n";
     const result = await built("captures", `${inner}export function App({ first = "one" }: { first?: string }) {\n  let text = $state(first);\n  $effect(() => { document.title = text; });\n  $client(() => { text += "!"; });\n  return <Count from={12} />;\n}\n`);

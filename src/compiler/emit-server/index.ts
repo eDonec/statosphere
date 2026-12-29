@@ -288,7 +288,9 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   for (const fn of components) {
     const component = liveStarts.get(fn.getStart());
     const island = component?.island;
-    const own = component !== undefined && (component.receives.length + component.takes.length > 0 || component.inRows) ? `, $own?: string${component.late ? ", $got = true" : ""}` : "";
+    // `$k` gives what it has by position, whatever the component asks for, so `$data` stands behind it all.
+    const all = data(island) !== "" || component?.late === true;
+    const own = all || (component !== undefined && (component.receives.length + component.takes.length > 0 || component.inRows)) ? `, $own?: string${all ? ", $got = true" : ""}` : "";
     const context = island === undefined ? "$ctx: RenderContext" : `$ctx: RenderContext, $load?: string${own}${data(island)}`;
     const params = fn.parameters;
     const first = params[0];
