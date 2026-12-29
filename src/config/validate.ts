@@ -71,7 +71,16 @@ const byteLimits: Check = (value) => {
   return undefined;
 };
 
-const aBoolean: Check = (value) => (typeof value === "boolean" ? undefined : "must be true or false");
+const speculationOptions: Check = (value) => {
+  if (typeof value === "boolean" || value === "prerender") return undefined;
+  if (!isRecord(value)) return 'must be true, false, "prerender" or an object with mode and except';
+  const { mode, except = [], ...rest } = value;
+  const [unknown] = Object.keys(rest);
+  if (unknown !== undefined) return `has no key "${unknown}": its keys are mode and except`;
+  if (mode !== "prefetch" && mode !== "prerender") return 'takes a mode of "prefetch" or "prerender"';
+  const isPath = (path: unknown): boolean => typeof path === "string" && /^\/(?!\/)[^\s?#\\]*$/.test(path);
+  return Array.isArray(except) && except.every(isPath) ? undefined : 'takes an except that is an array of paths, each starting with "/", such as "/logout/" or "/go/*"';
+};
 
 const checks: Readonly<Record<string, Check>> = {
   site: anOrigin,
@@ -92,7 +101,7 @@ const checks: Readonly<Record<string, Check>> = {
   csp: policyProblem,
   budgets: byteLimits,
   redirects: (value) => (isRecord(value) ? undefined : "must be an object that maps an old path to a new path or URL"),
-  speculation: aBoolean,
+  speculation: speculationOptions,
   library: libraryProblem,
 };
 

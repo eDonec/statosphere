@@ -11,6 +11,7 @@ import type { Manifest } from "../src/build/manifest.ts";
 import { textReport } from "../src/build/report.ts";
 import { devPolicy, pagePolicy } from "../src/build/csp.ts";
 import { type StaticServer, startStaticServer } from "../src/dev/static.ts";
+import { devFiles } from "./helpers/dev-site.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
 const tsconfig = JSON.stringify({
@@ -313,6 +314,48 @@ describe("redirects that cannot be written", () => {
   test("one with the path of a public file is SS2005, as is a public manifest", async () => {
     const { diagnostics } = await failing("hosting-public", '{ "/old/": "/about/" }', { "public/old/index.html": "x", "public/stato-manifest.json": "{}" });
     assert.deepEqual(diagnostics.map(({ code }) => code), ["SS2005", "SS2005"]);
+  });
+});
+
+describe("speculation that draws pages ahead", () => {
+  const rulesIn = (html: string): { prefetch?: unknown; prerender?: unknown } => JSON.parse(/<script type="speculationrules">([^<]*)<\/script>/.exec(html)?.[1] ?? "{}");
+  const where = (...except: string[]) => ({
+    and: [
+      { href_matches: "/docs/*" },
+      { not: { selector_matches: '[download],[rel~="nofollow"],[href^="#"]' } },
+      ...(except.length === 0 ? [] : [{ not: { href_matches: except } }]),
+    ],
+  });
+
+  test("writes both rules for the same links, and their hash", async () => {
+    const { read } = await built("hosting-prerender", 'base: "/docs/", speculation: "prerender"');
+    const rule = [{ where: where(), eagerness: "moderate" }];
+    for (const file of ["index.html", "about/index.html"]) {
+      assert.deepEqual(rulesIn(read(file)), { prefetch: rule, prerender: rule });
+      hashed(read(file));
+    }
+  });
+
+  test("leaves out the paths of `except`, with and without the last slash, under base", async () => {
+    const { read } = await built("hosting-except", 'base: "/docs/", speculation: { mode: "prefetch", except: ["/logout/", "/go/*", "/a+(b)", "/"] }');
+    assert.deepEqual(rulesIn(read("index.html")), { prefetch: [{ where: where("/docs/logout{/}?", "/docs/go/*", "/docs/a\\+\\(b\\){/}?", "/docs{/}?"), eagerness: "moderate" }] });
+  });
+
+  test("a persisted store and the `reflect` script read the storage again when the page is shown, and only with this mode", async () => {
+    const store = {
+      "tsconfig.json": devFiles["tsconfig.json"] ?? "",
+      "src/lib/look.ts": 'export const look = $store({ mode: "light" }, { persist: "session", key: "look", reflect: { mode: "data-look" } });\n',
+      "src/components/look.tsx": 'import { look } from "../lib/look";\nexport function Look() { return <button type="button" onClick={() => (look.mode = "dark")}>{look.mode}</button>; }\n',
+      "src/pages/look.tsx": 'import { Look } from "../components/look";\nexport default () => <main><Look /></main>;\n',
+    };
+    const waits = async (name: string, options: string): Promise<[number, number]> => {
+      const { read, result } = await built(name, options, {}, store);
+      const chunks = result.report.pages.find(({ url }) => url === "/look/")?.chunks ?? [];
+      return [inlineScripts(read("look/index.html")).filter((script) => script.includes("prerenderingchange")).length, chunks.filter((chunk) => read(chunk).includes("prerenderingchange")).length];
+    };
+    assert.deepEqual(await waits("hosting-look", 'speculation: "prerender"'), [1, 1]);
+    assert.deepEqual(await waits("hosting-look-fetch", 'speculation: { mode: "prefetch" }'), [0, 0]);
+    assert.deepEqual(await waits("hosting-look-true", "speculation: true"), [0, 0]);
   });
 });
 

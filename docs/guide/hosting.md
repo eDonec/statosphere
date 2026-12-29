@@ -30,6 +30,28 @@ A site in a folder of a host sets `base: "/docs/"`, and the content of `dist/` g
 
 `redirects: { "/movies/": "/films/" }` writes a small page at the old address that leads on. It works on every host. An old path that is a page of the site is an error.
 
+## Pages ready before the click
+
+`speculation: true` lets a browser fetch a page when the visitor is about to follow a link to it. `speculation: "prerender"` lets it draw the page too, hidden. Chromium does this, once the mouse has rested on the link for a moment. Other browsers open the page as usual.
+
+The scripts of such a page run though the visitor may never open it. So with `"prerender"`:
+
+- A link that signs out, buys or counts something gets `rel="nofollow"`, or its path stands in `speculation: { mode: "prerender", except: ["/logout/", "/go/*"] }`. Links with `download` or to a place on the same page are left out by themselves.
+- `$effect`, `$client`, timers and `load="idle"` do not wait for the visitor. `load="visible"` does. Code that is meant for a visitor waits like this:
+
+```tsx
+export function Visits() {
+  $client(() => {
+    const count = () => void fetch("/api/visits", { method: "POST" });
+    if ("prerendering" in document && document.prerendering) document.addEventListener("prerenderingchange", count, { once: true });
+    else count();
+  });
+  return <p>Welcome</p>;
+}
+```
+
+- A persisted store shows its latest value when the page opens. A value that your own script read from storage or a cookie does not: read it again at `prerenderingchange`.
+
 ## Security policy
 
 Each page carries this policy, with a hash added for each inline script and style:
