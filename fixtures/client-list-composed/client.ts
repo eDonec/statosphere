@@ -11,7 +11,7 @@ export function $Bubble($root, $link = $root) {
       $root.setAttribute("data-align", align);
     }
     if ($mask & 2) {
-      ($l_title) == null || ($l_title) === false ? $root.removeAttribute("title") : $root.setAttribute("title", ($l_title) === true ? "" : $l_title);
+      ($l_title ?? false) === false ? $root.removeAttribute("title") : $root.setAttribute("title", $l_title === true ? "" : $l_title);
     }
   };
   $receive($link, ([$n0 = "start", $n1]) => {

@@ -1,6 +1,5 @@
 import { readsBuiltContext } from "./shared.ts";
 import ss1210 from "../diagnostics/ss1210.ts";
-import ss1410 from "../diagnostics/ss1410.ts";
 import {
   type ComponentFunction,
   componentFunctions,
@@ -10,6 +9,7 @@ import {
   isComponentFunction,
   isHostTag,
   isIdentifier,
+  isJsxSpreadAttribute,
   type JsxTagged,
   rootTagsOf,
   jsxOpenings,
@@ -86,9 +86,7 @@ export function checkLoad(work: Work): void {
     const use = findJsxAttribute(opening, "use");
     const tag = jsxTagName(opening);
     if (isHostElement(work.tags, opening)) {
-      if (load !== undefined && use === undefined) reportAt(work, ss1210, load, tag, "element");
-      const root = liveComponents(work).find(({ root }) => root.start === opening.getStart());
-      if (use !== undefined && root !== undefined) reportAt(work, ss1410, use, root.name);
+      if (load !== undefined && use === undefined && !opening.attributes.properties.some(isJsxSpreadAttribute)) reportAt(work, ss1210, load, tag, "element");
       continue;
     }
     if (isFailedTag(work, opening)) continue;

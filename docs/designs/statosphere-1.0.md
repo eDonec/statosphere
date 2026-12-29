@@ -1986,7 +1986,9 @@ the place where they are written.
 | `src/compiler/html-tables.ts`       | M0 | Hand-kept lists the emitters and render helpers share: void elements (SPEC.md 7.4), boolean attributes (7.3), URL attributes (21), the media elements whose `src` admits `data:image/` and `blob:` (`img`, `video`, `audio`, `source`, `track`; 21), the React attribute names of `SS1010` with the HTML name of each (`className`, `htmlFor`, `tabIndex`, `readOnly`, `maxLength`, `minLength`, `autoFocus`, `autoComplete`, `autoPlay`, `playsInline`, `colSpan`, `rowSpan`, `srcSet`, `srcDoc`, `crossOrigin`, `httpEquiv`, `acceptCharset`, `charSet`, `encType`, `noValidate`, `formAction`, `spellCheck`, `contentEditable`, `inputMode`, `enterKeyHint`, `useMap`, `dateTime`, `allowFullScreen`, `referrerPolicy`, `hrefLang`), from M1 the non-bubbling events (9.2), the reflected properties and ARIA properties of the binding statements (8.4) and the compiler's own attributes (7.5), and from M3 the already-fired and passive events (9.2). Each list names the HTML specification section it was copied from |
 | `src/compiler/splice.ts`            | M0 | Builds output text by copying source ranges and inserting generated text, recording each copied range        |
 | `src/compiler/sourcemap.ts`         | M2 | Turns the recorded ranges into a source map; from M7 also for server variants (SPEC.md 16.7)                                                                  |
-| `src/compiler/site-resolve.ts`      | M2 | Records the `onResolve` callbacks of the site's plugins and asks them about one import, so that an import no plugin claims is found on disk |
+| `src/compiler/site-resolve.ts`      | M2 | Records the `onResolve` callbacks of the site's plugins and asks them about one import, so that an import no plugin claims is found on disk; asks their `onLoad` callbacks for the text of a module, and lets the compiler replace what they give esbuild |
+| `src/compiler/plugin-modules.ts`    | after M15 | The modules the site's plugins write: their paths, their texts, the folder their imports start from, whether each is compiled and under which name TypeScript has it (SPEC.md 16.1) |
+| `src/compiler/reexports.ts`         | after M15 | Leads an import of the client graph past the re-exports of a client variant to the module that declares the name (SPEC.md 16.4) |
 | `src/compiler/source-packages.ts`   | M7 | Which files belong to a source package, the name of a module inside one, and the file an import of one leads to (SPEC.md 16.1). The ids, the plugin and the dev server ask it |
 | `src/compiler/plugin.ts`            | M0 | The esbuild plugin: picks the variant by build mode, defines the virtual modules, strips CSS imports from the server and client graphs and records them; resolves imported assets to hashed URLs (SPEC.md 15.2) with esbuild's `file` loader for `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.ico`, `.woff`, `.woff2`, `.ttf`, `.otf`, `.mp4`, `.webm`, `.mp3` and `.pdf`, other types being the job of `esbuildPlugins`; keeps packages external in the server build (SPEC.md 17.1); sets `$dev` to `false` in builds so esbuild removes its branches (SPEC.md 18.2); from M7 compiles source packages marked `"statosphere": true` |
 | `src/compiler/diagnostics/print.ts` | M10 | Prints a diagnostic from a line and a column, with no source, for `renderPage` |
@@ -2067,7 +2069,7 @@ milestone that implements the rule.
 | M0        | 1010, 1011, 2001, 2002, 2003, 2004, 2010                                                                 |
 | M1        | 1001, 1002, 1003, 1012, 1030, 1031, 1100, 1101, 1102, 1103, 1104, 1105, 1131, 1132, 1133, 1134, 1200, 1201 (retired after 0.2.1), 2020 |
 | M2        | 4001, 4003, 4004                                                                                         |
-| M3        | 1013, 1110, 1111, 1112, 1120, 1150, 1210, 1410, 4002                                                           |
+| M3        | 1013, 1110, 1111, 1112, 1120, 1150, 1210, 1410 (retired after 0.5.0), 4002                                                           |
 | M4        | 1130, 1142, 1300, 1301, 2040, 3020, 3030                                                                 |
 | M5        | 1310, 4005, 4006                                                                                         |
 | M6        | 1141, 1400, 1420, 2030, 2050                                                                       |
@@ -2089,7 +2091,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `analyse/react.ts`                       | 1020                                       |
 | any analyse stage and `emit-client/`, through `refuse` in `analyse/index.ts` | 1900 |
 | `analyse/events.ts`                      | 1200                                       |
-| `analyse/load.ts`                        | 1210, 1410                                 |
+| `analyse/load.ts`                        | 1210 |
 | `analyse/tags.ts`                        | 1013                                       |
 | `analyse/lists.ts`                       | 1300, 1301, 1310                           |
 | `analyse/controls.ts`                    | 1142                                       |

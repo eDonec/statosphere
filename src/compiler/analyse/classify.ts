@@ -21,6 +21,7 @@ import {
   isJsxElementLike,
   isJsxExpression,
   isJsxSelfClosingElement,
+  isMapCallback,
   isObjectLiteralExpression,
   isPostfixUnaryExpression,
   isPrefixUnaryExpression,
@@ -48,7 +49,7 @@ import {
 } from "../ts/nodes.ts";
 import type { DeclarationSite } from "../ts/session.ts";
 import { type BranchForm, branchForms, conditionsOf } from "./branches.ts";
-import { awaitIn, type Names } from "./captures.ts";
+import { awaitIn, type NameInfo, type Names } from "./captures.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import type { LifecycleSyntax } from "./effects.ts";
 import {
@@ -78,7 +79,7 @@ import { heldBy, isGiven, isState, passOf } from "./live-props.ts";
 import { loadingMask } from "./resource.ts";
 import { listsIn } from "./rows.ts";
 import { checkBuiltProvider, isProviderValue, settleProvided } from "./shared.ts";
-import { accessOf } from "./state.ts";
+import { accessOf, derivedNames, keyword } from "./state.ts";
 import { isHostElement } from "./tags.ts";
 
 export type Region =
@@ -395,6 +396,34 @@ function settleMasks(component: ComponentWork, names: Names): void {
   }
 }
 
+function readLoopConstants(work: Work, component: ComponentWork, names: Map<Node, NameInfo>): void {
+  const { syntax } = component;
+  ownNodes(component.fn, guarded((node) => {
+    if (!isMapCallback(node) || !isBlock(node.body) || !holdsJsx(node) || regionOf(component, node).kind !== "jsx") return undefined;
+    for (const statement of node.body.statements) {
+      if (!isVariableStatement(statement) || holdsJsx(statement)) continue;
+      for (const declaration of statement.declarationList.declarations) {
+        const { initializer } = declaration;
+        if (keyword(declaration) !== "const" || initializer === undefined || isFunctionLike(unwrap(initializer))) continue;
+        const mask = readMask(component, names, initializer);
+        if (mask === 0) continue;
+        const pattern = derivedNames(work, declaration);
+        const constant: DerivedConstant = { names: pattern.names, accessors: pattern.accessors, declaration: rangeOf(declaration), expression: rangeOf(initializer), mask, inlined: false, shared: [], kept: false, outside: [], mixed: [], reads: [] };
+        component.loopConstants.push(constant);
+        syntax.derivedCalls.set(constant, { arguments: [initializer] });
+        const own: Own = { kind: "derived", derived: constant, initialiser: initializer };
+        const starts = new Set(pattern.at.map((at) => at.getStart()));
+        for (const start of starts) syntax.own.set(start, own);
+        for (const id of identifiersIn(node)) {
+          const name = names.get(id);
+          if (name?.declaration?.start !== undefined && starts.has(name.declaration.start)) names.set(id, { ...name, class: "own", own });
+        }
+      }
+    }
+    return undefined;
+  }));
+}
+
 function jsxPlace(work: Work, expression: JsxExpression): "child" | "host-attribute" | "component-attribute" {
   const parent = expression.parent;
   if (!isJsxAttribute(parent)) return "child";
@@ -572,27 +601,111 @@ function sharedReads(component: ComponentWork, derived: DerivedConstant): Derive
   return derived.reads.filter(flushed);
 }
 
+const computing: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.CallExpression, SyntaxKind.NewExpression, SyntaxKind.TaggedTemplateExpression, SyntaxKind.SpreadElement, SyntaxKind.SpreadAssignment]);
+
+function computes(node: Node): boolean {
+  let found = false;
+  walk(node, (inner) => {
+    found ||= computing.has(inner.kind) || isFunctionLike(inner);
+    return found ? false : undefined;
+  });
+  return found;
+}
+
+// How often a flush runs a place, where `often` stands for three times or more and for each row, and whether other code runs it.
+const often = 3;
+interface Runs {
+  flush: number;
+  outside: boolean;
+}
+
+function runsOf(component: ComponentWork, names: Names): { of(derived: DerivedConstant): Runs; at(read: DerivedRead): Runs } {
+  const sites = new Map<DerivedConstant | BodyFunction, Read[]>();
+  const regions = new Map<number, Read>();
+  for (const read of ownReads(component, names)) {
+    const own = names.get(read.id)?.own;
+    const target = own?.kind === "derived" ? own.derived : own?.kind === "function" ? own.fn : undefined;
+    if (target === undefined || !isClientRegion(component, read.region, read.id)) continue;
+    sites.set(target, [...(sites.get(target) ?? []), read]);
+    regions.set(read.id.getStart(), read);
+  }
+  const isRepeated = (id: Node): boolean => {
+    for (let outer = id.parent; outer !== component.fn; outer = outer.parent) if (isFunctionLike(outer)) return true;
+    return false;
+  };
+  const entered = new Map<DerivedConstant | BodyFunction, number>();
+  const known = new Map<DerivedConstant | BodyFunction, Runs>();
+  // The outermost function a circle came back to: what is found inside such a circle holds for this way into it only.
+  let circle = Number.POSITIVE_INFINITY;
+  const all = (target: DerivedConstant | BodyFunction): Runs => {
+    const done = known.get(target);
+    if (done !== undefined) return done;
+    const open = entered.get(target);
+    if (open !== undefined) {
+      circle = Math.min(circle, open);
+      return { flush: 0, outside: false };
+    }
+    const depth = entered.size;
+    const around = circle;
+    circle = Number.POSITIVE_INFINITY;
+    entered.set(target, depth);
+    const found = (sites.get(target) ?? []).map(runs);
+    entered.delete(target);
+    const result = { flush: Math.min(often, found.reduce((sum, { flush }) => sum + flush, 0)), outside: found.some(({ outside }) => outside) };
+    if (circle >= depth) known.set(target, result);
+    circle = Math.min(around, circle >= depth ? Number.POSITIVE_INFINITY : circle);
+    return result;
+  };
+  const runs = ({ id, region }: Read): Runs => {
+    if (region.kind === "jsx") return { flush: isRepeated(id) ? often : 1, outside: false };
+    if (region.kind !== "derived" && (region.kind !== "function" || !component.syntax.bodyFunctions.includes(region.fn))) return { flush: 0, outside: true };
+    const { flush, outside } = all(region.kind === "derived" ? region.derived : region.fn);
+    const times = region.kind === "derived" && region.derived.kept ? Math.min(1, flush) : flush;
+    return { flush: region.nested && times > 0 ? often : times, outside };
+  };
+  // `setInlined` changes what is kept between two questions.
+  const asked = (answer: () => Runs): Runs => {
+    known.clear();
+    return answer();
+  };
+  return { of: (derived) => asked(() => all(derived)), at: ({ range }) => asked(() => runs(regions.get(range.start) as Read)) };
+}
+
 function hasLoopLocals(component: ComponentWork, marker: number): boolean {
   const element = component.elements.find((e) => e.marker === marker);
   if (element?.count !== "many") return false;
-  return element.index !== undefined || component.captures.some((c) => c.scope === "iteration" && c.element === marker);
+  return component.loopConstants.length > 0 || element.index !== undefined || component.captures.some((c) => c.scope === "iteration" && c.element === marker);
 }
 
 export function setInlined(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
-    for (const derived of component.derived) {
+    const runs = runsOf(component, names);
+    const enough = work.input.part === undefined ? often : 2;
+    // Those that read another stand after it, and how often they are computed counts for it.
+    for (const derived of [...component.derived].reverse()) {
       const [read] = derived.reads;
       const isRead = (part: Range): boolean => read !== undefined && isWithin(part, read.range);
       const element =
         component.bindings.find(({ expression }) => isRead(expression))?.element ??
         component.conditionals.find(({ test }) => conditionsOf(test).some(isRead))?.sides[0]?.marker;
       const once = element === undefined ? component.projections.some(({ list }) => isRead(list)) || listsIn(component).some(({ source }) => isRead(source)) : !hasLoopLocals(component, element);
-      const many = component.elements.find(({ marker }) => marker === element)?.count === "many";
-      const chain = isChain(component, names, derived);
-      derived.inlined = derived.reads.length === 1 && once && !(chain && many);
-      if (!chain || derived.inlined) continue;
-      const shared = sharedReads(component, derived);
-      if (shared.length > 1 || many) derived.shared = shared;
+      const argument = component.syntax.derivedCalls.get(derived)?.arguments[0];
+      const repeats = argument !== undefined && computes(argument) && runs.of(derived).flush >= enough;
+      if (isChain(component, names, derived)) {
+        const many = component.elements.find(({ marker }) => marker === element)?.count === "many";
+        const shared = sharedReads(component, derived);
+        if (derived.reads.every((one) => shared.includes(one) || runs.at(one).flush === 0)) {
+          derived.inlined = derived.reads.length === 1 && once && !many;
+          if (!derived.inlined && (shared.length > 1 || many)) derived.shared = shared;
+          continue;
+        }
+      }
+      derived.inlined = derived.reads.length === 1 && once && !repeats;
+      if (derived.inlined || !repeats) continue;
+      derived.kept = true;
+      const outside = derived.reads.filter((one) => runs.at(one).outside);
+      derived.mixed = outside.filter((one) => runs.at(one).flush > 0);
+      derived.outside = outside.filter((one) => !derived.mixed.includes(one));
     }
   }
 }
@@ -641,11 +754,12 @@ function formOf<T>(component: ComponentWork, expression: JsxExpression, read: ()
   return "reported";
 }
 
-export function classify(work: Work, names: Names): void {
+export function classify(work: Work, names: Map<Node, NameInfo>): void {
   for (const component of liveComponents(work)) attempt(() => {
     const { syntax } = component;
     settleMasks(component, names);
     settleProvided(work, component, names);
+    if (work.input.part === undefined) readLoopConstants(work, component, names);
     const reads = ownReads(component, names);
     if (work.input.part !== undefined) {
       partForm(work, component, names);

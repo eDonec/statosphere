@@ -259,6 +259,7 @@ export function findComponents(work: Work): void {
       rootHtml: true,
       states: [],
       derived: [],
+      loopConstants: [],
       clientFunctions: [],
       elements: [],
       conditionals: [],

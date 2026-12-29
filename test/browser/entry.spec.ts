@@ -25,6 +25,10 @@ const files: Readonly<Record<string, string>> = {
   "src/pages/index.tsx": [
     ...names.map((name) => `import { ${name} } from "../components/${name.toLowerCase()}.tsx";`),
     'import count from "../components/count.client.ts";',
+    'type Given = JSX.IntrinsicElements["p"];',
+    "function Part({ render }: { render: (props: Given) => JSX.Element }) {",
+    '  return <>{render({ id: "spread", use: count.with({ label: "s", list: [3] }) })}</>;',
+    "}",
     "export default function Home() {",
     "  return (",
     '    <main style="padding-top: 200px">',
@@ -34,6 +38,7 @@ const files: Readonly<Record<string, string>> = {
     '      <Wide load={{ media: "(max-width: 600px)" }} />',
     '      <p id="plain" use={count}>plain</p>',
     '      <p id="props" use={count.with({ label: "a \\"b\\" & <c>", list: [1, 2] })}>props</p>',
+    '      <Part render={(props) => <p {...props}>rendered</p>} />',
     '      <p id="idle" use={count} load="idle">idle</p>',
     '      <p id="interact" use={count} load="interact"><button>interact</button></p>',
     '      <p id="media" use={count} load={{ media: "(max-width: 600px)" }}>media</p>',
@@ -67,7 +72,7 @@ test.afterAll(async () => {
   removeSite(site);
 });
 
-async function open(page: Page, idle: "held" | "missing" | "native"): Promise<void> {
+async function open(page: Page, idle: "held" | "missing" | "native" | "busy"): Promise<void> {
   fetched = [];
   problems = [];
   page.on("request", (request) => fetched.push(new URL(request.url()).pathname));
@@ -76,6 +81,7 @@ async function open(page: Page, idle: "held" | "missing" | "native"): Promise<vo
     held: "globalThis.held = []; globalThis.requestIdleCallback = (run) => globalThis.held.push(run);",
     missing: "globalThis.requestIdleCallback = undefined;",
     native: "",
+    busy: "globalThis.requestIdleCallback = (run, options) => options?.timeout > 0 && setTimeout(run, options.timeout);",
   };
   await page.addInitScript(scripts[idle]);
   await page.goto(server.url);
@@ -135,6 +141,11 @@ test("an idle root attaches with the browser's own scheduling", async ({ page })
   await works(page, ".idle");
 });
 
+test("an idle root attaches after the timeout in a browser that is never idle", async ({ page }) => {
+  await open(page, "busy");
+  await works(page, ".idle");
+});
+
 test("an idle root attaches after the timeout where there is no idle callback", async ({ page }) => {
   await open(page, "missing");
   await works(page, ".idle");
@@ -187,5 +198,6 @@ test("a behaviour receives the props given to with, and none without it", async 
   await open(page, "held");
   await expect(page.locator("#plain")).toHaveAttribute("title", "none");
   await expect(page.locator("#props")).toHaveAttribute("title", '{"label":"a \\"b\\" & <c>","list":[1,2]}');
+  await expect(page.locator("#spread")).toHaveAttribute("title", '{"label":"s","list":[3]}');
   await expect(page.locator("#plain")).toHaveAttribute("data-times", "1");
 });

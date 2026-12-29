@@ -91,6 +91,11 @@ export function Box({ children }: { children?: JSX.Element | string }) {
   return <section class="box"><button class="toggle" onClick={() => (open = !open)}>{open ? "open" : "shut"}</button><div>{children}</div></section>;
 }
 export const Marked = ({ text }: { text: string }) => <a class="marked" use={mark.with({ text })}>{text}</a>;
+export function Noted({ text }: { text: string }) {
+  let n = $state(0);
+  $effect(() => () => log("end noted"));
+  return <button class="noted" use={mark.with({ text })} onClick={() => (n += 1)}>{n}</button>;
+}
 export const Lazy = ({ label }: { label: string }) => <div><div style="height: 5000px"></div><Counter label={label} load="visible" /></div>;
 export function Fold({ children, start = false }: { children?: JSX.Element | string; start?: boolean }) {
   let open = $state(start);

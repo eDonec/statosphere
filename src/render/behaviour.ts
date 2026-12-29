@@ -1,5 +1,5 @@
 import { type RenderContext, stateOf } from "./context.ts";
-import { rootAttributes, serialiseAll } from "./serialize.ts";
+import { behaviourAttributes, serialiseAll } from "./serialize.ts";
 
 export class BehaviourReference {
   readonly id: string;
@@ -17,7 +17,7 @@ export class BehaviourReference {
   }
 }
 
-export function $use(ctx: RenderContext, value: unknown, file: string, start: number, position: string, load?: string): string {
+export function $use(ctx: RenderContext, value: unknown, file: string, start: number, position: string, load?: string, onRoot = false): string {
   if (!(value instanceof BehaviourReference)) {
     const given = value === null ? "null" : typeof value;
     throw new Error(
@@ -27,5 +27,5 @@ export function $use(ctx: RenderContext, value: unknown, file: string, start: nu
   stateOf(ctx).used(value.file);
   const { id, given } = value;
   const json = given.length === 0 ? undefined : serialiseAll(ctx, given, file, [start])?.slice(1, -1);
-  return rootAttributes(ctx, id, json, load, file, start);
+  return behaviourAttributes(ctx, id, json, load, file, start, onRoot);
 }

@@ -23,6 +23,7 @@ import {
   isConditionalExpression,
   isFunctionDeclaration,
   isFunctionExpression,
+  isHandlerProp,
   isHostTag,
   isIdentifier,
   isJsxAttribute,
@@ -694,7 +695,7 @@ function passesOf(tree: SourceFile, file: string, fn: ComponentFunction, opening
       }
       if (isJsx(inner) || origins.isFunctionName(inner)) continue;
       const value = origins.of(given);
-      if (value.length > 0) found.push({ ...on, prop, place, settledBy: settledBy(given), value, row: rowOf(), ...functions });
+      if (value.length > 0) found.push({ ...on, prop, place, settledBy: settledBy(given), value, row: rowOf(), ...functions, ...(!isHandlerProp(prop) && { handler: false }) });
     }
   }
   return found;

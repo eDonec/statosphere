@@ -41,6 +41,7 @@ const ways: readonly (readonly [string, string, boolean])[] = [
   ["an expression over state", box("<Leaf n={String(count + 1) + 1} />"), true],
   ["a derived constant", box("<Leaf n={twice} />", "const twice = $derived(count * 2);"), true],
   ["a derived constant of a derived constant", box("<Leaf n={more} />", "const twice = $derived(count * 2);\n  const more = $derived(twice + 1);"), true],
+  ["a derived constant that also tells whether a handler is given", box("<Leaf n={shown} />", "const chosen = $derived(onPick ? count : rows.length);\n  const shown = $derived(chosen + 1);", "{ onPick }: { onPick?: () => void }").concat("export function User() {\n  let n = $state(0);\n  return <p><Box onPick={() => (n += 1)} />{n}</p>;\n}\n"), true],
   ["the result of a function that reads state", box("<Leaf n={read()} />", "const read = () => count;"), true],
   ["the result of a function declared below", box("<Leaf n={read()} />", "function read() { return more(); }\n  function more() { return count; }"), true],
   ["a member of a resource", box("<Leaf n={r.loading} />", 'const r = $resource(async () => count, { initial: 0 });'), true],

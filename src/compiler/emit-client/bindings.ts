@@ -7,8 +7,9 @@ function unsupported(target: BindingTarget, shape: Binding["shape"]): never {
   throw new Error(`No binding statement exists for a ${target.kind} binding of shape ${shape}; analyse should have refused it.`);
 }
 
-function absentOrSet(test: string, remove: string, set: string): string {
-  return `(${test}) == null || (${test}) === false ? ${remove} : ${set}`;
+// A value that is no name of its own is computed once, for the places that read it.
+function once(value: string, isName: boolean, write: (value: string) => string): string {
+  return isName ? write(value) : `{ const $u = ${value}; ${write("$u")}; }`;
 }
 
 export const mediaFlag = ({ media }: BindingTarget & { kind: "url" }): string => (media ? "1" : "0");
@@ -28,7 +29,9 @@ export function bindingStatement(
   html: boolean,
   element: string,
   value: string,
+  isName = false,
 ): string {
+  const absentOrSet = (remove: string, set: (value: string) => string): string => once(value, isName, (v) => `(${v} ?? false) === false ? ${remove} : ${set(v)}`);
   switch (target.kind) {
     case "part":
     case "pass":
@@ -37,8 +40,8 @@ export function bindingStatement(
       if (shape === "string" || shape === "number") return `${element}.textContent = ${value}`;
       return unsupported(target, shape);
     case "property":
-      if (target.optional === true) return `${value} == null || ${target.name === "value" && shape !== "string" ? `Object.is(+${element}.value, ${value}) || ` : ""}(${element}.${target.name} = ${value})`;
-      if (target.name === "value" && shape === "number") return `Object.is(+${element}.value, ${value}) || (${element}.value = ${value})`;
+      if (target.optional === true) return once(value, isName, (v) => `${v} == null || ${target.name === "value" && shape !== "string" ? `Object.is(+${element}.value, ${v}) || ` : ""}(${element}.${target.name} = ${v})`);
+      if (target.name === "value" && shape === "number") return once(value, isName, (v) => `Object.is(+${element}.value, ${v}) || (${element}.value = ${v})`);
       return `${element}.${target.name} = ${value}`;
     case "aria":
       return shape === "general" ? `${element}.${target.property} = (${value}) ?? null` : `${element}.${target.property} = ${value}`;
@@ -55,23 +58,23 @@ export function bindingStatement(
       }
       const key = JSON.stringify(target.property);
       if (shape === "string" || shape === "number") return `${element}.style.setProperty(${key}, ${value})`;
-      return absentOrSet(value, `${element}.style.removeProperty(${key})`, `${element}.style.setProperty(${key}, ${value})`);
+      return absentOrSet(`${element}.style.removeProperty(${key})`, (v) => `${element}.style.setProperty(${key}, ${v})`);
     }
     case "url": {
       const name = JSON.stringify(target.name);
       const media = mediaFlag(target);
       if (shape === "string") return `${element}.setAttribute(${name}, ${urlCheck}(${value}, ${media}))`;
       if (shape === "number") return `${element}.setAttribute(${name}, ${urlCheck}(String(${value}), ${media}))`;
-      return `{ const $u = ${value}; ($u ?? false) === false ? ${element}.removeAttribute(${name}) : ${element}.setAttribute(${name}, ${checkedUrl("$u", media)}); }`;
+      return absentOrSet(`${element}.removeAttribute(${name})`, (v) => `${element}.setAttribute(${name}, ${checkedUrl(v, media)})`);
     }
     case "attribute": {
       const name = JSON.stringify(target.name);
       if (shape === "string" || shape === "number") return `${element}.setAttribute(${name}, ${value})`;
       if (writesFalse(target.name)) {
-        return `(${value}) == null ? ${element}.removeAttribute(${name}) : ${element}.setAttribute(${name}, ${value})`;
+        return once(value, isName, (v) => `${v} == null ? ${element}.removeAttribute(${name}) : ${element}.setAttribute(${name}, ${v})`);
       }
       if (shape === "boolean") return `${element}.toggleAttribute(${name}, ${value})`;
-      return absentOrSet(value, `${element}.removeAttribute(${name})`, `${element}.setAttribute(${name}, (${value}) === true ? "" : ${value})`);
+      return absentOrSet(`${element}.removeAttribute(${name})`, (v) => `${element}.setAttribute(${name}, ${v} === true ? "" : ${v})`);
     }
   }
 }

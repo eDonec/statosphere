@@ -12,6 +12,7 @@ import { longerIds } from "../compiler/analyse/ids.ts";
 import type { Analysis } from "../compiler/analyse/index.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import { type LiveComponent, renderEntryPath, type ServerRecord, statoPlugin, toRootPath } from "../compiler/plugin.ts";
+import { inputOf } from "../compiler/plugin-modules.ts";
 import { createSiteResolve } from "../compiler/site-resolve.ts";
 import { withSourceMap } from "../compiler/sourcemap.ts";
 import { createQueries, type Queries } from "../compiler/ts/queries.ts";
@@ -176,17 +177,19 @@ function createCompiler(root: string) {
     for (const [name, analysis] of found) models.set(name, analysis);
     for (const { key: _key, ...component } of live) components.set(component.id, component);
 
+    const written = new Map([...found].flatMap(([name, analysis]) => (analysis.written === undefined ? [] : [[inputOf(root, analysis.written.address), name]])));
     const codeOf = async (input: string): Promise<string | undefined> => {
       const loader = plainLoaders[extname(input)];
       const own = loaded.get(input) ?? (loader === undefined ? undefined : { contents: await readFile(resolve(root, input)), loader });
       if (own === undefined) return undefined;
-      const { source } = found.get(input) ?? {};
-      const written = record.codes.get(input);
-      const known = live.filter((component) => component.file === input && component.behaviour !== true);
+      const file = written.get(input) ?? input;
+      const { source } = found.get(file) ?? {};
+      const code = record.codes.get(file);
+      const known = live.filter((component) => component.file === file && component.behaviour !== true);
       const registered = known.length === 0 ? "" : `import { registerComponent as $known } from ${JSON.stringify(registryUrl)}; ${known.map(knownLine).join(" ")} `;
-      const contents = source === undefined || written === undefined ? own.contents : withSourceMap(basename(input), source, written, record.ranges.get(input) ?? []);
-      const { code } = await transform(contents, { loader: own.loader, format: "esm", target: "node22", define: { $dev: "false" }, sourcemap: "inline", sourcefile: basename(input) });
-      return registered + code;
+      const contents = source === undefined || code === undefined ? own.contents : withSourceMap(basename(input), source, code, record.ranges.get(file) ?? []);
+      const made = await transform(contents, { loader: own.loader, format: "esm", target: "node22", define: { $dev: "false" }, sourcemap: "inline", sourcefile: basename(input) });
+      return registered + made.code;
     };
 
     const inputs = Object.entries(metafile.inputs).filter(([input]) => input !== renderEntryPath);

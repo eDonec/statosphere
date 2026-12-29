@@ -1,3 +1,4 @@
+import type { Written } from "../plugin-modules.ts";
 import type { Diagnostic, DiagnosticDefinition } from "../diagnostics/index.ts";
 import ss1900 from "../diagnostics/ss1900.ts";
 import {
@@ -127,6 +128,7 @@ export interface Analysis {
   model: ModuleModel;
   diagnostics: readonly Diagnostic[];
   facts?: AnalyseInput["facts"];
+  written?: Written;
 }
 
 export type HostElement = JsxElement | JsxSelfClosingElement;
@@ -219,7 +221,7 @@ export interface ComponentSyntax {
   initials: Map<StateVariable, Node>;
   // States whose first value may be worked out in the browser, once a parent has given what it reads.
   waiting: Set<StateVariable>;
-  derivedCalls: Map<DerivedConstant, { readonly arguments: readonly Node[] }>;
+  derivedCalls: Map<DerivedConstant, { arguments: readonly Node[] }>;
   own: Map<number, Own>;
   bodyFunctions: BodyFunction[];
   handlers: HandlerSyntax[];
@@ -259,6 +261,7 @@ export interface ComponentWork {
   rootHtml: boolean;
   states: StateVariable[];
   derived: DerivedConstant[];
+  loopConstants: DerivedConstant[];
   clientFunctions: ClientFunction[];
   elements: MarkedElement[];
   conditionals: Conditional[];
@@ -308,6 +311,7 @@ export interface ComponentWork {
 
 export interface ModuleWork {
   clientImports: Range[];
+  clientReads: string[];
   types: Range[];
   clientScope: Range[];
   clientExports: Range[][];
@@ -629,7 +633,7 @@ function startWork(input: AnalyseInput, form: number, hidden: Set<Node>): Work {
     diagnostics: [],
     failed: noFailures(),
     keyless: [],
-    module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [], stores: [], contexts: [], types: [...input.tree.statements].filter((statement) => isInterfaceDeclaration(statement) || isTypeAliasDeclaration(statement)).map(rangeOf) },
+    module: { clientImports: [], clientReads: [], clientScope: [], clientExports: [], clientOnlyImports: [], stores: [], contexts: [], types: [...input.tree.statements].filter((statement) => isInterfaceDeclaration(statement) || isTypeAliasDeclaration(statement)).map(rangeOf) },
   };
 }
 

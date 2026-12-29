@@ -74,7 +74,7 @@ export function keyword(declaration: VariableDeclaration): "let" | "const" | "ot
   return "other";
 }
 
-function derivedNames(work: Work, declaration: VariableDeclaration): { names: string[]; accessors: string[]; at: Node[] } {
+export function derivedNames(work: Work, declaration: VariableDeclaration): { names: string[]; accessors: string[]; at: Node[] } {
   const pattern = declaration.name;
   if (isIdentifier(pattern)) return { names: [pattern.text], accessors: [""], at: [declaration] };
   const names: string[] = [];
@@ -194,7 +194,7 @@ function addDerived(work: Work, component: ComponentWork, declaration: VariableD
     return;
   }
   const { names, accessors, at } = pattern;
-  const derived: DerivedConstant = { names, accessors, declaration: rangeOf(declaration), expression, mask: 0, inlined: false, shared: [], reads: [] };
+  const derived: DerivedConstant = { names, accessors, declaration: rangeOf(declaration), expression, mask: 0, inlined: false, shared: [], kept: false, outside: [], mixed: [], reads: [] };
   component.derived.push(derived);
   component.syntax.derivedCalls.set(derived, { arguments: argument === undefined ? [] : [argument] });
   for (const node of at) component.syntax.own.set(node.getStart(), { kind: "derived", derived, initialiser });

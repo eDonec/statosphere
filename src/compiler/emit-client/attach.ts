@@ -37,11 +37,23 @@ function replace(range: Range, text: string): Rewrite {
   return { ...range, write: (out) => out.insert(text, range.start) };
 }
 
-function derivedRewrites(derived: DerivedConstant, source: string): Rewrite[] {
+// Code outside a flush may read a value after an assignment, so it drops the kept one first: an argument is evaluated before the call.
+function dropFirst(component: ComponentModel, derived: DerivedConstant, isMixed: boolean): string {
+  const drop = `$c_${derived.names[0]} = 0`;
+  const elsewhere = component.states.some(({ origin, bit }) => (origin === "store" || origin === "context") && (derived.mask & (1 << bit)) !== 0);
+  return isMixed && hasDirty(component) && !elsewhere ? `$dirty & ${derived.mask} && (${drop})` : drop;
+}
+
+function derivedRewrites(component: ComponentModel, derived: DerivedConstant, source: string): Rewrite[] {
   return derived.reads.map((read) => {
     const name = derived.names[read.name] ?? source.slice(read.range.start, read.range.end);
     const accessor = derived.accessors[read.name] ?? "";
     const label = read.shorthand ? `${name}: ` : "";
+    if (derived.kept) {
+      const isMixed = derived.mixed.includes(read);
+      const drop = isMixed || derived.outside.includes(read) ? dropFirst(component, derived, isMixed) : "";
+      return replace(read.range, `${label}$d_${derived.names[0]}(${drop})${accessor}`);
+    }
     if (derived.shared.includes(read)) return replace(read.range, `${label}($c_${name} ||= $d_${name}())`);
     if (!derived.inlined) return replace(read.range, `${label}$d_${name}()`);
     return {
@@ -52,6 +64,18 @@ function derivedRewrites(derived: DerivedConstant, source: string): Rewrite[] {
         out.insert(`)${accessor}`);
       },
     };
+  });
+}
+
+const within = (ranges: readonly Range[]) => (read: Range): boolean =>
+  ranges.some((range) => isWithin(range, read));
+
+function captureRewrites(component: ComponentModel, capture: Capture, reads: readonly Range[], source: string): Rewrite[] {
+  const local = captureLocal(component, capture, source);
+  return reads.flatMap((read) => {
+    const text = source.slice(read.start, read.end);
+    const next = text.includes("?.") ? /\S/.exec(source.slice(read.end))?.[0] : undefined;
+    return text === local ? [] : [replace(read, next === "." ? `${local}?` : next === "[" ? `${local}?.` : local)];
   });
 }
 
@@ -68,17 +92,12 @@ function openRewrites({ open }: ComponentModel): Rewrite[] {
 function componentRewrites(component: ComponentModel, source: string): Rewrite[] {
   // Of two with the same range the first is the outer one.
   const rewrites = [...openRewrites(component), ...waitRewrites(component), ...runRewrites(component, source), ...awaitRewrites(component), ...flushRewrites(component)];
-  for (const capture of component.captures) {
-    const local = captureLocal(component, capture, source);
-    for (const read of capture.reads) {
-      const text = source.slice(read.start, read.end);
-      const next = text.includes("?.") ? /\S/.exec(source.slice(read.end))?.[0] : undefined;
-      if (text !== local) rewrites.push(replace(read, next === "." ? `${local}?` : next === "[" ? `${local}?.` : local));
-    }
-  }
+  // Each element that computes a loop constant has names of its own for what the constant reads of the item.
+  const isInConstant = within(component.loopConstants.map(({ expression }) => expression));
+  for (const capture of component.captures) rewrites.push(...captureRewrites(component, capture, capture.scope === "iteration" ? capture.reads.filter((read) => !isInConstant(read)) : capture.reads, source));
   rewrites.push(...sharedRewrites(component), ...liveRewrites(component));
   for (const { prop, reads } of component.takes) for (const { range, shorthand } of reads) rewrites.push(replace(range, `${shorthand ? `${source.slice(range.start, range.end)}: ` : ""}${givenRead(component, prop)}`));
-  for (const derived of component.derived) rewrites.push(...derivedRewrites(derived, source));
+  for (const derived of component.derived) rewrites.push(...derivedRewrites(component, derived, source));
   for (const resource of component.resources) {
     for (const call of resource.calls) {
       const write: Rewrite["write"] = (out, copy) => {
@@ -134,23 +153,51 @@ export function elementOf(component: ComponentModel, marker: number): MarkedElem
   return component.elements.find((e) => e.marker === marker);
 }
 
-const within = (ranges: readonly Range[]) => (read: Range): boolean =>
-  ranges.some((range) => isWithin(range, read));
+// The loop constants that some ranges read, in source order, and the ranges with what those constants are computed from.
+function withConstants(component: ComponentModel, ranges: readonly Range[]): { ranges: readonly Range[]; constants: readonly DerivedConstant[] } {
+  const all = [...ranges];
+  const constants: DerivedConstant[] = [];
+  for (const constant of [...component.loopConstants].reverse()) {
+    if (!constant.reads.some(({ range }) => within(all)(range))) continue;
+    all.push(constant.expression);
+    constants.unshift(constant);
+  }
+  return { ranges: all, constants };
+}
 
 export function readsLoop(component: ComponentModel, marker: number, ranges: readonly Range[]): boolean {
   const element = elementOf(component, marker);
   if (element === undefined) return false;
-  const inside = within(ranges);
-  return element.indexReads.some(inside) || iterationCaptures(component, marker).some((c) => c.reads.some(inside));
+  const found = withConstants(component, ranges);
+  const inside = within(found.ranges);
+  return found.constants.length > 0 || element.indexReads.some(inside) || iterationCaptures(component, marker).some((c) => c.reads.some(inside));
 }
 
 // Whether both groups of ranges need the same loop local.
 export function shareLoop(component: ComponentModel, marker: number, one: readonly Range[], other: readonly Range[]): boolean {
-  const both = (reads: readonly Range[]): boolean => reads.some(within(one)) && reads.some(within(other));
-  return both(elementOf(component, marker)?.indexReads ?? []) || both(iterationCaptures(component, marker).flatMap((c) => c.reads));
+  const [first, second] = [withConstants(component, one), withConstants(component, other)];
+  const both = (reads: readonly Range[]): boolean => reads.some(within(first.ranges)) && reads.some(within(second.ranges));
+  return first.constants.some((constant) => second.constants.includes(constant)) || both(elementOf(component, marker)?.indexReads ?? []) || both(iterationCaptures(component, marker).flatMap((c) => c.reads));
 }
 
-export function writeLoopLocals(
+// The index and the captures stay as the build wrote them. A constant follows state, so it is written where it is read.
+export function writeLoopLocals(out: Splice, component: ComponentModel, source: string, marker: number, el: string, ranges: readonly Range[], depth: string): void {
+  writeLoopData(out, component, source, marker, el, ranges, depth);
+  writeLoopConstants(out, component, source, marker, ranges, depth);
+}
+
+export function writeLoopConstants(out: Splice, component: ComponentModel, source: string, marker: number, ranges: readonly Range[], depth: string): void {
+  const extra = iterationCaptures(component, marker).flatMap((capture) => captureRewrites(component, capture, capture.reads, source));
+  for (const { declaration } of withConstants(component, ranges).constants) {
+    out.insert(`${depth}const `, declaration.start);
+    copyCode(out, component, source, declaration, extra);
+    out.insert(";\n");
+  }
+}
+
+export const readsConstant = (component: ComponentModel, ranges: readonly Range[]): boolean => withConstants(component, ranges).constants.length > 0;
+
+export function writeLoopData(
   out: Splice,
   component: ComponentModel,
   source: string,
@@ -161,7 +208,7 @@ export function writeLoopLocals(
 ): void {
   const element = elementOf(component, marker);
   if (element === undefined) return;
-  const inside = within(ranges);
+  const inside = within(withConstants(component, ranges).ranges);
   if (element.index !== undefined && element.indexReads.some(inside)) {
     out.insert(`${depth}const ${element.index} = +${el}.dataset.i;\n`);
   }
@@ -201,6 +248,13 @@ export function writeState(out: Splice, component: ComponentModel, copy = (range
 export function writeDerived(out: Splice, component: ComponentModel, source: string): void {
   for (const derived of component.derived) {
     if (derived.reads.length === 0 || derived.inlined) continue;
+    if (derived.kept) {
+      const [name] = derived.names;
+      out.insert(`${indent}let $c_${name};\n${indent}const $d_${name} = () => ($c_${name} ||= [`, derived.declaration.start);
+      copyCode(out, component, source, derived.expression);
+      out.insert("])[0];\n");
+      continue;
+    }
     if (derived.shared.length > 0) out.insert(`${indent}let $c_${derived.names[0]};\n`);
     derived.names.forEach((name, index) => {
       if (!derived.reads.some((read) => read.name === index)) return;
@@ -209,6 +263,18 @@ export function writeDerived(out: Splice, component: ComponentModel, source: str
       out.insert(`)${derived.accessors[index] ?? ""};\n`);
     });
   }
+}
+
+// The kept values that a change of this pass makes old. A row has no mask, and what it reads of its item is no state.
+export function writeDrops(out: Splice, component: ComponentModel, isMasked: boolean, isRow: boolean, depth: string): void {
+  const every = component.states.reduce((all, { bit }) => all | (1 << bit), 0);
+  const drops = new Map<number, string[]>();
+  for (const { kept, shared, mask, names } of component.derived) {
+    if (shared.length === 0 && (!kept || (mask === 0 && !isRow))) continue;
+    const by = kept && isMasked && (mask & every) !== every ? mask : 0;
+    drops.set(by, [...(drops.get(by) ?? []), `$c_${names[0]} = `]);
+  }
+  for (const [mask, dropped] of drops) out.insert(`${depth}${mask === 0 ? "" : `if ($mask & ${mask}) `}${dropped.join("")}0;\n`);
 }
 
 export function writeClientFunctions(out: Splice, component: ComponentModel, source: string): void {

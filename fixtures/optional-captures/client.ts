@@ -12,7 +12,7 @@ export function $Picker($root) {
     const $mask = $dirty;
     $dirty = 0;
     if ($mask & 1) {
-      (date === undefined ? note : date) == null || (date === undefined ? note : date) === false ? $e0.removeAttribute("title") : $e0.setAttribute("title", (date === undefined ? note : date) === true ? "" : date === undefined ? note : date);
+      { const $u = date === undefined ? note : date; ($u ?? false) === false ? $e0.removeAttribute("title") : $e0.setAttribute("title", $u === true ? "" : $u); }
       $e0.textContent = date ?? "Pick a date";
     }
     if ($mask & 2) {

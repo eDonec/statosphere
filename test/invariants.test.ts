@@ -84,12 +84,13 @@ function markerProblems(html: string): string[] {
   const all = elements(html);
   for (const element of all) {
     const has = (name: string): boolean => element.attributes.has(name);
-    for (const name of ["data-b", "data-p", "data-l", "data-enhanced"]) {
+    for (const name of ["data-b", "data-p", "data-l", "data-u", "data-enhanced"]) {
       if (has(name) && !has("data-c")) problems.push(`<${element.tag} ${name}> without data-c`);
     }
-    const inner = (element.attributes.get("data-b") ?? "").split(" ");
+    const inner = [...(element.attributes.get("data-b") ?? "").split(" "), element.attributes.get("data-u") ?? ""];
     for (const name of element.attributes.keys()) {
-      if (name.startsWith("data-p-") && !inner.some((id) => id.toLowerCase() === name.slice(7))) problems.push(`<${element.tag} ${name}> names no component of its data-b`);
+      if (name.startsWith("data-p-") && !inner.some((id) => id.toLowerCase() === name.slice(7))) problems.push(`<${element.tag} ${name}> names no component of its data-b and no behaviour of its data-u`);
+      if (name.startsWith("data-l-") && element.attributes.get("data-u")?.toLowerCase() !== name.slice(7)) problems.push(`<${element.tag} ${name}> names no behaviour of its data-u`);
     }
     for (const name of ["data-i", "data-v"]) {
       if (has(name) && !has("data-r") && !has("data-o")) problems.push(`<${element.tag} ${name}> without data-r`);
@@ -470,7 +471,7 @@ describe("the output of examples/site", () => {
     assert.deepEqual(misplacedShared('<template data-x="/p"></template>'), ["<template data-x>"]);
     assert.deepEqual(misplacedShared('<i data-c="p"><a data-o="p1">x</a><template data-o="p2"></template></i>'), []);
     assert.deepEqual(misplacedShared('<b data-c="q" data-o="p1">x</b>'), ["<b data-o> names no root around it"]);
-    assert.deepEqual(["data-x", "data-o", "data-c", "data-b", "data-d", "data-p", "data-l", "data-r", "data-t", "data-i", "data-v", "data-k", "data-h", "data-enhanced"].sort(), [...compilerAttributes].sort());
+    assert.deepEqual(["data-x", "data-o", "data-c", "data-b", "data-d", "data-p", "data-l", "data-u", "data-r", "data-t", "data-i", "data-v", "data-k", "data-h", "data-enhanced"].sort(), [...compilerAttributes].sort());
   });
 });
 

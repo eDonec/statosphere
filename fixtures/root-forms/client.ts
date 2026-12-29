@@ -1,7 +1,7 @@
 import { push as $push, receive as $receive } from "stato:helper/props";
 export function $Button($root, $link = $root) {
   $receive($link, ([$l_title]) => {
-    ($l_title) == null || ($l_title) === false ? $root.removeAttribute("title") : $root.setAttribute("title", ($l_title) === true ? "" : $l_title);
+    ($l_title ?? false) === false ? $root.removeAttribute("title") : $root.setAttribute("title", $l_title === true ? "" : $l_title);
   });
   $root.addEventListener("click", ($ev) => {
     $link.$given?.onClick?.($ev);
