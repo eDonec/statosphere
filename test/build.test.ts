@@ -8,7 +8,7 @@ import { build as esbuild, type Plugin } from "esbuild";
 import { build } from "../src/build/index.ts";
 import { createRenderPool, type RenderedFile, type RenderedPage } from "../src/build/render-pool.ts";
 import { main } from "../src/cli/main.ts";
-import { statoPlugin } from "../src/compiler/plugin.ts";
+import { reading, statoPlugin } from "../src/compiler/plugin.ts";
 import { createServerGraph, type ServerBuild } from "../src/build/server-graph.ts";
 import type { Diagnostic } from "../src/compiler/diagnostics/index.ts";
 import type { Queries } from "../src/compiler/ts/queries.ts";
@@ -151,6 +151,15 @@ function listFiles(dir: string, prefix = ""): string[] {
 }
 
 describe("the server graph", () => {
+  test("a fault of the compiler itself names the file it was reading, and any other error stays as it is", () => {
+    const fail = (error: Error) => (): never => {
+      throw error;
+    };
+    assert.throws(() => reading("src/part.tsx", fail(new TypeError("no parent"))), /^Error: src\/part\.tsx: the compiler failed on this file, by a fault of its own: no parent$/);
+    const own = new Error("The type checker stopped.");
+    assert.throws(() => reading("src/part.tsx", fail(own)), (error) => error === own);
+  });
+
   test("each module is compiled once, although the first build only finds the modules", async () => {
     const site = open("compiled-once");
     try {

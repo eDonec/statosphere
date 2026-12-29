@@ -1589,11 +1589,12 @@ function classExtendsExpression(node: Node): Node | undefined {
   return clause.token === SyntaxKind.ExtendsKeyword && isClassLikeDeclaration(clause.parent) ? node.expression : undefined;
 }
 
-export function identifiersIn(root: Node): Identifier[] {
+export function identifiersIn(root: Node, isLeft?: (node: Node) => boolean): Identifier[] {
   const found: Identifier[] = [];
   walk(root, (node) => {
+    if (isLeft?.(node) === true) return false;
     const base = classExtendsExpression(node);
-    if (base !== undefined) found.push(...identifiersIn(base));
+    if (base !== undefined) found.push(...identifiersIn(base, isLeft));
     if (isTypeNode(node)) return false;
     if (isIdentifier(node) && !isNameOnly(node)) found.push(node);
     return undefined;

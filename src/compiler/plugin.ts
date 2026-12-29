@@ -252,6 +252,16 @@ class UnreadConfig extends Error {
   }
 }
 
+// A fault of the compiler itself says which file it was reading.
+export function reading<Found>(file: string, read: () => Found): Found {
+  try {
+    return read();
+  } catch (error) {
+    if (!(error instanceof TypeError || error instanceof RangeError || error instanceof ReferenceError)) throw error;
+    throw new Error(`${file}: the compiler failed on this file, by a fault of its own: ${error.message}`, { cause: error });
+  }
+}
+
 const configErrors = (errors: readonly Message[]): Message[] =>
   errors.filter(({ location }) => location?.file.endsWith(".json") === true).map((error) => ({ ...error, pluginName: configErrorSource }));
 
@@ -403,7 +413,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
     const tree = session.tree(path);
     const known = passes.get(path);
     if (known?.text === tree.text && known.tree === tree && known.named === namesIn(path)) return known;
-    const found = modulePasses(tree, toRootPath(root, path));
+    const found = reading(toRootPath(root, path), () => modulePasses(tree, toRootPath(root, path)));
     const targets = await Promise.all(found.imports.map((specifier) => (cssFilter.test(specifier) ? undefined : resolveFile(specifier, path))));
     const kept = found.imports.flatMap((specifier, index): Target[] => {
       const file = targets[index];
@@ -573,9 +583,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       },
     };
     const module = written.get(path);
-    const analysed = analyse({ file, path, root, srcDir, tree, session: noting, queries, pageModule, ids: options.ids, dev: options.dev ?? false, rootLayout, facts, followed: own, contexts: contexts.get(path), tags: values, ...(used === undefined ? {} : { places: used }) });
+    const analysed = reading(file, () => analyse({ file, path, root, srcDir, tree, session: noting, queries, pageModule, ids: options.ids, dev: options.dev ?? false, rootLayout, facts, followed: own, contexts: contexts.get(path), tags: values, ...(used === undefined ? {} : { places: used }) }));
     const analysis: Analysis = module === undefined ? analysed : { ...analysed, written: { plugin: module.plugin, address: module.address, resolveDir: module.resolveDir, pluginData: module.pluginData } };
-    const emitted = emitServer({
+    const emitted = reading(file, () => emitServer({
       file,
       sourceText: tree.text,
       tree,
@@ -585,7 +595,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       library: options.library === true,
       named: handed,
       treeOf: (other) => noting.tree(resolve(root, other)),
-    });
+    }));
     const clientOnly = new Set(analysis.model.clientOnlyImports.flatMap((range) => importSpecifierAt(tree, range.start) ?? []));
     const typed = usesFacts || analysis.model.tags.length > 0 || analysis.model.stores.length > 0 || analysis.model.components.some((component) => component.live);
     const imports = await importedFiles(path, typed);
@@ -1062,8 +1072,10 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
 
   build.onLoad({ filter: siteModuleFilter }, ({ path, namespace, suffix }) => {
     if (namespace !== "file" || !isSiteModule(path)) return undefined;
-    if (suffix.startsWith(ownSuffix)) return wholeOf(path, dirname(path), suffix.slice(ownSuffix.length));
-    return suffix.startsWith(partSuffix) ? partOf(path, suffix.slice(partSuffix.length), dirname(path)) : wholeOf(path, dirname(path));
+    return reading(toRootPath(root, path), () => {
+      if (suffix.startsWith(ownSuffix)) return wholeOf(path, dirname(path), suffix.slice(ownSuffix.length));
+      return suffix.startsWith(partSuffix) ? partOf(path, suffix.slice(partSuffix.length), dirname(path)) : wholeOf(path, dirname(path));
+    });
   });
 
   options.siteResolve?.transform(async (address, result) => {

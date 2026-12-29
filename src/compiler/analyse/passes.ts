@@ -506,14 +506,7 @@ function originsIn(tree: SourceFile, fn: ComponentFunction, inJsx = false): { of
     return isInside(name) || (isCallExpression(id.parent) && runeOf(id.parent) !== undefined && id.parent.arguments.includes(id));
   };
   const read = (node: Node, seen: Set<Node>): Origin[] =>
-    identifiersIn(node).flatMap((id) => {
-      if (isOwnOfMaker(id)) return [];
-      for (let outer: Node = id; outer !== node; ) {
-        outer = outer.parent;
-        if (!inJsx && isJsx(outer)) return [];
-      }
-      return from(id, seen, (inner) => read(inner, seen));
-    });
+    identifiersIn(node, inJsx ? undefined : isJsx).flatMap((id) => (isOwnOfMaker(id) ? [] : from(id, seen, (inner) => read(inner, seen))));
   // What the items of a `.map()` come from, by the names `rootOf` follows; what a `.filter()` reads is left out.
   const list = (node: Node, seen: Set<Node>): Origin[] => {
     const inner = unwrapAll(node);

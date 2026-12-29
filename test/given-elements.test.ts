@@ -377,6 +377,16 @@ export const Spare = ({ render, children, ...rest }: Props) => <Slot of={render 
     ] as const) match(await mainOf(siteOf(parts, `function Demo() { let n = $state(0); return <section title={String(n)}>${use}</section>; }\n${page("<Demo />")}`)), expected, use);
   });
 
+  it("hands an element or a default of its own to a component that calls the prop by another name", async () => {
+    const control = "export const Control = ({ of, ...rest }: { of: JSX.Element; class?: string; onClick?: (event: MouseEvent) => void }) => <Slot of={of} {...rest} />;";
+    const chips = (from: string, given: string, rest: string): string => `${control}\nexport function Chips(${from}: { render?: JSX.Element; class?: string; onClick?: (event: MouseEvent) => void }) { return <Control of={${given} ?? <input />} ${rest} />; }`;
+    for (const parts of [chips("{ render, ...rest }", "render", "{...rest}"), chips("all", "all.render", "class={all.class} onClick={all.onClick}")]) {
+      equal(await mainOf(siteOf(parts, page('<parts.Chips class="use" />'))), '<input class="use">');
+      equal(await mainOf(siteOf(parts, page('<parts.Chips class="use" render={<b title="own" />} />'))), '<b class="use" title="own"></b>');
+      match(await mainOf(siteOf(parts, `function Demo() { let n = $state(0); return <section title={String(n)}><parts.Chips onClick={() => (n += 1)} /></section>; }\n${page("<Demo />")}`)), /<input [^>]*data-c="\w+"/);
+    }
+  });
+
   it("names the function of a given element that reads state, where the part has state of its own", async () => {
     const parts = `${live}
 export function Shown({ value, textOf, children, ...rest }: { value: number; textOf: (value: number) => string } & Props) { return <button type="button" data-text={textOf(value)} {...rest}>{children}</button>; }
