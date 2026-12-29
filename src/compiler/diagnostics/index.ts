@@ -35,8 +35,6 @@ import ss1410 from "./ss1410.ts";
 import ss1300 from "./ss1300.ts";
 import ss1301 from "./ss1301.ts";
 import ss1310 from "./ss1310.ts";
-import ss1311 from "./ss1311.ts";
-import ss1312 from "./ss1312.ts";
 import ss1420 from "./ss1420.ts";
 import ss1900 from "./ss1900.ts";
 import ss2001 from "./ss2001.ts";
@@ -119,8 +117,6 @@ const all: readonly DiagnosticDefinition[] = [
   ss1300,
   ss1301,
   ss1310,
-  ss1311,
-  ss1312,
   ss1420,
   ss1900,
   ss2001,

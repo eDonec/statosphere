@@ -212,6 +212,8 @@ export function findComponents(work: Work): void {
       deep: part === undefined && placeOf(work, node)?.deep === true,
       holds: part === undefined && placeOf(work, node)?.holds === true,
       hideable: part === undefined ? placeOf(work, node)?.hideable === true : work.input.hideable === true,
+      place: part === undefined ? placeOf(work, node) : undefined,
+      ends: false,
       starts: [],
       fed: [],
       mixed: false,

@@ -89,6 +89,8 @@ export interface ComponentModel {
   holds: boolean;
   // It may stand in a side at any depth, or in a component that does, so its effects stop while it is out of the page.
   hideable: boolean;
+  // It may stand in a row of a client list and holds work that ends with the row.
+  ends: boolean;
   // The state whose first value is read from a live prop, so the browser computes it where the build had none.
   starts: readonly StateVariable[];
   // The tags of components of that kind.
@@ -99,6 +101,8 @@ export interface ComponentModel {
   row: boolean;
   reflects: readonly string[];
   channels: readonly Channel[];
+  // The statements that only a line break separates from the next one.
+  open: readonly Range[];
 }
 
 export interface Core {
@@ -122,6 +126,8 @@ export interface Taken {
 
 export interface Given {
   element: number;
+  // The marker of the list whose row holds the component.
+  list: number | undefined;
   prop: string;
   value: Range;
   // Of an expression, `settled` says that the build knows whether it gives a handler, because no condition in it reads state.
@@ -151,7 +157,8 @@ export interface ControlRead {
 }
 
 // Where the instance captures are: `data-p`, a data island, or the island in an instance with many bytes of them.
-export type Island = "never" | "auto" | "always";
+// `late` is `data-p` written after the children, whose projections it holds.
+export type Island = "never" | "auto" | "always" | "late";
 
 // A body that runs once at attach, or an effect's: how it is written in place, or that it must be called.
 export interface Lifecycle {
@@ -304,6 +311,8 @@ export interface Projection {
   mask: number;
   component: boolean;
   scope: number | undefined;
+  // Whether the place around it is there once, or as often as a component writes its children.
+  each: "one" | "many";
 }
 
 export interface ClientList {
@@ -324,11 +333,23 @@ export interface ClientList {
   parameters: readonly RowParameter[];
   mask: number;
   scope: number | undefined;
+  each: "one" | "many";
   elements: readonly MarkedElement[];
   bindings: readonly Binding[];
   conditionals: readonly Conditional[];
   fill: readonly FlushBlock[];
   parts: readonly RowPart[];
+  // The lists that stand in its rows.
+  lists: readonly ClientList[];
+  // The other elements a row can be, in the order of their keys, and the test that chooses among all of them.
+  shapes: readonly ClientList[];
+  choice: ConditionalTest | undefined;
+  // Its fill holds functions that read the row, so it keeps the parameters of the callback and runs at attach.
+  keeps: boolean;
+  // It holds components whole: one that has to end with the row, one that asks for an id, and one that is given elements of the row.
+  ends: boolean;
+  ids: boolean;
+  places: boolean;
 }
 
 export interface RowPart {
@@ -348,6 +369,7 @@ export interface RowPart {
 
 export interface RowParameter {
   pattern: Range;
+  names: readonly string[];
   reads: readonly Range[];
 }
 

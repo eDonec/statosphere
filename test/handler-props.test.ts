@@ -16,7 +16,6 @@ const imports = 'import { undo, SALE } from "./shared-actions.ts";\nimport { red
 
 const refused: readonly (readonly [string, string, RegExp])[] = [
   ["a tag the compiler cannot follow", box("<Any onClick={() => count++} />", "const Any = Button;"), /A handler passed to `<Any>`, a tag whose component the compiler cannot find,/],
-  ["a row of a client list", `${box("<ul>{rows.map((row) => <li key={row.id}><Plain onClick={() => count++} /></li>)}</ul>")}function Plain({ onClick }: { onClick?: () => void }) {\n  return <b onClick={onClick}>x</b>;\n}\n`, /A handler passed to `<Plain>` in a client-list row/],
   ["a prop of another name", child("{ pick }: { pick: () => void }", "<p>{String(pick)}</p>", "pick={go}").replace("return <div>", "const go = () => { text = \"c\"; };\n  return <div><i onClick={go} />"), /A client function passed as `pick`, a prop whose name does not start with `on`,/],
   ["a default", child("{ onPick = () => {} }: { onPick?: () => void }", "<p onClick={onPick}>x</p>", "onPick={() => {}}"), /A default of the handler `onPick`/],
   ["a default that no parent replaces", 'export function Child({ onPick = () => {} }: { onPick?: () => void }) {\n  return <p onClick={onPick}>x</p>;\n}\n', /A default of the handler `onPick` is not supported/],
@@ -162,8 +161,8 @@ describe("a handler given to a component", () => {
     assert.match(server, /onSale: SALE/);
   });
 
-  test("that is imported is refused in a row of a client list, like any other", () => {
-    assert.throws(() => emitter.refuse("imported-row.tsx", { pageModule: false }), /A handler passed to `<Press>` in a client-list row/);
+  test("that is imported works in a row of a client list, like any other", () => {
+    assert.match(codeOf("imported-row.tsx").client, /const \$e1 = \$row\.querySelector\("\[data-o=\w+1\]"\);\n\s+\$e1\.\$given = \{\n\s+onPress: undo,/);
   });
 
   test("reaches the child when a prop that is no handler guards it", () => {

@@ -2,10 +2,26 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
-## Unreleased
+## 0.6.0 (2026-12-29)
+
+- A row of a list held in state may hold what a component holds elsewhere: components with children, spreads and handlers, components in components, conditions, `$ref`, `$id` and `$client`, and a row may be such a component. `SS1311` is retired.
+- A row may hold a list, at any depth, and each outer row keeps the inner rows by their keys. `SS1312` is retired.
+- A row may be a condition with an element, and a key, on every side.
+- A list may stand in the children of a component, `<Card>{items.map(…)}</Card>`, in a prop that holds JSX, and in a branch in either. It was `SS1900`. This holds for a list in state and for one the build renders, also where the component returns another component.
+- Handlers of the same event may stand around and inside each other in a row, with `stopPropagation`. A handler of a row may be `Capture`, a name or a `refresh`.
+- An attribute bound to state may stand before a spread, `<div data-align={align} {...props}>`. The build stops when the object holds the same attribute. A URL, a `value` or a `checked` still goes after the spread.
+- What client code reads may be nested to any depth, such as `{ booked: [{ dayOfWeek: [0, 6] }] }`. A fourth level was `SS1131`.
+
+## 0.5.1 (2026-12-29)
+
+- Source without semicolons compiles to what it means. Where only a line break ended a statement, code the compiler wrote on the next line could join it: `a = 2` and then `b = 2`, both state, became a call that threw in the browser, with no error in the build. The same happened to a state read, a destructuring write or a derived value at the start of a line, and in the build to the statement before a removed `$effect` or `$client`. Source with semicolons compiles to the same bytes as before.
+
+## 0.5.0 (2026-12-28)
 
 - A file that is no page takes a `[param]`: `src/pages/docs/[...path].md.ts` and `src/pages/r/[style]/[item].json.ts` build one file for each entry of their `paths`, under the rules and with the errors of a page. The function gets `params` and `props` beside `routes` and `site`. Until now the build wrote one file whose name held the brackets.
-- A `.ts` file with a param and no second ending, such as `[...path].ts`, is no route. It built a file called `[...path]`.
+- A `.ts` file with a param and no second ending, such as `[...path].ts`, is no route. It stopped the build with an error.
+- A catch-all may stand before other parts of a route: `docs/[...path]/edit.tsx` and `docs/[...path]/meta.json.ts`. They were built, but `stato dev` answered 404, and with `urls: "file"` a link to them led nowhere.
+- Two pages or files whose output paths differ only in case, `r/Button.json` and `r/button.json`, are `SS2003` on every system. Windows and macOS kept one of the two. The error is also given when two routes with no param write one file, such as `about.tsx` and `about/index.html.ts`.
 - With `urls: "file"`, a link to a file such as `/feed.xml` or `/docs/start.md` is kept where a page like `[slug].tsx` could have that address. It became `/feed.xml.html`.
 - `.md` files are served as `text/markdown`.
 - A build writes its files several at a time.

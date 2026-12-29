@@ -289,12 +289,20 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
 
       const pages: PlannedPage[] = [];
       const files: PlannedPage[] = [];
-      const writers = new Map<string, Route>();
+      const writers = new Map<string, { route: Route; output: string }>();
+      const claim = (route: Route, url: string, file: string): boolean => {
+        const output = posix.normalize(file);
+        const key = output.toLowerCase();
+        const first = writers.get(key);
+        if (first === undefined) writers.set(key, { route, output });
+        else diagnostics.push(clash(route, { kind: "file", url, output, other: first.route.file, otherOutput: first.output, dynamic: route.params.length > 0 }));
+        return first === undefined;
+      };
       for (const route of site.routes) {
         if (route.params.length > 0) continue;
         const file = outputFile(route, {}, site.urls);
-        writers.set(posix.normalize(file), route);
-        if (route.kind === "file") files.push({ route, index: 0, params: {}, url: withBase(site.base, pageUrl(route, {}, site.urls)), file });
+        const url = withBase(site.base, pageUrl(route, {}, site.urls));
+        if (claim(route, url, file) && route.kind === "file") files.push({ route, index: 0, params: {}, url, file });
       }
       for (const [at, route] of routes.entries()) {
         const seen = new Set<string>();
@@ -309,15 +317,7 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
           seen.add(key);
           const file = outputFile(route, params, site.urls);
           const url = withBase(site.base, pageUrl(route, params, site.urls));
-          if (route.params.length > 0) {
-            const written = posix.normalize(file);
-            const other = writers.get(written);
-            if (other !== undefined) {
-              diagnostics.push(clash(route, { kind: "file", url, output: file, other: other.file }));
-              continue;
-            }
-            writers.set(written, route);
-          }
+          if (route.params.length > 0 && !claim(route, url, file)) continue;
           (route.kind === "file" ? files : pages).push({ route, index, params, url, file });
         }
       }

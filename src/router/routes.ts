@@ -21,7 +21,18 @@ interface Segment {
 const folder = /^\[(\.\.\.)?(.+)\]$/;
 const fileName = /^\[(\.\.\.)?([^[\]]+)\](\..*)$/;
 
-function segmentsOf(pattern: string): Segment[] {
+const parsed = new Map<string, readonly Segment[]>();
+
+function segmentsOf(pattern: string): readonly Segment[] {
+  let found = parsed.get(pattern);
+  if (found === undefined) {
+    found = parse(pattern);
+    parsed.set(pattern, found);
+  }
+  return found;
+}
+
+function parse(pattern: string): Segment[] {
   const texts = pattern.split("/");
   return texts.flatMap((text, index): Segment[] => {
     if (text === "") return [];
@@ -128,35 +139,32 @@ function decode(segment: string): string | undefined {
 
 function matchOne(route: Route, parts: readonly string[]): { params: Record<string, string>; rank: number[] } | undefined {
   const pattern = segmentsOf(route.pattern);
+  const spare = parts.length - pattern.length;
   const params: Record<string, string> = {};
   const rank: number[] = [];
-  for (const [index, { text, param, spread, extension }] of pattern.entries()) {
-    const part = spread && index === pattern.length - 1 ? parts.at(-1) : parts[index];
-    if (part === undefined || parts.length <= index) return undefined;
+  let at = 0;
+  let spreads = 0;
+  for (const { text, param, spread, extension } of pattern) {
+    const last = spread ? at + spare : at;
+    const part = last < at ? undefined : parts[last];
+    if (part === undefined) return undefined;
     if (param === undefined) {
       if (part !== text) return undefined;
       rank.push(0);
-      continue;
+    } else {
+      if (part.length <= extension.length || !part.endsWith(extension)) return undefined;
+      params[param] = [...parts.slice(at, last), part.slice(0, part.length - extension.length)].join("/");
+      for (let i = at; i <= last; i += 1) rank.push(spread ? 2 : 1);
+      if (spread) spreads += 1;
     }
-    if (part.length <= extension.length || !part.endsWith(extension)) return undefined;
-    const value = part.slice(0, part.length - extension.length);
-    if (spread) {
-      if (index !== pattern.length - 1) return undefined;
-      params[param] = [...parts.slice(index, -1), value].join("/");
-      rank.push(2);
-      return { params, rank };
-    }
-    params[param] = value;
-    rank.push(1);
+    at = last + 1;
   }
-  return parts.length === pattern.length ? { params, rank } : undefined;
+  return at === parts.length && spreads < 2 ? { params, rank } : undefined;
 }
 
 function before(a: readonly number[], b: readonly number[]): boolean {
-  for (let i = 0; i < Math.min(a.length, b.length); i += 1) {
-    if (a[i] !== b[i]) return (a[i] as number) < (b[i] as number);
-  }
-  return false;
+  const at = a.findIndex((rank, index) => rank !== b[index]);
+  return at !== -1 && (a[at] as number) < (b[at] as number);
 }
 
 export function matchRoute(

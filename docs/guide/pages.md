@@ -114,8 +114,8 @@ export default function Films() {
 export default () => <h1>Festival</h1>;
 ```
 
-- `paths` may be `async`. A dynamic page needs it (`SS2002`), and no two entries may have the same params (`SS2003`).
-- A param of `[...path]` is a text with slashes: `{ path: "guide/start" }`.
+- `paths` may be `async`. A dynamic page needs it (`SS2002`), and no two entries may have the same params or addresses that differ only in case (`SS2003`).
+- A param of `[...path]` is a text with slashes: `{ path: "guide/start" }`. More may follow it: `docs/[...path]/edit.tsx` is `/docs/guide/start/edit/`.
 - A page without `paths` types its props as `PageProps` and uses `url`.
 
 ## Head

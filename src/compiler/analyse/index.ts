@@ -28,6 +28,7 @@ import {
   type ReturnStatement,
   type SourceFile,
   type Statement,
+  openStatements,
   type VariableDeclaration,
   walk,
   valueImports,
@@ -86,7 +87,7 @@ import type {
   Taken,
 } from "./model.ts";
 import type { Followed } from "./passes.ts";
-import type { Places } from "./places.ts";
+import type { Place, Places } from "./places.ts";
 import { failReact, findReact } from "./react.ts";
 import { placeRefs, placeStaticRefs, readRefs } from "./refs.ts";
 import { resolveMembers, type ResourceWork } from "./resource.ts";
@@ -161,6 +162,7 @@ export interface PassedSyntax {
   reads: number;
   pass: PassSyntax;
   held: HeldProps;
+  inRow: ClientListForm | undefined;
 }
 
 export interface GivenSyntax {
@@ -267,6 +269,8 @@ export interface ComponentWork {
   deep: boolean;
   holds: boolean;
   hideable: boolean;
+  place: Place | undefined;
+  ends: boolean;
   starts: StateVariable[];
   fed: number[];
   mixed: boolean;
@@ -476,7 +480,7 @@ function strip(component: ComponentWork): ComponentModel {
   const { fn, syntax: _syntax, ...rest } = component;
   const refs = component.refs.map(({ name, all, elements, reads }) => ({ name, all, elements, reads }));
   const resources = component.resources.map(({ name, bit, site, fetcher, reads, calls }) => ({ name, bit, site, fetcher, reads, calls }));
-  return { ...rest, refs, resources, fn: rangeOf(fn) };
+  return { ...rest, refs, resources, fn: rangeOf(fn), open: component.live ? openStatements(fn).map(rangeOf) : [] };
 }
 
 function typesOf(work: Work, nodes: readonly Node[]): ReadonlyMap<Node, Type> {

@@ -13,6 +13,7 @@ import type { SiteInfo } from "../build/protocol.ts";
 import { createServerGraph, rootLayoutOf, type ServerBuild, type ServerGraph } from "../build/server-graph.ts";
 import type { StackMap } from "../build/stack-map.ts";
 import { createModelCache, type ModelCache } from "../compiler/analyse/cache.ts";
+import { listsIn } from "../compiler/analyse/rows.ts";
 import { type Diagnostic, format } from "../compiler/diagnostics/index.ts";
 import ss4001 from "../compiler/diagnostics/ss4001.ts";
 import ss4002 from "../compiler/diagnostics/ss4002.ts";
@@ -448,11 +449,11 @@ export function createDevSite(options: DevSiteOptions): DevSite {
         code === "SS4004"
           ? index === -1
             ? component.root
-            : (component.elements.find((e) => e.marker === index)?.opening ?? component.lists.find((list) => list.marker === index)?.site)
+            : (component.elements.find((e) => e.marker === index)?.opening ?? listsIn(component).find((list) => list.marker === index)?.site)
           : code === "SS4002"
             ? component.effects[index]?.statement
             : code === "SS4005"
-              ? component.lists[index]?.site
+              ? listsIn(component)[index]?.site
               : code === "SS4006"
                 ? component.resources[index]?.site
                 : component.bindings[index]?.expression;

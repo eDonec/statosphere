@@ -51,15 +51,6 @@ import { loadingMask, refreshOf } from "./resource.ts";
 import { namedRun, ownRun } from "./runs.ts";
 import { isHostElement, oneAnswer } from "./tags.ts";
 
-const bubbling: ReadonlyMap<string, string> = new Map([
-  ["focus", "Focusin"],
-  ["blur", "Focusout"],
-  ["mouseenter", "Mouseover"],
-  ["mouseleave", "Mouseout"],
-  ["pointerenter", "Pointerover"],
-  ["pointerleave", "Pointerout"],
-]);
-
 const stopping: ReadonlySet<string> = new Set(["stopPropagation", "stopImmediatePropagation"]);
 const pointerCaptureEvents: ReadonlySet<string> = new Set(["gotpointercapture", "lostpointercapture"]);
 
@@ -147,7 +138,7 @@ function isSettled(work: Work, names: Names, attribute: JsxAttribute, value: Nod
   const { functions } = handlerIn(attribute, work.functions);
   const isKnown = (id: Identifier): boolean => {
     if (id.text === "undefined") return true;
-    if (![undefined, "given"].includes(names.get(id)?.own?.kind)) return false;
+    if (names.get(id)?.class === "row" || ![undefined, "given"].includes(names.get(id)?.own?.kind)) return false;
     const found = declarationAround(id);
     if (found !== undefined) return isParameterDeclaration(found) || (isVariableDeclaration(found) && isConst(found));
     const constant = moduleConstants(work.input.tree).find(({ name }) => name === id.text);
@@ -167,23 +158,10 @@ function isSettled(work: Work, names: Names, attribute: JsxAttribute, value: Nod
 export function findGiven(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     const { gives, syntax } = component;
-    const rows = syntax.bindings.flatMap(({ clientList }) => (clientList === undefined ? [] : [clientList.row]));
     const followed = givenTo(work, component.fn);
     const isFollowed = (prop: string): boolean => followed?.get(prop)?.handler === true;
-    const refuseInRow = (at: Node, opening: JsxTagged): void => {
-      if (rows.some((row) => contains(row, opening))) {
-        refuse(
-          work,
-          at,
-          `A handler passed to \`<${jsxTagName(opening)}>\` in a client-list row`,
-          "The component of a row is written into the row, and takes values but no functions.",
-          `Write the element that has the event in the row itself, \`<button onClick={() => …}>\`, or change a \`$store\` or a live context in \`${jsxTagName(opening)}\`.`,
-        );
-      }
-    };
-    const add = (at: Node, opening: JsxTagged, given: Given): void => {
+    const add = (opening: JsxTagged, given: Given): void => {
       const element = isJsxSelfClosingElement(opening) ? opening : opening.parent;
-      refuseInRow(at, opening);
       gives.push(given);
       syntax.givenFor.set(given, element);
     };
@@ -192,7 +170,6 @@ export function findGiven(work: Work, names: Names): void {
       const opening = attribute.parent.parent as JsxTagged;
       const prop = jsxAttributeName(attribute);
       const fact = factOf(work, opening);
-      refuseInRow(attribute, opening);
       if (fact?.handlers.includes(prop) !== true) {
         if (!handlerIn(attribute, work.functions).written && (fact !== undefined || !handlerIn(attribute, work.functions).props.some(isFollowed))) return;
         const tag = jsxTagName(opening);
@@ -210,7 +187,7 @@ export function findGiven(work: Work, names: Names): void {
       const resource = refreshOf(names, inner);
       const isFunction = isArrowFunction(inner) || isFunctionExpression(inner) || (isIdentifier(inner) && handlerIn(attribute, work.functions).functions.includes(inner));
       const source: Given["source"] = resource !== undefined ? { kind: "refresh", resource: resource.name } : isFunction ? { kind: "function" } : { kind: "expression", settled: isSettled(work, names, attribute, value) };
-      add(attribute, opening, { element: -1, prop, value: rangeOf(value), source });
+      add(opening, { element: -1, list: undefined, prop, value: rangeOf(value), source });
     });
     if (component.takes.length === 0) continue;
     for (const opening of jsxOpenings(component.fn)) {
@@ -221,7 +198,7 @@ export function findGiven(work: Work, names: Names): void {
         const held = heldBy(component, spread)?.handlers.filter((prop) => !written.includes(prop)) ?? [];
         if (fact === undefined && held.some(isFollowed)) refuseUnknownTag(work, spread, opening, "A handler passed to");
         const taken = held.filter((prop) => fact?.handlers.includes(prop) === true);
-        for (const prop of taken) add(spread, opening, { element: -1, prop, value: rangeOf(spread), source: { kind: "given", prop } });
+        for (const prop of taken) add(opening, { element: -1, list: undefined, prop, value: rangeOf(spread), source: { kind: "given", prop } });
       });
     }
   }
@@ -362,36 +339,14 @@ export function findHandlers(work: Work, names: Names): void {
       syntax.handlerFor.set(handler, found);
     }
     spreadHandlers(work, component);
-    const refused = new Set<Handler>();
+    const rows = syntax.bindings.flatMap(({ clientList }) => clientList?.row ?? []);
     for (const handler of component.handlers) {
-      const mine = syntax.handlerFor.get(handler) as HandlerOrigin;
-      let isAround = false;
+      const { element } = syntax.handlerFor.get(handler) as HandlerOrigin;
       const others = component.handlers.filter((other) => other !== handler && other.event === handler.event);
-      for (const other of others) {
-        const theirs = syntax.handlerFor.get(other) as HandlerOrigin;
-        if (contains(mine.element, theirs.element) || contains(theirs.element, mine.element)) {
-          syntax.direct.add(handler);
-          isAround ||= refused.has(other);
-        }
-      }
-      const inRow = syntax.bindings.some(({ clientList }) => clientList !== undefined && contains(clientList.row, mine.element));
-      if (inRow && syntax.direct.has(handler) && !isAround) {
-        refused.add(handler);
-        const called = handler.source.kind === "named" ? handler.source.name : "save";
-        const name = isJsxAttribute(mine.attribute) ? jsxAttributeName(mine.attribute) : handler.event;
-        reportForm(
-          work,
-          mine.attribute,
-          `An \`${name}\` handler in a client-list row that is attached to its element and not delegated on the root`,
-          `One listener on the root serves every row, so the event has to bubble, and the handler has to be a function written in place that neither stops the event nor stands inside another handler of the same event.`,
-          handler.capture
-            ? `Drop \`Capture\` from the name: \`${name.replace(/capture$/i, "")}={…}\`.`
-            : nonBubblingEvents.has(handler.event)
-              ? `Use an event that bubbles${bubbling.has(handler.event) ? `, \`on${bubbling.get(handler.event)}\`` : ""}, or make the row a component with this handler on its own element.`
-              : `Write the function in place and read the event through its members: \`${name}={(e) => ${called}(e.currentTarget)}\`. Where another handler of the event is around this one, keep one of the two and choose inside it.`,
-        );
-      }
-      handler.delegated = inRow || (!syntax.direct.has(handler) && others.length > 0);
+      const isNested = others.map((other) => (syntax.handlerFor.get(other) as HandlerOrigin).element).some((other) => contains(element, other) || contains(other, element));
+      const around = rows.filter((row) => contains(row, element)).length;
+      if (isNested || around > 1) syntax.direct.add(handler);
+      handler.delegated = !syntax.direct.has(handler) && (around > 0 || others.length > 0);
     }
   }
 }
