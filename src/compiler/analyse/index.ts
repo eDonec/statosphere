@@ -106,6 +106,7 @@ import { findRuns } from "./runs.ts";
 import { checkSpreads, refuseHeadSpreads } from "./spreads.ts";
 import { checkState, checkStateCount, readState } from "./state.ts";
 import { checkLiveTags, findTags, isHostElement, nodesTypesStepMayAsk } from "./tags.ts";
+import { bitsOf } from "./unarrived.ts";
 
 export interface AnalyseInput {
   file: string;
@@ -376,6 +377,8 @@ export interface Work {
   derive: Set<number>;
   // The places of values whose type says that they are functions, for the next pass.
   callable: Set<number>;
+  // The components with more than 31 states, where those that never change are one of them.
+  crowded: Set<number>;
   tags: readonly TagUse[];
   fetched: { generation: number; types: ReadonlyMap<Node, Type> } | undefined;
   // Of the values in styles that may be written alone after a fixed entry, those that are there each time.
@@ -644,19 +647,20 @@ function typesStep(
 export function analyse(input: AnalyseInput): Analysis {
   const derive = new Set<number>();
   const callable = new Set<number>();
+  const crowded = new Set<number>();
   let fetched: Work["fetched"];
   for (;;) {
-    const known = derive.size + callable.size;
-    const { analysis, types } = analyseForms(input, derive, callable, fetched);
-    if (derive.size + callable.size === known) return analysis;
+    const known = derive.size + callable.size + crowded.size;
+    const { analysis, types } = analyseForms(input, derive, callable, crowded, fetched);
+    if (derive.size + callable.size + crowded.size === known) return analysis;
     fetched = types;
   }
 }
 
-function analyseForms(input: AnalyseInput, derive: Set<number>, callable: Set<number>, fetched: Work["fetched"]): { analysis: Analysis; types: Work["fetched"] } {
-  const first = analyseForm(input, 0, fetched, derive, callable);
+function analyseForms(input: AnalyseInput, derive: Set<number>, callable: Set<number>, crowded: Set<number>, fetched: Work["fetched"]): { analysis: Analysis; types: Work["fetched"] } {
+  const first = analyseForm(input, 0, fetched, derive, callable, crowded);
   const passes = [first];
-  for (let form = 1; form < first.forms; form += 1) passes.push(analyseForm(input, form, first.fetched, derive, callable));
+  for (let form = 1; form < first.forms; form += 1) passes.push(analyseForm(input, form, first.fetched, derive, callable, crowded));
   return { analysis: passes.length === 1 ? first.analysis : merge(passes.map(({ analysis }) => analysis)), types: first.fetched };
 }
 
@@ -699,10 +703,10 @@ function merge(passes: readonly Analysis[]): Analysis {
   };
 }
 
-function analyseForm(input: AnalyseInput, form: number, fetched: Work["fetched"], derive: Set<number>, callable: Set<number>): { analysis: Analysis; forms: number; fetched: Work["fetched"] } {
+function analyseForm(input: AnalyseInput, form: number, fetched: Work["fetched"], derive: Set<number>, callable: Set<number>, crowded: Set<number>): { analysis: Analysis; forms: number; fetched: Work["fetched"] } {
   const hidden = new Set<Node>();
   return hiding(hidden, () => {
-    const work = { ...startWork(input, form, hidden), fetched, derive, callable };
+    const work = { ...startWork(input, form, hidden), fetched, derive, callable, crowded };
     return { analysis: analyseWork(work), fetched: work.fetched, forms: Math.max(1, ...work.components.map(({ forms }) => forms)) };
   });
 }
@@ -718,6 +722,7 @@ function startWork(input: AnalyseInput, form: number, hidden: Set<Node>): Work {
     always: undefined,
     derive: new Set(),
     callable: new Set(),
+    crowded: new Set(),
     components: [],
     shared: new Map(),
     functions: new Set([...valueImports(input.tree).flatMap(({ local, specifier, name }) => functionPaths(input.facts?.get(specifier)?.get(name), local)), ...namespaceImports(input.tree).flatMap(({ local, specifier }) => [...(input.facts?.get(specifier) ?? [])].flatMap(([name, fact]) => functionPaths(fact, `${local}.${name}`)))]),
@@ -766,7 +771,7 @@ function analyseWork(work: Work): Analysis {
   });
   run(() => resolveProps(work, names), () => resolveShared(work, names), checkStateCount);
   // Two states of one component would share a bit, and every mask below would be wrong.
-  if (liveComponents(work).some(({ states }) => states.length > 31)) return finish();
+  if (liveComponents(work).some((component) => bitsOf(component) > 31)) return finish();
   run(() => checkPlaced(work, names));
   spreadFailure(work, names);
   run(() => checkLiveProps(work, names), () => findClientJsx(work), () => classify(work, names), () => checkSpreads(work, names), () => checkState(work, names));

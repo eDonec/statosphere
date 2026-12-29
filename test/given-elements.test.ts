@@ -394,6 +394,42 @@ export function Fold({ of }: { of: JSX.Element }) { let open = $state(false); re
     await built(siteOf(parts, around("<parts.Bar value={n} aria-label={String(n)} />")), (_, diagnostics) => ok(diagnostics.some(({ message }) => message.includes("A use of `props` other than"))));
   });
 
+  it("takes a name for state only in the parts that a use gives state, however the parts are given to each other", () => {
+    const emitter = openEmitter("given-still", {
+      "src/parts.tsx": `import { type Children, Slot } from "statosphere";
+type Props = ${props};
+export const Button = ({ render, ...rest }: Props) => <Slot of={render ?? <button type="button" />} {...rest} />;
+export const Tooltip = ({ render, ...rest }: Props) => <Slot of={render ?? <button type="button" />} lang="t" {...rest} />;
+export const Dialog = ({ render, ...rest }: Props) => <Slot of={render ?? <button type="button" />} lang="d" {...rest} />;
+export const Menu = ({ render, active, ...rest }: Props & { active?: boolean }) => <Slot of={render ?? <button type="button" />} data-active={active ? "" : undefined} {...rest} />;
+export const Side = ({ tip, ...rest }: Props & { active?: boolean; tip?: string }) => { if (!tip) return <Menu {...rest} />; return <Tooltip render={<Menu {...rest} />} />; };
+`,
+      "src/page.tsx": `import { Button, Dialog, Side, Tooltip } from "./parts.tsx";
+export default function Page() { let n = $state(0); return <main onClick={() => (n += 1)}>
+<Button id={String(n)} /><Tooltip render={<Dialog render={<Button id="z" />} />} /><Side tip="a" active={n > 1} render={<Dialog id="q" />} /><Dialog render={<Button />} /><Side tip="a" render={<Tooltip render={<Button id="r" />} />} />
+</main>; }
+`,
+    });
+    try {
+      const { model } = emitter.emit("src/parts.tsx");
+      const found = (model?.components ?? []).filter(({ form }) => form === 0).map(({ name, receives }) => [name, receives.flatMap(({ prop, state, kept }) => (state === undefined || kept === true ? [] : [prop])).sort()]);
+      deepEqual(Object.fromEntries(found.filter(([, names]) => names?.length !== 0)), { Button: ["id"], Tooltip: ["active/render"], Dialog: ["data-active"], Menu: ["active"], Side: ["active"] });
+    } finally {
+      emitter.close();
+    }
+  });
+
+  it("says how to give a function that the compiler did not see", async () => {
+    const parts = `type Given = (props: { id?: string }) => JSX.Element;
+export const Part = ({ render, off, ...rest }: { render?: JSX.Element | Given; off?: boolean; id?: string }) => <Slot of={render ?? <button type="button" />} {...rest} title={off ? "a" : undefined} />;
+const boxed = (lang: string): Given => (props) => <div {...props} lang={lang} />;
+export function Live() { let off = $state(false); return <p><b onClick={() => (off = !off)} /><Part off={off} /></p>; }
+export const Boxed = () => <Part render={boxed("fr")} />;`;
+    const named = `${parts}\nconst Named: Given = (props) => <i {...props} />;\nexport const Both = () => <u><Part render={Named} /><Boxed /></u>;`;
+    await rejects(mainOf(siteOf(parts, page('<parts.Live /><parts.Boxed />'))), /This tag holds a function that the compiler did not see where it is given\. .* Give it a function that is written at that place, .* Or give it an element\./);
+    await rejects(mainOf(siteOf(named, page("<parts.Live /><parts.Both />"))), /This tag holds a component that no page .* It has seen "button", `Named`\. Give it a function that is written at that place/);
+  });
+
   it("hands an element or a default of its own to a component that calls the prop by another name", async () => {
     const control = "export const Control = ({ of, ...rest }: { of: JSX.Element; class?: string; onClick?: (event: MouseEvent) => void }) => <Slot of={of} {...rest} />;";
     const chips = (from: string, given: string, rest: string): string => `${control}\nexport function Chips(${from}: { render?: JSX.Element; class?: string; onClick?: (event: MouseEvent) => void }) { return <Control of={${given} ?? <input />} ${rest} />; }`;

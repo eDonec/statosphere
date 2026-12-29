@@ -1,3 +1,4 @@
+import { bitsOf } from "../analyse/unarrived.ts";
 import type { ClientList, ComponentModel, ModuleModel, RowPart } from "../analyse/model.ts";
 import { listsIn } from "../analyse/rows.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
@@ -163,7 +164,7 @@ function writeStarted(out: Splice, component: ComponentModel, source: string, li
     return;
   }
   out.insert(`${indent}$kept.push([$row, ($on) => {\n${two}if (!$on) return $stop();\n${two}if ($root.isConnected) {\n`);
-  if (loops) out.insert(`${three}if (!$live) $dirty = $live = ${1 << component.states.length};\n${three}$flush();\n`);
+  if (loops) out.insert(`${three}if (!$live) $dirty = $live = ${1 << bitsOf(component)};\n${three}$flush();\n`);
   else {
     out.insert(`${writes ? `${three}$flush();\n` : ""}${three}if (!$live) {\n${three}${indent}$live = 1;\n`);
     writeFirstEffects(out, component, source, three + indent);

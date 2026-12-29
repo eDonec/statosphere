@@ -362,6 +362,8 @@ export interface Follow {
   moves?: boolean;
   // The components that the uses which pass it give in the props that hold a tag, by those props. A prop that is not there may hold any.
   tags?: Tags | undefined;
+  // The same for the uses where it keeps its value too.
+  allTags?: Tags | undefined;
   // The props that such a use may give in a spread, so that it counts as giving them, each with the place of the spread.
   doubts?: ReadonlyMap<string, string>;
   // Passed on only because a push holds every live prop of the child: no use gives it state, so it keeps its value.
@@ -1587,6 +1589,9 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     return handler ? functionField(file, origins) : undefined;
   };
   const follows = (...given: Parameters<typeof causeOf>): boolean => causeOf(...given) !== undefined;
+  // Whether all that it reads of state keeps its value in every use.
+  const isStill = (key: string, file: string, needs: readonly string[], origins: readonly Origin[]): boolean =>
+    origins.every((origin) => (origin.kind === "prop" && live.get(key)?.get(origin.name)?.echo === true) || !follows(key, file, needs, [origin]));
   const chained = (place: string, cause: string | undefined, handler: boolean): string => (cause === undefined || cause === ownState ? place : `${place}, which takes ${handler ? "the handler" : "state"} from ${cause}`);
   const isTaken = (key: string, prop: string): boolean => {
     const [file = "", name = ""] = key.split("\n");
@@ -1644,7 +1649,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     const found: (Tags | undefined)[] = [];
     for (const origin of origins) {
       const follow = origin.kind === "prop" ? live.get(key)?.get(origin.name) : undefined;
-      if (causeOf(key, file, needs, [origin], handler) !== undefined) found.push(follow?.tags);
+      if (causeOf(key, file, needs, [origin], handler) !== undefined) found.push(follow?.echo === true ? follow.allTags : follow?.tags);
     }
     return joinTags(found);
   };
@@ -1656,10 +1661,13 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     const isKnown = known !== undefined && (known.handler || !follow.handler) && (follow.moves !== true || known.moves === true);
     const settled = follow.settled && known?.settled !== false;
     const echo = follow.echo === true && known?.echo !== false;
-    const tags = known === undefined ? follow.tags : joinTags([known.tags, follow.tags]);
-    if (isKnown && given.size === known.given.size && settled === known.settled && echo === known.echo && sizeOf(tags) === sizeOf(known.tags)) return false;
+    const all = "allTags" in follow ? follow.allTags : follow.tags;
+    const allTags = known === undefined ? all : joinTags([known.allTags, all]);
+    // What gives it state says which parts it reaches as state, and a use where it keeps its value says nothing of that.
+    const tags = known === undefined || (known.echo === true && follow.echo !== true) ? follow.tags : known.echo !== true && follow.echo === true ? known.tags : joinTags([known.tags, follow.tags]);
+    if (isKnown && given.size === known.given.size && settled === known.settled && echo === known.echo && sizeOf(tags) === sizeOf(known.tags) && sizeOf(allTags) === sizeOf(known.allTags)) return false;
     const doubts = new Map([...(follow.doubts ?? []), ...(known?.doubts ?? [])]);
-    live.set(key, props.set(prop, { ...(isKnown ? known : follow), given, settled, echo, tags, ...(doubts.size > 0 && { doubts }) }));
+    live.set(key, props.set(prop, { ...(isKnown ? known : follow), given, settled, echo, tags, allTags, ...(doubts.size > 0 && { doubts }) }));
     return true;
   };
   // The names that some use gives a component in its text, by way of the spreads that hand them on. `title/render` is one of a given element.
@@ -1871,10 +1879,10 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
         }
         const tag = `${key}\n${opening}`;
         const isEarly = !hidden && !follows(key, file, needs, row);
-        const send = (name: string, isHandler: boolean, uses: readonly string[], settled: boolean, cause: string | undefined, from: Tags | undefined, moves = false): void => {
+        const send = (name: string, isHandler: boolean, uses: readonly string[], settled: boolean, cause: string | undefined, from: Tags | undefined, moves = false, still = false): void => {
           if (!isWith(key, edge, from)) return;
           if (held !== undefined) chosen.add(`${key}\n${held}`);
-          if (to !== "" && add(to, name, { place: chained(place, cause, isHandler), handler: isHandler, given: new Set(uses), settled: settled && isEarly, tags: tagsAt(key, file, opening, to, from), doubts: new Map([...(live.get(key)?.get(sourceName(name, rename) ?? name)?.doubts ?? []), ...doubts]), ...(moves && { moves }) })) changed = true;
+          if (to !== "" && add(to, name, { place: chained(place, cause, isHandler), handler: isHandler, given: new Set(uses), settled: settled && isEarly, tags: tagsAt(key, file, opening, to, from), doubts: new Map([...(live.get(key)?.get(sourceName(name, rename) ?? name)?.doubts ?? []), ...doubts]), ...(moves && { moves }), ...(still && { echo: true }) })) changed = true;
           if (!reaching.has(tag)) {
             reaching.add(tag);
             changed = true;
@@ -1909,7 +1917,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
           if (named === true && !made.has(`${to}\n${prop}`)) continue;
           const isHandler = !made.has(`${to}\n${prop}`) && (functions.some((one) => isFunction(one, file)) || (handler ?? follows(key, file, needs, value, true)));
           const cause = causeOf(key, file, needs, value, isHandler);
-          if (isHandler || cause !== undefined) send(prop, isHandler, usesOf(value, isHandler, [...given.filter((one) => isGiven(key, one, passedOn)), ...spreads.flatMap((spread) => heldIn(key, spread))], passedOn), settledBy?.every((name) => live.get(key)?.get(name)?.settled === true) === true, cause, tagsBy(key, file, needs, value, isHandler));
+          if (isHandler || cause !== undefined) send(prop, isHandler, usesOf(value, isHandler, [...given.filter((one) => isGiven(key, one, passedOn)), ...spreads.flatMap((spread) => heldIn(key, spread))], passedOn), settledBy?.every((name) => live.get(key)?.get(name)?.settled === true) === true, cause, tagsBy(key, file, needs, value, isHandler), false, !isHandler && isStill(key, file, needs, value));
           continue;
         }
         for (const asked of browserCalls.get(to) ?? []) {
@@ -1919,9 +1927,11 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
         for (const [name, follow] of [...(live.get(key) ?? [])]) {
           const handed = renamed(name, rename);
           if (handed === undefined || except.includes(name) || !isReached(follow, needs)) continue;
-          if (follow.echo === true && live.get(to)?.has(handed) === true) {
-            if (isWith(key, edge, follow.tags) && add(to, handed, { ...follow, given: new Set(), settled: false, tags: tagsAt(key, file, opening, to, follow.tags) })) changed = true;
-            continue;
+          // It never changes, so it makes nothing live in a part that does not follow it.
+          if (follow.echo === true || sizeOf(follow.tags) !== sizeOf(follow.allTags)) {
+            const at = tagsAt(key, file, opening, to, follow.allTags);
+            if (live.get(to)?.has(handed) === true && isWith(key, edge, follow.allTags) && add(to, handed, { ...follow, given: new Set(), settled: false, echo: true, tags: at, allTags: at })) changed = true;
+            if (follow.echo === true) continue;
           }
           if (made.has(`${key}\n${name}`) && make(to, handed)) changed = true;
           const others = spreads.filter(({ own }) => !own).flatMap((spread) => heldIn(key, spread));
@@ -1935,20 +1945,20 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
           for (const { prop: name, except: left } of besides) {
             const own = left === undefined && name !== "" ? sourceName(name, rename) : undefined;
             const cause = own !== undefined && isGiven(own) ? [...besides].find((edge) => edge.prop === name && edge.except === undefined) : undefined;
-            if (own !== undefined && cause !== undefined && !isHandlerProp(name) && (follows(key, file, needs, cause.value) || live.get(to)?.has(name) === true) && add(key, own, { place: cause.place, handler: false, given: new Set(["*"]), settled: false, echo: true, tags: to === "" ? undefined : tagsBehind(key, edge, live.get(to)?.get(name)?.tags) })) changed = true;
+            if (own !== undefined && cause !== undefined && !isHandlerProp(name) && (follows(key, file, needs, cause.value) || live.get(to)?.has(name) === true) && add(key, own, { place: cause.place, handler: false, given: new Set(["*"]), settled: false, echo: true, tags: to === "" ? undefined : tagsBehind(key, edge, live.get(to)?.get(name)?.allTags) })) changed = true;
           }
           for (const [name, follow] of [...(live.get(key) ?? [])]) {
             const own = !isOwnName(name) && followsState(follow) && besides.some((edge) => edge.rename?.plain === true && edge.except?.includes(name) !== true) ? sourceName(name, rename) : undefined;
-            if (own !== undefined && isGiven(own) && add(key, own, { ...follow, given: new Set(["*"]), settled: false, echo: true })) changed = true;
+            if (own !== undefined && isGiven(own) && add(key, own, { ...follow, given: new Set(["*"]), settled: false, echo: true, tags: follow.allTags })) changed = true;
             const other = followsState(follow) ? renamed(name, rename) : undefined;
-            if (other !== undefined && besides.some((edge) => edge.rename?.plain === true && edge.except?.includes(other) !== true) && isGiven(other) && add(key, other, { ...follow, given: new Set(["*"]), settled: false, echo: true })) changed = true;
+            if (other !== undefined && besides.some((edge) => edge.rename?.plain === true && edge.except?.includes(other) !== true) && isGiven(other) && add(key, other, { ...follow, given: new Set(["*"]), settled: false, echo: true, tags: follow.allTags })) changed = true;
           }
         }
         // A push holds every live prop of the child, so what a spread may hold of them has to be live here too.
         if (!passing.has(tag)) continue;
         for (const [taken, follow] of [...(live.get(to) ?? [])]) {
           const name = sourceName(taken, rename);
-          if (name !== undefined && (!isOwnName(name) || owned.get(key)?.has(name) === true) && followsState(follow) && !except.includes(name) && !given.includes(name) && !live.get(key)?.has(name) && add(key, name, { ...follow, given: new Set(["*"]), settled: false, echo: true, tags: tagsBehind(key, edge, follow.tags) })) changed = true;
+          if (name !== undefined && (!isOwnName(name) || owned.get(key)?.has(name) === true) && followsState(follow) && !except.includes(name) && !given.includes(name) && !live.get(key)?.has(name) && add(key, name, { ...follow, given: new Set(["*"]), settled: false, echo: true, tags: tagsBehind(key, edge, follow.allTags), allTags: tagsBehind(key, edge, follow.allTags) })) changed = true;
         }
       }
     }

@@ -54,6 +54,44 @@ function Fold() { let open = $state(false); return <Folded.Provider value={{ ope
 export default () => <main><Demo /><Fold /></main>;
 `;
 
+const many = Array.from({ length: 20 }, (_, at) => `data-a${at}`);
+const crowd = `import { Slot } from "statosphere";
+import { Plain } from "../parts";
+const Outer = ({ render, ...rest }: Parameters<typeof Plain>[0]) => <Slot of={render ?? <button type="button" />} {...rest} />;
+function Demo() { let n = $state(0); return <section><b onClick={() => (n += 1)}>go</b><Plain ${many.map((name, at) => `${name}={n + ${at}}`).join(" ")}>x</Plain>
+<Outer title={String(n)} render={<Plain ${many.map((name, at) => `${name}="g${at}"`).join(" ")} />}>y</Outer><Outer title={String(n)} data-a5="own" render={<Plain data-a6="six" />}>z</Outer><Outer title={String(n)} onClick={() => (n += 10)}>w</Outer></section>; }
+export default () => <main><Demo /></main>;
+`;
+
+test("a part that hands on more names than there are bits keeps each value, and follows what is state", async ({ page: tab }) => {
+  const site = `given-crowd-${process.pid}`;
+  const root = writeSite(site, { ...devFiles, "src/parts.tsx": parts, "src/pages/index.tsx": crowd });
+  const problems: string[] = [];
+  tab.on("pageerror", ({ message }) => problems.push(message));
+  try {
+    expect((await build({ root })).diagnostics).toEqual([]);
+    const server = await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
+    try {
+      await tab.goto(server.url);
+      const buttons = tab.getByRole("button");
+      const shows = async (n: number): Promise<void> => {
+        const read = (): Promise<string[]> => buttons.evaluateAll((all) => all.map((one) => ["title", "data-a0", "data-a5", "data-a6", "data-a19"].map((name) => one.getAttribute(name) ?? "").join()));
+        await expect.poll(read).toEqual([`,${n},${n + 5},${n + 6},${n + 19}`, `${n},g0,g5,g6,g19`, `${n},,own,six,`, `${n},,,,`]);
+      };
+      await shows(0);
+      await tab.getByText("go").click();
+      await shows(1);
+      await buttons.last().click();
+      await shows(11);
+    } finally {
+      await server.close();
+    }
+  } finally {
+    removeSite(site);
+  }
+  expect(problems).toEqual([]);
+});
+
 for (const kind of ["build", "dev"] as const) {
   test(`every click is counted on an element that chooses its root by a prop, or has more beside it, in a ${kind}`, async ({ page: tab }) => {
     const site = `given-chosen-${kind}-${process.pid}`;

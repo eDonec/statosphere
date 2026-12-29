@@ -60,6 +60,7 @@ import { assignmentOf, isCallee, readMask } from "./classify.ts";
 import { isFirstValue, readsSource } from "./first.ts";
 import { logical } from "./runs.ts";
 import { accessOf, isFirst, runeCalls } from "./state.ts";
+import { bitsOf } from "./unarrived.ts";
 
 export type FieldWork = { -readonly [Key in keyof ChannelField]: ChannelField[Key] };
 
@@ -143,7 +144,7 @@ function fieldState(component: ComponentWork, channel: ChannelWork, field: strin
     name: `${channel.name}.${field}`,
     local: `$x${component.channels.indexOf(channel)}.${field}`,
     origin: channel.kind === "store" ? "store" : "context",
-    bit: component.states.length,
+    bit: bitsOf(component),
     declaration: range,
     initialiser: { start: range.end, end: range.end },
     capture: undefined,
