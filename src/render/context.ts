@@ -45,6 +45,8 @@ interface Provided {
   readonly outside: boolean;
   // Its value stays as the build wrote it, so the browser has no provider here.
   readonly still?: boolean;
+  // Where it is false the build has no value yet for some of its fields.
+  readonly fed?: boolean;
   readonly above: Provided | undefined;
 }
 
@@ -350,11 +352,11 @@ export function $x(name: string, id: string | undefined, ...fallback: readonly u
   return new Context(name, id, fallback);
 }
 
-export function $p(ctx: RenderContext, context: unknown, value: unknown, { html }: Html, file: string, position: string, still = false): Part {
+export function $p(ctx: RenderContext, context: unknown, value: unknown, { html }: Html, file: string, position: string, still = false, fed = true): Part {
   const provided = contextOf(context, "What stands before `.Provider`", file, position);
   const { root } = frameOf(ctx);
   if (typeof html === "string") return html;
-  return (at, out) => add(html, provide(at, { context: provided, value, root, outside: false, still }), out);
+  return (at, out) => add(html, provide(at, { context: provided, value, root, outside: false, still, fed }), out);
 }
 
 export function $o(contexts: readonly Context[], { html }: Html): Html {
@@ -395,6 +397,8 @@ export function $rests(ctx: RenderContext, context: Context): boolean {
   const found = providerOf(ctx, context);
   return found === undefined || found.outside || found.still === true;
 }
+
+export const $fills = (ctx: RenderContext, context: Context): boolean => providerOf(ctx, context)?.fed !== false;
 
 // The script reads a field that is a function, and this instance has no provider to take one from.
 export function $plain(ctx: RenderContext, value: unknown, file: string, start: number, context: string, field: string, place: string): unknown {

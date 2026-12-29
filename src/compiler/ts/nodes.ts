@@ -634,6 +634,17 @@ export function jsxTagName(opening: JsxTagged): string {
   return opening.tagName.getText();
 }
 
+// Whether a value reads what the condition of a side around it tests, so that it may have none while that side is hidden.
+export function waitsForSide(value: Node): boolean {
+  const read = new Set(identifiersIn(value).map(({ text }) => text));
+  for (let node: Node = value; node.parent !== undefined && !isComponentFunction(node, { pageModule: true }); node = node.parent) {
+    const { parent } = node;
+    const test = isConditionalExpression(parent) && parent.condition !== node ? parent.condition : isBinaryExpression(parent) && parent.right === node && parent.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken ? parent.left : undefined;
+    if (test !== undefined && identifiersIn(test).some(({ text }) => read.has(text))) return true;
+  }
+  return false;
+}
+
 export function providedContext(opening: JsxTagged): Node | undefined {
   const { tagName } = opening;
   return isPropertyAccessExpression(tagName) && tagName.name.text === "Provider" ? tagName.expression : undefined;

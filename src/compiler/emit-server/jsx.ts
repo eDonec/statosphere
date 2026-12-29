@@ -43,6 +43,7 @@ import {
   jsxTagName,
   type Node,
   providedContext,
+  waitsForSide,
   significant,
   type SourceFile,
 } from "../ts/nodes.ts";
@@ -118,10 +119,14 @@ export interface LiveParts {
   urlsOf(spread: Node): readonly { prop: string; text: string }[];
   // The marker of a side that is a component, and the highest marker inside a side.
   mark(marker: number, side: Node): readonly Piece[] | undefined;
-  // Whether this binding, branch or list reads a live prop that may have no value in this build.
-  late(node: Node): boolean;
+  // The test of a binding, a branch, a list or a field that reads what may have no value in this build.
+  late(node: Node): string | undefined;
+  // Whether this is the value of a field that a provider gives or of a constant that follows one, and the test of a provider whose fields may have none yet.
+  isField(node: Node): boolean;
+  unfilled(opening: JsxTagged): string | undefined;
   holds(node: Node): boolean;
-  fed(opening: JsxTagged): "late" | "known" | undefined;
+  // The same for what a component is given; `known` is what always has a value.
+  fed(opening: JsxTagged): string | undefined;
   // The live props of a component in a row that the first pass of the list gives a value, as the bits of `$k`.
   sent(opening: JsxTagged): number;
   last(side: Node): number;
@@ -170,7 +175,8 @@ function openCall(e: ServerEmit, name: string): void {
 
 // The condition under which the value of a binding exists while the page is rendered, or undefined when it always does.
 export function guardOf(e: ServerEmit, node: Node): string | undefined {
-  const guards = [...(e.side === "either" ? ["$on"] : []), ...(e.live?.late(node) === true ? ["$got"] : [])];
+  const late = e.live?.late(node);
+  const guards = [...(e.side === "either" ? ["$on"] : []), ...(late === undefined ? [] : [late])];
   return guards.length === 0 ? undefined : guards.join(" && ");
 }
 
@@ -178,7 +184,7 @@ function fedText(e: ServerEmit, opening: JsxTagged): string | undefined {
   const fed = e.live?.fed(opening);
   if (fed === undefined) return undefined;
   if (e.side === "off") return "false";
-  const guards = [...(fed === "late" ? ["$got"] : []), ...(e.side === "either" ? ["$on"] : [])];
+  const guards = [...(fed === "known" ? [] : [fed]), ...(e.side === "either" ? ["$on"] : [])];
   return guards.length === 0 ? undefined : guards.join(" && ");
 }
 
@@ -811,7 +817,11 @@ function writeProvider(e: ServerEmit, opening: JsxTagged, children: readonly Chi
   childrenPieces(e, children, pieces, undefined);
   writeCall(e, "$h", pieces);
   const still = e.stillOf(opening);
-  e.out.insert(`, $file, ${positionOf(opening.tagName)}${still === undefined ? "" : `, ${still}`})`);
+  const unfilled = e.live?.unfilled(opening);
+  const waits = e.live !== undefined && value !== undefined && waitsForSide(attributeValue(value) ?? value);
+  const filled = [...(waits && e.side === "either" ? ["$on"] : []), ...(unfilled === undefined ? [] : [unfilled])];
+  const last = waits && e.side === "off" ? "false" : filled.length > 0 ? filled.join(" && ") : undefined;
+  e.out.insert(`, $file, ${positionOf(opening.tagName)}${still === undefined && last === undefined ? "" : `, ${still ?? "false"}`}${last === undefined ? "" : `, ${last}`})`);
 }
 
 function flatten(children: readonly Child[]): Child[] {

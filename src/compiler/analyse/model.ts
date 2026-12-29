@@ -119,6 +119,8 @@ export interface ComponentModel {
   inner: boolean;
   // The build may render it before its live props have a value.
   late: boolean;
+  // The build may render it before the fields it reads of a context have one.
+  unfed: boolean;
   // Its elements may stand in a side of another component, in a template, so its lookups go into those.
   deep: boolean;
   // Its sides may hold elements of another component, so one that is not shown is kept in its template.

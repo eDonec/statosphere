@@ -96,6 +96,12 @@ export function stillParameter(forms: readonly ComponentModel[]): string {
   return `, $still = ${[...(found.some(isOwned) ? ["$own === undefined"] : []), ...tests].join(" && ")}`;
 }
 
+// Whether each context that this component reads has the values of its fields.
+export function fedParameter(forms: readonly ComponentModel[]): string {
+  const tests = new Set(forms.filter(({ unfed }) => unfed).flatMap(({ channels }) => channels.filter(({ kind }) => kind === "context")).map(({ name, context }) => `$fills($ctx, ${context ?? name})`));
+  return tests.size === 0 ? "" : `, $fed = ${[...tests].join(" && ")}`;
+}
+
 // What a caller may give a component after its props and the context, in the order `$k` passes it on.
 const given = { $load: "$load?: string", $own: "$own?: string", $got: "$got = true" } as const;
 const givenNames = Object.keys(given) as (keyof typeof given)[];

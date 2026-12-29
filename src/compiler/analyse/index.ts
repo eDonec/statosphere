@@ -297,6 +297,7 @@ export interface ComponentWork {
   rootless: boolean;
   inner: boolean;
   late: boolean;
+  unfed: boolean;
   deep: boolean;
   holds: boolean;
   hideable: boolean;

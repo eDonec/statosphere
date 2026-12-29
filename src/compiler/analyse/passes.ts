@@ -62,6 +62,7 @@ import {
   unwrap,
   unwrapAll,
   valueImports,
+  waitsForSide,
   walk,
 } from "../ts/nodes.ts";
 import { isControl } from "./controls.ts";
@@ -74,7 +75,7 @@ import { keepsInstance, rowRoot } from "./parts.ts";
 import { isWholeUse, takesUnnamed } from "./rows.ts";
 
 // Where a value may come from: state of the component, one of its props, or a name another module exports.
-type Origin = { kind: "state"; fixed?: boolean } | { kind: "prop"; name: string; absence?: boolean } | { kind: "context"; name: string; fields?: readonly string[] } | { kind: "import"; specifier: string; name: string; fields?: readonly string[] };
+export type Origin = { kind: "state"; fixed?: boolean } | { kind: "prop"; name: string; absence?: boolean } | { kind: "context"; name: string; fields?: readonly string[] } | { kind: "import"; specifier: string; name: string; fields?: readonly string[] };
 
 // `held` is a tag of the component it is written in, whose values are chosen in the build.
 export type Target = Named | { held: string } | { file: string; name: string };
@@ -175,6 +176,8 @@ export interface Provides {
   place: string;
   // What each field comes from; `*` is a value or a spread whose fields are not written out.
   fields: readonly { name: string; from: readonly Origin[] }[];
+  // A field reads what the condition of the side around the provider tests.
+  waits: boolean;
   // The value is no object literal, so whether there is one may change too.
   whole: boolean;
   fixed: readonly string[];
@@ -679,7 +682,7 @@ function providesOf(tree: SourceFile, file: string, fn: ComponentFunction, openi
     });
     const constant = moduleConstants(tree).find((found) => found.name === name)?.value;
     const shared = constant === undefined ? undefined : sharedOf(constant);
-    return [{ context: importedAs(tree, name) ?? { local: exportedAs(tree, name) }, live: shared?.kind === "context" && shared.live, place: placeOf(tree, file, opening, "value={…}"), fields, whole: !isObjectLiteralExpression(value), fixed, needs: propsNeeded(fn, opening) }];
+    return [{ context: importedAs(tree, name) ?? { local: exportedAs(tree, name) }, live: shared?.kind === "context" && shared.live, place: placeOf(tree, file, opening, "value={…}"), fields, waits: waitsForSide(given), whole: !isObjectLiteralExpression(value), fixed, needs: propsNeeded(fn, opening) }];
   });
 }
 
