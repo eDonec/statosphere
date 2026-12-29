@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { build } from "../../src/build/index.ts";
 import { startStaticServer, type StaticServer } from "../../src/dev/static.ts";
-import { parts, payments, table } from "../helpers/data-table.ts";
+import { parts, payments, table, tabs } from "../helpers/data-table.ts";
 import { type DevProject, openDev } from "../helpers/dev.ts";
 import { devFiles } from "../helpers/dev-site.ts";
 import { removeSite, writeSite } from "../helpers/site.ts";
@@ -18,6 +18,7 @@ for (const kind of ["build", "dev"] as const) {
         ...devFiles,
         "src/components/parts.tsx": parts,
         "src/components/table.tsx": table,
+        "src/components/tabs.tsx": tabs,
         "src/pages/index.tsx": `import { DataTable } from "../components/table.tsx";\nexport default () => <main><DataTable payments={${JSON.stringify(payments)}} /></main>;\n`,
       });
       if (kind === "dev") dev = await openDev(root);
@@ -105,6 +106,15 @@ for (const kind of ["build", "dev"] as const) {
       await page.getByLabel("Select all").click();
       await expect(page.locator(".count")).toHaveText("0 of 5 row(s) selected.");
       await expect(page.locator("tr[data-state]")).toHaveCount(0);
+    });
+
+    test("the component that is its root keeps its own state", async ({ page }) => {
+      await page.getByRole("tab", { name: "Notes" }).click();
+      await expect(page.locator(".data")).toHaveAttribute("data-picked", "notes");
+      await expect(page.getByRole("tab", { name: "Notes" })).toHaveAttribute("aria-selected", "true");
+      await page.locator(".sort").click();
+      await expect(emails(page)).toHaveText(names("Abe45", "carmella", "ken99"));
+      await expect(page.locator(".data")).toHaveAttribute("data-picked", "notes");
     });
 
     test("opens the menu of one row, which acts on that row", async ({ page }) => {

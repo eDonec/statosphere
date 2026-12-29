@@ -49,7 +49,31 @@ export function Menu({ label, children }: { label: string; children?: Children }
 }
 `;
 
-export const table = `import { Button, Checkbox, Input, Menu, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./parts.tsx";
+export const tabs = `import type { Children } from "statosphere";
+
+const Picked = $context.live<{ picked: string; asked: string }>();
+const Root = $context<{ id: string }>();
+
+export function Tabs({ class: look, first, children, onClick, ...props }: { first: string; children?: Children } & JSX.IntrinsicElements["div"]) {
+  const id = $id();
+  let picked = $state(first);
+  let asked = $state("");
+  return (
+    <div class={["tabs", look]} {...props} data-picked={picked} onClick={(event) => { onClick?.(event); if (asked !== "") picked = asked; asked = ""; }}>
+      <Root.Provider value={{ id }}><Picked.Provider value={{ picked, asked }}>{children}</Picked.Provider></Root.Provider>
+    </div>
+  );
+}
+
+export function Tab({ value, children }: { value: string; children?: Children }) {
+  const { id } = $use(Root);
+  const tabs = $use(Picked);
+  return <button type="button" role="tab" id={\`\${id}-\${value}\`} aria-selected={tabs.picked === value} onClick={() => (tabs.asked = value)}>{children}</button>;
+}
+`;
+
+export const table = `import { Tab, Tabs } from "./tabs.tsx";
+import { Button, Checkbox, Input, Menu, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./parts.tsx";
 
 export interface Payment {
   id: string;
@@ -78,7 +102,8 @@ export function DataTable({ payments }: { payments: Payment[] }) {
   }
 
   return (
-    <div class="data">
+    <Tabs class="data" first="table">
+      <p><Tab value="table">Table</Tab><Tab value="notes">Notes</Tab></p>
       <Input placeholder="Filter emails..." value={query} onInput={(event) => { query = event.currentTarget.value; from = 0; }} />
       <Menu label="Columns">
         {["status", "email", "amount"].map((column) => <Checkbox label={column} checked={!shut.includes(column)} onChange={() => toggle(column)} />)}
@@ -109,7 +134,7 @@ export function DataTable({ payments }: { payments: Payment[] }) {
       <output>{copied}</output>
       <Button class="previous" disabled={from === 0} onClick={() => (from -= size)}>Previous</Button>
       <Button class="next" disabled={from + size >= found.length} onClick={() => (from += size)}>Next</Button>
-    </div>
+    </Tabs>
   );
 }
 `;
