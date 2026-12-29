@@ -28,6 +28,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A pattern on `$use` may rename a field that follows state and give it a default that is a literal: `const { size: own, mark = "none" } = $use(Box)`. It was `SS1900`.
 - A constant may take a field where it reads the context, `const off = $use(Slot)?.attributes.disabled`, in place of two lines. It was `SS1900`.
 - The advice of `SS1900` on a text that can be empty names a form that builds for a number too: `{String(count ?? "")}`.
+- `stato guide styles` says that a condition leaves a `<template>` as a list does, and how a style looks past it.
 
 ## 0.9.0 (2026-12-29)
 
