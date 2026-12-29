@@ -556,6 +556,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   build.onStart(() => {
     forgetPackages();
     external.clear();
+    aliases.forget();
     direct.clear();
     if (options.siblings === undefined) siblings.clear();
     files.clear();
@@ -806,7 +807,10 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const aliases = createAliases(root, session);
   const byId = new Map(options.components.map((component) => [component.id, component]));
   const emitted = new WeakMap<Analysis, string>();
-  build.onStart(() => options.siteResolve?.forget());
+  build.onStart(() => {
+    options.siteResolve?.forget();
+    aliases.forget();
+  });
 
   build.onResolve({ filter: /.*/ }, async (args) => {
     if (args.importer === "" || isAskedAgain(args.pluginData)) return undefined;
