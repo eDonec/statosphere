@@ -85,6 +85,14 @@ export function Rows() {
   let ids = $state(["a", "b"]);
   return <ul id="rows" onDblClick={() => (ids = [...ids, "c"])}>{ids.map((id) => <Row key={id} label={id + "!"} />)}</ul>;
 }
+function Line({ item, onDrop }: { item: { id: string; text: string }; onDrop: () => void }) {
+  let own = $state(0);
+  return <button type="button" title={item.id} onClick={() => (own += 1)} onDblClick={onDrop}>{item.text + own}</button>;
+}
+export function Lines() {
+  let items = $state([{ id: "a", text: "A" }, { id: "b", text: "B" }]);
+  return <ul id="lines">{items.map((item) => <li key={item.id}><Line item={item} onDrop={() => (items = [])} /></li>)}</ul>;
+}
 function Frame({ children }: { children: Children }) {
   let n = $state(0);
   return <div id="frame" onDblClick={() => (n += 1)}><u>{n}</u>{children}</div>;
@@ -165,6 +173,7 @@ export default () => <main style="padding-top: 20rem"><button type="button" id="
   "src/pages/menu.tsx": page('<Menu id="menu" load="visible" />'),
   "src/pages/menus.tsx": page('<Notes /><Count id="eager" /><Menu id="menu" load="visible" />'),
   "src/pages/rows.tsx": page('<Rows load="interact" />'),
+  "src/pages/lines.tsx": page('<Lines load="interact" />'),
   "src/pages/nest.tsx": page('<Nest load="interact" />'),
   "src/pages/child.tsx": page('<Count id="never" load={{ media: "(max-width: 1px)" }}><Count id="child" /></Count>'),
   "src/pages/context.tsx": page('<Sizes load="interact"><Pick /><Many /><Count id="beside" /></Sizes>'),
@@ -460,12 +469,18 @@ test("what stands in a late component whose script does not arrive starts all th
 });
 
 test("the rows of a late list whose script does not arrive hold data of their own", async ({ page }) => {
-  await page.route(/parts_rows/, (route) => route.abort());
-  await page.goto(`${served.url}rows/`);
-  await page.locator("#rows").hover();
-  await started(page, "#rows li >> nth=1");
-  await page.locator("#rows button").nth(1).click();
-  await expect(page.locator("#rows button").nth(1)).toHaveText("b!1");
+  let stopped = 0;
+  await page.route(/parts_lines/, (route) => {
+    stopped += 1;
+    return route.abort();
+  });
+  await page.goto(`${served.url}lines/`);
+  await page.locator("#lines").hover();
+  await started(page, "#lines button >> nth=1");
+  await page.locator("#lines button").nth(1).click();
+  await expect(page.locator("#lines button").nth(1)).toHaveText("B1");
+  await asleep(page, "#lines");
+  expect(stopped).toBe(1);
 });
 
 for (const path of ["menu", "group"] as const) {
