@@ -901,12 +901,14 @@ const isHandlerRune = (rune: string | undefined): boolean => rune !== undefined 
 
 // Without a name it is a field of a context, where `on` has no meaning.
 function calledIn(tree: SourceFile, name: string | undefined, value: Node, of: (node: Node) => Origin[]): Called | undefined {
-  if ((name !== undefined && isHandlerProp(name)) || (name === "children" && !isFunction(unwrapAll(value)))) return undefined;
+  if (name !== undefined && isHandlerProp(name)) return undefined;
   const { written, props, unknown } = functionIn(value, undefined);
   const functions = importsAt(tree, unknown);
   const inner = unwrapAll(value);
   const fields = !written && (isIdentifier(inner) || isPropertyAccessExpression(inner)) ? of(inner).filter((origin) => "fields" in origin) : [];
   const from: Origin[] = [...props.map((prop) => ({ kind: "prop" as const, name: prop })), ...fields];
+  // Children are markup unless the use itself names a function.
+  if (name === "children" && !written && (from.length > 0 || functions.length === 0)) return undefined;
   return written || from.length + functions.length > 0 ? { written, writes: identifiersIn(value).some((id) => assignmentOf(id) !== undefined), props: from, functions } : undefined;
 }
 
@@ -1988,11 +1990,12 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
       }
     }
   }
+  const isGivenChild = new Set([...edges.values()].flat().flatMap(({ to, prop, called }) => (prop === "children" && called !== undefined ? [to] : [])));
   const nearIn = (key: string): Follow | undefined => [...(live.get(key)?.values() ?? [])].find(({ handler }) => !handler);
   for (const [key, names] of browserCalls) {
     const near = nearIn(key);
     for (const name of near === undefined ? [] : names) {
-      if (name !== "children" && !made.has(`${key}\n${name}`) && callers.has(`${key}\n${name}`) && live.get(key)?.has(name) !== true) live.get(key)?.set(name, { place: near?.place ?? "", handler: true, given: new Set(["*"]), settled: false });
+      if ((name !== "children" || isGivenChild.has(key)) && !made.has(`${key}\n${name}`) && callers.has(`${key}\n${name}`) && live.get(key)?.has(name) !== true) live.get(key)?.set(name, { place: near?.place ?? "", handler: true, given: new Set(["*"]), settled: false });
     }
   }
   for (const one of made) {

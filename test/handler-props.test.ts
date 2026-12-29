@@ -275,6 +275,7 @@ test("the build stops where it calls a handler that a component is given", () =>
 test("the build refuses a function that no component of the browser holds", () => {
   assert.doesNotThrow(() => $takes({ onPick: $given, onClose: undefined }, "a.tsx", "1:2"));
   assert.throws(() => $takes({ onPick: () => {} }, "a.tsx", "1:2"), /^Error: a\.tsx:1:2: The prop `onPick` holds a function the build cannot send to the browser\./);
+  assert.throws(() => $takes({ children: () => {} }, "a.tsx", "1:2"), /^Error: a\.tsx:1:2: The function between the tags cannot be sent .* such as `textOf=\{…\}`/);
 });
 
 const given = 'export function List({ items, onPick, tone }: { items: string[]; onPick?: (item: string) => void; tone: string }) {\n  return <ul>{items.map((item) => <li key={item} title={tone}>{onPick !== undefined ? <b>{item}</b> : <i>{item}</i>}</li>)}</ul>;\n}\n';

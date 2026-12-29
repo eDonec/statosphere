@@ -29,7 +29,7 @@ import {
   SyntaxKind,
 } from "typescript/ast";
 import { showSlots } from "./elements.ts";
-import { calledTags, madeNodes, declarationAround, isHostTag, isJsxElementLike, isNamedAsComponent, significant, unwrapAll, walk } from "./nodes.ts";
+import { calledTags, declarationAround, declaredAs, hiding, isHostTag, isJsxElementLike, isNamedAsComponent, madeNodes, sidesOf, significant, unwrapAll, walk } from "./nodes.ts";
 
 const shorthands = new WeakMap<Node, Node>();
 const seen = new WeakSet<SourceFile>();
@@ -154,7 +154,8 @@ export function showCalls(tree: SourceFile, answers: readonly boolean[] = []): S
   if (seen.has(tree)) return tree;
   seen.add(tree);
   showGiven(tree, answers);
-  showChildren(tree);
+  // What is kept of the tree here is found again once it has changed.
+  hiding(new Set(), () => showChildren(tree));
   showSlots(tree);
   return tree;
 }
@@ -204,15 +205,31 @@ function holdsJsx(node: Node): boolean {
   return found;
 }
 
+// The functions that a value is or names, on each side of a condition. Nothing where one side may be something else, or is imported.
+function functionsNamed(value: Node): readonly Node[] | undefined {
+  const node = unwrapAll(value);
+  if (isIdentifier(node) && node.text === "undefined") return [];
+  const sides = sidesOf(node);
+  if (sides.length > 0) {
+    const found = sides.map(functionsNamed);
+    return found.includes(undefined) ? undefined : found.flatMap((side) => side ?? []);
+  }
+  const found = declaredAs(node);
+  if (found === undefined || !("node" in found)) return undefined;
+  if (isFunctionLikeDeclaration(found.node)) return [found.node];
+  return sidesOf(found.node).length > 0 ? functionsNamed(found.node) : undefined;
+}
+
 // `<List>{(n) => …}</List>` is `<List children={(n) => …} />` for every stage, where the function makes no JSX.
 function showChildren(tree: SourceFile): void {
-  if (!/\{\s*(async\b|function\b|\(|\w+\s*=>)/.test(tree.text)) return;
+  if (!/>\s*\{/.test(tree.text)) return;
   const found: { element: JsxElement; value: Node }[] = [];
   walk(tree, (node) => {
     if (!isJsxElement(node) || isHostTag(node.openingElement)) return undefined;
     const [child, second] = significant(node.children);
     const value = child !== undefined && second === undefined && isJsxExpression(child.node) ? child.node.expression : undefined;
-    if (value !== undefined && (isArrowFunction(value) || isFunctionExpression(value)) && !holdsJsx(value)) found.push({ element: node, value });
+    const functions = value === undefined ? undefined : functionsNamed(value);
+    if (value !== undefined && functions?.[0] !== undefined && !functions.some(holdsJsx)) found.push({ element: node, value });
     return undefined;
   });
   for (const { element, value } of found) {
