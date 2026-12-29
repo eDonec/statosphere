@@ -439,6 +439,30 @@ describe("a first value that nothing assigns", () => {
   });
 });
 
+describe("a constant that follows a prop", () => {
+  const field = (constant: string, body: string): string => `let count = 0;\nconst next = () => "id-" + count++;\nfunction Field({ id, other = "" }: { id?: string; other?: string }) {\n  ${constant}\n  return ${body};\n}\nexport function App() {\n  let id = $state<string>();\n  return <main onClick={() => (id = "given")}><Field id={id} other="x" /></main>;\n}\n`;
+  const script = (name: string): string => readdirSync(`${repoRoot}/.tmp/composition-${name}/dist/_stato`).filter((file) => file.endsWith(".js")).map((file) => readFileSync(`${repoRoot}/.tmp/composition-${name}/dist/_stato/${file}`, "utf8")).join("\n");
+  const calls = async (name: string, source: string): Promise<number> => {
+    const result = await built(name, source);
+    assert.deepEqual(result.diagnostics, []);
+    return [...script(name).matchAll(/\?\?\w+\(\)|\?\?"id-"/g)].length;
+  };
+
+  test("calls what it calls once for all that read it", async () => {
+    assert.equal(await calls("constant-twice", field("const own = id ?? next();", "<label for={own}>a<input id={own} /></label>")), 1);
+  });
+
+  test("and once for a handler and the markup", async () => {
+    assert.equal(await calls("constant-handler", field("const own = id ?? next();", "<b title={own} onClick={() => console.log(own)}>a</b>")), 1);
+    assert.match(script("constant-handler"), /\w+\|\|=\[/);
+  });
+
+  test("is written in place where it calls nothing", async () => {
+    await built("constant-plain", field("const own = id ?? other;", "<label for={own}>a<input id={own} /></label>"));
+    assert.doesNotMatch(script("constant-plain"), /\|\|=\[/);
+  });
+});
+
 describe("an only child", () => {
   const hostile = '</p><script>alert(1)</script><img src=x onerror=alert(1)> &amp; "';
   const escaped = "&lt;/p&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;img src=x onerror=alert(1)&gt; &amp;amp; \"";

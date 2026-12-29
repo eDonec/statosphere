@@ -690,8 +690,11 @@ export function setInlined(work: Work, names: Names): void {
         component.conditionals.find(({ test }) => conditionsOf(test).some(isRead))?.sides[0]?.marker;
       const once = element === undefined ? component.projections.some(({ list }) => isRead(list)) || listsIn(component).some(({ source }) => isRead(source)) : !hasLoopLocals(component, element);
       const argument = component.syntax.derivedCalls.get(derived)?.arguments[0];
-      const repeats = argument !== undefined && computes(argument) && runs.of(derived).flush >= enough;
-      if (isChain(component, names, derived)) {
+      const { flush, outside: isOutside } = argument !== undefined && computes(argument) ? runs.of(derived) : { flush: 0, outside: false };
+      // The author wrote a constant, so its readers may count on one value until what it is made from changes.
+      const isPlain = work.derive.has(derived.declaration.start);
+      const repeats = isPlain ? isOutside || flush > 1 : flush >= enough;
+      if (isChain(component, names, derived) && !(isPlain && isOutside)) {
         const many = component.elements.find(({ marker }) => marker === element)?.count === "many";
         const shared = sharedReads(component, derived);
         if (derived.reads.every((one) => shared.includes(one) || runs.at(one).flush === 0)) {
@@ -703,6 +706,8 @@ export function setInlined(work: Work, names: Names): void {
       derived.inlined = derived.reads.length === 1 && once && !repeats;
       if (derived.inlined || !repeats) continue;
       derived.kept = true;
+      // What it is made from changes in a push alone, which ends in a flush.
+      if (isPlain) continue;
       const outside = derived.reads.filter((one) => runs.at(one).outside);
       derived.mixed = outside.filter((one) => runs.at(one).flush > 0);
       derived.outside = outside.filter((one) => !derived.mixed.includes(one));
