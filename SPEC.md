@@ -715,6 +715,8 @@ The statement is fixed by the attribute, the element and the shape of the expres
 | An `aria-*` name not in `ariaProperties` | any | `boolean`, general | `v == null ? el.removeAttribute(name) : el.setAttribute(name, v)`, which writes `"true"` and `"false"` as [7.3](#73-attribute-values) says |
 | `data-*` or any other name | any | general | `v == null \|\| v === false ? el.removeAttribute(name) : el.setAttribute(name, v === true ? "" : v)` |
 | Text | any | `string`, `number` | `el.textContent = v` |
+| Text in a row or from a live prop ([8.6](#86-text-bindings)) | any | `number` | `(el.lastChild \|\| el).textContent = v` |
+| Text in a row or from a live prop | any | `string`, or in an element with `contenteditable` | `(el.childNodes[1] \|\| !el.textContent ? el : el.lastChild).textContent = v` |
 
 Where a statement reads `v` more than once and `v` is more than a name, the value is put in a local first, so the expression is evaluated once: `{ const u = v; (u ?? false) === false ? … : … }`.
 
@@ -743,6 +745,7 @@ const tabs = $ref.all<HTMLButtonElement>();
 ### 8.6 Text bindings
 
 - When the expression is the **only child** of its element, the flush sets that element's `textContent`.
+- **A text in a row, and one that follows a live prop, keeps its text node.** The rows of a list are written all at once, and a parent sends a component its props again when any of them changed, so such a text is often written while another part of the page changed. `el.textContent = v` puts a new node in the place of the old one, and WebKit sends no `click` when the node under the pointer has left the page between `mousedown` and `mouseup`: a day of a calendar that takes the focus at the press lost its click. The flush writes into the node that is there. An empty text has no node in the HTML, so the element gets one. Where a visitor, a translator or an extension has put other nodes in the element, a `string` takes the place of all of them. A `number` does so only in an element that is written with `contenteditable`, or inside one, since the table of [8.4](#84-bindings) gives it the shorter statement. A component with two or more such strings holds the statement in one function.
 - When it is mixed with other children, as in `<p>Clicked {count} times</p>`, the compiler wraps the value in `<span data-r>` and updates the span. The fixed text stays in the HTML and out of the script.
 - When it is a direct child of a component, as in `<Card>{count}</Card>`, the parent has no host element to own it, so it is wrapped the same way.
 
@@ -1026,7 +1029,7 @@ export default (r) => {
 // badge chunk
 import { receive } from "/_stato/props-1C2D3E4F.js";
 export default (r) => {
-  receive(r, ([c]) => { r.hidden = c === 0; r.textContent = c; });
+  receive(r, ([c]) => { r.hidden = c === 0; (r.lastChild || r).textContent = c; });
 };
 ```
 
@@ -1241,6 +1244,8 @@ The callback of a `.map()` that the build renders, over plain data or in a proje
 ```
 
 A `const` that reads no state is a value of the build, and a capture where client code reads it ([8.8](#88-captures)). One that reads state follows the rules of a derived constant ([8.3](#83-derived-constants)), with a pattern of plain names too. Each element that reads it computes it, in the flush and in a handler, where it has the value of the moment the event arrives and does not change when the handler assigns state. What it reads of the callback, the item and the index, is a capture of that element, so an element of an inner loop cannot read one that is made from a name of the outer loop. A `let`, another statement that reads state and a function that reads state are refused in such a callback (`SS1900`), and so is every statement in the callback of a client list.
+
+A text in a row keeps its text node in every kind of list, so a press on a row whose texts are written again keeps its click ([8.6](#86-text-bindings)).
 
 ### 11.1 Projections
 
@@ -2442,6 +2447,8 @@ Measured in Milestone 8B (2026-12-23, esbuild 0.28.2): 1170 bytes for `reconcile
 
 Measured in Milestone 6 (2026-12-23, esbuild 0.28.2): 251 bytes for `Stepper` and 121 for `Badge` on the reference site, each its entry file alone; each helper bundled alone and minified is 145 bytes for live props, 135 for live contexts, 133 for a store and 497 for one with `persist`. The other chunks keep their sizes.
 
+Measured on 2026-12-29 (esbuild 0.28.2), after a text that follows a live prop keeps its node ([8.6](#86-text-bindings)): 136 bytes for `Badge`. The other components of the first table keep their sizes.
+
 ### 25.2 Site budgets
 
 A value over its key in `budgets` is the warning `SS2060`. The build succeeds. A site accepts a size by raising the key in its config, and the warning goes. Sizes are gzip. A budget that several pages of one page file exceed is reported once, for the largest.
@@ -2991,6 +2998,7 @@ Decided on 2026-12-28, for a port of shadcn/ui, whose owner had authorised exten
 
 Decided on 2026-12-29, for the same port, whose inputs are one component each.
 
+- **A text in a row keeps its node**, and so does one that follows a live prop ([8.6](#86-text-bindings)). In Safari the first click on any day of a `Calendar` did nothing, because the focus moves at the press and each of the 42 days is then written again. Client lists wrote into the node already. Writing a text only when it changed was the other way: it would lose the click where the text does change with the press. It costs 15 bytes for a number and 46 for a string, in the components that have such a text. This was set by the coordinator of the port and is to be confirmed by the owner.
 - **A control some uses give no value.** `Input`, `Textarea` and `NativeSelect` take an optional `value`, and `SS1142` refused it as soon as one page passed state. A default of `""` compiled, but then every other use wrote `""` over what the visitor typed. Whether a use gives a value is known in the build and does not change, so the browser needs one test for `null` and no new state ([8.9](#89-form-controls)). A value that becomes `undefined` or `null` later leaves the control as it is, in a spread and in a live prop passed on. This was set by the coordinator of the port and is to be confirmed by the owner. A spread on an `<input>` did this in 0.6.0, and refusing it would have stopped sites that compiled. A control has no value of its own to go back to, so it keeps its last text or tick, and `""` or `false` empties it.
 - **`value` in a spread on a `<select>` or `<textarea>`.** It was a build error, because it is no attribute. The render helper takes it from the object as it takes the children ([7.3](#73-attribute-values)).
 - **A list of the build stays plain HTML.** `<List items={["a"]} />` got a marker, its data, a `<template>` and a script as soon as another page passed `items` from state, although a text or a condition in its place did not. The rule of [8.12](#812-live-props) now holds for client lists and projections too. The chunk of a use that follows state keeps its bytes.

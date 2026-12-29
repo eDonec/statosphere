@@ -114,7 +114,7 @@ describe("the dev form of the client variant", () => {
     const id = emitter.emit("branches.tsx", { dev: true }).model?.components[0]?.id;
     assert.ok(text.includes(`  $find("${id}", [[1, $t1]]);\n  const $e1 = $t1.content.firstElementChild;\n`));
     assert.ok(text.includes(`  if ($on1) {\n    $same($e1, "${id}", 0, ($copy) => {\n      $copy.textContent = n;\n    });\n  }\n`));
-    assert.ok(text.includes(`    if ($i2 === 0) {\n      $same($e2, "${id}", 1, ($copy) => {\n        $copy.textContent = n;\n      });\n    }\n    return ($mask) => {`));
+    assert.ok(text.includes(`    if ($i2 === 0) {\n      $same($e2, "${id}", 1, ($copy) => {\n        ($copy.lastChild || $copy).textContent = n;\n      });\n    }\n    return ($mask) => {`));
     assert.ok(text.includes(`$find("${id}", [[0, $e0]]);`));
   });
 

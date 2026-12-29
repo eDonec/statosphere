@@ -229,7 +229,7 @@ export function $Cards($root) {
       }
       if ($on2) {
         if ($m2 & 2) {
-          $e4.textContent = n;
+          ($e4.lastChild || $e4).textContent = n;
         }
       }
     };
@@ -254,7 +254,7 @@ export function $Cards($root) {
       }
       if ($i5 === 0) {
         if ($m5 & 2) {
-          $e5.textContent = n;
+          ($e5.lastChild || $e5).textContent = n;
         }
       }
     };
@@ -355,7 +355,7 @@ export function $Picks($root) {
       }
       if ($i2 === 0) {
         if ($m2 & 4) {
-          $e3.textContent = n;
+          ($e3.lastChild || $e3).textContent = n;
         }
       }
     };
