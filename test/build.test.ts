@@ -1110,11 +1110,22 @@ describe("the build", () => {
 
   test("the config option workers is the most render workers a build opens", async () => {
     const pages = Array.from({ length: 4 }, (_, i) => `src/pages/slow${i}.tsx`);
-    const page = 'import { threadId } from "node:worker_threads";\nexport default async function Page() {\n  await new Promise((done) => setTimeout(done, 300));\n  return <main>{threadId}</main>;\n}\n';
+    // Each page waits until the wanted number of workers has one, so a slow start of the second one does not count.
+    const page = (folder: string, workers: string): string => `import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { threadId } from "node:worker_threads";
+export default async function Page() {
+  mkdirSync(${JSON.stringify(folder)}, { recursive: true });
+  writeFileSync(${JSON.stringify(folder)} + "/" + threadId, "");
+  for (let at = 0; at < 250 && (at < 3 || readdirSync(${JSON.stringify(folder)}).length < ${workers}); at += 1) await new Promise((done) => setTimeout(done, 100));
+  return <main>{threadId}</main>;
+}
+`;
     const threads = async (workers: string): Promise<number> => {
-      const root = siteOf(`config-workers-${workers.replace(/\W/g, "")}`, {
+      const name = `config-workers-${workers.replace(/\W/g, "")}`;
+      const seen = join(siteOf(`${name}-seen`), "threads").replaceAll("\\", "/");
+      const root = siteOf(name, {
         "stato.config.ts": `export default { site: "https://example.com", workers: ${workers} };\n`,
-        ...Object.fromEntries(pages.map((file) => [file, page])),
+        ...Object.fromEntries(pages.map((file) => [file, page(seen, workers)])),
       });
       assert.equal((await build({ root })).ok, true);
       return new Set(pages.map((_, i) => /<main>(.*?)<\/main>/.exec(readFileSync(join(root, "dist", `slow${i}`, "index.html"), "utf8"))?.[1])).size;
