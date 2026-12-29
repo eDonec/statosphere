@@ -36,6 +36,7 @@ import {
   valueImports,
   namespaceImports,
 } from "../ts/nodes.ts";
+import { callOf } from "../ts/calls.ts";
 import type { LeftOut, LooseGiven } from "./model.ts";
 import type { Queries, Type } from "../ts/queries.ts";
 import type { SourceRoot } from "../source-packages.ts";
@@ -569,11 +570,14 @@ function strip(component: ComponentWork): ComponentModel {
   return { ...rest, name: formName(component.name, component.form), exportName: component.exportName && formName(component.exportName, component.form), live: component.live && !component.idle, refs, resources, fn: rangeOf(fn), open: component.live ? openStatements(fn).map(rangeOf) : [] };
 }
 
+// The type checker knows no node that a stage made, but it knows the call that an element was written as.
+const isUnknown = (node: Node): boolean => madeNodes.has(node) && callOf(node) === node;
+
 // What is asked for is kept, because the steps after it and the other forms of a component ask for the same nodes.
 export function typesOf(work: Work, nodes: readonly Node[], more: () => readonly Node[] = () => []): ReadonlyMap<Node, Type> {
   const { fetched, input } = work;
-  if (fetched?.generation === input.session.generation() && nodes.every((node) => fetched.types.has(node) || madeNodes.has(node))) return fetched.types;
-  const asked = [...new Set([...nodes, ...more()])].filter((node) => !madeNodes.has(node));
+  if (fetched?.generation === input.session.generation() && nodes.every((node) => fetched.types.has(node) || isUnknown(node))) return fetched.types;
+  const asked = [...new Set([...nodes, ...more()])].filter((node) => !isUnknown(node));
   const answers = input.session.types(asked);
   const types = new Map(asked.map((node, index) => [node, answers[index] as Type]));
   work.fetched = { generation: input.session.generation(), types };
