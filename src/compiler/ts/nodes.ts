@@ -9,7 +9,6 @@ import {
   isInterfaceDeclaration,
   isTypeAliasDeclaration,
   isAssignmentOperator,
-  isDeleteExpression,
   isElementAccessExpression,
   isSpreadAssignment,
   type ObjectLiteralElementLike,

@@ -69,7 +69,7 @@ import {
 } from "../ts/nodes.ts";
 import { isControl } from "./controls.ts";
 import { isFirstValue, settledBy } from "./first.ts";
-import { writtenBy, consumedBy, type ContextRead, type Fact, fieldPlace, fieldRead, handlerImports, isFunctionAt, livenessOf, statePlace, patternField, type SharedFact, shareable, sharedOf, usedAsShared } from "./facts.ts";
+import { writtenBy, consumedBy, type ContextRead, type Fact, fieldRead, handlerImports, isFunctionAt, livenessOf, statePlace, patternField, type SharedFact, shareable, sharedOf, usedAsShared } from "./facts.ts";
 import { type Hand, type Held, type HeldValues, handsOf, heldBy, isHeldTag, type Named, propsNeeded } from "./forms.ts";
 import { links } from "./lists.ts";
 import { keepsInstance, rowRoot } from "./parts.ts";

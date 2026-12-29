@@ -8,7 +8,7 @@ const inside = (chain: string, path: string, inner: string | undefined): string 
 const ss1131 = {
   code: "SS1131",
   severity: "error",
-  message: (chain: string, type: string, path: string, inner: string | undefined, kind?: "function" | "open", context?: string, given?: boolean | "function") =>
+  message: (chain: string, type: string, path: string, inner: string | undefined, _kind?: "function" | "open", context?: string, given?: boolean | "function") =>
     given === "function"
       ? `The compiler cannot find the function that \`${chain}\` is, given to \`<${context}>\` as \`${path}\`.\nThe browser calls it too, and has only a function that is written in place, or named by a constant, a member of a constant object or an import.`
       : given === true

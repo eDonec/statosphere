@@ -62,7 +62,7 @@ import { attempt, type ComponentWork, contains, type HandlerOrigin, type HostEle
 import { readsFailed } from "./failed.ts";
 import { checkBefore, givenIn, givenTo, heldBy, isGeneric, isGiven, isGotIn, isWrittenIn, refuseUnknownTag } from "./live-props.ts";
 import { factOf } from "./load.ts";
-import type { Given, GivenMember, Handler, LooseGiven, Range } from "./model.ts";
+import type { Given, GivenMember, Handler, Range } from "./model.ts";
 import { loadingMask, refreshOf } from "./resource.ts";
 import { namedRun, ownRun } from "./runs.ts";
 import { isHostElement, oneAnswer } from "./tags.ts";
