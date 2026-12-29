@@ -422,8 +422,8 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       refusalOf(
         file,
         rangeOf(node),
-        "JSX in the parameter of a component, with an address, a spread or a `use` in it,",
-        "Such an attribute needs the render of the page, which the component is given after its props.",
+        "JSX in the parameter of a component, with an address, a spread, a `use` or `$id()` in it,",
+        "That needs the render of the page, which the component is given after its props.",
         "Take the prop under another name and give it the JSX in the body: `({ link: given })`, and `const link = given ?? <a href=\"/\">Home</a>;` as the first statement. A component may stay there: `({ link = <Home /> })`.",
       ),
     );
@@ -441,7 +441,12 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       };
     }
     const rune = runeOf(node);
-    if (rune === "$id") return () => out.insert("$ctx.id()");
+    if (rune === "$id") {
+      return () => {
+        e.readsContext = true;
+        out.insert("$ctx.id()");
+      };
+    }
     if ((rune === "$state" || rune === "$derived") && isCallExpression(node) && isIdentifier(node.expression)) {
       const argument = node.arguments[0];
       if (argument !== undefined && rune === "$derived" && isLateDerived(argument)) {

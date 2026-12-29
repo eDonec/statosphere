@@ -5,7 +5,7 @@ import { $use } from "./behaviour.ts";
 import { type RenderContext, reportOnce } from "./context.ts";
 import { $select, $textarea } from "./controls.ts";
 import { $given, refuseFunction } from "./handlers.ts";
-import { $nl, $t, join, type Part } from "./html.ts";
+import { $nl, $t, join, type Part, write } from "./html.ts";
 import { $d, type Island } from "./serialize.ts";
 
 type Given = Readonly<Record<string, unknown>>;
@@ -49,7 +49,8 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
     const at = own?.loadAt ?? start;
     reportOnce(ctx, { code: ss1210.code, severity: ss1210.severity, file, start: at, end: at, message: ss1210.message(tag, "element"), fix: ss1210.fix(tag, "element") });
   }
-  return text + (own?.later ?? "") + (behaviour ?? "");
+  for (const part of [own?.later ?? ""].flat()) text += write(part, ctx);
+  return text + (behaviour ?? "");
 }
 
 interface Own {
@@ -61,7 +62,7 @@ interface Own {
   load?: string | undefined;
   loadAt?: number;
   // The attributes written after the spread.
-  later?: string;
+  later?: string | readonly Part[];
   children?: unknown;
 }
 
