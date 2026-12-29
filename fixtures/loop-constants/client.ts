@@ -18,6 +18,9 @@ export function $Calendar($root) {
   let $busy;
   let $c_days;
   const $d_days = () => ($c_days ||= [month(first, chosen)])[0];
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $e0 = $root.querySelectorAll("[data-o=kzdx0]");
   const $e1 = $root.querySelectorAll("[data-o=kzdx1]");
   const $e2 = $root.querySelectorAll("[data-r=kzdx2]");
@@ -36,9 +39,6 @@ export function $Calendar($root) {
       }
     };
   });
-  const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
-  };
   const $flush = ($v) => {
     if ($busy) return $v;
     $busy = 1;

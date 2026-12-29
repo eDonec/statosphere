@@ -9,7 +9,7 @@ import { writesUnarrived } from "../analyse/unarrived.ts";
 import type { Splice } from "../splice.ts";
 import { copiesAround, copiesIn, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
 import { writeSync } from "./controls.ts";
-import { islandText, orderNames, writeListFunctions } from "./lists.ts";
+import { islandText, orderNames, writeListFunctions, writeTextFunction } from "./lists.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeEnd, writeFirstEffects, writePause } from "./effects.ts";
 import { writeGiven, writeListeners } from "./events.ts";
 import { awaitRewrites, flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, waitRewrites, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
@@ -472,6 +472,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeClientFunctions(out, component, source);
   if (flush) writeWrappers(out, component);
   writeResources(out, component, source);
+  writeTextFunction(out, component);
   writeLookups(out, component, source, flush);
   writeListFunctions(out, component, source);
   writePull(out, component);

@@ -9,7 +9,7 @@ export function $Clicks($root) {
     $e0.textContent = count;
     $e1.textContent = count;
     $e2.forEach(($el) => {
-      ($el.lastChild || $el).textContent = count;
+      ($el.childNodes[1] ? $el : $el.lastChild || $el).textContent = count;
     });
   };
   $e3.addEventListener("click", () => {
@@ -20,16 +20,19 @@ export function $Clicks($root) {
 
 export function $Picks($root) {
   let sel = 0;
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $e1 = $root.querySelectorAll("[data-r=zoql1]");
   const $e2 = $root.querySelectorAll("[data-r=zoql2]");
   const $flush = () => {
     $e1.forEach(($el) => {
       const i = +$el.dataset.i;
-      ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = sel === i ? "on" : "off";
+      $text($el, sel === i ? "on" : "off");
     });
     $e2.forEach(($el) => {
       const $p2_0 = +$el.dataset.v;
-      ($el.lastChild || $el).textContent = sel + $p2_0;
+      $text($el, sel + $p2_0);
     });
   };
   $root.addEventListener("click", ($ev) => {
