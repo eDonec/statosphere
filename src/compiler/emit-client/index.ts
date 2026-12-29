@@ -1,4 +1,5 @@
 import type { ModuleModel } from "../analyse/model.ts";
+import { listsIn } from "../analyse/rows.ts";
 import { type CopiedRange, createSplice } from "../splice.ts";
 import { coreImports, writeAttach } from "./attach.ts";
 import { urlCheck } from "./bindings.ts";
@@ -29,7 +30,7 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   } else if (model.components.some((component) => component.live && component.removable)) {
     out.insert(`import { $instance } from "${devModule}";\n`);
   }
-  const lists = model.components.filter((component) => component.live && needsFlush(component)).flatMap((component) => component.lists);
+  const lists = model.components.filter((component) => component.live && needsFlush(component)).flatMap((component) => listsIn(component));
   out.insert(helperImport("reconcile", { reconcile: lists.length > 0, text: lists.some(fillsText) }));
   const bindings = [...model.components.filter((component) => component.live).flatMap((component) => component.bindings), ...lists.flatMap((list) => list.bindings)];
   if (bindings.some(({ target }) => target.kind === "url")) {
@@ -42,6 +43,7 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   const provides = channels.some(({ kind }) => kind === "provider");
   out.insert(helperImport("props", { push: bindings.some(({ target }) => target.kind === "pass"), receive: live.some(({ receives }) => receives.some(({ state }) => state !== undefined)) }));
   out.insert(helperImport("deep", { deep: live.some(({ deep }) => deep) }));
+  out.insert(helperImport("rows", { drop: lists.some(({ ends }) => ends), fresh: lists.some(({ ids }) => ids) }));
   out.insert(helperImport("pause", { pause: live.some(pauses) }));
   out.insert(helperImport("context", { consume: channels.some(({ kind }) => kind === "context"), provide: provides }));
   out.insert(storeHelpers(model.stores, provides));

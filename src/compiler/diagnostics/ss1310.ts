@@ -13,7 +13,7 @@ const ss1310 = {
   message: (problem: RowProblem) => `${what(problem)}.\nThe browser makes the rows of a list held in state, and it writes only text and attributes into them, at once.`,
   fix: (problem: RowProblem) => {
     if (problem.kind === "type") return "Give the field a type that is a `string` or a `number`, and write the element in the row itself.";
-    if (problem.kind === "jsx") return "Write the element in the row, as `{item.isNew && <b>New</b>}`, and put only text in other expressions.";
+    if (problem.kind === "jsx") return "Write the element in the row, as `{item.isNew && <b>New</b>}` or as a list of its own, `{item.parts.map((part) => <b key={part.id}>{part.text}</b>)}`, and put only text in other expressions.";
     return "Wait for the value before you assign it to state, and keep the result in the item.";
   },
 } satisfies DiagnosticDefinition<[problem: RowProblem]>;

@@ -319,14 +319,14 @@ function slotDisagreements(model: ModuleModel, server: string, client: string): 
   const found: string[] = [];
   for (const component of model.components.filter((c) => c.live)) {
     const instance = component.captures.filter((c) => c.scope === "instance").sort((a, b) => a.slot - b.slot);
-    const call = new RegExp(`\\$[cq]\\(\\$ctx, "${component.id}", \\$file, \\[[\\s\\S]*?\\], \\[([0-9, ]*)\\], \\$load(?:, \\$data)?(?:, "[^"]*")?(?:, \\$own)?\\)`).exec(server);
+    const call = new RegExp(`\\$[cq]\\(\\$ctx, "${component.id}", \\$file, \\[[\\s\\S]*?\\], \\[([0-9, ]*)\\], \\$load(?:, \\$data)?(?:, "[^"]*")?${component.island === "late" ? '(?:, \\$own|, "")?, \\$data' : "(?:, \\$own)?"}\\)`).exec(server);
     const written = call?.[1] === undefined || call[1] === "" ? [] : call[1].split(", ").map(Number);
     if (written.join() !== instance.map((c) => c.offset).join()) found.push(`${component.name}: $c writes offsets [${written}]`);
     const read = new RegExp(`export function \\$${component.name}\\(\\$root(?:, \\$link = \\$root)?\\) \\{\\n(?:  const \\$core = \\{\\};\\n)?  const \\[([^\\]]*)\\] = JSON\\.parse\\((.*)\\);`).exec(client);
     const locals = read?.[1] === undefined ? 0 : read[1].split(", ").length;
     const slots = instance.length + component.projections.length;
     if (locals !== slots) found.push(`${component.name}: client.ts reads ${locals} of ${slots} instance slots`);
-    if (slots > 0 && read?.[2]?.includes("[data-d]") !== (component.island !== "never")) found.push(`${component.name}: client.ts looks for an island where server.ts writes none, or the reverse`);
+    if (slots > 0 && read?.[2]?.includes("[data-d]") !== (component.island === "auto" || component.island === "always")) found.push(`${component.name}: client.ts looks for an island where server.ts writes none, or the reverse`);
     const perElement = component.elements
       .map((element) => component.captures.filter((c) => c.scope === "iteration" && c.element === element.marker).sort((a, b) => a.slot - b.slot))
       .filter((captures) => captures.length > 0);

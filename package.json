@@ -1,6 +1,6 @@
 {
   "name": "statosphere",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Compiles JSX and TypeScript into plain HTML plus one small script per interactive component.",
   "keywords": ["jsx", "typescript", "compiler", "static-site-generator", "html", "no-hydration"],
   "homepage": "https://www.statosphere.dev",

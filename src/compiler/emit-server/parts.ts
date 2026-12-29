@@ -23,6 +23,7 @@ const nothing: LiveParts = {
   projection: () => undefined,
   clientList: () => undefined,
   isRow: () => false,
+  shapeOf: () => undefined,
   wrapper: () => undefined,
   branch: () => undefined,
   isInRow: () => false,
@@ -34,12 +35,12 @@ const nothing: LiveParts = {
   fed: () => undefined,
   last: () => -1,
   markerOf: () => "",
+  isMarked: () => false,
 };
 
 export function writeSkeleton(e: ServerEmit, part: RowPart, tree: SourceFile): void {
   const out = createSplice(tree.text);
   const element = partElement(tree, part.name);
-  if ("what" in element) throw new Error(`The row part ${part.name} of ${part.file} is not one element.`);
   const emitNode = (node: Node): void => {
     const inner = unwrap(node);
     if (!isObjectLiteralExpression(inner)) {

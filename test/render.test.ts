@@ -35,6 +35,7 @@ import {
   serialise,
   write,
 } from "../src/render/index.ts";
+import { stateOf } from "../src/render/context.ts";
 import type { Row } from "../src/render/list.ts";
 import { raw } from "../src/render/raw.ts";
 import { scan } from "../src/render/scan.ts";
@@ -846,9 +847,10 @@ describe("$b", () => {
     assert.deepEqual(codes('<p data-r="Box_abcd.1"><b data-r="Box_abcd.2"></b></p>', { marker: "Box_abcd.1" }), []);
   });
 
-  test("a live root in a branch of a row of a client list is an error", () => {
+  test("a live root in a branch of a row of a client list starts when it is shown", () => {
     const row = createContext(site);
-    assert.throws(() => write($b(row, "box.tsx", "3:7", -1, [side('<div><p data-c="wxyz"></p></div>')], true), row), /is a branch in a row of a client list and holds a live component/);
+    assert.equal(write($b(row, "box.tsx", "3:7", -1, [side('<div><p data-c="wxyz"></p></div>')], true), row), '<template data-t="abcd1"><div><p data-c="wxyz"></p></div></template>');
+    assert.equal(stateOf(row).branches, true);
   });
 });
 

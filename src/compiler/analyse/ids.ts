@@ -3,6 +3,7 @@ import { basename, resolve } from "node:path";
 import { modulePath } from "../source-packages.ts";
 import type { AnalyseInput, Work } from "./index.ts";
 import type { ComponentModel } from "./model.ts";
+import { listsIn } from "./rows.ts";
 
 export function idKey(
   input: Pick<AnalyseInput, "file" | "root" | "srcDir">,
@@ -79,4 +80,4 @@ export const isSideComponent = (component: ComponentModel, marker: number): bool
   component.conditionals.some(({ sides }) => sides.some((side) => side.marker === marker && side.component !== undefined));
 
 export const isPassed = (component: ComponentModel, marker: number): boolean =>
-  component.gives.some(({ element }) => element === marker) || component.bindings.some(({ element, target }) => element === marker && target.kind === "pass");
+  component.gives.some(({ element }) => element === marker) || [component, ...listsIn(component)].flatMap(({ bindings }) => bindings).some(({ element, target }) => element === marker && target.kind === "pass");

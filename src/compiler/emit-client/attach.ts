@@ -5,10 +5,10 @@ import type { Capture, ComponentModel, DerivedConstant, MarkedElement, ModuleMod
 import { isWithin } from "../analyse/index.ts";
 import { memberOf } from "../analyse/resource.ts";
 import type { Splice } from "../splice.ts";
-import { copiesAround, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
+import { copiesAround, copiesIn, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
 import { writeSync } from "./controls.ts";
 import { islandText, orderNames, writeListFunctions } from "./lists.ts";
-import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeFirstEffects, writePause } from "./effects.ts";
+import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeEnd, writeFirstEffects, writePause } from "./effects.ts";
 import { writeGiven, writeListeners } from "./events.ts";
 import { awaitRewrites, flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, waitRewrites, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
 import { keepsSends, liveRewrites, passesDown, receivesInPlace, waits, sharedLocals, sharedRewrites, writeChannels, writeFirstRows, writeJoin, writeLiveState, writeProviders, writePull, writeReceive } from "./shared.ts";
@@ -176,7 +176,7 @@ function writeCaptures(out: Splice, component: ComponentModel, source: string): 
   if (captures.length === 0) return;
   const locals = [...captures.map((capture) => captureLocal(component, capture, source)), ...orderNames(component)];
   const text = islandText(component);
-  if (component.dev && component.island !== "never") out.insert(`${indent}$find(${JSON.stringify(component.id)}, [[-1, ${text.replace(/\.textContent$/, "")}]]);\n`);
+  if (component.dev && component.island !== "never" && component.island !== "late") out.insert(`${indent}$find(${JSON.stringify(component.id)}, [[-1, ${text.replace(/\.textContent$/, "")}]]);\n`);
   out.insert(`${indent}const [${locals.join(", ")}] = JSON.parse(${text});\n`);
 }
 
@@ -283,7 +283,7 @@ function lookups(component: ComponentModel, flush: boolean, refs: readonly Ref[]
     for (const { element } of component.projections) used.add(element);
     for (const { marker } of component.lists) used.add(marker);
   }
-  const outside = new Set([...component.gives, ...component.handlers.filter((handler) => !handler.delegated)].map(({ element }) => element));
+  const outside = new Set([...component.gives, ...component.handlers.filter((handler) => !handler.delegated)].filter(({ list }) => list === undefined).map(({ element }) => element));
   const inside: number[] = [];
   for (const ref of refs) {
     const marker = ref.elements[0] ?? -1;
@@ -292,6 +292,7 @@ function lookups(component: ComponentModel, flush: boolean, refs: readonly Ref[]
     else inside.push(marker);
   }
   const listed = new Set([...outside].filter((marker) => copiesAround(component, marker) !== undefined));
+  for (const { marker, scope } of flush ? component.lists : []) if (copiesIn(component, scope) !== undefined) listed.add(marker);
   for (const marker of outside) used.add(marker);
   used.delete(-1);
   for (const marker of [...used, ...inside]) {
@@ -381,6 +382,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeClients(out, component, source);
   writeFirstEffects(out, component, source);
   writePause(out, component, source);
+  writeEnd(out, component);
   if (component.core?.live === true) out.insert(`${indent}${component.removable ? "const $end = " : ""}${coreName(component, file)}($root, $core);\n`);
   if (component.removable) writeDispose(out, component);
   out.insert("}\n");

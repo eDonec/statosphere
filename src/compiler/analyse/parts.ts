@@ -1,5 +1,4 @@
 import { relative, resolve, sep } from "node:path";
-import ss1311 from "../diagnostics/ss1311.ts";
 import {
   type ComponentFunction,
   componentFunctions,
@@ -36,12 +35,13 @@ import {
 import { decodeReferences } from "../html-tables.ts";
 import { isFunctionLike } from "./components.ts";
 import type { ComponentFact } from "./facts.ts";
-import { type ComponentWork, type HostElement, rangeOf, refuse, reportAt, type Work } from "./index.ts";
-import { type ClientListForm, rowBindings, whyBuildOnly } from "./lists.ts";
+import { type ComponentWork, type HostElement, rangeOf, refuse, type Work } from "./index.ts";
+import { type ClientListForm, plainList, rowBindings, whyBuildOnly } from "./lists.ts";
 import type { Names } from "./captures.ts";
 import type { RowPart } from "./model.ts";
 import { holdsJsx } from "./classify.ts";
 import { isHtml } from "./markers.ts";
+import { takesUnnamed } from "./rows.ts";
 import { usesShared } from "./shared.ts";
 
 const openingOf = (element: HostElement): JsxTagged => (isJsxElement(element) ? element.openingElement : element);
@@ -55,13 +55,6 @@ const parents: ReadonlyMap<string, readonly string[]> = new Map([
   ["th", ["tr"]],
   ["col", ["colgroup"]],
 ]);
-
-export interface Problem {
-  node: Node;
-  what: string;
-  why: string;
-  fix: string;
-}
 
 const rowRunes: ReadonlySet<string | undefined> = new Set(["$state", "$derived", "$effect", "$resource", "$use"]);
 
@@ -97,71 +90,44 @@ export function keepsInstance(fn: ComponentFunction): boolean {
 
 const holdsAttribute = (fn: ComponentFunction, name: RegExp): boolean => holds(fn, (node) => isJsxAttribute(node) && name.test(jsxAttributeName(node)));
 
-const written = "The browser makes the rows, so the compiler writes the element of the component into the row.";
-const seen = "The browser fills the elements of the row one by one, so the compiler has to see each of them.";
-
-export function partElement(tree: SourceFile, name: string): HostElement | Problem {
+export function partElement(tree: SourceFile, name: string): HostElement {
   const fn = componentFunctions(tree).get(name === "default" ? "" : name);
-  return fn === undefined ? { node: tree.statements[0] ?? tree, what: "A declaration the compiler cannot follow", why: written, fix: `Declare it as a function at module scope: \`export function ${name}(…) { return <li>…</li>; }\`.` } : rowRoot(fn);
+  const found = fn === undefined ? undefined : rowRoot(fn);
+  if (found === undefined) throw new Error(`\`${name}\` cannot be written into the row of a client list.`);
+  return found;
 }
 
-function checkedElement(work: Work, tree: SourceFile, file: string, name: string): HostElement {
-  const found = partElement(tree, name);
-  if (!("what" in found)) return found;
-  return refuse(work, found.node, `${found.what} in the component \`${name}\`, which a client-list row uses,`, found.why, found.fix, file);
+function isFillable(node: Node, root: Node): boolean {
+  const rune = runeOf(node);
+  if (rune !== undefined && !rowRunes.has(rune)) return false;
+  if (isJsxAttribute(node)) return !["ref", "use"].includes(jsxAttributeName(node));
+  if (isJsxSpreadAttribute(node) || isJsxFragment(node)) return false;
+  if (isJsxElement(node) || isJsxSelfClosingElement(node)) {
+    const outer = isJsxElement(node.parent) && node !== root ? jsxTagName(node.parent.openingElement) : undefined;
+    return isHostTag(openingOf(node)) && (outer === undefined || parents.get(jsxTagName(openingOf(node)))?.includes(outer) !== false);
+  }
+  if (!isJsxExpression(node) || !isFilled(node.expression)) return true;
+  return !holdsJsx(node.expression) && !(isJsxElement(node.parent) && significant(node.parent.children).length > 1);
 }
 
-function runeFixes(rune: string): [fix: string, why: string] {
-  if (rune === "$client") return ["Use `$effect(() => { … })`, which starts and stops with the row.", "Rows come and go, and `$client` has no end."];
-  if (rune === "$ref") return ["Take the element from the event in a handler: `e.currentTarget`.", "Rows come and go, and a ref names one element for as long as the page lives."];
-  if (rune === "$id") return [`Build the id from the item: \`id={\`row-\${id}\`}\`.`, "Ids are given out by the build, and the browser makes the rows."];
-  return [`Move \`${rune}\` to module scope, outside the component.`, "It belongs to the module and not to a row."];
-}
-
-export function rowRoot(fn: ComponentFunction): HostElement | Problem {
-  let problem: Problem | undefined;
-  const no = (node: Node, what: string, fix: string, why = written): Problem => {
-    problem ??= { node, what, why, fix };
-    return problem;
-  };
-  if (fn.modifiers?.some(({ kind }) => kind === SyntaxKind.AsyncKeyword) === true) return no(fn, "`async`", "Remove `async`, load the data in the component that holds the list, and pass it as a prop.", "The browser makes a row at once and cannot wait for it.");
+// The element of a component that a row can hold inlined, whose elements the row fills one by one.
+export function rowRoot(fn: ComponentFunction): HostElement | undefined {
+  if (fn.modifiers?.some(({ kind }) => kind === SyntaxKind.AsyncKeyword) === true) return undefined;
   const { body } = fn;
   const statements = body !== undefined && isBlock(body) ? [...body.statements] : [];
   const last = statements.pop();
-  const other = statements.find((statement) => !isRowStatement(statement));
-  if (other !== undefined) return no(other, "A statement before the `return` that is not a `$state`, a `$derived`, an `$effect`, a `$resource`, a `$use` or a function", "Write a value as `const label = $derived(…);`, and put a condition in the JSX.", "The browser runs the body for each row, and the compiler writes only these statements into it.");
+  if (!statements.every(isRowStatement)) return undefined;
   const returned = body !== undefined && isBlock(body) ? (last !== undefined && isReturnStatement(last) ? last.expression : undefined) : body;
   const root = returned === undefined ? undefined : unwrapAll(returned);
-  if (root === undefined || !(isJsxElement(root) || isJsxSelfClosingElement(root)) || !isHostTag(openingOf(root))) return no(root ?? fn, "A result other than one host element", "Return one element, such as `<li>…</li>`, and put any condition or list inside it.");
+  if (root === undefined || !(isJsxElement(root) || isJsxSelfClosingElement(root)) || !isHostTag(openingOf(root))) return undefined;
   const [parameter] = fn.parameters;
-  if (parameter !== undefined && isObjectBindingPattern(parameter.name)) {
-    const computed = parameter.name.elements.find(({ initializer }) => isFilled(initializer));
-    if (computed !== undefined) return no(computed, "A default that is not a literal", `Take the prop with no default and write \`${computed.name?.getText()} ?? ${computed.initializer?.getText()}\` where it is read.`, "The browser applies the default for each row, and it can only write what the source spells out.");
-  }
+  if (parameter !== undefined && isObjectBindingPattern(parameter.name) && parameter.name.elements.some(({ initializer }) => isFilled(initializer))) return undefined;
+  let fits = true;
   walk(fn, (node) => {
-    const rune = runeOf(node);
-    if (rune !== undefined && !rowRunes.has(rune)) no(node, `A call of \`${rune}\``, ...runeFixes(rune));
-    return undefined;
+    fits &&= isFillable(node, root);
+    return fits ? undefined : false;
   });
-  walk(root, (node) => {
-    if (isJsxAttribute(node) && ["ref", "use"].includes(jsxAttributeName(node))) {
-      const [why, fix] = whyBuildOnly(jsxAttributeName(node));
-      no(node, `A \`${jsxAttributeName(node)}\` attribute`, fix, why);
-    }
-    if (isJsxSpreadAttribute(node)) no(node, "A spread attribute", `Write out the attributes that \`${node.getText()}\` holds.`, seen);
-    if (isJsxFragment(node)) no(node, "A fragment", "Write its children directly in the element around it.", seen);
-    if ((isJsxElement(node) || isJsxSelfClosingElement(node)) && !isHostTag(openingOf(node))) no(node, "A component or a tag held in a variable", `Write the elements of \`<${jsxTagName(openingOf(node))}>\` in its place, or use \`<${jsxTagName(openingOf(node))}>\` in the row itself, beside this component.`, seen);
-    if ((isJsxElement(node) || isJsxSelfClosingElement(node)) && isJsxElement(node.parent) && node !== root) {
-      const wanted = parents.get(jsxTagName(openingOf(node)));
-      const list = wanted?.map((tag, index) => `${index === 0 ? "" : index === wanted.length - 1 ? " or " : ", "}a \`<${tag}>\``).join("");
-      if (wanted?.includes(jsxTagName(node.parent.openingElement)) === false) no(node, `A \`<${jsxTagName(openingOf(node))}>\` that is not in ${list}`, `Put it in ${list}, as the browser would.`, "A browser adds the missing element when it reads the page, and the ones the row fills would move.");
-    }
-    if (!isJsxExpression(node) || !isFilled(node.expression)) return undefined;
-    if (holdsJsx(node.expression)) no(node, "JSX in an expression, where a `hidden` attribute can show and hide an element,", "Write the element once and hide it: `<b hidden={!done}>…</b>`.", seen);
-    if (isJsxElement(node.parent) && significant(node.parent.children).length > 1) no(node, "A text beside other children, rather than one template literal,", `Write the whole text in one expression: \`{\`\${count} items\`}\`, or put this part in an element of its own: \`<span>{count}</span>\`.`, seen);
-    return false;
-  });
-  return problem ?? root;
+  return fits ? root : undefined;
 }
 
 export function elementOfComponent(work: Work, fact: ComponentFact | undefined): { element: HostElement; tree: SourceFile; file: string } | undefined {
@@ -199,8 +165,7 @@ export function pathTo(element: Node, root: Node): string {
 }
 
 export function partForm(work: Work, component: ComponentWork, names: Names): void {
-  const { tree, file } = work.input;
-  const row = checkedElement(work, tree, file, component.name);
+  const row = partElement(work.input.tree, component.name);
   for (const info of names.values()) if (info.class === "instance") info.class = "row";
   const parameter = component.fn.parameters[0];
   const form: ClientListForm = {
@@ -218,7 +183,7 @@ export function partForm(work: Work, component: ComponentWork, names: Names): vo
       literalKey: undefined,
       row: rangeOf(row),
       root: -1,
-      parameters: parameter === undefined ? [] : [{ pattern: rangeOf(parameter.name), reads: [] }],
+      parameters: parameter === undefined ? [] : [{ pattern: rangeOf(parameter.name), names: [], reads: [] }],
       mask: 0,
       scope: undefined,
       elements: [],
@@ -226,6 +191,7 @@ export function partForm(work: Work, component: ComponentWork, names: Names): vo
       conditionals: [],
       fill: [],
       parts: [],
+      ...plainList,
     },
   };
   const bindings = rowBindings(work, component, names, form);
@@ -268,23 +234,22 @@ export function numberPart(work: Work, component: ComponentWork): void {
 
 const buildOnly: ReadonlySet<string> = new Set(["key", "ref", "use", "load"]);
 
-const onlyRow = (tag: string): [why: string, fix: string] => [
+export const onlyRow = (tag: string): [why: string, fix: string] => [
   "Only the row itself has a key, which names it in the list.",
   `Remove it, or make \`<${tag}>\` the row: \`items.map((item) => <${tag} key={item.id} … />)\`.`,
 ];
 
-export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact, isRow: boolean): { part: RowPart; filled: JsxAttribute[] } | "reported" {
+// Whether a row holds the component whole for what it is itself. `inner` is a row in the row of another list.
+export function isWholeFact(work: Work, fact: ComponentFact, inner: boolean): boolean {
+  const { fn } = declarationOf(work, fact);
+  return fn === undefined || fact.built || rowRoot(fn) === undefined || takesUnnamed(fn) || (inner && (fact.shared || keepsInstance(fn)));
+}
+
+export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact, isRow: boolean): { part: RowPart; filled: JsxAttribute[] } {
   const tag = jsxTagName(opening);
   const no = (node: Node, what: string, why: string, fix: string): never => refuse(work, node, `${what} \`<${tag}>\` in a client-list row`, why, fix);
-  const values = `The component is written into the row, and takes values that the browser fills.`;
-  if (isJsxElement(opening.parent) && opening.parent.openingElement === opening && significant(opening.parent.children).length > 0) no(opening.parent, "Children of", values, `Pass the text as a prop, \`<${tag} label={item.name} />\`, or write the elements of \`${tag}\` in the row.`);
-  const { tree, file, fn } = declarationOf(work, fact);
+  const { file, fn } = declarationOf(work, fact);
   const live = fact.liveness === "live";
-  if (fn !== undefined && calls(fn, new Set(["$client"]))) {
-    reportAt(work, ss1311, opening.tagName, tag);
-    return "reported";
-  }
-  if (fact.built) no(opening.tagName, "A build-time context read by", "The provider around it exists in the build only, and the browser makes the rows.", `Read the context in the component that holds the list, \`const value = $use(…);\`, and pass \`value\` to \`<${tag}>\` as a prop. For a value that changes, use \`$context.live\`.`);
   const consumes = fn !== undefined && calls(fn, new Set(["$use"]));
   const started = fact.shared || (live && fn !== undefined && calls(fn, starting));
   const controls = fn !== undefined && holdsAttribute(fn, /^(?:value|checked|open)$/i);
@@ -292,19 +257,15 @@ export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact, is
   const filled: JsxAttribute[] = [];
   const literals: { name: string; text: string }[] = [];
   for (const attribute of opening.attributes.properties) {
-    if (isJsxSpreadAttribute(attribute)) return no(attribute, "A spread on", values, `Write out the props that \`${attribute.getText()}\` holds: \`<${tag} id={item.id} name={item.name} />\`.`);
     if (!isJsxAttribute(attribute)) continue;
     const name = jsxAttributeName(attribute);
     if (isRow && name === "key") continue;
     if (buildOnly.has(name)) no(attribute, `A \`${name}\` attribute on`, ...(name === "key" ? onlyRow(tag) : whyBuildOnly(name)));
     const value = attribute.initializer;
-    if (value !== undefined && !isJsxExpression(value) && isJsxElementLike(value)) no(value, "JSX in an attribute of", values, `Pass a text or a number and write the element in \`${tag}\`.`);
     if (value !== undefined && isJsxExpression(value) && isFilled(value.expression)) {
-      if (holdsJsx(value.expression)) no(value, "JSX in an attribute of", values, `Pass a text or a number and write the element in \`${tag}\`.`);
       filled.push(attribute);
     } else literals.push({ name, text: literalText(attribute) });
   }
-  checkedElement(work, tree, file, fact.name);
   return { part: { marker: -1, tag, file, name: fact.name, literals, local: `${live ? "$$" : "$"}${tag}`, instance: started || (fn !== undefined && keepsInstance(fn)), started, consumes, controls, hears }, filled };
 }
 
