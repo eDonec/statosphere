@@ -511,7 +511,7 @@ test("the first pass of rows waits for no select that shows the option of the pa
   const result = await withHelper(
     page,
     "early-rows",
-    `<select>${options}</select><select>${chosen}</select><select size="2">${options}</select>`,
+    `<select>${options}</select><select>${chosen}</select><select size="2">${options}</select><select multiple>${options}</select><select multiple>${chosen}</select><select multiple>${chosen.replace("<option>c", "<option selected>c")}</select>`,
     `return [...document.querySelectorAll("select")].map((el) => {
        const root = document.createElement("div");
        el.before(root);
@@ -521,7 +521,7 @@ test("the first pass of rows waits for no select that shows the option of the pa
        return [first, ...[...el.options].map((_, index) => { el.selectedIndex = index; return passes(); })];
      });`,
   );
-  expect(result).toEqual([[0, 0, 1], [0, 1, 0, 1], [0, 1, 1]]);
+  expect(result).toEqual([[0, 0, 1], [0, 1, 0, 1], [0, 1, 1], [0, 1, 1], [0, 1, 0, 1], [0, 1, 0, 1]]);
 });
 
 test("reflect writes the attribute as an attribute binding would", async ({ page }) => {

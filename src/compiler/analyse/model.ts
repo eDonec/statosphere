@@ -276,6 +276,8 @@ export interface Controls {
   meets: readonly Meeting[];
   // The components that have to know when this one has started, by their markers.
   wakes: readonly number[];
+  // Those of them that the page may hold before the script runs.
+  shown: readonly number[];
 }
 
 // A control that is written, and the handlers on it that take what a visitor did before the script.

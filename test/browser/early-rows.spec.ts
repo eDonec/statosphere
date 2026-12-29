@@ -5,6 +5,22 @@ import { devFiles } from "../helpers/dev-site.ts";
 import { held, page as index, parts, rows, saved, stored } from "../helpers/early-rows.ts";
 import { removeSite, writeSite } from "../helpers/site.ts";
 
+const cells = `function Cell({ label, text, onText }: { label: string; text: string; onText?: (text: string) => void }) {
+  let heard = $state("");
+  const id = $id();
+  return <p><input id={id} aria-label={label} value={text} onInput={(event) => { heard = event.currentTarget.value; onText?.(event.currentTarget.value); }} /><i>{heard}</i></p>;
+}
+export function Own() {
+  let rows = $state([{ id: 1, text: "a" }, { id: 2, text: "b" }]);
+  return <div class="own"><button type="button" onClick={() => (rows = [...rows, { id: 3, text: "c" }])}>Add</button><ul>{rows.map((row) => <li key={row.id}><Cell label={\`Own \${row.id}\`} text={row.text} /></li>)}</ul></div>;
+}
+export function Told() {
+  let rows = $state([{ id: 1, text: "a" }, { id: 2, text: "b" }]);
+  const change = (id: number, text: string) => (rows = rows.map((row) => (row.id === id ? { ...row, text } : row)));
+  return <div class="told"><ul>{rows.map((row) => <li key={row.id}><Cell label={\`Told \${row.id}\`} text={row.text} onText={(text) => change(row.id, text)} /></li>)}</ul><b>{rows.map(({ text }) => text).join()}</b></div>;
+}
+`;
+
 const site = `early-rows-${process.pid}`;
 let server: StaticServer;
 
@@ -17,6 +33,8 @@ test.beforeAll(async () => {
     "src/components/parts.tsx": parts,
     "src/components/saved.ts": saved,
     "src/pages/index.tsx": index,
+    "src/components/cells.tsx": cells,
+    "src/pages/cells.tsx": 'import { Own, Told } from "../components/cells.tsx";\nexport default () => <main><Own /><Told /><a href="/other/">Other</a></main>;\n',
     "src/pages/held.tsx": held,
     "src/pages/other.tsx": "export default () => <p>Other</p>;\n",
   });
@@ -45,9 +63,9 @@ async function gate(page: Page, pattern: RegExp): Promise<() => void> {
 
 const settled = (page: Page): Promise<unknown> => page.evaluate("new Promise((done) => setTimeout(done, 50))");
 
-async function beforeScript(page: Page, act: () => Promise<void>): Promise<void> {
+async function beforeScript(page: Page, act: () => Promise<void>, path = "/"): Promise<void> {
   const release = await gate(page, /\.js$/);
-  await page.goto(server.url, { waitUntil: "commit" });
+  await page.goto(new URL(path, server.url).href, { waitUntil: "commit" });
   await expect(page.locator("a")).toBeVisible();
   await act();
   release();
@@ -268,4 +286,17 @@ test("text that is no number stays in its field", async ({ page }) => {
   await beforeScript(page, () => field(page, "Again").fill("abc"));
   await expect(field(page, "Again")).toHaveValue("abc");
   await expect(page.locator(".count")).toHaveText("NaN");
+});
+
+test("a component with a script of its own in a row of the build hears what was typed before, once", async ({ page }) => {
+  await beforeScript(page, async () => {
+    await field(page, "Own 2").fill("early");
+    await field(page, "Told 1").fill("first");
+  }, "/cells/");
+  await expect(page.locator(".own i")).toHaveText(["", "early"]);
+  await expect(page.locator(".told i")).toHaveText(["first", ""]);
+  await expect(page.locator(".told b")).toHaveText("first,b");
+  await expect(field(page, "Told 1")).toHaveValue("first");
+  await field(page, "Own 1").fill("later");
+  await expect(page.locator(".own i")).toHaveText(["later", "early"]);
 });
