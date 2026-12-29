@@ -71,7 +71,7 @@ function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[
     throw new Error(`${file}:${position}: The list of \`<${nameIn(ctx)}>\` ${what} ${fix}`);
   };
   const checkRow = ({ top, loose }: Scan): void => {
-    if (skeleton.length === 1 && (top.length !== 1 || loose)) {
+    if (position !== "" && skeleton.length === 1 && (top.length !== 1 || loose)) {
       fail(`has rows that are ${loose ? "text" : top.length === 0 ? "nothing" : `${top.length} elements`}, given by the component that is the row.`, "The browser shows and moves a row as one element: write that element in the callback, `<li key={item.id}>…</li>`, and the component inside it.");
     }
   };
