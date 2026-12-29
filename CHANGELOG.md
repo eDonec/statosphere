@@ -2,6 +2,10 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- Code in the browser can import a default export that is a value, `export default size` or `export default 7`, from a module that holds a component with a script. The build stopped with "No matching export".
+
 ## 0.8.1 (2026-12-29)
 
 - An attribute or a text that reads two props which follow state no longer loses one of them when the script starts: `data-both={JSON.stringify({ theme, look })}` became `{"theme":{},"look":"wide"}`. It took a prop that is also read in the rows of a list with a list or a handler of its own, in the value of a control such as `<input value={look}>`, or in a handler of a component that stands in a condition.

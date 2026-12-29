@@ -653,6 +653,7 @@ export interface ModuleExports {
 }
 
 function exportedValue(statement: Statement): boolean {
+  if (isExportAssignment(statement)) return !statement.isExportEquals;
   if (!isVariableStatement(statement) && !isFunctionDeclaration(statement) && !isClassDeclaration(statement)) return false;
   if (isFunctionDeclaration(statement) && statement.body === undefined) return false;
   const kinds = (statement.modifiers ?? []).map((modifier) => modifier.kind);
