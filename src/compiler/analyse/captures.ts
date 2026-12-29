@@ -23,7 +23,6 @@ import {
   declarationAround,
   isCallExpression,
   isIdentifier,
-  isFunctionDeclaration,
   isHandlerProp,
   isImportDeclaration,
   isShorthandPropertyAssignment,
@@ -107,15 +106,7 @@ export function isNodeModule(specifier: string): boolean {
 }
 
 function topStatementAt(work: Work, offset: number): Statement | undefined {
-  const { statements } = work.input.tree;
-  const found = statements.find((statement) => statement.getStart() <= offset && offset < statement.end);
-  return found && withBody(statements, found);
-}
-
-// Of a function with overloads, the statement that has the code.
-function withBody(statements: readonly Statement[], found: Statement): Statement {
-  if (!isFunctionDeclaration(found) || found.body !== undefined) return found;
-  return statements.find((one) => isFunctionDeclaration(one) && one.body !== undefined && one.name?.text === found.name?.text) ?? found;
+  return work.input.tree.statements.find((statement) => statement.getStart() <= offset && offset < statement.end);
 }
 
 function functionAncestors(node: Node, stop: Node | undefined): Node[] {
@@ -821,9 +812,8 @@ function reachExports(work: Work, names: Names, marked: Set<Statement>, changes:
   }
   for (const { statement, specifiers } of exports.lists) {
     const kept = specifiers.filter(({ local, node }) => {
-      const first = tree.statements.find((s) => topLevelNames(s).includes(local));
-      if (first === undefined) return false;
-      const declaration = withBody(tree.statements, first);
+      const declaration = tree.statements.find((s) => topLevelNames(s).includes(local));
+      if (declaration === undefined) return false;
       const reason = markExport(work, names, marked, declaration, changes);
       const found = changeIn(declaration, local) ?? reason;
       if (found !== undefined && (!isImportDeclaration(declaration) || found.changed)) leave(isExportSpecifier(node) ? node.name.text : local, declaration, found);

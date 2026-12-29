@@ -55,15 +55,8 @@ const kept: Readonly<Record<string, string>> = {
   shadowedCall: `const list: number[] = [];\nfunction fill() {\n  list.push(1);\n}\n{\n  const fill = () => 0;\n  fill();\n}\n[() => 0].forEach((fill) => fill());\n${own("list.length")}`,
   made: `const make = () => {\n  const list: number[] = [];\n  list.push(1);\n  return list;\n};\nconst list = make();\n${own("list.length")}`,
 };
-const over = "function over(n: number): string;\nfunction over(n: string): string;\nfunction over(n: number | string): string {\n  return `over ${n}`;\n}\n";
-const overloads: Readonly<Record<string, string>> = {
-  called: `${over}${own("over(1).length")}`,
-  through: `${over}const both = (n: number) => over(n) + over(String(n));\n${own("both(1).length")}`,
-  exported: `${over.replaceAll("function over", "export function over")}${quiet}`,
-  listed: `${over}export { over as shown };\n${quiet}`,
-};
 
-const files = Object.fromEntries([["row.tsx", row], ...Object.entries(refused).map(([key, [source]]) => [`refused-${key}.tsx`, source]), ...Object.entries(kept).map(([key, source]) => [`kept-${key}.tsx`, source]), ...Object.entries(overloads).map(([key, source]) => [`overload-${key}.tsx`, source])]);
+const files = Object.fromEntries([["row.tsx", row], ...Object.entries(refused).map(([key, [source]]) => [`refused-${key}.tsx`, source]), ...Object.entries(kept).map(([key, source]) => [`kept-${key}.tsx`, source])]);
 const emitter = openEmitter(name, { ...files, "changed.ts": "export const changed: number[] = [];\nchanged.push(1);\n", "shared.ts": "export const shared: number[] = [];\nexport function twice(n: number) {\n  return n * 2;\n}\ntwice.label = '';\n" });
 after(() => {
   emitter.close();
@@ -88,14 +81,6 @@ test("what the fix advises is not refused", () => {
   assert.match(emitter.emit("refused-imported.tsx").diagnostics[0]?.fix ?? "", /^Write the change in the module that declares `shared`, .* if that module holds no component, or read what you need of the value into a local in the component body\.$/);
   for (const key of ["fixed-final", "made", "fixed-imported", "fixed-local"]) assert.deepEqual(emitter.emit(`kept-${key}.tsx`).diagnostics, [], key);
 });
-
-for (const key of Object.keys(overloads)) {
-  test(`the browser has the body of a function with overloads: ${key}`, () => {
-    const { client, diagnostics } = emitter.emit(`overload-${key}.tsx`);
-    assert.deepEqual(diagnostics, []);
-    assert.match(client?.code ?? "", /return `over \$\{n\}`;/);
-  });
-}
 
 test("so is a row of a component", () => {
   const { diagnostics } = emitter.part("row.tsx", "Row");

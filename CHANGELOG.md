@@ -5,7 +5,6 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 ## Unreleased
 
 - A component that returns another one, with no other client code, is plain HTML in a use that passes it no state and no handler. It had a script on every page as soon as one use, on any page, passed it one, and stopped the build where the returned component gives several elements: "is a live component and returns …, which gives something other than one HTML element".
-- Client code may call a function that has overloads. The browser had its first signature and not its code, and threw "is not defined".
 
 ## 0.9.0 (2026-12-29)
 
