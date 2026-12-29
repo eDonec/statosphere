@@ -581,11 +581,11 @@ function writeSpread(e: ServerEmit, tag: string, spread: Node, given: readonly (
   e.out.insert(` }, ${contextOf(e)}, $file, ${spread.getStart()}, ${positionOf(spread)}`);
 }
 
-function writeMerge(e: ServerEmit, slot: SlotUse, opening: JsxTagged): void {
+function writeMerge(e: ServerEmit, slot: SlotUse, opening: JsxTagged, urls: readonly string[] = []): void {
   e.out.insert(`, ${slot.base ?? "undefined"}, ${slot.prop === undefined ? "undefined" : literal(slot.prop)}, `);
   e.emitNode(slot.value);
   const unmixed = e.live?.unmixed(opening) ?? [];
-  e.out.insert(`, $file, ${positionOf(opening)}${unmixed.length === 0 ? "" : `, ${JSON.stringify(unmixed)}`})`);
+  e.out.insert(`, $file, ${positionOf(opening)}${unmixed.length + urls.length === 0 ? "" : `, ${JSON.stringify(unmixed)}`}${urls.length === 0 ? "" : `, ${JSON.stringify(urls)}`})`);
 }
 
 // The attributes of a `<Slot>` whose element is no component, under those that the element has of its own.
@@ -611,7 +611,13 @@ function writeSlot(e: ServerEmit, tag: string, opening: JsxTagged, slot: SlotUse
     entry();
   });
   e.out.insert(entries.length === 0 ? "}" : " }");
-  writeMerge(e, slot, opening);
+  const urls = given.flatMap((property) => {
+    if (isJsxSpreadAttribute(property)) return (e.live?.urlsOf(property.expression) ?? []).map(({ prop }) => prop.toLowerCase());
+    const name = jsxAttributeName(property).toLowerCase();
+    const value = property.initializer !== undefined && isJsxExpression(property.initializer) ? property.initializer.expression : undefined;
+    return isUrlAttribute(name, tag) && value !== undefined && e.live?.isBinding(value) === true ? [name] : [];
+  });
+  writeMerge(e, slot, opening, [...new Set(urls)]);
   e.out.insert(`, ${contextOf(e)}, $file, ${spread.getStart()}, ${positionOf(spread)}`);
 }
 

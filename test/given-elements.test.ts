@@ -199,6 +199,17 @@ export const Look = ({ render, children, ...rest }: Props) => <Slot of={render ?
     });
   }
 
+  it("checks no address that follows state, as on an element without `<Slot>`, and one that does not", async () => {
+    const image = `type Image = JSX.IntrinsicElements["img"] & { render?: JSX.Element };
+export const Spread = ({ render, ...rest }: Image) => <Slot of={render ?? <img alt="" />} {...rest} />;
+export const Named = ({ render, src, ...rest }: Image) => <Slot of={render ?? <img alt="" />} {...rest} src={src} />;`;
+    const using = (src: string): Record<string, string> => siteOf(`${image}
+export function App() { let n = $state(0); return <div><button type="button" onClick={() => { n += 1; }}>{n}</button><Spread src={${src}} /><Named src={${src}} /></div>; }`, page("<App />"));
+    const codes = async (src: string): Promise<string[]> => [...new Set(await built(using(src), (_, diagnostics) => diagnostics.map(({ code }) => code)))];
+    deepEqual(await codes('n > 0 ? "/no/b.png" : "/no/a.png"'), []);
+    deepEqual(await codes('"/no/a.png"'), ["SS2010"]);
+  });
+
   it("says that `<Slot>` beside elements of the other kind needs a component of its own", async () => {
     const [found] = await built(siteOf(live, page(`<Part render={<input name="v" />} />`)), (_, diagnostics) => diagnostics);
     equal(found?.code, "SS1013");

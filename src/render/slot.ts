@@ -29,6 +29,11 @@ export const placeOfLink = (given: object, name: string): { file: string; start:
 };
 
 // The element that a component writes where it is given none: its tag, and the attributes that `<Slot>` adds to.
+const followed: unique symbol = Symbol("followed");
+
+// Whether the browser writes this address, from state that the build does not know.
+export const followsState = (given: object, name: string): boolean => (given as { [followed]?: readonly string[] })[followed]?.includes(name) === true;
+
 class Own {
   readonly tag: unknown;
   readonly props: Readonly<Record<string, unknown>>;
@@ -62,7 +67,7 @@ function joined(one: unknown, other: unknown, textOf: (value: unknown) => string
 }
 
 // What `<Slot>` writes: what it has itself, under what the given element has of its own.
-export function $slot(added: Props, given: Props | undefined, prop: string | undefined, value: unknown, file: string, position: string, unmixed: readonly string[] = []): Props {
+export function $slot(added: Props, given: Props | undefined, prop: string | undefined, value: unknown, file: string, position: string, unmixed: readonly string[] = [], urls: readonly string[] = []): Props {
   const own = { ...(value instanceof Own ? value.props : {}), ...(prop === undefined ? {} : $as(given, prop, undefined)) };
   const all: Record<string | symbol, unknown> = Object.fromEntries(Object.entries(added).filter(([name, one]) => !name.includes("/") && !(name === prop && one === given?.[name])));
   if (own.use !== undefined && own.use !== null && all.use !== undefined && all.use !== null) {
@@ -79,6 +84,7 @@ export function $slot(added: Props, given: Props | undefined, prop: string | und
     else all[name] = one;
   }
   if (value instanceof Own && value.places !== undefined) all[places] = value.places;
+  if (urls.length > 0) all[followed] = urls;
   if (all.use instanceof BehaviourReference && typeof tagOf(value) === "function") all.use = new BehaviourReference(all.use.id, all.use.file, all.use.given, `${file}:${position}`);
   return all;
 }
