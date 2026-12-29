@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { type Aliases, createAliases, targetsOf } from "../src/compiler/aliases.ts";
+import { stampsOf } from "../src/compiler/ts/configs.ts";
 import { openSession, type Session } from "../src/compiler/ts/session.ts";
 import { createDevSite } from "../src/dev/site.ts";
 import { devFiles } from "./helpers/dev-site.ts";
@@ -88,6 +89,42 @@ describe("the aliases of a site", () => {
     aliases.forget();
     assert.equal(aliases.asRelative("~/b", join(root, "src/x.tsx")), "./deep/b");
     assert.equal(aliases.file("@/b.css", join(root, "src/deep/x.tsx")), join(root, "src/deep/b.css"));
+  });
+});
+
+describe("what the configs of a site add up to", () => {
+  after(() => removeSite("aliases-chain"));
+
+  test("follows each config that they extend, and one that appears", () => {
+    const top = writeSite("aliases-chain", {
+      "tsconfig.json": '{ "extends": ["./config/one", "kit/base.json", "none/base.json"], "include": ["src"] }',
+      "config/one.json": '{ "extends": "../two.json", "compilerOptions": { "strict": true } }',
+      "two.json": '{ "compilerOptions": { "module": "esnext", "moduleResolution": "bundler", "noEmit": true } }',
+      "node_modules/kit/package.json": '{ "name": "kit" }',
+      "node_modules/kit/base.json": '{ "compilerOptions": { "noImplicitAny": true } }',
+      "src/x.ts": "export const x = 1;\n",
+    });
+    const read = (file: string): unknown => JSON.parse(readFileSync(file, "utf8"));
+    const missing = stampsOf(join(top, "tsconfig.json"), read);
+    assert.equal(missing.whole, false);
+    writeFileSync(join(top, "tsconfig.json"), '{ "extends": ["./config/one", "kit/base.json"], "include": ["src"] }');
+    const { stamps, whole } = stampsOf(join(top, "tsconfig.json"), read);
+    assert.equal(whole, true);
+    assert.deepEqual(stamps.filter(([, stamp]) => stamp !== "").map(([file]) => relative(realpathSync(top), realpathSync(file)).replaceAll("\\", "/")).sort(), ["config/one.json", "node_modules/kit/base.json", "tsconfig.json", "two.json"]);
+
+    const chain = openSession(join(top, "tsconfig.json"));
+    try {
+      let last = chain.settings();
+      assert.equal(chain.settings(), last);
+      for (const [file, text] of [["two.json", '{ "compilerOptions": { "module": "esnext", "moduleResolution": "bundler", "noEmit": false } }'], ["node_modules/kit/base.json", '{ "compilerOptions": { "noImplicitAny": false } }'], ["config/one.json", '{ "compilerOptions": { "strict": true } }']] as const) {
+        writeFileSync(join(top, file), text);
+        const now = chain.settings();
+        assert.notEqual(now, last, file);
+        last = now;
+      }
+    } finally {
+      chain.close();
+    }
   });
 });
 

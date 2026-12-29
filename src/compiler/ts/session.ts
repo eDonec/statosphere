@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { isShorthandPropertyAssignment, type Node, ScriptKind, type SourceFile, type SyntaxKind } from "typescript/ast";
 import { createFileSystemLayer } from "typescript/fs";
 import { API, type Project, SignatureKind, type Snapshot, type Type, type TypeReference } from "typescript/sync";
+import { type ConfigStamps, stampOf, stampsOf } from "./configs.ts";
 
 export interface DeclarationSite {
   file: string;
@@ -115,6 +116,7 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
   const provided = new Map<string, Provided>();
   const included = new Map<string, { name: string; text: string }>();
   const dropped = new Set<string>();
+  let settled: { stamps: ConfigStamps["stamps"]; text: string } | undefined;
 
   const nameOf = (file: string): string | undefined => {
     const found = included.get(file);
@@ -376,7 +378,13 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
       const { paths = {}, pathsBasePath, baseUrl } = run([configFile], ({ api }) => api.parseConfigFile(configFile)).options as { paths?: Record<string, string[]>; pathsBasePath?: string; baseUrl?: string };
       return { paths, from: baseUrl ?? pathsBasePath ?? dirname(configFile), ...(baseUrl === undefined ? {} : { baseUrl }) };
     },
-    settings: () => JSON.stringify(run([config], ({ api }) => api.parseConfigFile(config)).options),
+    settings() {
+      if (settled?.stamps.every(([file, stamp]) => stampOf(file) === stamp) === true) return settled.text;
+      const { stamps, whole } = run([config], ({ api }) => stampsOf(config, (file) => api.readConfigFile(file).config));
+      const text = JSON.stringify(run([config], ({ api }) => api.parseConfigFile(config)).options);
+      settled = whole ? { stamps, text } : undefined;
+      return text;
+    },
     close() {
       if (closed) return;
       closed = true;
