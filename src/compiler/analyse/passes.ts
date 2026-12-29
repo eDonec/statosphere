@@ -697,7 +697,7 @@ function providesOf(tree: SourceFile, file: string, fn: ComponentFunction, openi
 const isHandlerRune = (rune: string | undefined): boolean => rune !== undefined && ["$effect", "$client", "$resource"].includes(rune);
 
 function calledIn(tree: SourceFile, name: string, value: Node, of: (node: Node) => Origin[]): Called | undefined {
-  if (isHandlerProp(name) || name === "children") return undefined;
+  if (isHandlerProp(name) || (name === "children" && !isFunction(unwrapAll(value)))) return undefined;
   const { written, props, unknown } = functionIn(value, undefined);
   const functions = unknown.length === 0 ? [] : valueImports(tree).filter(({ local }) => unknown.includes(local));
   const inner = unwrapAll(value);

@@ -10,6 +10,8 @@ import {
   isConditionalExpression,
   isFunctionLikeDeclaration,
   isIdentifier,
+  isJsxElement,
+  isJsxExpression,
   isObjectLiteralExpression,
   isParenthesizedExpression,
   isPropertyAssignment,
@@ -20,12 +22,13 @@ import {
   isVariableDeclaration,
   type CallExpression,
   type Expression,
+  type JsxElement,
   type Node,
   type ObjectLiteralExpression,
   type SourceFile,
   SyntaxKind,
 } from "typescript/ast";
-import { calledTags, declarationAround, isNamedAsComponent, unwrapAll, walk } from "./nodes.ts";
+import { calledTags, declarationAround, isHostTag, isJsxElementLike, isNamedAsComponent, significant, unwrapAll, walk } from "./nodes.ts";
 
 const shorthands = new WeakMap<Node, Node>();
 const seen = new WeakSet<SourceFile>();
@@ -101,10 +104,12 @@ function tagged(opening: Node): Node {
 function replace(old: Node, by: Node): void {
   const { parent } = old;
   const fields = parent as unknown as Loose;
-  const field = ["expression", "body", "whenTrue", "whenFalse", "right"].find((name) => fields[name] === old);
-  if (field === undefined) return;
+  const field = ["expression", "body", "whenTrue", "whenFalse", "right", "initializer"].find((name) => fields[name] === old);
+  const inList = ["children", "elements", "arguments"].find((name) => Array.isArray(fields[name]) && (fields[name] as Node[]).includes(old));
+  if (field === undefined && inList === undefined) return;
   const visitAll = parent.forEachChild.bind(parent);
-  Object.defineProperty(parent, field, { value: by, configurable: true });
+  if (field !== undefined) Object.defineProperty(parent, field, { value: by, configurable: true });
+  else if (inList !== undefined) Object.defineProperty(parent, inList, { value: (fields[inList] as Node[]).map((node) => (node === old ? by : node)), configurable: true });
   Object.defineProperty(parent, "forEachChild", {
     configurable: true,
     value: (visit: (child: Node) => unknown, list?: (children: readonly Node[]) => unknown) => visitAll(((child: Node) => visit(child === old ? by : child)) as never, list as never),
@@ -138,6 +143,7 @@ function leaves(given: Node): Node[] {
 export function showCalls(tree: SourceFile): SourceFile {
   if (seen.has(tree)) return tree;
   seen.add(tree);
+  showChildren(tree);
   if (!/[\w)]\s*\(\s*\{/.test(tree.text)) return tree;
   const found: Node[] = [];
   walk(tree, (node) => {
@@ -153,6 +159,38 @@ export function showCalls(tree: SourceFile): SourceFile {
     if (element !== undefined) replace(call, element);
   }
   return tree;
+}
+
+function holdsJsx(node: Node): boolean {
+  let found = false;
+  walk(node, (inner) => {
+    found ||= isJsxElementLike(inner);
+    return undefined;
+  });
+  return found;
+}
+
+// `<List>{(n) => …}</List>` is `<List children={(n) => …} />` for every stage, where the function makes no JSX.
+function showChildren(tree: SourceFile): void {
+  if (!/\{\s*(async\b|function\b|\(|\w+\s*=>)/.test(tree.text)) return;
+  const found: { element: JsxElement; value: Node }[] = [];
+  walk(tree, (node) => {
+    if (!isJsxElement(node) || isHostTag(node.openingElement)) return undefined;
+    const [child, second] = significant(node.children);
+    const value = child !== undefined && second === undefined && isJsxExpression(child.node) ? child.node.expression : undefined;
+    if (value !== undefined && (isArrowFunction(value) || isFunctionExpression(value)) && !holdsJsx(value)) found.push({ element: node, value });
+    return undefined;
+  });
+  for (const { element, value } of found) {
+    const { tagName, attributes: given } = element.openingElement;
+    const name = make(SyntaxKind.Identifier, value, { text: "children", getText: () => "children" }, []);
+    const initializer = value.parent;
+    const attribute = make(SyntaxKind.JsxAttribute, initializer, { name, initializer }, [initializer]);
+    setParent(name, attribute);
+    const properties = [...given.properties, attribute];
+    const attributes = make(SyntaxKind.JsxAttributes, given, { properties }, properties);
+    replace(element, make(SyntaxKind.JsxSelfClosingElement, element, { tagName, attributes }, [tagName, attributes]));
+  }
 }
 
 // Whether the call is what the component itself returns, and not a function inside it.
