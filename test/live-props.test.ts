@@ -200,6 +200,8 @@ const middle = 'export function Middle({ text, busy }: { text?: string; busy?: b
 const throughMiddle = giving("text", "string | undefined", "undefined").replace(/<Field value=\{text\}/, "<Middle text={text}");
 const inRow = (item: string, value: string): string => `export function User() {\n  let rows = $state<{ id: number; text${item}: string }[]>([]);\n  return <div><button onClick={() => (rows = [...rows, { id: rows.length, text: "" }])}>+</button><ul>{rows.map((row) => <li key={row.id}><Field value={${value}} /></li>)}</ul></div>;\n}\n`;
 
+const toned = 'export function Field(props: { value?: string; class?: string; style?: string }) {\n  return <input {...props} />;\n}\n';
+const givingTone = 'export function User() {\n  let text = $state<string>("");\n  let tone = $state<string>();\n  return <p><button onClick={() => { text = "a"; tone = tone ? undefined : "a"; }}>+</button><Field value={text} class={tone} style={tone ? "width:" + tone : undefined} /><Field /></p>;\n}\n';
 const optional: readonly (readonly [string, string, readonly string[]])[] = [
   ["a string", control + giving("text"), []],
   ["a string, held in a spread", spreadField + giving("text"), []],
@@ -213,6 +215,8 @@ const optional: readonly (readonly [string, string, readonly string[]])[] = [
   ["a value that a condition takes away, to a prop with a default", control.replace("{ value,", '{ value = "",') + giving("busy ? text : undefined"), []],
   ["the text of a row", control + inRow("", "row.text"), []],
   ["the text of a row that may have none", control + inRow("?", "row.text"), ["SS1142"]],
+  ["a `style` and a `class` that may be undefined, held in a spread", toned + givingTone, []],
+  ["a `style` that may be undefined beside state that may be, held in a spread", toned + givingTone.replace('<string>("")', "<string | undefined>()"), ["SS1142"]],
   ["a type no control holds", control.replace("value?: string", "value?: string | number") + giving("text"), ["SS1142"]],
   ["a prop that is an attribute of another element", "export function Field({ value, busy }: { value?: string; busy?: boolean }) {\n  return <button value={value} disabled={busy} />;\n}\n" + giving("busy ? text : undefined"), []],
 ];
@@ -241,6 +245,8 @@ const kept: readonly (readonly [string, string, boolean])[] = [
   ["of a condition", lists('<li key={item}>{item === "a" ? <b>a</b> : <i>b</i>}</li>'), true],
   ["of components with text", lists("<li key={item}><Item text={item} /></li>", "function Item({ text }: { text: string }) {\n  return <b>{text}</b>;\n}\n"), true],
   ["of components with children", lists("<Item key={item}><i>{item}</i></Item>", 'import type { Children } from "statosphere";\nfunction Item({ children }: { children: Children }) {\n  return <li>{children}</li>;\n}\n'), true],
+  ["with a handler that calls the one it may be given", lists("<li key={item} onClick={() => onPick?.(item)}>{item}<b>{item.length}</b></li>"), true],
+  ["with a condition on a handler that some uses give", lists("<li key={item}>{onPick !== undefined ? <b>{item}</b> : <i>{item}</i>}</li>").replace("items={items}", "items={items} onPick={() => (items = [])}"), true],
   ["with a handler of its own", lists("<li key={item} onClick={() => console.log(item)}>{item}</li>"), false],
   ["of components with a handler", lists("<li key={item}><Item text={item} /></li>", "function Item({ text }: { text: string }) {\n  return <b onClick={() => console.log(1)}>{text}</b>;\n}\n"), false],
   ["of components with state", lists("<li key={item}><Item text={item} /></li>", "function Item({ text }: { text: string }) {\n  let n = $state(0);\n  return <b onClick={() => n++}>{text + n}</b>;\n}\n"), false],

@@ -2,7 +2,7 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
-## Unreleased
+## 0.8.0 (2026-12-29)
 
 - A text that follows state and touches only elements, `<em>{day}<small>note</small></em>`, is written with no `<span>` around it, so `:first-child`, `gap` and `em > span` find what you wrote. The `<span>` stays where it touches other text. The guide says when.
 - `hidden="until-found"` is written as it stands, from a constant, a computed value, a spread and a binding. It was written as `hidden`, so the search of the browser never found the text.
