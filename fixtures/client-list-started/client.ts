@@ -82,7 +82,7 @@ export function $Sized($root) {
   const [$x0, $y0] = config.$;
   let $out = 0;
   const $flush = () => {
-    $root.textContent = `${name} ${config.size}`;
+    ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = `${name} ${config.size}`;
     if ($out & 1) {
       $out &= -2;
       $y0.forEach(($f) => $f !== $flush && $f());

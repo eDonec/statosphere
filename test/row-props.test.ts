@@ -87,7 +87,7 @@ test("a constant over a first value is refused in a row, with the reason", async
   files["src/components/app.tsx"] = `import { Kept } from "./parts";\n${files["src/components/app.tsx"]}`;
   const { diagnostics } = await build({ root: written("row-props-first", files) });
   assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1105"]);
-  assert.match(diagnostics[0]?.message ?? "", /`first` takes its first value in the browser, because the build may write `Kept` in a row or a hidden side/);
+  assert.match(diagnostics[0]?.message ?? "", /Such a value is not followed on its own in `Kept`, because of `<Kept start=\{…\}>` in .*, which stands in a row that the browser makes: the build may have no `first` there/);
   assert.match(diagnostics[0]?.fix ?? "", /const big = \$derived\(first\.toUpperCase\(\)\);/);
 });
 

@@ -5,14 +5,15 @@ import type { Capture, ComponentModel, DerivedConstant, MarkedElement, ModuleMod
 import { formName } from "../analyse/forms.ts";
 import { isWithin } from "../analyse/index.ts";
 import { memberOf } from "../analyse/resource.ts";
+import { writesUnarrived } from "../analyse/unarrived.ts";
 import type { Splice } from "../splice.ts";
 import { copiesAround, copiesIn, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
 import { writeSync } from "./controls.ts";
-import { islandText, orderNames, writeListFunctions } from "./lists.ts";
+import { islandText, orderNames, writeListFunctions, writeTextFunction } from "./lists.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeEnd, writeFirstEffects, writePause } from "./effects.ts";
 import { writeGiven, writeListeners } from "./events.ts";
 import { awaitRewrites, flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, waitRewrites, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
-import { keepsSends, liveRewrites, passesDown, receivesInPlace, waits, sharedLocals, sharedRewrites, writeChannels, writeFirstRows, writeJoin, writeLiveState, writeProviders, writePull, writeReceive } from "./shared.ts";
+import { keepsSends, liveRewrites, passesDown, receivesInPlace, waits, sharedLocals, sharedRewrites, writeChannels, writeFirstRows, writeKeyed, writeJoin, writeLiveState, writeProviders, writePull, writeReceive } from "./shared.ts";
 import { keptStates, memberLocal, writeResources } from "./resource.ts";
 
 export const indent = "  ";
@@ -250,6 +251,10 @@ export function writeDerived(out: Splice, component: ComponentModel, source: str
     if (derived.reads.length === 0 || derived.inlined) continue;
     if (derived.kept) {
       const [name] = derived.names;
+      if (derived.keyed) {
+        writeKeyed(out, component, name as string, derived.mask, derived.declaration.start, () => copyCode(out, component, source, derived.expression));
+        continue;
+      }
       out.insert(`${indent}let $c_${name};\n${indent}const $d_${name} = () => ($c_${name} ||= [`, derived.declaration.start);
       copyCode(out, component, source, derived.expression);
       out.insert("])[0];\n");
@@ -269,7 +274,8 @@ export function writeDerived(out: Splice, component: ComponentModel, source: str
 export function writeDrops(out: Splice, component: ComponentModel, isMasked: boolean, isRow: boolean, depth: string): void {
   const every = component.states.reduce((all, { bit }) => all | (1 << bit), 0);
   const drops = new Map<number, string[]>();
-  for (const { kept, shared, mask, names } of component.derived) {
+  for (const { kept, keyed, shared, mask, names } of component.derived) {
+    if (keyed) continue;
     if (shared.length === 0 && (!kept || (mask === 0 && !isRow))) continue;
     const by = kept && isMasked && (mask & every) !== every ? mask : 0;
     drops.set(by, [...(drops.get(by) ?? []), `$c_${names[0]} = `]);
@@ -294,7 +300,7 @@ export function selectorText(component: ComponentModel, marker: number): string 
 const isPlainLookup = (component: ComponentModel, { marker, scope, each }: MarkedElement): boolean =>
   scope === undefined && each === "one" && !component.nested && !isPassed(component, marker) && sideOf(component, marker) !== marker;
 
-export function sharesLookup(component: ComponentModel, used: ReadonlySet<number>): boolean {
+function sharesLookup(component: ComponentModel, used: ReadonlySet<number>): boolean {
   return component.elements.filter((element) => used.has(element.marker) && isPlainLookup(component, element)).length >= 3;
 }
 
@@ -302,8 +308,8 @@ export function anyMarker(component: ComponentModel): string {
   return JSON.stringify(selectorText(component, 0)).replace(/0(?=\D*$)/, '" + $n + "');
 }
 
-export function lookupOf(component: ComponentModel, element: MarkedElement, used: ReadonlySet<number>): string {
-  if (isPlainLookup(component, element) && sharesLookup(component, used)) return `$one(${element.marker})`;
+export function lookupOf(component: ComponentModel, element: MarkedElement, shares: boolean): string {
+  if (shares && isPlainLookup(component, element)) return `$one(${element.marker})`;
   return search(component, element.scope, markerSelector(component, element.marker), element.each === "many");
 }
 
@@ -385,9 +391,10 @@ function writeLookups(out: Splice, component: ComponentModel, source: string, fl
     const found = component.rootless ? `$scope($el, "${component.id}")` : `$el.${above ? `parentElement${component.mixed ? "?" : ""}.` : ""}${closest}`;
     out.insert(`${indent}const $own = ($el) => ${component.mixed ? `(${found} ?? $root)` : found} === $root;\n`);
   }
-  if (sharesLookup(component, used)) out.insert(`${indent}const $one = ($n) => $root.querySelector(${anyMarker(component)});\n`);
+  const shares = sharesLookup(component, used);
+  if (shares) out.insert(`${indent}const $one = ($n) => $root.querySelector(${anyMarker(component)});\n`);
   for (const marker of [...listed].sort((a, b) => a - b)) out.insert(`${indent}const $l${marker} = [];\n`);
-  writeLookupsIn({ out, component, source, used, listed }, undefined, indent);
+  writeLookupsIn({ out, component, source, used, listed, shares }, undefined, indent);
   writeRefs(out, component, named);
 }
 
@@ -466,6 +473,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeClientFunctions(out, component, source);
   if (flush) writeWrappers(out, component);
   writeResources(out, component, source);
+  writeTextFunction(out, component);
   writeLookups(out, component, source, flush);
   writeListFunctions(out, component, source);
   writePull(out, component);
@@ -473,6 +481,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeProviders(out, component, source);
   if (component.dev) writeChecks(out, component, source);
   writeReceive(out, component, source);
+  if (component.late && hasDirty(component) && writesUnarrived(component, keptProps(component))) out.insert(`${indent}$dirty = 0;\n`);
   writeJoin(out, component);
   writeSync(out, component);
   writeFirstRows(out, component);

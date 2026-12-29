@@ -4,15 +4,23 @@ import {
   aliasedName,
   attributeValue,
   type BindingElement,
+  type CallExpression,
   type ComponentFunction,
   entryOf,
   exportNameOfDeclaration,
   type Identifier,
   identifiersIn,
+  isArrayLiteralExpression,
   isBindingElement,
+  isBinaryExpression,
   isCallExpression,
+  isConditionalExpression,
+  isElementAccessExpression,
+  isLiteralInitialiser,
   isIdentifier,
+  isJsxAttribute,
   isJsxElementLike,
+  isJsxExpression,
   isJsxOpeningElement,
   isJsxSelfClosingElement,
   isObjectBindingPattern,
@@ -21,14 +29,17 @@ import {
   isShorthandRead,
   isVariableDeclaration,
   type JsxAttribute,
+  jsxAttributeName,
   type JsxTagged,
   findJsxAttribute,
   moduleConstants,
   namespaceImports,
   type Node,
+  propAt,
   providedContext,
   runeOf,
   unwrap,
+  unwrapAll,
   valueImports,
   walk,
   functionNameOf,
@@ -40,8 +51,11 @@ import { contextId } from "./ids.ts";
 import { failName, failNames } from "./failed.ts";
 import { type ComponentWork, guarded, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { Channel, ChannelField, Range, StateVariable } from "./model.ts";
-import { assignmentOf, readMask } from "./classify.ts";
-import { accessOf, isFirst } from "./state.ts";
+import type { Type } from "../ts/queries.ts";
+import { assignmentOf, computes, isCallee, readMask } from "./classify.ts";
+import { isFirstValue, readsSource } from "./first.ts";
+import { logical } from "./runs.ts";
+import { accessOf, isFirst, runeCalls } from "./state.ts";
 
 export type FieldWork = { -readonly [Key in keyof ChannelField]: ChannelField[Key] };
 
@@ -102,9 +116,14 @@ function providedBy(work: Work, opening: JsxTagged): string | undefined {
   return name !== undefined && isIdentifier(name) && work.shared.get(name.text)?.kind === "context" ? name.text : undefined;
 }
 
-function fieldState(component: ComponentWork, channel: ChannelWork, field: string, at: Node): StateVariable {
+function fieldState(component: ComponentWork, channel: ChannelWork, field: string, at: Node, place?: string): StateVariable {
   const known = channel.fields.find(({ name }) => name === field);
-  if (known?.state !== undefined) return known.state;
+  const isHandler = isJsxExpression(at.parent) && isJsxAttribute(at.parent.parent) && /^on[A-Z]/.test(jsxAttributeName(at.parent.parent));
+  const called = place !== undefined && (isCallee(at) || isHandler) ? { start: at.getStart(), place } : undefined;
+  if (known?.state !== undefined) {
+    if (called !== undefined) known.called ??= called;
+    return known.state;
+  }
   const range = rangeOf(at);
   const state: StateVariable = {
     name: `${channel.name}.${field}`,
@@ -116,7 +135,7 @@ function fieldState(component: ComponentWork, channel: ChannelWork, field: strin
     capture: undefined,
   };
   component.states.push(state);
-  channel.fields.push({ name: field, state, value: undefined, mask: 1 << state.bit });
+  channel.fields.push({ name: field, state, value: undefined, mask: 1 << state.bit, ...(called !== undefined && { called }) });
   return state;
 }
 
@@ -188,6 +207,39 @@ function hasMoving(work: Work, component: ComponentWork, names: Names, value: No
   return holdsFunction(work, value) || (readMask(component, names, value) & ~firstMask(component)) !== 0 || identifiersIn(value).some((id) => ["function", "given"].includes(names.get(id)?.own?.kind ?? ""));
 }
 
+export const mayBeFresh = (work: Work): Node[] =>
+  liveComponents(work).flatMap((component) => component.syntax.provided.flatMap(({ value, field, kept }) => (field.fresh === undefined && kept !== true && isWrittenField(work, component, field) ? [value] : [])));
+
+// Whether each read gives the same value while nothing changes. In doubt it does not: the type then tells whether that matters.
+function isKept(component: ComponentWork, names: Names, value: Node): boolean {
+  const inner = unwrapAll(value);
+  if (isIdentifier(inner)) {
+    const own = names.get(inner)?.own;
+    const from = own?.kind === "derived" ? component.syntax.derivedCalls.get(own.derived)?.arguments[0] : undefined;
+    return from === undefined || computes(from) || isKept(component, names, from);
+  }
+  if (isPropertyAccessExpression(inner) || isElementAccessExpression(inner)) return isKept(component, names, inner.expression);
+  if (isConditionalExpression(inner)) return isKept(component, names, inner.whenTrue) && isKept(component, names, inner.whenFalse);
+  if (isBinaryExpression(inner) && logical.has(inner.operatorToken.kind)) return isKept(component, names, inner.left) && isKept(component, names, inner.right);
+  return isLiteralInitialiser(inner) && !isObjectLiteralExpression(inner) && !isArrayLiteralExpression(inner);
+}
+
+export function setFresh(work: Work, values: readonly Node[], types: ReadonlyMap<Node, Type>): void {
+  for (const { syntax } of liveComponents(work)) {
+    for (const { value, field } of syntax.provided) {
+      const type = values.includes(value) ? types.get(value) : undefined;
+      if (type !== undefined && !work.input.queries.plain(type)) field.fresh = "made";
+    }
+  }
+}
+
+function isWrittenField(work: Work, component: ComponentWork, field: FieldWork): boolean {
+  const context = component.channels.find(({ fields }) => fields.includes(field))?.context;
+  const fact = context === undefined ? undefined : work.shared.get(context);
+  const written = fact?.kind === "context" ? fact.moves?.written : undefined;
+  return written?.has(field.name) === true || written?.has("*") === true;
+}
+
 export function settleProvided(work: Work, component: ComponentWork, names: Names): void {
   const { syntax } = component;
   for (const channel of component.channels.filter(({ kind }) => kind === "provider")) {
@@ -203,11 +255,16 @@ export function settleProvided(work: Work, component: ComponentWork, names: Name
     } else if (!isObjectLiteralExpression(literal)) reportAt(work, ss1400, literal, channel.name, false);
     else if (unnamed !== undefined) reportAt(work, ss1400, unnamed, channel.name, true);
   }
-  for (const { value, field } of syntax.provided) {
-    if (isFunctionValue(names, value)) continue;
-    field.mask = readMask(component, names, value);
+  // A handler reads the newest state when it is called, so only a function that a reader calls in a pass over the page has to follow.
+  for (const given of syntax.provided) {
+    const { value, field } = given;
+    given.kept = isKept(component, names, value);
+    const isFunction = isFunctionValue(names, value);
+    const isWritten = isWrittenField(work, component, field);
+    if (!isFunction || isWritten) field.mask = readMask(component, names, value);
+    if (isFunction && isWritten) field.fresh = isFunctionLike(unwrap(value)) ? "made" : "named";
     const channel = component.channels.find(({ followed, fields }) => followed !== undefined && fields.includes(field));
-    if (channel !== undefined && field.mask !== 0) syntax.passed.set(value, `field \`${field.name}\` of \`<${channel.name}.Provider>\``);
+    if (!isFunction && channel !== undefined && field.mask !== 0) syntax.passed.set(value, `field \`${field.name}\` of \`<${channel.name}.Provider>\``);
   }
 }
 
@@ -242,6 +299,50 @@ export function checkBuiltProvider(work: Work, component: ComponentWork, names: 
     "It follows a value from `$state`, `$derived`, a resource, a store, a context or a live prop, by the name it has in this component.",
     `Name the value first, \`const ${read.text}Now = $derived(…);\`, and give it as a field: \`value={{ ${read.text}: ${read.text}Now }}\`.`,
   );
+}
+
+// A part that is shown later takes its first values from the page as the build wrote it, and the provider may hold another value by then.
+export function refuseLateFirsts(work: Work): void {
+  for (const component of work.components) {
+    const { place } = component;
+    if (place === undefined) continue;
+    const isAway = place.hideable || place.rowed;
+    for (const call of runeCalls(component)) {
+      const [initial] = call.arguments;
+      if (runeOf(call) !== "$state" || initial === undefined) continue;
+      let found: { name: string; what: string; why: string } | undefined;
+      readsSource(initial, (id, source) => {
+        if (!isVariableDeclaration(source)) {
+          const prop = propAt(id) ?? propAt(id.parent);
+          const from = prop === undefined ? undefined : place.behind.get(prop);
+          if (prop !== undefined && from !== undefined) found ??= { name: prop, what: "prop", why: `${from} passes it from a context that follows state` };
+          return found !== undefined;
+        }
+        const { name, initializer } = source;
+        const [context] = initializer === undefined ? [] : (unwrap(initializer) as CallExpression).arguments;
+        const fact = context !== undefined && isIdentifier(context) ? work.shared.get(context.text) : undefined;
+        if (!isAway || fact?.kind !== "context") return false;
+        const fields = isObjectBindingPattern(name) ? name.elements.filter((element) => element.name?.getText() === id.text).map(patternField) : (fieldRead(id) ?? []);
+        for (const field of fields) {
+          const from = fieldPlace(fact.moves, field);
+          if (from !== undefined) found ??= { name: field, what: "field", why: `It follows state because of ${from}` };
+        }
+        return found !== undefined;
+      });
+      if (found === undefined) continue;
+      const { name, what, why } = found;
+      const declaration = isVariableDeclaration(call.parent) ? call.parent : undefined;
+      const own = declaration?.name.getText() ?? "value";
+      const follow = declaration !== undefined && isFirstValue(declaration) ? `Follow the ${what}, \`const ${own} = $derived(${initial.getText()});\`. Where the first value is meant, keep` : "Keep";
+      refuse(
+        work,
+        initial,
+        `A first value of \`${own}\` that reads the ${what} \`${name}\`, in a component that may stand in a branch or a row that is shown later,`,
+        `${why}, so by then it may hold another value than the one the build wrote.`,
+        `${follow} the part in the page from the start and hide it: \`<div hidden={!open}>\` in the place of \`{open && <div>}\`.`,
+      );
+    }
+  }
 }
 
 function nameIn(entry: Node): string {
@@ -315,6 +416,21 @@ export function readConsumers(work: Work): void {
 
 const isPicked = ({ declaration }: NameInfo, component: ComponentWork): boolean => component.syntax.picked.has(declaration?.start ?? -1);
 
+const throughProvider = (text: string, field: string): string => {
+  const on = `on${field.charAt(0).toUpperCase()}${field.slice(1)}Change`;
+  return `Give a function in the value too, \`value={{ ${field}, ${on} }}\`, call it here with the new value, \`${text}.${on}(…)\`, and assign the state in the component that has it. In a \`$context.live\`, a field that is a \`$state\` of every provider can be assigned.`;
+};
+
+// What to write for a change inside a field that readers may not assign, or undefined for one that they may.
+export function readOnlyFix(work: Work, component: ComponentWork, state: StateVariable, text: string, inBody: boolean): string | undefined {
+  const channel = component.channels.find(({ kind, fields }) => kind === "context" && fields.some((field) => field.state === state));
+  const context = channel?.context === undefined ? undefined : (work.shared.get(channel.context) as (SharedFact & { kind: "context" }) | undefined);
+  const field = text.slice(text.lastIndexOf(".") + 1);
+  if (context === undefined || (followedAt(context) === undefined && !context.moves?.fixed.has(field))) return undefined;
+  if (!inBody) return throughProvider(text.slice(0, text.lastIndexOf(".")), field);
+  return `\`${text}\` belongs to the provider, and the body runs only in the build. Work the value out where \`<${channel?.context}.Provider>\` stands and give it in \`value\`. To change it in the browser, call a function of the provider from a handler.`;
+}
+
 export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
   for (const component of liveComponents(work)) {
     ownNodes(component.fn, guarded((node) => {
@@ -345,7 +461,7 @@ export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
         const channel = channelOf(component, "context", consumed, contextId(work.input, context as SharedFact & { kind: "context" }), consumed, place);
         channel.picked ??= [];
         channel.picked.push({ range: rangeOf(node), shorthand: isShorthandRead(node as Identifier), field: text });
-        names.set(node, { ...info, class: "own", own: { kind: "state", state: fieldState(component, channel, text, node) } });
+        names.set(node, { ...info, class: "own", own: { kind: "state", state: fieldState(component, channel, text, node, place) } });
         return undefined;
       }
       // A field that no provider makes follow is a value of the build, as in a context that follows nothing.
@@ -368,17 +484,16 @@ export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
       const assigned = given === undefined && place === undefined ? undefined : assignmentOf(parent);
       if (assigned !== undefined) {
         names.set(node, failName(info));
-        const on = `on${field.charAt(0).toUpperCase()}${field.slice(1)}Change`;
         refuse(
           work,
           assigned,
           `An assignment to \`${text}.${field}\`, a field that is read-only,`,
           `Its value belongs to the provider: ${given ?? place} gives something other than a \`$state\` that readers may assign.`,
-          `Give a function in the value too, \`value={{ ${field}, ${on} }}\`, call it here with the new value, \`${text}.${on}(…)\`, and assign the state in the component that has it. In a \`$context.live\`, a field that is a \`$state\` of every provider can be assigned.`,
+          throughProvider(text, field),
         );
       }
       const channel = channelOf(component, store ? "store" : "context", text, fact === undefined ? undefined : contextId(work.input, fact), consumed, place);
-      names.set(node, { ...info, class: store ? "bundled" : "own", own: { kind: "state", state: fieldState(component, channel, field, parent) } });
+      names.set(node, { ...info, class: store ? "bundled" : "own", own: { kind: "state", state: fieldState(component, channel, field, parent, place) } });
       return undefined;
     }));
     ownNodes(component.fn, guarded((node) => {

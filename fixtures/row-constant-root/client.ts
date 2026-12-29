@@ -3,10 +3,15 @@ import { push as $push, receive as $receive } from "stato:helper/props";
 import { fresh as $fresh } from "stato:helper/rows";
 import { scope as $scope } from "stato:helper/context-scopes";
 export function $RowMenu($root) {
-  let label;
+  const [$p0] = JSON.parse($root.dataset.p);
+  let label = $p0;
+  let $dirty = 1;
   const $d_length = () => (label).length;
-  let $c_text;
-  const $d_text = () => ($c_text ||= [`${label.trim()} (${$d_length()})`])[0];
+  let $c_text, $k0_text;
+  const $d_text = () => ((Object.is($k0_text, $k0_text = label)) && $c_text || ($c_text = [`${label.trim()} (${$d_length()})`]))[0];
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $own = ($el) => $scope($el, "aoxe") === $root;
   const $q1 = [...$root.parentNode.querySelectorAll("[data-r=aoxe1],[data-t=aoxe1]")].filter($own);
   const $k0 = [...$root.parentNode.querySelectorAll("[data-r=aoxe0],[data-t=aoxe0]")].filter($own).map(($f0, $at) => {
@@ -28,19 +33,20 @@ export function $RowMenu($root) {
         $s0[$i0]?.[1].replaceWith($s0[$i0][0]);
       }
       if ($i0 === 0) {
-        $e0.textContent = $d_text();
+        $text($e0, $d_text());
       }
       if ($i0 === 1) {
-        $e1.textContent = $d_text();
+        $text($e1, $d_text());
       }
     };
   });
   const $flush = () => {
-    $c_text = 0;
-    $k0.forEach(($run) => $run());
+    const $mask = $dirty;
+    $dirty = 0;
+    if ($mask & 1) $k0.forEach(($run) => $run());
   };
   $receive($root, ([$n0]) => {
-    label = $n0;
+    Object.is(label, label = $n0) || ($dirty |= 1);
     $flush();
   });
 }

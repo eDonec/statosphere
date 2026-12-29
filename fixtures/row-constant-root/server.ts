@@ -27,7 +27,7 @@ function RowMenu({ label }: { label: string }, $ctx: RenderContext, $load?: stri
   const { length } = $got ? label : [];
   const text = $got ? `${label.trim()} (${length})` : null;
   return (
-    $anchor($own === undefined ? undefined : "aoxe", $h($own === undefined ? "" : $c($ctx, "aoxe", $file, [], [], $load), $own ?? ""), $h($k(MenuRoot, { children: $h($k(Trigger, {}), $k(Content, { children: $h($b($ctx, $file, "26:17", $got ? (length > 3) ? 0 : 1 : -1, [{ marker: "aoxe0", last: 0, name: "b", start: 696, end: 709, html: ($on) => $h("<b", $own === undefined ? "" : " data-r=\"aoxe0\"", ">", $t($on && $got ? text : null), "</b>") }, { marker: "aoxe1", last: 1, name: "i", start: 712, end: 725, html: ($on) => $h("<i", $own === undefined ? "" : " data-r=\"aoxe1\"", ">", $t($on && $got ? text : null), "</i>") }], false, $own === undefined, true)) })) })))
+    $anchor($own === undefined ? undefined : "aoxe", $h($own === undefined ? "" : $c($ctx, "aoxe", $file, [$got & 2 ? null : label], [519], $load), $own ?? ""), $h($k(MenuRoot, { children: $h($k(Trigger, {}), $k(Content, { children: $h($b($ctx, $file, "26:17", $got ? (length > 3) ? 0 : 1 : -1, [{ marker: "aoxe0", last: 0, name: "b", start: 696, end: 709, html: ($on) => $h("<b", $own === undefined ? "" : " data-r=\"aoxe0\"", ">", $t($on && $got ? text : null), "</b>") }, { marker: "aoxe1", last: 1, name: "i", start: 712, end: 725, html: ($on) => $h("<i", $own === undefined ? "" : " data-r=\"aoxe1\"", ">", $t($on && $got ? text : null), "</i>") }], false, $own === undefined, true)) })) })))
   );
 }
 

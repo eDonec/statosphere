@@ -5,11 +5,11 @@ import { borrowsTemplate, listsIn } from "../analyse/rows.ts";
 import type { Binding, ClientList, ComponentModel, Conditional, ConditionalBlock, ConditionalTest, FlushBlock, Given, Handler, Projection, ProjectionBlock, Range, RowParameter, RowPart } from "../analyse/model.ts";
 import { innerCaptures } from "../html-tables.ts";
 import { createSplice, type Splice, writeIndex } from "../splice.ts";
-import { anyMarker, copyCode, indent, lookupName, markerSelector, templateSelector, writeClientFunctions, writeDerived } from "./attach.ts";
+import { anyMarker, copyCode, elementOf, indent, lookupName, markerSelector, templateSelector, writeClientFunctions, writeDerived } from "./attach.ts";
 import { writeGivenTo, writeRowListener } from "./events.ts";
-import { bindingStatement, mediaFlag, rowUrlLines } from "./bindings.ts";
+import { bindingStatement, guardsText, mediaFlag, rowUrlLines, textFunction, textNode } from "./bindings.ts";
 import { copiesIn, writeShows } from "./branches.ts";
-import { hasStarted, partsOf, pulls } from "./shared.ts";
+import { hasStarted, partsOf, pulls, receivesInPlace } from "./shared.ts";
 import { needsFlush, writePush, writeStatement, writeValue } from "./flush.ts";
 
 export function islandText(component: ComponentModel): string {
@@ -481,6 +481,31 @@ function writeSwitch(fill: Fill, conditional: Conditional, depth: string): void 
 }
 
 export const hearName = ({ local }: RowPart): string => `$on_${local.replace(/^\$+/, "")}`;
+
+const keepsNode = (component: ComponentModel, { element, mask }: Binding): boolean =>
+  elementOf(component, element)?.count === "many" || component.states.some(({ origin, bit }) => (origin === "live" || origin === "context") && (mask & (1 << bit)) !== 0);
+
+export function writeTextFunction(out: Splice, component: ComponentModel): void {
+  if ((needsFlush(component) || component.dev) && sharesText(component)) out.insert(`${indent}${textFunction}\n`);
+}
+
+const importsText = (component: ComponentModel): boolean => needsFlush(component) && listsIn(component).some(fillsText);
+
+const isKept = (component: ComponentModel, binding: Binding): boolean =>
+  binding.target.kind === "text" && (binding.shape === "string" || binding.shape === "number") && keepsNode(component, binding);
+
+const sharesText = (component: ComponentModel): boolean => !importsText(component) && component.bindings.filter((binding) => isKept(component, binding)).length > 1;
+
+export const takesNodes = (component: ComponentModel): boolean =>
+  receivesInPlace(component) && !sharesText(component) && component.bindings.some((binding) => binding.element === -1 && isKept(component, binding) && !guardsText(binding));
+
+export function keptText(component: ComponentModel, binding: Binding, el: string, value: string): string | undefined {
+  if (!isKept(component, binding)) return undefined;
+  if (importsText(component) || sharesText(component)) return `$text(${el}, ${value})`;
+  if (guardsText(binding)) return `${textNode(el)} = ${value}`;
+  if (binding.element === -1 && takesNodes(component)) return `($more ? ${el} : $node).textContent = ${value}`;
+  return `(${el}.childNodes[1] ? ${el} : ${el}.lastChild || ${el}).textContent = ${value}`;
+}
 
 export const fillsText = ({ bindings }: ClientList): boolean => bindings.some(({ target }) => target.kind === "text");
 

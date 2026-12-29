@@ -57,6 +57,8 @@ export type JsxNode = JsxElement | JsxSelfClosingElement | JsxFragment;
 
 export interface ServerEmit {
   skeleton?: boolean;
+  // The callbacks of the rows whose templates are being written, which have no item to read.
+  itemless?: readonly Node[];
   readonly file: string;
   readonly out: Splice;
   readonly helpers: Set<string>;
@@ -112,6 +114,8 @@ export interface LiveParts {
   branch(expression: Node): Conditional | undefined;
   isInRow(conditional: Conditional): boolean;
   isBinding(expression: Node): boolean;
+  // Whether the child is given a function that the build calls with the value: always, or by this test.
+  calledAt(expression: Node): true | string | undefined;
   urlsOf(spread: Node): readonly { prop: string; text: string }[];
   // The marker of a side that is a component, and the highest marker inside a side.
   mark(marker: number, side: Node): readonly Piece[] | undefined;

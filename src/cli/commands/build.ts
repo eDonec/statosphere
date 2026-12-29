@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type { BuildFailure } from "esbuild";
 import { build as runBuild } from "../../build/index.ts";
 import { jsonReport, textReport } from "../../build/report.ts";
 import { type Diagnostic, format } from "../../compiler/diagnostics/index.ts";
+import { realPath } from "../../real-path.ts";
 import { configErrorSource, locatedText, importErrorSource, syntaxErrorSource } from "../../compiler/plugin.ts";
 import type { ResolvedConfig } from "../../config/define.ts";
 import { configFileName, loadConfig } from "../../config/load.ts";
@@ -50,10 +51,12 @@ function describeError(error: unknown): string {
   return [error.message, ...frames].join("\n");
 }
 
+// TypeScript names the files of a package by their real path.
 export function projectOf(cwd: string, config: string | undefined): { root: string; configPath?: string } {
-  if (config === undefined) return { root: resolve(cwd) };
+  if (config === undefined) return { root: realPath(resolve(cwd)) };
   const configPath = resolve(cwd, config);
-  return { root: dirname(configPath), configPath };
+  const root = realPath(dirname(configPath));
+  return { root, configPath: join(root, basename(configPath)) };
 }
 
 export function requireInstall(root: string, configPath = join(root, configFileName)): void {

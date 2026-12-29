@@ -1983,6 +1983,7 @@ the place where they are written.
 | File                                | M  | Purpose                                                                                                      |
 | ----------------------------------- | -- | ------------------------------------------------------------------------------------------------------------ |
 | `src/compiler/ts/session.ts`        | M0 | The TypeScript session: open project, get tree, batched types, notify change, close; after the child process exits, one restart and one repeat of the request; a second exit on the same request is an error that names the file   |
+| `src/compiler/ts/configs.ts`        | 0.8.1 | The configs that a `tsconfig.json` extends, each with a mark that changes when the file does, so that dev asks TypeScript again only then |
 | `src/compiler/ts/queries.ts`        | M1 | Type questions the rules need: members of a literal union, fields of a type, whether a type is serialisable, whether it is `any`, `unknown` or an error type |
 | `src/compiler/ts/nodes.ts`          | M0 | Syntax helpers: walk a tree, recognise JSX forms, rune calls and component functions                         |
 | `src/compiler/html-tables.ts`       | M0 | Hand-kept lists the emitters and render helpers share: void elements (SPEC.md 7.4), boolean attributes (7.3), URL attributes (21), the media elements whose `src` admits `data:image/` and `blob:` (`img`, `video`, `audio`, `source`, `track`; 21), the React attribute names of `SS1010` with the HTML name of each (`className`, `htmlFor`, `tabIndex`, `readOnly`, `maxLength`, `minLength`, `autoFocus`, `autoComplete`, `autoPlay`, `playsInline`, `colSpan`, `rowSpan`, `srcSet`, `srcDoc`, `crossOrigin`, `httpEquiv`, `acceptCharset`, `charSet`, `encType`, `noValidate`, `formAction`, `spellCheck`, `contentEditable`, `inputMode`, `enterKeyHint`, `useMap`, `dateTime`, `allowFullScreen`, `referrerPolicy`, `hrefLang`), from M1 the non-bubbling events (9.2), the reflected properties and ARIA properties of the binding statements (8.4) and the compiler's own attributes (7.5), and from M3 the already-fired and passive events (9.2). Each list names the HTML specification section it was copied from |
@@ -2026,6 +2027,8 @@ the place where they are written.
 | `src/compiler/analyse/controls.ts`     | M4 | Control bindings on form elements and the `SS1142` type rule                                            |
 | `src/compiler/analyse/resource.ts`     | M5 | `$resource`: its three state variables, its dependencies and its options                                |
 | `src/compiler/analyse/live-props.ts`   | M6 | The live props of a component, the state a parent passes to them (`SS1141`) and the handlers it takes, by name, as `props.name` or in a rest |
+| `src/compiler/analyse/changed.ts`      | M15 | The names that a bare top-level statement changes, which the browser would have with an older value (SPEC.md 8.8) |
+| `src/compiler/analyse/unarrived.ts`    | M15 | Whether a flush at the start would write a live prop that has no value yet, and the bit that keeps it from it |
 | `src/compiler/analyse/passes.ts`       | M6 | Which props of which components receive state or a handler, over all the modules the pages reach, from syntax alone |
 | `src/compiler/analyse/shapes.ts`       | M14 | What each component gives back, from its text: one element, its children, or something else |
 | `src/compiler/analyse/places.ts`       | M14 | Where the site uses a component: as the root of a live one, or with live props in a side of a branch, or with elements in a side of another one, over all the modules the pages reach |
@@ -2312,6 +2315,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/browser/shared-edges.spec.ts` | M6 | A small site built for real: one page for each fault the reviews of M6 found |
 | `test/browser/configure.spec.ts` | M6 | The configurator of the example site on both hosts: live props, a live context, and no script |
 | `test/browser/shared-state.spec.ts` | M6 | The cart and the theme on both hosts: across pages and tabs, after Back, from an older version, and before the first paint |
+| `test/browser/combinations.spec.ts`, `test/helpers/combinations.ts` | 0.9.0 | Small components made from a seed, of all that can follow: after each change the page is what the build writes for those values |
 | `test/browser/people.spec.ts` | M4 | The people table on both hosts: filter, sort, paginate, reload with a restored control, and no script |
 | `playwright.config.ts`             | M0 | Sets `testDir` to `test/browser`, so Playwright never picks up the `node:test` files. Runs Chromium, Firefox and WebKit against the two reference hosts                                                               |
 
@@ -2327,7 +2331,7 @@ A diagnostics folder has one of three shapes:
 *   **Single file** (the compile-time codes): `trigger.tsx` and
     `near-miss.tsx`.
 *   **Project** (codes that need several files or config: `SS2001`, `SS2002`,
-    `SS2003`, `SS2004`, `SS2005`, `SS2006`, `SS2010`, from M3 `SS1120`, from M4 `SS2040`, `SS3020` and `SS3030`, and from M7 `SS2060` and `SS3010`): `trigger/` and
+    `SS2003`, `SS2004`, `SS2005`, `SS2006`, `SS2010`, from M3 `SS1120`, from M4 `SS2040`, `SS3020` and `SS3030`, from M7 `SS2060` and `SS3010`, and since 0.9.0 `SS2070`): `trigger/` and
     `near-miss/`, each a small site with its own `stato.config.ts`.
 *   **Browser** (`SS4001` to `SS4006`): `trigger.tsx` and `near-miss.tsx`, run
     by `test/browser/dev-checks.spec.ts` against `stato dev`.

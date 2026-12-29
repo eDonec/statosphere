@@ -1,4 +1,4 @@
-import { $a, $c, $d, $get, $gives, $h, $island, $k, $o, $p, $rests, $row, $rows, $t, $takes, $x, type RenderContext } from "statosphere/render";
+import { $a, $c, $d, $get, $gives, $h, $island, $k, $o, $p, $plain, $rests, $row, $rows, $t, $takes, $x, type RenderContext } from "statosphere/render";
 import type { Children } from "statosphere";
 const $file = "input.tsx";
 
@@ -22,7 +22,7 @@ function Row({ value }: { value: Country }, $ctx: RenderContext, $load?: string,
   $ctx.used($file);
   const { picked, textOf } = $get($ctx, Root, $file, 513, 523, "21:30");
   return (
-    $h("<div role=\"option\"", $a("aria-selected", $got ? value.code === picked : null), $still ? "" : $c($ctx, "nnvj", $file, [$got & 2 ? null : value, picked], [453, 589], $load), $own ?? "", ">", $t($got ? textOf ? textOf(value) : value.code : null), "</div>")
+    $h("<div role=\"option\"", $a("aria-selected", $got ? value.code === picked : null), $still ? "" : $c($ctx, "nnvj", $file, [$got & 2 ? null : value, picked, $rests($ctx, Root) ? { textOf: $plain($ctx, textOf, $file, 614, "Root", "textOf", "`<Root.Provider value={…}>` in given-functions/input.tsx:15:7, which takes the handler from `<List textOf={…}>` in given-functions/input.tsx:53:7") } : null], [453, 589, 605], $load), $own ?? "", ">", $t($got ? textOf ? textOf(value) : value.code : null), "</div>")
   );
 }
 

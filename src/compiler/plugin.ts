@@ -17,11 +17,11 @@ import { followPlaces, type Places } from "./analyse/places.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
 import { corePrefix, devModule, emitClient } from "./emit-client/index.ts";
 import { emitPart, partPrefix } from "./emit-client/parts.ts";
-import { type ClientModule, setupReexports } from "./reexports.ts";
+import { type ClientModule, hasVariant, setupReexports } from "./reexports.ts";
 import { emitServer } from "./emit-server/index.ts";
 import { besideImporter, createPluginModules, folderOf, markWritten, type PluginModules, placeOf } from "./plugin-modules.ts";
 import { Asking, isAskedAgain, type ModuleAddress, type SiteResolve } from "./site-resolve.ts";
-import { type Aliases, createAliases } from "./aliases.ts";
+import { type Aliases, aliasesOf } from "./aliases.ts";
 import { importedFrom, packageNameOf } from "./package-from.ts";
 import { forgetPackages, isOutside, modulePath, onlyTheSiteHas, packageFolderOf, resolveInPackage, resolveSourcePackage, type SourceRoot, sourcePackageOf } from "./source-packages.ts";
 import { withSourceMap } from "./sourcemap.ts";
@@ -362,7 +362,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const pages = new Set(options.pages ?? options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
   const cache = options.cache ?? createModelCache<Compiled>();
   const siblings = options.siblings ?? createSiblingCache(() => true);
-  const aliases = createAliases(root, session);
+  const aliases = aliasesOf(root, session);
   const direct = new Map<string, Promise<(string | undefined)[]>>();
   const facts = new Map<string, { text: string; found: ModuleFacts }>();
   const files = new Map<string, string>();
@@ -500,15 +500,15 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       const reached = new Set([file, ...imports]);
       const placed = [...places].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { gives, written, unused, asked, always, gets, inner, linked, late, deep, holds, hideable, rootless, apart, rowed, ends, ids, controls }]) => [component, gives, unused, asked, always, [...gets].sort(), [...written].sort((a, b) => a - b), inner, linked, late, deep, holds, hideable, rootless, apart, rowed, ends, ids, ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { gives, written, unused, asked, always, gets, inner, linked, late, deep, holds, hideable, rootless, apart, rowed, ends, ids, controls, behind, calls }]) => [component, gives, unused, asked, always, [...gets].sort(), [...written].sort((a, b) => a - b), inner, linked, late, deep, holds, hideable, rootless, apart, rowed, ends, ids, [...behind].sort(([a], [b]) => (a < b ? -1 : 1)), [...calls].sort(), ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])] : [];
       });
       const found = [...live].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...components].map(([component, props]) => [component, ...[...props].map(([prop, { handler, given, settled }]) => [prop, handler, settled, ...[...given].sort()])])])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...components].map(([component, props]) => [component, ...[...props].map(([prop, { handler, given, settled, echo }]) => [prop, handler, settled, echo === true, ...[...given].sort()])])])] : [];
       });
       const moving = [...contexts].flatMap(([other, named]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...named].map(([context, { fields, fixed, unread, functions, asked }]) => [context, [...asked].sort(), [...fields.keys()].sort(), [...unread].sort(), [...functions].map(([field, { readers }]) => [field, ...[...readers].map((reader) => toRootPath(root, reader)).sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)), ...[...fixed.keys()].sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1))])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...named].map(([context, { fields, fixed, unread, written, functions, asked }]) => [context, [...asked].sort(), [...fields.keys()].sort(), [...unread].sort(), [...written].sort(), [...functions].map(([field, { readers }]) => [field, ...[...readers].map((reader) => toRootPath(root, reader)).sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)), ...[...fixed.keys()].sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1))])] : [];
       });
       return [...found.sort(), "", ...placed.sort(), "", ...moving.sort(), String(doubted.has(path)), given].join("\n");
     };
@@ -568,6 +568,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   build.onStart(() => {
     forgetPackages();
     external.clear();
+    aliases.forget();
     direct.clear();
     if (options.siblings === undefined) siblings.clear();
     files.clear();
@@ -693,6 +694,12 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     return from === undefined ? path : besideImporter(from);
   };
 
+  // A stylesheet by its name, or by one that `imports` of package.json or `paths` lead to it.
+  const sheetOf = async (specifier: string, importer: string): Promise<ModuleImport | undefined> => {
+    const path = cssFilter.test(specifier) ? cssPath(specifier, besideOf(importer), root, aliases) : await resolveFile(specifier, importer);
+    return path !== undefined && cssFilter.test(path) ? { kind: "css", file: toRootPath(root, path) } : undefined;
+  };
+
   const clientCss = async (path: string, seen: Set<string>): Promise<ModuleImport[]> => {
     if (seen.has(path)) return [];
     seen.add(path);
@@ -700,8 +707,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     if (holdsComponent(tree)) return [];
     const found: ModuleImport[] = [];
     for (const specifier of runtimeImports(tree)) {
-      if (cssFilter.test(specifier)) {
-        found.push({ kind: "css", file: toRootPath(root, cssPath(specifier, besideOf(path), root, aliases)) });
+      const sheet = await sheetOf(specifier, path);
+      if (sheet !== undefined) {
+        found.push(sheet);
         continue;
       }
       const resolved = await resolveSite(specifier, path);
@@ -734,8 +742,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const records: ModuleImport[] = [];
     const seen = new Set<string>([path]);
     for (const specifier of specifiers) {
-      if (cssFilter.test(specifier)) {
-        records.push({ kind: "css", file: toRootPath(root, cssPath(specifier, besideOf(path), root, aliases)) });
+      const sheet = await sheetOf(specifier, path);
+      if (sheet !== undefined) {
+        records.push(sheet);
         continue;
       }
       const resolved = await resolveSite(specifier, path);
@@ -815,7 +824,7 @@ const stub = (part: string) => ({ contents: `export const $${part} = () => {};\n
 
 function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const { root, session } = options;
-  const aliases = createAliases(root, session);
+  const aliases = aliasesOf(root, session);
   const byId = new Map(options.components.map((component) => [component.id, component]));
   const emitted = new WeakMap<Analysis, string>();
   build.onStart(() => options.siteResolve?.forget());
@@ -958,7 +967,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     const analysis = options.models().get(file) ?? analyseStores(file, path);
     if (analysis === undefined) return undefined;
     const { model, source } = analysis;
-    if (model.stores.length === 0 && !model.components.some((component) => component.live)) return undefined;
+    if (!hasVariant(model)) return undefined;
     let contents = emitted.get(analysis);
     if (contents === undefined) {
       const { code, ranges } = emitClient({ sourceText: source, model });
@@ -969,6 +978,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   };
 
   setupReexports(build, {
+    errorSource: importErrorSource,
     moduleAt({ path: given, namespace }): ClientModule | undefined {
       const isPart = namespace === "stato" && given.startsWith("written-part/");
       const path = isPart ? resolve(root, given.slice("written-part/".length).split("#")[0] ?? "") : placeOf(root, { path: given, namespace, suffix: "" });

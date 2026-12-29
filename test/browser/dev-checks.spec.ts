@@ -112,7 +112,7 @@ test("SS4001 compares a text of each form, alone and beside elements", async ({ 
     const source = `export function Texts() {
   let n = $state(1);
   const told = $derived(typeof document === "undefined" ? 0 : n);
-  return <div><button onClick={() => (n += 1)}>x</button><p>{told}</p><p>{told ? "browser" : ""}</p><p>{told}<b>first</b></p><p><b>a</b>{told}<b>after</b>{told ? "last" : "build"}</p></div>;
+  return <div><button onClick={() => (n += 1)}>x</button><p>{told}</p><p>{told ? "browser" : ""}</p><p>{told}<b>first</b></p><p><b>a</b>{told}<b>after</b>{told ? "last" : "build"}</p>{[0, 1].map((at) => <p>{n > 0 && <i>{told ? "browser " + at : ""}</i>}<u>{told ? "browser" : ""}</u></p>)}</div>;
 }
 export default function Page() {
   return <Texts />;
@@ -124,8 +124,32 @@ export default function Page() {
       if (/^SS\d/.test(message.text())) warnings.push(message.text().slice(0, 6));
     });
     await page.goto(project.url);
-    await expect.poll(() => warnings.length, project.log.join("\n")).toBe(5);
+    await expect.poll(() => warnings.length, project.log.join("\n")).toBe(7);
     expect([...new Set(warnings)]).toEqual(["SS4001"]);
+  } finally {
+    await project?.close();
+    removeSite(site);
+  }
+});
+
+test("a check hides an error of the author's expression and reports one of the emitted code", async ({ page }, info) => {
+  const site = `checks-own-${info.project.name}`;
+  let project: DevProject | undefined;
+  try {
+    project = await openDev(writeSite(site, devFiles));
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(project.url);
+    await page.evaluate(`import("/_stato/dev.js").then(({ $same }) => {
+      const run = (write) => $same(document.createElement("p"), "none", 0, write);
+      run(() => null.field);
+      run(() => missing);
+      run(() => $shop.label);
+      run(() => $("section"));
+      run(() => { $text(); const $text = 0; });
+    })`);
+    await expect.poll(() => errors.length).toBe(1);
+    expect(errors[0]).toContain("$text");
   } finally {
     await project?.close();
     removeSite(site);

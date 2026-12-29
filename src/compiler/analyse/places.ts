@@ -22,6 +22,8 @@ export interface Place {
   // It is static itself, and stands between a live component and the one it returns.
   linked: boolean;
   late: boolean;
+  // The use that makes it late, and where that stands.
+  lateBy: string | undefined;
   // Elements it marks may stand in a side of another component, which can be in a template.
   deep: boolean;
   // Its sides may hold such elements.
@@ -39,6 +41,10 @@ export interface Place {
   ids: boolean;
   // Its props that end at a form control as they are given, each with the attribute they set there.
   controls: ReadonlyMap<string, string>;
+  // Its props that take a field which follows state from a component that may be shown later, each with that component.
+  behind: ReadonlyMap<string, string>;
+  // Its props that hold a function which it, or a component it hands them to, calls in the build.
+  calls: ReadonlySet<string>;
 }
 
 export type Places = ReadonlyMap<string, Place>;
@@ -173,6 +179,8 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   // A static one passes its children on, and may well give the one element that its parent shares.
   const rootless = new Set([...modules].flatMap(([file, module]) => [...module.rootless].flatMap(([name, use]) => (isLive(file, name, use) ? [keyOf(file, name)] : []))));
   const returned = [...modules].flatMap(([file, module]) => [...module.roots].flatMap(([name, { targets }]) => targets.map((target) => ({ key: keyOf(file, name), to: targetOf(file, target) }))));
+  const late = new Map<string, string>();
+  const roots = new Map<string, readonly string[]>();
   const isLiveKey = (key: string): boolean => {
     const [file = "", name = ""] = key.split("\n");
     const use = modules.get(file)?.lives.get(name);
@@ -222,8 +230,6 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
     size = rootless.size;
     for (const { key, to } of returned) if (to !== undefined && rootless.has(to)) rootless.add(key);
   }
-  const late = new Set<string>();
-  const roots = new Map<string, readonly string[]>();
   const passes = new Map<string, { to: string; hidden: boolean }[]>();
   for (const [file, module] of modules) {
     for (const [name, use] of module.roots) {
@@ -233,7 +239,7 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
       if (isLive(file, name, use)) for (const to of found) inner.add(to);
     }
     for (const [name, found] of module.components) {
-      for (const { target, prop, except, hidden, row, whole, inner: nested } of found) {
+      for (const { target, prop, except, place, hidden, row, whole, inner: nested } of found) {
         const to = targetOf(file, target);
         if (to === undefined) continue;
         const [toFile = "", toName = ""] = to.split("\n");
@@ -241,7 +247,9 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
         if (live.length === 0) continue;
         const key = keyOf(file, name);
         passes.set(key, [...(passes.get(key) ?? []), { to, hidden }]);
-        if (hidden || inRow(file, name, { row, whole, inner: nested }, to)) late.add(to);
+        if (late.has(to)) continue;
+        if (hidden) late.set(to, `${place}, which stands in a branch that may be hidden`);
+        else if (inRow(file, name, { row, whole, inner: nested }, to)) late.set(to, `${place}, which stands in a row that the browser makes`);
       }
     }
   }
@@ -249,7 +257,7 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   for (const key of inner) {
     for (const to of roots.get(key) ?? []) inner.add(to);
   }
-  for (const key of late) for (const { to } of passes.get(key) ?? []) late.add(to);
+  for (const [key, by] of late) for (const { to } of passes.get(key) ?? []) if (!late.has(to)) late.set(to, by);
   const { deep, holds, known, isTucked, tucksPages } = followSlots(modules, targetOf, isMoving);
   const hideable = new Set<string>(tucksPages ? known : []);
   const renders = new Map<string, (string | undefined)[]>();
@@ -280,12 +288,48 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
     return found;
   };
   const traitsOf = (file: string, name: string): Traits | undefined => modules.get(file)?.traits.get(name);
-  const ends = reach((file, name) => traitsOf(file, name)?.ends === true || traitsOf(file, name)?.uses.some((use) => isShared(file, name, use)) === true || modules.get(file)?.lives.get(name)?.contexts.some((context) => isFollowed(file, name, context)) === true);
-  const ids = reach((file, name) => traitsOf(file, name)?.ids === true);
-  const byFile = new Map<string, Map<string, Place>>();
-  for (const key of new Set([...givers, ...written.keys(), ...unused, ...asked.keys(), ...gets.keys(), ...inner, ...late, ...deep, ...holds, ...rootless, ...ends, ...ids, ...controls.keys(), ...[...hideable].filter((key) => modules.get(key.split("\n")[0] ?? "")?.effects === true)])) {
+  const follows = (file: string, name: string): boolean => modules.get(file)?.lives.get(name)?.contexts.some((context) => isFollowed(file, name, context)) === true;
+  const ends = reach((file, name) => traitsOf(file, name)?.ends === true || traitsOf(file, name)?.uses.some((use) => isShared(file, name, use)) === true || follows(file, name));
+  const isTold = (key: string): boolean => {
     const [file = "", name = ""] = key.split("\n");
-    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { gives: givers.has(key), written: written.get(key) ?? new Set<number>(), unused: unused.has(key), asked: [...(asked.get(key) ?? [])].sort(), always: [...(always.get(key) ?? [])].sort(), gets: gets.get(key) ?? new Set<string>(), inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), rootless: rootless.has(key), apart: apart.get(key) ?? [], rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), controls: controls.get(key) ?? new Map() }));
+    const module = modules.get(file);
+    return module?.effects === true || follows(file, name) || module?.lives.get(name)?.uses.some((use) => isShared(file, name, use)) === true;
+  };
+  const ids = reach((file, name) => traitsOf(file, name)?.ids === true);
+  const behind = new Map<string, Map<string, string>>();
+  const passed = [...modules].flatMap(([file, { components }]) => [...components].flatMap(([name, found]) => found.map((pass) => ({ file, name, key: keyOf(file, name), pass, to: targetOf(file, pass.target) }))));
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const { file, name, key, pass, to } of passed) {
+      if (to === undefined || !(hideable.has(key) || rowed.has(key))) continue;
+      const own = behind.get(key) ?? new Map<string, string>();
+      const reads = pass.value.some((origin) => (origin.kind === "context" ? isFollowed(file, name, origin) : origin.kind === "import" ? isShared(file, name, { ...origin, fields: origin.fields ?? [] }) : origin.kind === "prop" && own.has(origin.name)));
+      for (const prop of pass.except === undefined ? (reads ? [pass.prop] : []) : [...own.keys()].filter((prop) => pass.except?.includes(prop) !== true)) {
+        const known = behind.get(to) ?? new Map<string, string>();
+        if (known.has(prop)) continue;
+        behind.set(to, known.set(prop, pass.place));
+        changed = true;
+      }
+    }
+  }
+  const calls = new Map([...modules].flatMap(([file, module]) => [...module.calls].map(([name, props]) => [keyOf(file, name), new Set(props)] as const)));
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const { key, pass, to } of passed) {
+      const called = to === undefined ? undefined : calls.get(to);
+      if (called === undefined) continue;
+      const own = calls.get(key) ?? new Set<string>();
+      const before = own.size;
+      for (const { name, from } of pass.handed) if (called.has(name)) own.add(from);
+      if (pass.except !== undefined) for (const name of called) if (!pass.except.includes(name)) own.add(name);
+      if (own.size > before) changed = true;
+      calls.set(key, own);
+    }
+  }
+  const byFile = new Map<string, Map<string, Place>>();
+  for (const key of new Set([...givers, ...written.keys(), ...unused, ...asked.keys(), ...gets.keys(), ...behind.keys(), ...[...calls].filter(([key, props]) => props.size > 0 && late.has(key)).map(([key]) => key), ...inner, ...late.keys(), ...deep, ...holds, ...rootless, ...ends, ...ids, ...controls.keys(), ...[...hideable].filter(isTold)])) {
+    const [file = "", name = ""] = key.split("\n");
+    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { gives: givers.has(key), written: written.get(key) ?? new Set<number>(), unused: unused.has(key), asked: [...(asked.get(key) ?? [])].sort(), always: [...(always.get(key) ?? [])].sort(), gets: gets.get(key) ?? new Set<string>(), inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), lateBy: late.get(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), rootless: rootless.has(key), apart: apart.get(key) ?? [], rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), controls: controls.get(key) ?? new Map(), behind: behind.get(key) ?? new Map(), calls: calls.get(key) ?? new Set() }));
   }
   return byFile;
 }

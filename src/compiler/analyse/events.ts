@@ -310,7 +310,7 @@ export function refuseUnfollowed(work: Work, types: ReadonlyMap<Node, Type>, fou
     const prop = type === undefined ? undefined : spread ? props.find((name) => queries.mayCall(type, name)) : queries.mayCall(type) ? props[0] : undefined;
     if (prop === undefined) continue;
     const text = tree.text.slice(node.getStart(), node.end);
-    reportAt(work, ss1131, node, spread ? `...${text}` : text, "", prop, undefined, jsxTagName(opening), "function");
+    reportAt(work, ss1131, node, spread ? `...${text}` : text, "", prop, undefined, undefined, jsxTagName(opening), "function");
   }
 }
 

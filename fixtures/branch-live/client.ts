@@ -5,6 +5,9 @@ export function $Card($root) {
   let name = $root;
   let visits = $p0;
   let $dirty = 2;
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $e0 = $root.querySelector("[data-r=sljv0]");
   const $e1 = $root.querySelector("[data-r=sljv1]");
   const $t2 = $root.querySelector("[data-t=sljv2]");
@@ -16,7 +19,7 @@ export function $Card($root) {
     $dirty = 0;
     if ($mask & 1) {
       $e0.setAttribute("title", name.trim());
-      $e0.textContent = (name.toUpperCase());
+      $text($e0, (name.toUpperCase()));
     }
     if ($mask & 4) {
       $e1.textContent = open ? "Less" : "More";
@@ -30,7 +33,7 @@ export function $Card($root) {
     }
     if ($on2) {
       if ($m2 & 2) {
-        $e3.textContent = visits.toFixed(0);
+        $text($e3, visits.toFixed(0));
       }
     }
   };
@@ -94,7 +97,7 @@ export function $Account($root) {
       if (!!(visits > 1) !== $on4) ($on4 = !$on4) ? $t4.replaceWith($e4) : $e4.replaceWith($t4);
       if ($on4) {
         $e5.forEach(($el) => {
-          $el.textContent = visits;
+          ($el.childNodes[1] ? $el : $el.lastChild || $el).textContent = visits;
         });
       }
     }

@@ -3,7 +3,7 @@ import { after, describe, test } from "node:test";
 import { isParenthesizedExpression, type Node, walk } from "../src/compiler/ts/nodes.ts";
 import { openEmitter } from "./helpers/emit.ts";
 
-const head = 'type Word = "a" | "b";\nenum Tone { Calm, Loud }\ndeclare const some: Word;\nfunction first<V>(value: V): V {\n  return value;\n}\n';
+const head = 'type Word = "a" | "b";\nenum Tone { Calm, Loud }\ndeclare const some: Word;\nfunction first<V>(value: V): V {\n  return value;\n}\ntype Id = string & { readonly __brand: "Id" };\ntype Px = number & { readonly __unit: "px" };\ndeclare const mark: Id;\ndeclare const wide: Px;\ndeclare function empty<V>(): V[];\ndeclare function boxed<V>(value?: V): { value: V | null };\ndeclare const pair: <A, B>(a: A, b: B) => [A, B];\n';
 
 // The declaration, what is read, and the type of the read.
 const reads: readonly (readonly [string, string, string])[] = [
@@ -21,7 +21,7 @@ const reads: readonly (readonly [string, string, string])[] = [
   ['let x: Word = $state("a")', 'x === "b"', "boolean"],
   ['let x: Word = $state("a")', "x", "Word"],
   ['let x = $state<Word>("a")', "x", "Word"],
-  ["let x = $state(some)", "x", '"a" | "b"'],
+  ["let x = $state(some)", "x", "Word"],
   ["let x = $state(Tone.Calm)", "x", "Tone"],
   ['let x = $state("")', "x", "string"],
   ["let x = $state(0)", "x", "number"],
@@ -43,6 +43,19 @@ const reads: readonly (readonly [string, string, string])[] = [
   ["let x = $state(() => 1)", "x", "() => 1"],
   ["let x = $state(first(false))", "x", "boolean"],
   ["let x: boolean | undefined = $state(undefined)", "x", "boolean | undefined"],
+  ['let x = $state(some === "a" ? 1 : false)', "x", "number | boolean"],
+  ['let x = $state(some === "a" ? "x" : null)', "x", "string | null"],
+  ["let x: string[] = $state(empty())", "x", "string[]"],
+  ["let x = $state<string[]>(empty())", "x", "string[]"],
+  ["let x: { value: number | null } = $state(boxed())", "x", "{ value: number | null; }"],
+  ['let x: [string, number | null] = $state(pair("a", null))', "x", "[string, number | null]"],
+  ["let x: string[] = $state(Array.from(new Set()))", "x", "string[]"],
+  ["let x = $state(mark)", "x", "Id"],
+  ["let x = $state(wide)", "x", "Px"],
+  ["let x = $state<Id>(mark)", "x", "Id"],
+  ["let x: Id | null = $state(null)", "x", "Id | null"],
+  ["let x = $state(kept)", "x", "K"],
+  ["let x = $state(kept)", "x.length", "number"],
   ["let x = $state(false);\n  const y = $derived(!x)", "y", "boolean"],
   ["let x = $state(false);\n  const y = $derived(!x)", 'y && "a"', '"a" | false'],
   ["let x = $state(false);\n  const y = $derived(x ? 1 : null)", "y", "1 | null"],
@@ -76,7 +89,7 @@ const others: readonly (readonly [string, string])[] = [
 ];
 
 const component = (declaration: string, read: string): string =>
-  `${head}export function A<T extends object>({ given = false, own, word }: { given?: boolean; own: T; word?: string }) {\n  ${declaration};\n  const handler = () => { x = x; };\n  return <p title={String((${read}))} onClick={handler}>a</p>;\n}\n`;
+  `${head}export function A<T extends object, K extends string>({ given = false, own, word, kept }: { given?: boolean; own: T; word?: string; kept: K }) {\n  ${declaration};\n  const handler = () => { x = x; };\n  return <p title={String((${read}))} onClick={handler}>a</p>;\n}\n`;
 const fileOf = (kind: string, at: number): string => `${kind}${at}.tsx`;
 
 describe("the type of a state variable is the declared one wherever it is read", () => {
@@ -142,6 +155,14 @@ export function A() {
   });
   assert.deepEqual(session.types(inner).map((type) => session.typeToString(type)), others.map(([, type]) => type));
   assert.deepEqual(session.diagnostics().filter(({ file }) => file.endsWith("/all.tsx")), []);
+});
+
+test("a `style` may follow state and be `false`, `null` or `undefined`, for the types as for the compiler", () => {
+  const styled = openEmitter("state-types-style", { "style.tsx": 'export function A() {\n  let on = $state(false);\n  return <p onClick={() => (on = !on)} style={on && "color: red"}><b style={on ? "color: red" : null}>a</b><i style={on ? "color: red" : undefined}>b</i></p>;\n}\n', "camel.tsx": 'const look = { backgroundColor: "red" };\nexport const B = () => <p style={look}>a</p>;\n' });
+  after(() => styled.close());
+  const found = styled.session.diagnostics().map(({ file, message }) => [file.split("/").at(-1), message.split("\n")[0]]);
+  assert.deepEqual(found.map(([file]) => file), ["camel.tsx"]);
+  assert.deepEqual(styled.emit("style.tsx", { pageModule: false }).diagnostics, []);
 });
 
 test("a binding writes what each value of the state needs, and not only its first", () => {

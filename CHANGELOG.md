@@ -22,10 +22,20 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 ## 0.9.0 (2026-12-29)
 
+- To change: a site gets errors after the update where a `$context` is given state, by a page or through a component of a library, and a component reads that field in a way the browser cannot follow. It built before, and showed the first value for good. The error names the provider, and each use between it and the state.
+  - If the first value is meant, say so in the provider, and nothing else changes: `let first = $state(open ?? defaultOpen);` and `value={{ open: first }}`.
+  - `SS1400`, a provider whose value is no object literal, or holds a spread that follows state or stands after a field that does: write each field out, also one that may be absent, `value={{ open, memory: kept }}`.
+  - `SS1900` and `SS1001`, a reader that spreads the field on an element, `{...slot.attributes}`, takes the rest in a pattern, tests it in a statement or shows it as markup: read what it needs by name, `title={slot.title}`, and make a text of a value that may be `undefined`, `{slot.label ?? ""}`.
+  - `SS1131`, `SS1105` and `SS1003`, a value given as one name, `value={offer}`: each of its fields then counts as following when one does, a function or JSX in it too. Write the object in place, `value={{ attributes, children }}`, so that only what follows is followed.
+  - `SS1900`, `let first = $state(menu.open)` from a field that follows, in a component that stands in a branch or a row shown later: write `const first = $derived(menu.open);`, or keep the part in the page from the start, `<div hidden={!open}>` in the place of `{open && <div>}`.
 - A live component may return a context provider: `return <Menu.Provider value={{ open }}>{children}</Menu.Provider>`. It adds no element to the page. Such roots nest, stand beside each other and in a branch. It was `SS1001`.
 - A field of a live provider may be any expression: a prop that follows state, a `$derived`, a handler prop, a function. It is read-only for readers, and an assignment is `SS1900`. It was `SS1400`.
 - A field of a `$context` that follows state is followed by its readers. They kept the first value before, with no error. The value is then an object literal, and that field is read as `name.field` or by its plain name in a pattern. A rename, a default or a rest in that pattern, a bare `name`, a statement that reads it and another form of value, which compiled and went stale, are now errors that name the provider and the use. Fields that follow nothing, and their readers, compile as before.
-- A plain `const` that a component makes from a prop follows the state a page passes. It was `SS1105`. `let first = $state(value)` that nothing assigns keeps the first value, also for a constant made from it. Where such a constant calls something, as in `const own = id ?? next()`, all that read it get one value.
+- A function in a field of a context follows the state it reads, `value={{ textOf: (item) => item.name + n }}`: the components that call it while they write the page write again. Read in handlers alone, it costs nothing. One that reads no state cannot be called by a component that the browser runs (`SS1131`): give what it makes as a field, `value={{ text: show(value) }}`.
+- A field that makes a new object at each read, `value={{ shown: items ?? [] }}` or a choice between two literals, is made once until what it reads changes. A reader with an effect that assigns state would never come to rest otherwise.
+- A text that follows a field of a context keeps its text node, as one that follows a prop does, so a press that changes it keeps its click in Safari.
+- `use={behaviour.with({ first })}` takes a first value, `let first = $state(open)`. It was `SS1900`.
+- A plain `const` that a component makes from a prop follows the state a page passes. It was `SS1105`. `let first = $state(value)` that nothing assigns keeps the first value, also for a constant made from it. Where such a constant calls something, as in `const own = id ?? next()`, all that read it get one value, which is made again only when what it reads has changed. `const own = id ?? $id()` keeps the id of the page; in a `$derived` the call stays `SS1900`.
 - A live component may choose what it returns by a condition the build knows: `return render ? <Slot render={render} /> : <span {...props} />`, an early `return null`, several `return`s. Each is compiled for itself and takes what the uses that reach it give, and a use in which nothing is live ships no script. It was `SS1001` or `SS1900`.
 - A tag that a parent chooses works in a live component: `as: Tag = Button` with components, and `as ?? Button` where `as` may be `"a"` too. It was `SS1001`, `SS1013` or, with a cast, an error of the render. A name is in lower case: `"Object"` and `"SCRIPT"` are errors.
 - An only child that is one expression reaches the component as its value, as with `children={…}`: a string can be split, a function called, and `null`, `""` and `false` tested. Literal text alone is a string. It was always markup, so a function printed its source. In a `<style>` or `<script>` that a component writes around its `children`, a string is now written unescaped. A component that tests `children` now sees `<FieldError>{undefined}</FieldError>` as empty.
@@ -35,13 +45,44 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A component may ask whether a prop is given, `open === undefined && defaultOpen`: where the state a page passes is never `undefined`, the answer is fixed for each use and costs no script.
 - `{onPick && <button onClick={() => onPick(value)}>…</button>}`, where `onPick` is a handler prop and the element reads state, compiles. It was `SS1900`, about a text.
 - An error in a component that only a page makes live names every use between, up to the one that holds the state.
+- `{children ? children(value) : value}`, where a page gives `children` as a function and another page passes a `value` that follows state, builds: the build calls the function and the browser writes the text. It was `SS1131` at every use. A use that has both is the new error `SS2070`, which names it. Where another prop of the use follows, such as a class, the text of the build stays and the class follows.
 - Client code may read a value that can be `undefined`: an optional prop with no default, `{ open }: { open?: boolean }`, and `$state<string | undefined>(undefined)`, or `$state<string>()` for short. It arrives as `undefined`. It was `SS1131`.
+- The fix in an error is now one that builds, in four places where it did not help:
+  - `SS1102` for a field of a context that its provider computes no longer says to assign it, which is refused. It says to work the value out at the provider, or to give a function too. For a change in the component body, it says that the body runs only in the build.
+  - `SS1131` for a function, and for `unknown` or a type parameter, says what to write.
+  - `SS1003` for a list or an object names the field that may hold JSX.
+  - `SS1900` for props that are copied into an object also offers `{...props}` in JSX.
+
+## 0.8.3 (2026-12-29)
+
+- To change: in a module that holds a component with a script, a module-scope value that a bare statement changes, `let size = 1; size = 2;` or `map.set("a", 1);`, is `SS1134` where code in the browser reads it. The page had 2 and the browser 1. Write the value where it is declared, or let a function make it: `const map = make();`. An export of such a value cannot be imported by code in the browser: move it to a module without a component, with the statement.
+- `export { default } from "./other"`, or a named one, of a value that the browser cannot have fails the build where client code imports it, as a direct import does. It passed, and the script stopped with "c is not defined". The error of both says why the browser cannot have the value.
+- In dev, a text that reads a global whose name starts with `$`, such as `$shop.label`, before the script that makes it has run no longer reports an error as the page loads. 0.8.2 did.
+- A site with many redirects and links builds faster: the documentation of a component library, with 44000 links and some hundred redirects, spent 48 of 125 seconds on checking them. So does a component with some hundred elements that follow state.
+
+## 0.8.2 (2026-12-29)
+
+- To change: `$id()` where the browser would run it is `SS1900`: in a handler, an effect, an expression that follows state or a row of a list in state. It compiled, and the script stopped with "$id is not defined". Write `const id = $id();` in the component, or make the row a component.
+- `import "#sheet"`, where `imports` of `package.json` leads to a stylesheet, puts it in the output. It was left out with no error.
+- A site opened through a link, or in a folder given by its short name on Windows (`RUNNER~1`), can use the components of a package. They were "not part of the project".
+- In dev, a change of a config that the `tsconfig.json` of a linked package extends counts at the next change.
+- `stato check` reports a spread that holds an attribute bound to state before it, `<p title={text} {...given}>`, where the object is written in the module. Only the build did.
+- Code in the browser can import a default export that is a value, `export default size` or `export default 7`, from a module that holds a component with a script. The build stopped with "No matching export".
+- In Safari a click counts on a row whose texts are written between the press and the release, as on a day of a calendar that takes the focus at the press. The text was put in the page as a new node, and Safari sends no `click` when the old one is gone. The rows of a list in state were right already; now those of a list the build knows are too, and so are a component that takes its text from a prop that follows state and a text between the tags of a component, as in `<Button>{open ? "Less" : "More"}</Button>`. A text costs 27 to 33 bytes more for a number and 46 for a string; two or more in one component share a function.
+
+## 0.8.1 (2026-12-29)
+
+- An attribute or a text that reads two props which follow state no longer loses one of them when the script starts: `data-both={JSON.stringify({ theme, look })}` became `{"theme":{},"look":"wide"}`. It took a prop that is also read in the rows of a list with a list or a handler of its own, in the value of a control such as `<input value={look}>`, or in a handler of a component that stands in a condition.
+- In dev, a change of `paths` in a config that `tsconfig.json` extends, such as `config/base.json` or one above the site, counts at the next change. The page took the new file with the types of the old one, so a text could stay as it was with no error.
+- Two keys of `paths` that agree up to their `*`, such as `lib/*` and `lib/*x`: the compiler takes the longer one, as esbuild does. A component could be built from one file and get the script of another.
+- A key of `paths` may start with `#`, also for a stylesheet: `import "#/styles.css"`. The build stopped with "Cannot find module".
+- `SS1142` for a prop that may be `null` advises on the type of the prop, and no longer on a first value of state.
 
 ## 0.8.0 (2026-12-29)
 
 - `hidden="until-found"` is written as it stands, from a constant, a computed value, a spread and a binding. It was written as `hidden`, so the search of the browser never found the text.
-- A style name in camel case, `style={{ backgroundColor: x }}`, is an error that names the right one, `"background-color"`. It compiled and the browser ignored it. The type of `style` refuses it too, so an editor shows it.
-- `style` and `class` may follow state and be `undefined`, `null` or `false`: the element then has no such attribute. It was `SS1900`.
+- A style name in camel case, `style={{ backgroundColor: x }}`, is an error that names the right one, `"background-color"`. It compiled and the browser ignored it. The build refuses an object written in the `style` of an element. An object that comes from elsewhere, as through a prop, is only an error of its type, in an editor and in `stato check`.
+- `style` and `class` may follow state and be `undefined`, `null` or `false`: the element then has no such attribute, as in `style={on && "color: red"}`. It was `SS1900`.
 - A condition that reads only whether a handler is given, `{onPick !== undefined ? <b>{n}</b> : <i>{n}</i>}`, is one that the build knows. It was `SS1900`. In a row the browser makes it was `SS1131` where no use of the component gives `onPick`; the row now shows what it shows without one. The error of a text whose type is no text now names what it follows, and the parent that passes it.
 - `onClick={(event) => onPick?.(event, id)}` on an element ships no script where a use of the component does not give `onPick` and it has nothing else to do.
 - A site from `create-stato-site` can import from `src/` with `@/`, as in `import { Card } from "@/components/card"`.
@@ -56,8 +97,10 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - The page of a list in state is smaller where its rows hold components with a script or a list of their own. The data of a row is in the list alone, and a list in a row has its template once. A page of 1000 rows went from 661 KB to 335 KB, and one with a list in each row from 962 KB to 591 KB.
 - The error for a component that writes what a row gives it nowhere, or more than once, names the component and the prop, with line and column. So does the one for a component whose rows hold itself.
 - A component may return one whose event handler reads a prop and whose children stand before other elements: `<Watch name="a"><Chip onPress={…} /></Watch>`, where `Watch` writes `<form onChange={() => save(name)}>{children}<hr /></form>`. The build stopped with "Cannot create property 'write' on string".
-- A state variable has its declared type wherever it is read, and no longer that of its first value. After `let on = $state(false)`, `title={!on && "a"}` wrote `title="false"`, and `href={!on && "/a"}` stopped every update of the component. After `let name: string | null = $state(null)`, `{name && name.length}` was an error of `stato check` and of the build.
+- A state variable has its declared type wherever it is read, and no longer that of its first value. After `let on = $state(false)`, `title={!on && "a"}` wrote `title="false"`, and `href={!on && "/a"}` stopped every update of the component. After `let name: string | null = $state(null)`, `name && name.length` was an error of `stato check` and of the build, also in an attribute, where it now compiles. As a text, `{name && name.length}` is still `SS1900`, because it may be `null`.
+- In dev, a component that reads a prop from state only in a handler no longer stops the update of its parent with "$flush is not defined".
 - To change: a text such as `{!on && "a"}` after `let on = $state(false)` is now `SS1900`, as it is for any other boolean. It compiled, and showed "false". Write `{on ? "" : "a"}`.
+- To change: a state that is declared wider than its first value has the declared type too. After `let v: string | null = $state("a")`, the text `{v}` is `SS1900`, as for `string | undefined`, `string | number` and `boolean | "mixed"`: write what stands there for the other type, `{v ?? ""}`, or `{String(v)}` for a number. After `let user: User | undefined = $state(first)`, `user.name` is an error of `stato check`, since `user` may be `undefined`.
 
 ## 0.7.0 (2026-12-29)
 
