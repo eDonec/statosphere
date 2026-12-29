@@ -4,6 +4,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 ## Unreleased
 
+- A component that wraps a part with `render ? <Part … /> : <div {...props} />` may spread into it and give a handler or state beside: `<Box {...own} onClick={…}>` and `<Badge {...props} onKeyDown={…} />` build where no use gives `render`. It was `SS1900`. Where the text does not tell what a spread holds, the error names the spread and the prop, and `render={undefined}` after it settles the matter.
 - `$use(Box)!`, `$use(Box) as T` and a pattern on them, `const { size } = $use(Box)!`, are read as `$use(Box)`. They were `SS1900`.
 - A function with overloads, `function over(it: string): string;` and more above its body, may be called in the browser. The script had only the first signature, and stopped with "over is not defined".
 - A component that returns another component, `Menu({ label }) => <Group first={label} />`, hands it the first value in a row that the browser makes and in a side that was hidden. `$state(first)` stayed empty there.

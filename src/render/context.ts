@@ -66,6 +66,8 @@ export class RenderProblem extends Error {
 export interface Outer {
   readonly id: string;
   readonly inner: string[];
+  // The component gives state or a handler to the one it returns.
+  readonly passes?: boolean;
   place(html: string, name: string): string;
 }
 

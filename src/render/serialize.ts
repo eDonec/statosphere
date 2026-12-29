@@ -2,7 +2,7 @@ import ss3020 from "../compiler/diagnostics/ss3020.ts";
 import ss2020 from "../compiler/diagnostics/ss2020.ts";
 import { innerCaptures, ownLoad } from "../compiler/html-tables.ts";
 import { nameIn, type Outer, outerOf, ownRoot, ownWaits, type RenderContext, reportOnce, settlePlace, stateOf, takePlace, waitsOf } from "./context.ts";
-import { escapeAttribute, join, map, type Part } from "./html.ts";
+import { escapeAttribute, join, map, passing, type Part } from "./html.ts";
 import { scan } from "./scan.ts";
 import { byteLength, inert } from "./tokens.ts";
 
@@ -246,7 +246,7 @@ export function $q(ctx: RenderContext, id: string, file: string, values: readonl
       // What the component on this root reads is known by now, and with it what the root waits for.
       const attributes = innermost ?? rootAttributes(ctx, id, ready, load, file, at);
       const late = data === undefined || json === undefined ? "" : captured(ctx, outer === undefined ? "data-p" : innerCaptures(id), id, withPlaces(json, data), file, at);
-      return `${held === undefined ? opening : shareRoot(ctx, opening, held, tag.attributes)}${attributes}${late}${shared}${provides === "" ? "" : ` data-x="${provides}"`}${own}${html.slice(tag.end)}`;
+      return `${held === undefined ? opening : shareRoot(ctx, opening, held, tag.attributes)}${attributes}${late}${shared}${provides === "" ? "" : ` data-x="${provides}"`}${own === passing ? " " : own}${html.slice(tag.end)}`;
     },
   };
 }

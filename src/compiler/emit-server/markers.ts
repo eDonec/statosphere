@@ -158,16 +158,20 @@ export function rootPart(out: Splice, helpers: Set<string>, component: Component
 }
 
 // The attributes of a component that returns another one: `$k` writes them on the element of that one.
-export function writeOuter(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): void {
+export function writeOuter(out: Splice, helpers: Set<string>, component: ComponentModel, source: string, passes: boolean): void {
   helpers.add("$q");
   if (component.passive) out.insert(`${stillTest(component)} ? undefined : `);
+  if (passes) {
+    helpers.add("$passes");
+    out.insert("$passes(");
+  }
   const ids = component.channels.filter(({ kind }) => kind === "provider").map(({ id }) => id);
   writeRoot(out, helpers, component, source, "$q");
   const owned = component.receives.length + component.takes.length > 0;
   if (ids.length > 0 || owned) out.insert(`, ${literal(ids.join(" "))}`);
   if (owned) out.insert(", $own");
   if (component.island === "late") out.insert(`${ids.length > 0 || owned ? "" : ', ""'}${owned ? "" : ', ""'}, $data`);
-  out.insert(")");
+  out.insert(passes ? "))" : ")");
 }
 
 // The fields a reader needs where the provider around it follows nothing and so has no script.

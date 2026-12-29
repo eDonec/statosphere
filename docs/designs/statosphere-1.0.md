@@ -2038,6 +2038,7 @@ the place where they are written.
 | `src/compiler/analyse/parts.ts`        | M6 | A component as part of a client-list row, or as the row of a list: the model of its row variant, whether it keeps an instance, and what a row refuses in it |
 | `src/compiler/analyse/stores.ts`       | M6 | `$store` declarations and their options, the `key` rule (`SS1420`)                                      |
 | `src/compiler/analyse/forms.ts`        | after M15 | The forms of a component that chooses its root in the build, and the values a tag can hold |
+| `src/compiler/analyse/gifts.ts`        | after M15 | What a use of a component gives by its text, spreads included |
 | `src/compiler/analyse/shared.ts`       | M6 | The fields of stores and live contexts a component reads and assigns, as state variables, and its channels |
 
 #### 6. `src/compiler/emit-server/` and `src/compiler/emit-client/`

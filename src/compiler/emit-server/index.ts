@@ -169,7 +169,10 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
     },
     core(opening: JsxTagged) {
       const root = roots.get(isJsxOpeningElement(opening) ? opening.parent.getStart() : opening.getStart());
-      return root?.core === undefined ? undefined : () => writeOuter(out, helpers, root, source);
+      if (root?.core === undefined) return undefined;
+      // The component that is the root has no marker of its own.
+      const passes = root.core.forms > 1 && isPassed(root, -1);
+      return () => writeOuter(out, helpers, root, source, passes);
     },
     anchor(node: Node) {
       const root = roots.get(node.getStart());
