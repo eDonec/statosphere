@@ -27,6 +27,7 @@ import {
   type ReturnStatement,
   type SourceFile,
   type Statement,
+  openStatements,
   type VariableDeclaration,
   walk,
   valueImports,
@@ -474,7 +475,7 @@ function strip(component: ComponentWork): ComponentModel {
   const { fn, syntax: _syntax, ...rest } = component;
   const refs = component.refs.map(({ name, all, elements, reads }) => ({ name, all, elements, reads }));
   const resources = component.resources.map(({ name, bit, site, fetcher, reads, calls }) => ({ name, bit, site, fetcher, reads, calls }));
-  return { ...rest, refs, resources, fn: rangeOf(fn) };
+  return { ...rest, refs, resources, fn: rangeOf(fn), open: component.live ? openStatements(fn).map(rangeOf) : [] };
 }
 
 function typesOf(work: Work, nodes: readonly Node[]): ReadonlyMap<Node, Type> {
