@@ -100,6 +100,7 @@ const emitter = openEmitter("dev-emit", {
   "links.tsx": links,
   "shared.tsx": 'export const cart = $store({ lines: [] as string[] });\nexport function Size() {\n  return <b>{cart.lines.length}</b>;\n}\nexport function Clear() {\n  return <button onClick={() => (cart.lines = [])}>{cart.lines.length}</button>;\n}\n',
   "list.tsx": list,
+  "texts.tsx": 'export function Texts() {\n  let open = $state(true);\n  let word = $state("a");\n  return <p onClick={() => { open = !open; word += "b"; }}>{[0, 1].map((at) => <b>{open && <i>{word + String(at)}</i>}<u>{word}</u></b>)}</p>;\n}\n',
   "effects.tsx": effects, "counter.tsx": counter, "tabs.tsx": tabs, "panel.tsx": panel });
 after(() => {
   emitter.close();
@@ -114,8 +115,15 @@ describe("the dev form of the client variant", () => {
     const id = emitter.emit("branches.tsx", { dev: true }).model?.components[0]?.id;
     assert.ok(text.includes(`  $find("${id}", [[1, $t1]]);\n  const $e1 = $t1.content.firstElementChild;\n`));
     assert.ok(text.includes(`  if ($on1) {\n    $same($e1, "${id}", 0, ($copy) => {\n      $copy.textContent = n;\n    });\n  }\n`));
-    assert.ok(text.includes(`    if ($i2 === 0) {\n      $same($e2, "${id}", 1, ($copy) => {\n        ($copy.lastChild || $copy).textContent = n;\n      });\n    }\n    return ($mask) => {`));
+    assert.ok(text.includes(`    if ($i2 === 0) {\n      $same($e2, "${id}", 1, ($copy) => {\n        ($copy.childNodes[1] ? $copy : $copy.lastChild || $copy).textContent = n;\n      });\n    }\n    return ($mask) => {`));
     assert.ok(text.includes(`$find("${id}", [[0, $e0]]);`));
+  });
+
+  test("the function that writes the texts stands before the lookups, whose checks call it", () => {
+    const text = code("texts.tsx");
+    const check = text.indexOf("$text($copy, ");
+    assert.ok(check > text.indexOf(".map(($f") && check < text.indexOf("const $flush"));
+    assert.ok(text.indexOf("const $text = ") !== -1 && text.indexOf("const $text = ") < text.indexOf(".map(($f"));
   });
 
   test("ids are the component name and the build id, and markers have a dot", () => {
