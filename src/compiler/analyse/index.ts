@@ -279,6 +279,7 @@ export interface ComponentWork {
 
 export interface ModuleWork {
   clientImports: Range[];
+  clientReads: string[];
   types: Range[];
   clientScope: Range[];
   clientExports: Range[][];
@@ -532,7 +533,7 @@ export function analyse(input: AnalyseInput): Analysis {
     diagnostics: [],
     failed: noFailures(),
     keyless: [],
-    module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [], stores: [], contexts: [], types: [...input.tree.statements].filter((statement) => isInterfaceDeclaration(statement) || isTypeAliasDeclaration(statement)).map(rangeOf) },
+    module: { clientImports: [], clientReads: [], clientScope: [], clientExports: [], clientOnlyImports: [], stores: [], contexts: [], types: [...input.tree.statements].filter((statement) => isInterfaceDeclaration(statement) || isTypeAliasDeclaration(statement)).map(rangeOf) },
   };
   const finish = (): Analysis => ({
     source: input.tree.text,

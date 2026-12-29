@@ -17,6 +17,7 @@ import { followPlaces, type Places } from "./analyse/places.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
 import { corePrefix, devModule, emitClient } from "./emit-client/index.ts";
 import { emitPart, partPrefix } from "./emit-client/parts.ts";
+import { type ClientModule, setupReexports } from "./reexports.ts";
 import { emitServer } from "./emit-server/index.ts";
 import { besideImporter, createPluginModules, markWritten, type PluginModules, placeOf } from "./plugin-modules.ts";
 import type { ModuleAddress, SiteResolve } from "./site-resolve.ts";
@@ -812,7 +813,17 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
 
   build.onResolve({ filter: /^stato:core\// }, ({ path }) => writtenAt(path.slice(corePrefix.length)) ?? { path: resolve(root, path.slice(corePrefix.length)) });
 
+  const partReads = new Map<string, Set<string>>();
+  const storeModules = new Map<string, Analysis | undefined>();
+  build.onStart(() => {
+    partReads.clear();
+    storeModules.clear();
+  });
   const analyseStores = (file: string, path: string): Analysis | undefined => {
+    if (!storeModules.has(path)) storeModules.set(path, storesOf(file, path));
+    return storeModules.get(path);
+  };
+  const storesOf = (file: string, path: string): Analysis | undefined => {
     const tree = session.tree(path);
     if (!tree.text.includes("$store")) return undefined;
     const analysis = analyse({ file, root, srcDir: options.srcDir, tree, session, queries: options.queries, pageModule: false });
@@ -828,6 +839,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     const hideable = whole?.model.components.find(({ name }) => name === part)?.hideable === true;
     const { model, source, diagnostics } = analyse({ file, root, srcDir: options.srcDir, tree: session.tree(path), session, queries: options.queries, pageModule: false, dev: options.devUrl !== undefined, facts: whole?.facts, part, hideable });
     options.diagnostics.push(...diagnostics);
+    partReads.set(file, new Set([...(partReads.get(file) ?? []), ...model.clientReads]));
     if (diagnostics.some(({ severity }) => severity === "error")) return stub(part);
     const url = options.plainUrls ? undefined : model.components.flatMap(({ lists }) => lists).flatMap(({ bindings }) => bindings).find(({ target }) => target.kind === "url");
     if (url !== undefined) {
@@ -865,6 +877,18 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     }
     return { contents, loader: "ts", ...folder(resolveDir) };
   };
+
+  setupReexports(build, {
+    moduleAt({ path: given, namespace }): ClientModule | undefined {
+      const isPart = namespace === "stato" && given.startsWith("written-part/");
+      const path = isPart ? resolve(root, given.slice("written-part/".length).split("#")[0] ?? "") : placeOf(root, { path: given, namespace, suffix: "" });
+      if (!session.provides(path) && (namespace !== "file" || !isSiteModule(path))) return undefined;
+      const file = toRootPath(root, path);
+      const analysis = options.models().get(file) ?? analyseStores(file, path);
+      const model = analysis && { ...analysis.model, clientReads: [...analysis.model.clientReads, ...(partReads.get(file) ?? [])] };
+      return { file, tree: session.tree(path), model, resolveDir: analysis?.written?.resolveDir ?? (namespace === "file" ? dirname(path) : undefined) };
+    },
+  });
 
   build.onLoad({ filter: siteModuleFilter }, ({ path, namespace, suffix }) => {
     if (namespace !== "file" || !isSiteModule(path)) return undefined;

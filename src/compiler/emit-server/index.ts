@@ -302,6 +302,22 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       insert(first.getStart(), "(");
       insert(first.end, `, ${context})`);
     }
+    if (first !== undefined) {
+      walk(first, (node) => {
+        if (runeOf(node) === "$id") {
+          diagnostics.push(
+            refusalOf(
+              file,
+              rangeOf(node),
+              "A call of `$id()` in the parameter of a component",
+              "The id comes from the render of the page, which the component is given after its props.",
+              "Take the prop under another name and give it the id in the body: `({ id: given })`, and `const id = given ?? $id();` as the first statement.",
+            ),
+          );
+        }
+        return isFunctionLikeDeclaration(node) ? false : undefined;
+      });
+    }
     const body = fn.body;
     if (body === undefined) continue;
     if (!isBlock(body)) {

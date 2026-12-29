@@ -635,6 +635,11 @@ function isStatosphere(specifier: string): boolean {
   return specifier === "statosphere" || (specifier.startsWith("statosphere/") && specifier !== "statosphere/mount");
 }
 
+function noteRead(work: Work, statement: Statement, { text }: Identifier): void {
+  const { clientReads } = work.module;
+  if (isImportDeclaration(statement) && !clientReads.includes(text)) clientReads.push(text);
+}
+
 function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): boolean {
   for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
     const { statement, read } = next;
@@ -678,7 +683,9 @@ function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): 
       if (name?.class !== "bundled" || site === undefined) continue;
       if (statement.getStart() <= site && site < statement.end) continue;
       const target = topStatementAt(work, site);
-      if (target !== undefined) queue.push({ statement: target, read: read && { id: inner, origin: read.origin } });
+      if (target === undefined) continue;
+      if (read !== undefined) noteRead(work, target, inner);
+      queue.push({ statement: target, read: read && { id: inner, origin: read.origin } });
     }
   }
   return true;
@@ -725,7 +732,9 @@ function reach(work: Work, names: Names, start: readonly Identifier[]): void {
   for (const id of start) {
     const at = names.get(id)?.declaration?.start;
     const statement = at === undefined ? undefined : topStatementAt(work, at);
-    if (statement !== undefined) queue.push({ statement, read: { id, origin: id } });
+    if (statement === undefined) continue;
+    noteRead(work, statement, id);
+    queue.push({ statement, read: { id, origin: id } });
   }
   const { part } = work.input;
   if (part === undefined) queue.push(...storeSteps(work));

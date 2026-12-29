@@ -13,6 +13,8 @@ export interface ModuleModel {
   tags: readonly TagUse[];
   components: readonly ComponentModel[];
   clientImports: readonly Range[];
+  // The names of those imports that client code reads. The statements hold others.
+  clientReads: readonly string[];
   clientScope: readonly Range[];
   clientExports: readonly (readonly Range[])[];
   clientOnlyImports: readonly Range[];
