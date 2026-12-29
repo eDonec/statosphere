@@ -3,6 +3,7 @@ export const $given = (): never => {
 };
 
 export function refuseFunction(prop: string, file: string, position: string): never {
+  if (prop === "children") throw new Error(`${file}:${position}: The function between the tags cannot be sent to the browser from here: it is imported, or handed on by another component. Give it under a name of its own, such as \`textOf={…}\`, and call that.`);
   const [what, form] = prop.startsWith("on") ? ["the handler", "() => …"] : ["it", "(…) => …"];
   throw new Error(`${file}:${position}: The prop \`${prop}\` holds a function the build cannot send to the browser. Write ${what} in the component that passes it, such as \`${prop}={${form}}\`.`);
 }
