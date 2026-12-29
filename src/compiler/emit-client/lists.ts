@@ -7,7 +7,7 @@ import { innerCaptures } from "../html-tables.ts";
 import { createSplice, type Splice, writeIndex } from "../splice.ts";
 import { anyMarker, copyCode, indent, lookupName, markerSelector, templateSelector, writeClientFunctions, writeDerived } from "./attach.ts";
 import { writeGivenTo, writeRowListener } from "./events.ts";
-import { bindingStatement, mediaFlag, rowUrlLines } from "./bindings.ts";
+import { bindingStatement, mediaFlag, rowUrlLines, unlessGiven } from "./bindings.ts";
 import { copiesIn, writeShows } from "./branches.ts";
 import { hasStarted, partsOf, pulls } from "./shared.ts";
 import { needsFlush, writePush, writeStatement, writeValue } from "./flush.ts";
@@ -434,7 +434,7 @@ function writeRowBinding(fill: Fill, index: number, depth: string): void {
   writeValue(out, component, source, binding);
   if (target.kind !== "url") {
     const statement = target.kind === "text" ? `$text(${el}, ${value})` : bindingStatement(target, shape, html, el, value, true);
-    out.insert(`)) ${statement}${statement.endsWith("}") ? "" : ";"}\n`);
+    out.insert(`)) ${unlessGiven(component, binding)}${statement}${statement.endsWith("}") ? "" : ";"}\n`);
     return;
   }
   const name = JSON.stringify(target.name);

@@ -44,7 +44,7 @@ import {
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import type { DeclarationSite } from "../ts/session.ts";
-import { bindingAt, assignmentOf, holdsJsx, isCallee, isClientRegion, regionOf } from "./classify.ts";
+import { bindingAt, assignmentOf, holdsJsx, isCallee, isClientRegion, overridden, regionOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { failedIn, readsFailed } from "./failed.ts";
 import {
@@ -607,6 +607,13 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     const at = { start: channel.fields[0]?.state?.declaration.start ?? 0, end: channel.fields[0]?.state?.declaration.start ?? 0 };
     const capture = { scope: "instance" as const, element: undefined, expression: at, reads: [], offset: at.start, shape: "general" as const, pick: undefined, optional: false, built: true };
     found.push({ first: Number.POSITIVE_INFINITY, capture, node: undefined, channel });
+  }
+  for (const { expression, inRow } of syntax.bindings) {
+    for (const held of overridden(component, names, expression, inRow !== undefined)) {
+      const at = { start: held.at, end: held.at };
+      const capture = { scope: "instance" as const, element: undefined, expression: at, reads: [], offset: held.at, shape: "boolean" as const, pick: undefined, optional: false, built: true, overridden: held };
+      found.push({ first: Number.POSITIVE_INFINITY, capture, node: undefined });
+    }
   }
   const keep = (entries: Found[], element: Node | undefined): void => {
     entries.sort((a, b) => a.first - b.first);

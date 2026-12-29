@@ -4,7 +4,7 @@ import { isWithin } from "../analyse/index.ts";
 import { sendsOf } from "../analyse/shared.ts";
 import type { Splice } from "../splice.ts";
 import { copyCode, elementOf, indent, lookupName, type Rewrite, readsLoop, writeDrops, writeLoopLocals } from "./attach.ts";
-import { bindingStatement } from "./bindings.ts";
+import { bindingStatement, unlessGiven } from "./bindings.ts";
 import { copiesAround, copiesIn, sharedLoop, sideTest, writeConditionalBlock } from "./branches.ts";
 import { hasControls } from "./controls.ts";
 import { effectMask, hasEffectsInFlush, isReentrant, writeEffects } from "./effects.ts";
@@ -76,7 +76,7 @@ function isName(component: ComponentModel, source: string, { expression, held }:
 export function writeStatement(out: Splice, component: ComponentModel, source: string, binding: Binding, el: string, depth: string, html = isHtml(component, binding)): void {
   const statement = bindingStatement(binding.target, binding.shape, html, el, valueSlot, isName(component, source, binding));
   const parts = statement.split(valueSlot);
-  out.insert(depth);
+  out.insert(`${depth}${unlessGiven(component, binding)}`);
   parts.forEach((part, at) => {
     if (at > 0) writeValue(out, component, source, binding);
     out.insert(part);

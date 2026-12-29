@@ -30,6 +30,8 @@ import {
   isShorthandRead,
   isSpreadAssignment,
   isSpreadElement,
+  isStringLiteral,
+  isLiteralInitialiser,
   isVariableDeclaration,
   isVariableStatement,
   isWrapper,
@@ -40,6 +42,7 @@ import {
   jsxAttributeName,
   importedName,
   type Node,
+  type ObjectLiteralExpression,
   NodeFlags,
   type Statement,
   SyntaxKind,
@@ -72,7 +75,7 @@ import {
   reportForm,
   type Work } from "./index.ts";
 import { failedIn } from "./failed.ts";
-import type { DerivedConstant, DerivedRead, Range, StateVariable } from "./model.ts";
+import type { DerivedConstant, DerivedRead, Overridden, Range, StateVariable } from "./model.ts";
 import { type ClientListForm, clientListForm, isChain, listForm } from "./lists.ts";
 import { partForm } from "./parts.ts";
 import { heldBy, isGiven, isState, passOf } from "./live-props.ts";
@@ -430,13 +433,30 @@ function jsxPlace(work: Work, expression: JsxExpression): "child" | "host-attrib
   return isHostElement(work.tags, parent.parent.parent as JsxTagged) ? "host-attribute" : "component-attribute";
 }
 
+export function styleObject({ parent, expression }: JsxExpression): ObjectLiteralExpression | undefined {
+  const value = expression === undefined ? undefined : unwrap(expression);
+  return value !== undefined && isJsxAttribute(parent) && jsxAttributeName(parent).toLowerCase() === "style" && isObjectLiteralExpression(value) ? value : undefined;
+}
+
+// The properties of a `style` that the browser writes and that an object after them may hold as well.
+export function overridden(component: ComponentWork, names: Names, expression: JsxExpression, inRow: boolean): Overridden[] {
+  const value = styleObject(expression);
+  if (value === undefined) return [];
+  return value.properties.flatMap((entry, index) => {
+    const own = entryOf(entry);
+    const spreads = value.properties.slice(index + 1).filter(isSpreadAssignment);
+    if (own === undefined || !(isIdentifier(own.name) || isStringLiteral(own.name)) || spreads.length === 0) return [];
+    if (inRow ? isLiteralInitialiser(unwrap(own.value)) : readMask(component, names, own.value) === 0) return [];
+    return [{ at: own.value.getStart(), property: own.name.text, spreads: spreads.map((spread) => rangeOf(spread.expression)) }];
+  });
+}
+
 function styleParts(component: ComponentWork, names: Names, expression: JsxExpression): Node[] | undefined {
-  const parent = expression.parent;
-  const value = expression.expression === undefined ? undefined : unwrap(expression.expression);
-  if (!isJsxAttribute(parent) || jsxAttributeName(parent).toLowerCase() !== "style" || value === undefined) return undefined;
-  if (!isObjectLiteralExpression(value)) return undefined;
-  const values = value.properties.map((entry) => entryOf(entry)?.value).filter((entry) => entry !== undefined);
-  return values.length === value.properties.length ? values.filter((entry) => readMask(component, names, entry) !== 0) : undefined;
+  const value = styleObject(expression);
+  if (value === undefined) return undefined;
+  const own = value.properties.filter((entry) => !isSpreadAssignment(entry));
+  const values = own.map((entry) => entryOf(entry)?.value).filter((entry) => entry !== undefined);
+  return values.length === own.length ? values.filter((entry) => readMask(component, names, entry) !== 0) : undefined;
 }
 
 function isBindingEntry(work: Work, entry: Node): boolean {

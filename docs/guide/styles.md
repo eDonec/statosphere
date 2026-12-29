@@ -76,6 +76,8 @@ export function Progress() {
 }
 ```
 
+A component passes on what its caller gives with a spread, `style={{ ...style, "--done": done }}`. What stands later wins. The caller's object may not follow state (`SS1900`): there the page sets a custom property on an element around the component, and gives an object that reads it, `style={{ color: "var(--tint)" }}`.
+
 ## Images, fonts and other files
 
 - `import poster from "./poster.jpg"` gives the address of the file, with a hash in its name. Use it in `<img src={poster} alt="…" width="640" height="360" />` or in client code.

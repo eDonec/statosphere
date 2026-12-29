@@ -9,6 +9,7 @@ import {
   attributeValue,
   type CallExpression,
   declaredNames,
+  entryOf,
   findJsxAttribute,
   type FunctionExpression,
   type Identifier,
@@ -32,6 +33,7 @@ import {
   isObjectBindingPattern,
   isPropertyAccessExpression,
   isReturnStatement,
+  isSpreadAssignment,
   isStringLiteral,
   isWrapper,
   type JsxAttribute,
@@ -53,7 +55,7 @@ import {
 import type { Type } from "../ts/queries.ts";
 import { type BranchForm, branchForm, type SideElement, type Test, testOf } from "./branches.ts";
 import { accessedFrom, awaitIn, chainOf, type FieldRead, type Names, reportCaptureAssigned } from "./captures.ts";
-import { assignmentOf, holdsJsx, hostOf, readMask } from "./classify.ts";
+import { assignmentOf, holdsJsx, hostOf, readMask, styleObject } from "./classify.ts";
 import { isFunctionLike } from "./components.ts";
 import { attempt, type BindingSyntax, type ComponentWork, contains, type HostElement, leave, type PartWork, rangeOf, refuse, reportAt, reportForm, rootedComponents, type Work } from "./index.ts";
 import { isFailedTag } from "./failed.ts";
@@ -404,7 +406,9 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
   const bindings: BindingSyntax[] = [];
   let reported = false;
   const keep = (expression: JsxExpression, element: Node): void => {
-    bindings.push({ expression, element, reads: readMask(component, names, expression.expression as Node), inRow: form });
+    const style = styleObject(expression);
+    const parts = style?.properties.some(isSpreadAssignment) === true ? style.properties.flatMap((entry) => entryOf(entry)?.value ?? []) : undefined;
+    bindings.push({ expression, element, reads: readMask(component, names, expression.expression as Node), inRow: form, ...(parts && { parts }) });
   };
   const attribute = (node: JsxAttribute): void => {
     const name = jsxAttributeName(node);

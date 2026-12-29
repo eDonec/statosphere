@@ -18,7 +18,16 @@ function copyChain(out: Splice, source: string, range: Range, optional: boolean)
   if (links > 0 && !optional) out.insert(" ?? null");
 }
 
-function writeCapture(out: Splice, helpers: Set<string>, source: string, { expression, pick, built, optional }: Capture): void {
+function writeCapture(out: Splice, helpers: Set<string>, source: string, { expression, pick, built, optional, overridden }: Capture): void {
+  if (overridden !== undefined) {
+    out.insert(`${literal(overridden.property)} in { `);
+    overridden.spreads.forEach(({ start, end }, index) => {
+      out.insert(index === 0 ? "..." : ", ...");
+      out.copy(start, end);
+    });
+    out.insert(" }");
+    return;
+  }
   if (optional) openMaybe(out, helpers);
   if (pick !== undefined) {
     helpers.add("$pick");

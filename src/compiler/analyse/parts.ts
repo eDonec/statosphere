@@ -1,5 +1,6 @@
 import { relative, resolve, sep } from "node:path";
 import {
+  attributeValue,
   type ComponentFunction,
   componentFunctions,
   isArrowFunction,
@@ -17,7 +18,9 @@ import {
   isJsxSpreadAttribute,
   isLiteralInitialiser,
   isObjectBindingPattern,
+  isObjectLiteralExpression,
   isReturnStatement,
+  isSpreadAssignment,
   isVariableStatement,
   type JsxAttribute,
   jsxAttributeName,
@@ -97,10 +100,16 @@ export function partElement(tree: SourceFile, name: string): HostElement {
   return found;
 }
 
+function spreadsStyle(attribute: JsxAttribute): boolean {
+  const value = attributeValue(attribute);
+  const inner = value === undefined ? undefined : unwrap(value);
+  return jsxAttributeName(attribute).toLowerCase() === "style" && inner !== undefined && isObjectLiteralExpression(inner) && inner.properties.some(isSpreadAssignment);
+}
+
 function isFillable(node: Node, root: Node): boolean {
   const rune = runeOf(node);
   if (rune !== undefined && !rowRunes.has(rune)) return false;
-  if (isJsxAttribute(node)) return !["ref", "use"].includes(jsxAttributeName(node));
+  if (isJsxAttribute(node)) return !["ref", "use"].includes(jsxAttributeName(node)) && !spreadsStyle(node);
   if (isJsxSpreadAttribute(node) || isJsxFragment(node)) return false;
   if (isJsxElement(node) || isJsxSelfClosingElement(node)) {
     const outer = isJsxElement(node.parent) && node !== root ? jsxTagName(node.parent.openingElement) : undefined;

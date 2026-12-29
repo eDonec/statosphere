@@ -20,6 +20,7 @@ import {
   isLiteralInitialiser,
   isObjectLiteralExpression,
   isSourceFile,
+  isSpreadAssignment,
   isStringLiteral,
   type JsxAttribute,
   type JsxExpression,
@@ -35,7 +36,7 @@ import {
 } from "../ts/nodes.ts";
 import { checkBranchPosition } from "./branches.ts";
 import type { Names } from "./captures.ts";
-import { callsMask, maskOf } from "./classify.ts";
+import { callsMask, maskOf, readMask } from "./classify.ts";
 import { inputType, isControl, isOptional } from "./controls.ts";
 import { placeInFlush } from "./flush.ts";
 import { attempt, type BindingSyntax, type ComponentWork, type HostElement, rangeOf, refuse, reportAt, reportForm, rootedComponents, type Work } from "./index.ts";
@@ -109,7 +110,7 @@ function refuseStyle(work: Work, node: Node): never {
     node,
     "A `style` binding that is not a string or an object literal of plain entries",
     "The compiler writes one statement for each property, so it has to see the names.",
-    `Write the properties in place, \`style={{ width: \`\${size}px\`, "--gap": gap }}\`, with no spread, method or computed name, or give one string.`,
+    `Write the properties in place, \`style={{ width: \`\${size}px\`, "--gap": gap }}\`, with no method or computed name, or give one string.`,
   );
 }
 
@@ -164,8 +165,24 @@ function addPass(component: ComponentWork, nodes: Node[], found: BindingSyntax, 
   }
 }
 
+function refuseLiveSpread(work: Work, component: ComponentWork, names: Names, value: Node, inRow: boolean): void {
+  const isRow = inRow && identifiersIn(value).some((id) => names.get(id)?.class === "row");
+  if (readMask(component, names, value) === 0 && !isRow) return;
+  refuse(
+    work,
+    value,
+    `A spread in \`style\` of an object that ${isRow ? "a client-list row has" : "follows state"}`,
+    "The browser would not know the names of its properties.",
+    'Set what follows state as a custom property on an element around it, `<div style={{ "--tint": tint }}>`, and give an object that reads it: `style={{ color: "var(--tint)" }}`. In the component, a property can also be written by its name from a prop of its own.',
+  );
+}
+
 function styleEntries(work: Work, component: ComponentWork, names: Names, nodes: Node[], found: BindingSyntax, value: ObjectLiteralExpression): void {
   for (const entry of value.properties) {
+    if (isSpreadAssignment(entry)) {
+      refuseLiveSpread(work, component, names, entry.expression, found.inRow !== undefined);
+      continue;
+    }
     const { key: property, value: initialiser } = keyedValue(entry) ?? refuseStyle(work, entry);
     const read = maskOf(component, names, initialiser);
     const mask = read.reads | callsMask(read.calls, "reads");

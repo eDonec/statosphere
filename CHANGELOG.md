@@ -2,6 +2,10 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- An object that the build knows may be spread into a `style` whose other properties follow state: `style={{ ...style, "--x": value }}`, in both orders. It was `SS1900`, for every use of the component. An object that follows state is still refused, and the message names the use that passes it and says what to write there.
+
 ## 0.9.0 (2026-12-29)
 
 - A live component may return a context provider: `return <Menu.Provider value={{ open }}>{children}</Menu.Provider>`. It adds no element to the page. Such roots nest, stand beside each other and in a branch. It was `SS1001`.

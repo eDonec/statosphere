@@ -490,6 +490,14 @@ export interface Capture {
   built: boolean;
   // A use may give no value, which is written as `null`.
   absent?: true;
+  // It says whether one of the objects spread after a property of a `style`, whose value is at `at`, holds that property.
+  overridden?: Overridden;
+}
+
+export interface Overridden {
+  at: number;
+  property: string;
+  spreads: readonly Range[];
 }
 
 export interface Fields {

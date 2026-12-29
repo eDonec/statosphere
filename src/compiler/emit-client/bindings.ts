@@ -1,4 +1,4 @@
-import type { Binding, BindingTarget } from "../analyse/model.ts";
+import type { Binding, BindingTarget, ComponentModel } from "../analyse/model.ts";
 import { writesFalse } from "../html-tables.ts";
 
 export const urlCheck = "$safeUrl";
@@ -21,6 +21,13 @@ export function rowUrlLines(element: string, name: string, value: string, media:
     `if ((${value} ?? false) === false) ${element}.removeAttribute(${name});`,
     `else if ((${value} = ${checkedUrl(value, media)}) !== ${element}.getAttribute(${name})) ${element}.setAttribute(${name}, ${value});`,
   ];
+}
+
+// What a caller gives wins over a property that stands before it.
+export function unlessGiven({ captures }: ComponentModel, { target, expression }: Binding): string {
+  if (target.kind !== "style") return "";
+  const capture = captures.find(({ overridden }) => overridden?.at === expression.start);
+  return capture === undefined ? "" : `if (!$p${capture.slot}) `;
 }
 
 export function bindingStatement(
