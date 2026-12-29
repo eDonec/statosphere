@@ -121,9 +121,8 @@ describe("the dev form of the client variant", () => {
 
   test("the function that writes the texts stands before the lookups, whose checks call it", () => {
     const text = code("texts.tsx");
-    const check = text.indexOf("$text($copy, ");
-    assert.ok(check > text.indexOf(".map(($f") && check < text.indexOf("const $flush"));
-    assert.ok(text.indexOf("const $text = ") !== -1 && text.indexOf("const $text = ") < text.indexOf(".map(($f"));
+    const [declared, check, flush] = ["const $text = ", "$text($copy, ", "const $flush = "].map((part) => text.indexOf(part)) as [number, number, number];
+    assert.ok(declared !== -1 && declared < check && check < flush, text);
   });
 
   test("ids are the component name and the build id, and markers have a dot", () => {
