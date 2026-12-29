@@ -54,7 +54,6 @@ import {
   scopesOf,
   type SourceFile,
   SyntaxKind,
-  unwrapAll,
   valueImports,
   walk,
   wrapped,
