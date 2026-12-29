@@ -2607,6 +2607,7 @@ Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 by
 | `safeUrl` helper                                              | 150 bytes      |
 | Live props helper                                             | 150 bytes      |
 | `deep` helper, which looks for elements in hidden sides      | 150 bytes      |
+| `turn` helper, for components on one element that return the same one ([7.1](#an-element-given-by-the-user-of-a-component)). *To be confirmed by the owner* | 250 bytes |
 | `pause` helper, which pauses effects in a hidden side         | 200 bytes      |
 | Live context helper                                           | 150 bytes      |
 | Live context helper with scopes ([7.1](#a-provider-as-the-root)) | 350 bytes   |
