@@ -1,4 +1,5 @@
-import { type FSWatcher, type Dirent, readdirSync, statSync, watch } from "node:fs";
+import { type FSWatcher, type Dirent, readdirSync, type Stats, statSync, watch } from "node:fs";
+import { readdir, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export interface FileChanges {
@@ -15,11 +16,14 @@ export interface WatchOptions {
 }
 
 export interface Watcher {
+  // Compares every file with what was seen last, and reports what differs before it resolves.
+  look(): Promise<void>;
   close(): void;
 }
 
 const quietMs = 10;
 const collectMs = 50;
+const readsAtOnce = 32;
 const recursive = process.platform !== "linux";
 
 const missing = (error: unknown): boolean =>
@@ -32,6 +36,23 @@ function entriesOf(dir: string): Dirent[] {
     if (missing(error)) return [];
     throw error;
   }
+}
+
+const stampFrom = (found: Stats): string => (found.isDirectory() ? "folder" : `${found.mtimeMs}:${found.ctimeMs}:${found.size}:${found.ino}`);
+
+async function ifThere<T>(read: Promise<T>): Promise<T | undefined> {
+  try {
+    return await read;
+  } catch (error) {
+    if (missing(error)) return undefined;
+    throw error;
+  }
+}
+
+async function inSteps<T, R>(items: readonly T[], each: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (let at = 0; at < items.length; at += readsAtOnce) out.push(...(await Promise.all(items.slice(at, at + readsAtOnce).map(each))));
+  return out;
 }
 
 export function ignored(root: string, outDir: string, path: string): boolean {
@@ -76,6 +97,9 @@ export function watchFolders(options: WatchOptions): FolderWatcher {
         watchers.delete(folder);
       }
     },
+    async look() {
+      for (const watcher of [...watchers.values()]) await watcher.look();
+    },
     close() {
       closed = true;
       for (const watcher of watchers.values()) watcher.close();
@@ -98,10 +122,9 @@ export function watchProject(options: WatchOptions): Watcher {
   let closed = false;
   const skip = (path: string): boolean => ignored(root, options.outDir(), path);
 
-  const stampOf = (path: string): string | "folder" | undefined => {
+  const stampOf = (path: string): string | undefined => {
     try {
-      const found = statSync(path);
-      return found.isDirectory() ? "folder" : `${found.mtimeMs}:${found.ctimeMs}:${found.size}:${found.ino}`;
+      return stampFrom(statSync(path));
     } catch (error) {
       if (missing(error)) return undefined;
       throw error;
@@ -132,18 +155,45 @@ export function watchProject(options: WatchOptions): Watcher {
     }
   };
 
-  const scan = (dir: string, found: (file: string) => void): void => {
+  const listenIn = (dir: string): void => {
     if (dir === root) listen(root, false);
     else if (!recursive) listen(dir, false);
     else if (join(dir, "..") === root) listen(dir, true);
+  };
+
+  const scan = (dir: string, found: (file: string, stamp: string) => void): void => {
+    listenIn(dir);
     for (const entry of entriesOf(dir)) {
       const path = join(dir, entry.name);
       if (skip(path)) continue;
       const stamp = entry.isDirectory() ? "folder" : stampOf(path);
       if (stamp === "folder") {
         if (!entry.isSymbolicLink()) scan(path, found);
-      } else if (stamp !== undefined) found(path);
+      } else if (stamp !== undefined) found(path, stamp);
     }
+  };
+
+  // `scan` in steps of a few files, so that the process answers requests between them.
+  const read = async (): Promise<ReadonlyMap<string, string>> => {
+    const found = new Map<string, string>();
+    for (let folders = [root]; folders.length > 0 && !closed; ) {
+      const entries = await inSteps(folders, async (dir) => {
+        if (!closed) listenIn(dir);
+        const inside = (await ifThere(readdir(dir, { withFileTypes: true }))) ?? [];
+        return inside.map((entry) => ({ entry, path: join(dir, entry.name) })).filter(({ path }) => !skip(path));
+      });
+      const stamps = await inSteps(entries.flat(), async ({ entry, path }) => {
+        if (entry.isDirectory()) return path;
+        const stats = await ifThere(stat(path));
+        if (stats === undefined || closed) return undefined;
+        const stamp = stampFrom(stats);
+        if (stamp === "folder") return entry.isSymbolicLink() ? undefined : path;
+        found.set(path, stamp);
+        return undefined;
+      });
+      folders = stamps.filter((path) => path !== undefined);
+    }
+    return found;
   };
 
   const flush = (): void => {
@@ -184,12 +234,17 @@ export function watchProject(options: WatchOptions): Watcher {
     if (added.length + changed.length + removed.length > 0) options.onChange({ added, changed, removed });
   };
 
-  scan(root, (file) => {
-    const stamp = stampOf(file);
-    if (stamp !== undefined) stamps.set(file, stamp);
-  });
+  scan(root, (file, stamp) => stamps.set(file, stamp));
 
   return {
+    async look() {
+      const found = await read();
+      if (closed) return;
+      for (const [file, stamp] of found) if (stamps.get(file) !== stamp) touched.add(file);
+      for (const file of stamps.keys()) if (!found.has(file)) touched.add(file);
+      clearTimeout(timer);
+      flush();
+    },
     close() {
       closed = true;
       clearTimeout(timer);

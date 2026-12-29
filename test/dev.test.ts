@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import fs, { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { syncBuiltinESMExports } from "node:module";
 import { join, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { build } from "../src/build/index.ts";
 import { createModelCache } from "../src/compiler/analyse/cache.ts";
@@ -312,6 +315,115 @@ describe("the dev server", () => {
     assert.equal((await text(project, "/new/")).status, 200);
     assert.deepEqual(types(await project.after(() => project.remove("src/pages/new.tsx"))), ["reload"]);
     assert.equal((await text(project, "/new/")).status, 404);
+  });
+
+  test("a page asked for in the moment it is written is found, and one that was deleted is not", async () => {
+    const page = (name: string): string => `export default function Page() {\n  return <main>${name}</main>;\n}\n`;
+    const write = (name: string): void => writeFileSync(join(project.root, "src/pages", `${name}.tsx`), page(name));
+    write("early");
+    const early = await text(project, "/early/");
+    assert.deepEqual([early.status, early.body.includes("<main>early</main>")], [200, true]);
+    rmSync(join(project.root, "src/pages/early.tsx"));
+    write("later");
+    assert.deepEqual((await Promise.all(["/later/", "/later/"].map((path) => text(project, path)))).map(({ status }) => status), [200, 200]);
+    assert.equal((await text(project, "/early/")).status, 404);
+    project.edit("src/items.ts", '["one"]', '["one", "two"]');
+    assert.equal((await text(project, "/posts/two.json")).status, 200);
+    await project.after(() => {
+      project.edit("src/items.ts", '["one", "two"]', '["one"]');
+      project.remove("src/pages/later.tsx");
+    });
+    assert.equal((await text(project, "/posts/two.json")).status, 404);
+  });
+
+  test("a new page is found when the system never tells of it", async (t) => {
+    const watch = t.mock.method(fs, "watch", () => Object.assign(new EventEmitter(), { close: () => {} }));
+    syncBuiltinESMExports();
+    const deaf = await openDev(writeSite("dev-deaf", files));
+    try {
+      assert.ok(watch.mock.callCount() > 0);
+      deaf.write("src/components/word.tsx", 'export const word = "heard";\n');
+      deaf.write("src/pages/heard.tsx", 'import { word } from "../components/word.tsx";\nexport default function Page() {\n  return <main>{word}</main>;\n}\n');
+      const { status, body } = await text(deaf, "/heard/");
+      assert.deepEqual([status, body.includes("<main>heard</main>")], [200, true]);
+
+      const { readdir } = fs.promises;
+      let late: ReturnType<typeof text> | undefined;
+      t.mock.method(fs.promises, "readdir", async (dir: string, options: { withFileTypes: true }) => {
+        const found = await readdir(dir, options);
+        if (late === undefined && dir === join(deaf.root, "src/pages")) {
+          deaf.write("src/pages/late.tsx", "export default function Page() {\n  return <main>late</main>;\n}\n");
+          late = text(deaf, "/late/");
+          await delay(50);
+        }
+        return found;
+      });
+      syncBuiltinESMExports();
+      assert.equal((await text(deaf, "/nothing/")).status, 404);
+      assert.equal((await late)?.status, 200, "a page written while a look runs");
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+      await deaf.close();
+      removeSite("dev-deaf");
+    }
+  });
+
+  test("many requests for nothing at once share a look at the disk", async (t) => {
+    const reads = t.mock.method(fs.promises, "readdir");
+    syncBuiltinESMExports();
+    try {
+      assert.equal((await text(project, "/nothing/")).status, 404);
+      const one = reads.mock.callCount();
+      assert.ok(one > 0);
+      const from = performance.now();
+      const all = await Promise.all(
+        Array.from({ length: 40 }, async (_, at) => {
+          await delay(at * 3);
+          return text(project, `/nothing/${at}/`);
+        }),
+      );
+      assert.ok(all.every(({ status }) => status === 404));
+      const looks = (reads.mock.callCount() - one) / one;
+      const spent = performance.now() - from;
+      assert.ok(looks <= 1 + spent / 50, `${looks} looks in ${spent} ms`);
+    } finally {
+      reads.mock.restore();
+      syncBuiltinESMExports();
+    }
+  });
+
+  test("a page does not wait for the looks that requests for nothing start", async () => {
+    const many = Array.from({ length: 2000 }, (_, at) => [`content/d${at % 40}/e${at % 7}/f${at}.md`, `# ${at}\n`]);
+    const large = await openDev(writeSite("dev-large", { ...files, ...Object.fromEntries(many) }));
+    const wait = async (path: string, status: number): Promise<number> => {
+      const waits: number[] = [];
+      let on = true;
+      const others = Array.from({ length: 4 }, async (_, client) => {
+        for (let at = 0; on; at += 1) {
+          assert.equal((await text(large, `${path}?${client}-${at}`)).status, status);
+          await delay(5);
+        }
+      });
+      for (let at = 0; at < 40; at += 1) {
+        const from = performance.now();
+        assert.equal((await text(large, "/")).status, 200);
+        waits.push(performance.now() - from);
+        await delay(10);
+      }
+      on = false;
+      await Promise.all(others);
+      return waits.sort((a, b) => a - b)[36] ?? 0;
+    };
+    try {
+      await wait("/", 200);
+      const found = await wait("/", 200);
+      const missed = await wait("/nothing/", 404);
+      assert.ok(missed < found * 4, `${missed} ms beside misses, ${found} ms beside pages`);
+    } finally {
+      await large.close();
+      removeSite("dev-large");
+    }
   });
 
   test("the root layout reloads for its shell and not for its content", async () => {
