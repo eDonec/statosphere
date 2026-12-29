@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { execSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execSync, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { main } from "../src/cli/main.ts";
 import { createDevSite } from "../src/dev/site.ts";
 import { devFiles } from "./helpers/dev-site.ts";
-import { removeSite, writeSite } from "./helpers/site.ts";
+import { removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
 const names: string[] = [];
 after(() => names.forEach(removeSite));
@@ -24,35 +24,75 @@ async function run(root: string, command: "build" | "check"): Promise<{ code: nu
   return { code, err: err.join("\n") };
 }
 const page = (root: string): string => readFileSync(join(root, "dist/index.html"), "utf8");
+const output = (root: string): Record<string, string> => {
+  const out = join(root, "dist");
+  const files = readdirSync(out, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name));
+  return Object.fromEntries(files.sort().map((path) => [path.slice(out.length), readFileSync(path, "utf8")]));
+};
 const styles = (root: string): string => readdirSync(join(root, "dist/_stato")).filter((name) => name.endsWith(".css")).map((name) => readFileSync(join(root, "dist/_stato", name), "utf8")).join("");
 const counter = (name: string, text: string): string => `export function ${name}() {\n  let n = $state(0);\n  return <button onClick={() => n++}>${text} {n}</button>;\n}\n`;
 const pageWith = (specifier: string): string => `import { Part } from "${specifier}";\nexport default function Page() {\n  return <main><Part /></main>;\n}\n`;
 
-describe("a site whose folder has another name", () => {
-  const files = { "node_modules/kit/src/part.tsx": counter("Part", "of the kit"), "src/pages/index.tsx": pageWith("kit/part") };
+// The package as npm installs it, so that the command and the site load the same copy.
+function install(root: string): void {
+  const own = join(root, "node_modules/statosphere");
+  rmSync(own, { recursive: true, force: true });
+  for (const name of ["esbuild", "typescript"]) symlinkSync(realpathSync(join(repoRoot, "node_modules", name)), join(root, "node_modules", name), "junction");
+  for (const path of ["package.json", "dist", "src/types"]) cpSync(join(repoRoot, path), join(own, path), { recursive: true });
+}
 
-  test("a link to it: `check` and `build` take a component of a package", async () => {
+const cli = (root: string, command: "build" | "check"): { status: number | null; err: string } => {
+  const { status, stdout, stderr } = spawnSync(process.execPath, [join(root, "node_modules/statosphere/dist/cli/main.js"), command], { cwd: root, encoding: "utf8" });
+  return { status, err: status === 0 ? "" : stdout + stderr };
+};
+
+describe("a site whose folder has another name", () => {
+  const files = { "node_modules/kit/src/part.tsx": counter("Part", "of the kit"), "src/pages/index.tsx": `import type { Children } from "statosphere";\nfunction Fold({ children }: { children: Children }) {\n  let on = $state(false);\n  return <section class={on ? "on" : ""} onClick={() => (on = !on)}>{children}</section>;\n}\n${pageWith("kit/part").replace("<Part />", '<Part /><Fold><b>inside</b></Fold><a href="/">home</a>')}` };
+  const html = 'import type { Html } from "statosphere";\nfunction Note({ note }: { note: Html }) {\n  let on = $state(false);\n  return <p class={on ? "on" : ""} onClick={() => { on = !on; console.log(note); }}>x</p>;\n}\nexport default function Page() {\n  return <main><Note note={<b>a</b>} /></main>;\n}\n';
+  const isBuilt = (root: string, other: string): void => {
+    assert.deepEqual(cli(root, "build"), { status: 0, err: "" });
+    const own = output(root);
+    for (const command of ["check", "build"] as const) assert.deepEqual(cli(other, command), { status: 0, err: "" }, command);
+    assert.match(page(root), /of the kit/);
+    assert.deepEqual(output(root), own);
+    writeFileSync(join(root, "src/pages/index.tsx"), html);
+    const refused = cli(root, "check");
+    assert.match(refused.err, /SS1/);
+    assert.deepEqual(cli(other, "check"), refused);
+  };
+
+  test("a link to it: `check` and `build` take a component of a package", () => {
     const root = site("root-link", files);
+    install(root);
     const link = `${root}-to`;
     rmSync(link, { recursive: true, force: true });
     symlinkSync(root, link, "junction");
     try {
-      assert.deepEqual(await run(link, "check"), { code: 0, err: "" });
-      const built = await run(link, "build");
-      assert.equal(built.code, 0, built.err);
-      assert.match(page(root), /of the kit/);
+      isBuilt(root, link);
     } finally {
       rmSync(link, { recursive: true, force: true });
     }
   });
 
-  test("its short name on Windows", { skip: process.platform !== "win32" }, async (context) => {
+  test("its short name on Windows", { skip: process.platform !== "win32" }, (context) => {
     const root = site("root-with-a-long-name", files);
+    install(root);
     const short = execSync(`for %I in ("${root}") do @echo %~sI`, { encoding: "utf8" }).trim();
     if (short.toLowerCase() === root.toLowerCase()) return context.skip("the drive makes no short names");
-    assert.deepEqual(await run(short, "check"), { code: 0, err: "" });
-    const built = await run(short, "build");
-    assert.equal(built.code, 0, built.err);
+    isBuilt(root, short);
+  });
+
+  test("a drive of `subst`", { skip: process.platform !== "win32" }, (context) => {
+    const drive = [..."WVUTSRQP"].find((letter) => !existsSync(`${letter}:\\`));
+    if (drive === undefined) return context.skip("no free letter");
+    const root = site("root-drive", files);
+    install(root);
+    execSync(`subst ${drive}: "${root}"`);
+    try {
+      isBuilt(root, `${drive}:\\`);
+    } finally {
+      execSync(`subst ${drive}: /d`);
+    }
   });
 });
 
