@@ -68,10 +68,34 @@ for (const kind of ["build", "dev"] as const) {
         await page.locator(place).getByRole("button", { name: "Turn" }).click();
         await expect(page.locator(`${place} b`)).toHaveAttribute("title", "a3");
       }
+      await page.locator(".listed").getByRole("button", { name: "Add" }).click();
+      await expect(page.locator(".listed u")).toHaveText(["a4", "a4"]);
       await press(page, "Mark");
+      await expect(page.locator(".listed u")).toHaveText(["ab4", "ab4"]);
+      await expect(page.locator(".beside u")).toHaveText("ab4");
+      await page.getByRole("button", { name: "Say" }).click();
+      await expect(page.locator(".beside q")).toHaveText("ab5");
       await expect(page.getByLabel("control")).toHaveValue("ab1");
-      expect(await page.locator("li").evaluateAll((rows) => rows.map((row) => row.title))).toEqual(["ab1", "ab2", "ab1", "ab2"]);
+      expect(await page.locator("ul li").evaluateAll((rows) => rows.map((row) => row.title))).toEqual(["ab1", "ab2", "ab1", "ab2"]);
       for (const place of ["main > .side", ".spread"]) await expect(page.locator(`${place} b`)).toHaveAttribute("title", "ab3");
+    });
+
+    test("through a function of the component, in a text, a row, a control and a side", async ({ page }) => {
+      await page.goto(new URL("/early/", server?.url ?? dev?.url).href);
+      const holds = async (mark: string, helped: string[], lines: string[]): Promise<void> => {
+        await expect(page.locator(".helped")).toHaveText(helped);
+        expect(await page.locator(".helped").evaluateAll((all) => all.map((one) => one.title))).toEqual(helped);
+        await expect(page.getByLabel("label")).toHaveValue(`${mark}7`);
+        expect(await page.locator(".lines dt").evaluateAll((all) => all.map((one) => one.title))).toEqual(lines);
+      };
+      await holds("a", ["a6", "a16"], ["a7"]);
+      await press(page, "Help");
+      await press(page, "More");
+      await holds("a", ["a6", "a16", "a26"], ["a7", "a7"]);
+      await expect(page.locator(".lines em")).toHaveText("a7");
+      await press(page, "Mark");
+      await holds("ab", ["ab6", "ab16", "ab26"], ["ab7", "ab7"]);
+      await expect(page.locator(".lines em")).toHaveText("ab7");
     });
 
     test("in a handler", async ({ page }) => {

@@ -563,8 +563,9 @@ export type BindingTarget =
   | { kind: "text"; edited?: true }
   // `own` is what a given element has: `undefined` there is a value, and in a use that gives none it is not.
   // `hidden` is the slot that takes what the element has: a projection sets it on its row.
-  | { kind: "pass"; slot: number; text: string | undefined; hidden?: number; own?: true }
-  | { kind: "part"; prop: string | undefined; text?: string };
+  // `again` is a function from the root of this component, the same one also where the state that it reads has changed.
+  | { kind: "pass"; slot: number; text: string | undefined; hidden?: number; again?: true; own?: true }
+  | { kind: "part"; prop: string | undefined; text?: string; again?: true };
 
 export type Shape = "string" | "number" | "boolean" | "general";
 
