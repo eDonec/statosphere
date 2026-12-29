@@ -12,7 +12,11 @@ import {
   isIdentifier,
   isJsxAttribute,
   isJsxElement,
+  elementTags,
   isJsxSpreadAttribute,
+  type JsxSpreadAttribute,
+  slotUses,
+  spareAt,
   isMapCallback,
   isMethodDeclaration,
   isNumericLiteral,
@@ -131,6 +135,8 @@ export function givenBy(tree: SourceFile, opening: JsxTagged, at: (spread: strin
       const base = propsBase(attribute.expression);
       const { names, spreads } = base === undefined ? namesIn(tree, attribute.expression) : ownSpread(base);
       found = both([found, { names, spreads: spreads.map((spread) => ({ ...spread, place: at(`{...${attribute.expression.getText()}}`) })) }]);
+      const spare = slotUses.get(opening)?.value === attribute.expression ? (spareAt.get(attribute.expression) ?? elementTags.get(attribute.expression)?.attributes ?? []) : [];
+      found = both([found, ...spare.map((one) => (isJsxAttribute(one) ? { ...nothing, names: [jsxAttributeName(one)] } : namesIn(tree, (one as JsxSpreadAttribute).expression)))]);
     } else if (isJsxAttribute(attribute)) {
       const name = jsxAttributeName(attribute);
       const given = isUndefined(attributeValue(attribute)) ? [] : [name];

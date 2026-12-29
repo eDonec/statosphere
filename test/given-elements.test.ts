@@ -356,6 +356,27 @@ export function Demo() { let n = $state(0); return <main onClick={() => (n += 1)
     await rejects(mainOf(siteOf(live, page(`<Part render={<Part render={<Part render={<a href="#x" />} />} />}>a</Part>`))), /`Part` stands twice on one element/);
   });
 
+  it("asks a given element, and the one after `??`, for the prop that chooses its root", async () => {
+    const parts = `const Room = $context<string>("");
+export const Tip = ({ children }: { children?: Children }) => <Room.Provider value="">{children}</Room.Provider>;
+export const Plain = ({ render, children, ...rest }: Props) => <Slot of={render ?? <button type="button" />} {...rest}>{children}</Slot>;
+export function Tipped({ tip, ...rest }: Props & { tip?: string }) {
+  if (!tip) return <Plain {...rest} />;
+  return <Tip><Plain {...rest} /><i>{tip}</i></Tip>;
+}
+export const Bare = ({ render, children, ...rest }: Props) => <Slot of={render ?? <Tipped />} {...rest}>{children}</Slot>;
+export const Spare = ({ render, children, ...rest }: Props) => <Slot of={render ?? <Tipped tip="spare" />} {...rest}>{children}</Slot>;`;
+    const tipped = /^<section[^>]*><template data-c="(\w+)"[^>]*><\/template><template data-c="(\w+)" data-o="\1\d+"><\/template><button [^>]*data-c="\w+" data-o="\2\d+">a<\/button><i>\w+<\/i><\/section>$/;
+    const shared = /^<section[^>]*><button [^>]*data-c="\w+"[^>]*>a<\/button><\/section>$/;
+    for (const [use, expected] of [
+      ['<parts.Plain onClick={() => (n += 1)} render={<parts.Tipped tip="given" />}>a</Plain>', tipped],
+      ["<parts.Plain onClick={() => (n += 1)} render={<parts.Tipped />}>a</Plain>", shared],
+      ["<parts.Bare onClick={() => (n += 1)}>a</Bare>", shared],
+      ["<parts.Spare onClick={() => (n += 1)}>a</Spare>", tipped],
+      ["<parts.Spare onClick={() => (n += 1)} render={<parts.Tipped />}>a</Spare>", shared],
+    ] as const) match(await mainOf(siteOf(parts, `function Demo() { let n = $state(0); return <section title={String(n)}>${use}</section>; }\n${page("<Demo />")}`)), expected, use);
+  });
+
   it("names the function of a given element that reads state, where the part has state of its own", async () => {
     const parts = `${live}
 export function Shown({ value, textOf, children, ...rest }: { value: number; textOf: (value: number) => string } & Props) { return <button type="button" data-text={textOf(value)} {...rest}>{children}</button>; }

@@ -21,8 +21,14 @@ import {
   isVariableDeclaration,
   declarationAround,
   propAt,
+  elementTags,
+  groups,
   propsBase,
+  type Renaming,
+  renamings,
   runeOf,
+  slotUses,
+  sourceName,
   walk,
   isJsxFragment,
   isJsxSelfClosingElement,
@@ -66,8 +72,16 @@ type Handed = Pick<PropTest, "prop" | "spare" | "fallback" | "local"> & { read: 
 // What a use says of its props in its text. `rest` is a spread of the props of the component around it, and `open` one of anything else.
 export interface Given {
   props: ReadonlyMap<string, string | Handed | undefined>;
-  rest: { read: string; except: readonly string[] } | undefined;
-  open: { value: string | undefined } | undefined;
+  rest: { read: string; except: readonly string[]; rename: Renaming | undefined } | undefined;
+  open: readonly Spread[] | undefined;
+}
+
+// An object that a use spreads, with its code where the build can ask it a second time.
+interface Spread {
+  code: string | undefined;
+  rename?: Renaming | undefined;
+  // The value of `of` on `<Slot>`, with what the element after `??` has of its own.
+  slot?: { value: string; own: ReadonlyMap<string, string | undefined>; isOpen: boolean };
 }
 
 // Nothing, a text or several things, at least at times.
@@ -76,6 +90,7 @@ const none: Shape = { kind: "none" };
 const givenValue = (value: Node | undefined): string | Handed | undefined => {
   if (value === undefined) return "true";
   const node = unwrapAll(value);
+  if (elementTags.has(node)) return "{}";
   const prop = propAt(node);
   return prop === undefined ? (literalText(node) ?? local(codeOf(node))) : { prop, read: node.getText(), ...defaultOf(node) };
 };
@@ -92,6 +107,11 @@ function codeOf(value: Node): string | undefined {
   let isPlain = !isJsxAttribute(value.parent);
   const cut: Node[] = [];
   walk(value, (node) => {
+    const tag = elementTags.get(node);
+    if (tag !== undefined) {
+      cut.push(tag.whole);
+      return false;
+    }
     if (isJsxElementLike(node) || isArrowFunction(node) || isFunctionExpression(node)) {
       cut.push(node);
       return false;
@@ -105,37 +125,74 @@ function codeOf(value: Node): string | undefined {
   return isPlain ? text : undefined;
 }
 
+function spreadOf(use: JsxElement | JsxSelfClosingElement, expression: Node): Spread {
+  const group = groups.get(expression);
+  const rename = group?.rename ?? renamings.get(expression);
+  const slot = slotUses.get(openingOf(use));
+  if (slot?.value !== expression) return { code: group?.rename?.from === undefined ? codeOf(expression) : group.name, rename };
+  const value = unwrapAll(expression);
+  const left = isBinaryExpression(value) ? value.left : value;
+  const attributes = [value, ...(isBinaryExpression(value) ? [unwrapAll(value.right)] : [])].flatMap((side) => elementTags.get(side)?.attributes ?? []);
+  const own = new Map(attributes.filter(isJsxAttribute).map((one) => {
+    const given = attributeValue(one);
+    return [jsxAttributeName(one), given === undefined ? "true" : (literalText(unwrapAll(given)) ?? codeOf(given))];
+  }));
+  return { code: group?.name, rename, slot: { value: elementTags.has(value) ? "undefined" : left.getText(), own, isOpen: own.size < attributes.length } };
+}
+
+// The code for what a prop is after these spreads, where `before` is what stands before them.
+function readOf(prop: string, spreads: readonly Spread[], before?: string): string | undefined {
+  const key = JSON.stringify(prop);
+  const parts = before === undefined ? [] : [`${key}: ${before}`];
+  for (const { code, rename, slot } of spreads) {
+    const name = sourceName(prop, rename);
+    if (slot !== undefined) {
+      // Both sides of these are joined, so neither is the value.
+      if (slot.isOpen || prop === "class" || prop === "style" || (slot.own.has(prop) && slot.own.get(prop) === undefined)) return undefined;
+      const given = code === undefined || name === undefined ? "" : `${code}[${JSON.stringify(name)}] ?? `;
+      const own = `${given}(${slot.value} ?? { props: { ${slot.own.has(prop) ? `${key}: ${slot.own.get(prop)}` : ""} } }).props?.[${key}]`;
+      parts.push(`...((own) => (own == null ? {} : { ${key}: own }))(${own})`);
+      continue;
+    }
+    if (name === undefined) continue;
+    if (code === undefined) return undefined;
+    parts.push(name === prop ? `...(${code})` : `...(${JSON.stringify(name)} in ((${code}) ?? {}) ? { ${key}: (${code})[${JSON.stringify(name)}] } : {})`);
+  }
+  return parts.length === 0 ? "undefined" : `({ ${parts.join(", ")} })[${key}]`;
+}
+
 export const givenIn = (node: JsxElement | JsxSelfClosingElement): Given => {
   const { properties } = openingOf(node).attributes;
   const props = new Map<string, string | Handed | undefined>();
   let rest: Given["rest"];
   let isOpen = false;
-  const spreads: (string | undefined)[] = [];
+  const spreads: Spread[] = [];
   for (const entry of properties) {
     if (isJsxAttribute(entry)) {
       props.set(jsxAttributeName(entry), givenValue(attributeValue(entry)));
       continue;
     }
+    const spread = spreadOf(node, entry.expression);
     const base = propsBase(unwrapAll(entry.expression));
-    if (base === undefined || rest !== undefined) isOpen = true;
-    else rest = { read: base.name, except: base.except };
-    const code = codeOf(entry.expression);
-    spreads.push(code);
+    if (base === undefined || rest !== undefined || spread.slot !== undefined) isOpen = true;
+    else rest = { read: base.name, except: base.except, rename: spread.rename };
+    spreads.push(spread);
     for (const [name, before] of props) {
-      if (base?.except.includes(name) === true) continue;
+      if (base?.except.includes(name) === true || (spread.rename !== undefined && sourceName(name, spread.rename) === undefined)) continue;
       const read = typeof before === "object" ? before.read : before;
-      props.set(name, code === undefined || read === undefined ? undefined : local(`({ ${JSON.stringify(name)}: ${read}, ...(${code}) })[${JSON.stringify(name)}]`));
+      props.set(name, read === undefined ? undefined : local(readOf(name, [spread], read)));
     }
   }
   const [only, second] = isJsxElement(node) ? significant(node.children) : [];
   if (only !== undefined) props.set("children", second === undefined && isJsxExpression(only.node) ? givenValue(only.node.expression) : "{}");
-  return { props, rest, open: isOpen ? { value: spreads.includes(undefined) ? undefined : `({ ${spreads.map((code) => `...(${code})`).join(", ")} })` } : undefined };
+  return { props, rest, open: isOpen ? spreads : undefined };
 };
 
 const valueIn = ({ props, rest, open }: Given, prop: string): string | Handed | undefined => {
   if (props.has(prop)) return props.get(prop);
-  if (open !== undefined) return open.value === undefined ? undefined : local(`${open.value}[${JSON.stringify(prop)}]`);
-  return rest === undefined || rest.except.includes(prop) ? "undefined" : { prop, read: `${rest.read}[${JSON.stringify(prop)}]`, spare: false };
+  if (open !== undefined) return local(readOf(prop, open));
+  const name = rest === undefined || rest.except.includes(prop) ? undefined : sourceName(prop, rest.rename);
+  return rest === undefined || name === undefined ? "undefined" : { prop: name, read: `${rest.read}[${JSON.stringify(name)}]`, spare: false };
 };
 
 // What a use says of a prop, as `literalText` writes it, or undefined where its text does not.

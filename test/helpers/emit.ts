@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { transformSync } from "esbuild";
 import { type Facts, findFact, type Links, linkFacts, moduleFacts, handedIn, tagValues } from "../../src/compiler/analyse/facts.ts";
 import { analyse } from "../../src/compiler/analyse/index.ts";
 import { type Followed, followPasses, givenPlaces, heldIn, modulePasses, type SitePasses } from "../../src/compiler/analyse/passes.ts";
@@ -99,6 +100,17 @@ export function siteIn(session: Session, root: string, files: readonly string[])
   return { ...found, places: followPlaces(modules, find, found) };
 }
 
+// The modules that esbuild cannot read as TypeScript without JSX, as the build gives them to it.
+export const unread = (modules: Iterable<readonly [path: string, code: string]>): string[] =>
+  [...modules].flatMap(([path, code]) => {
+    try {
+      transformSync(code, { loader: "ts", logLevel: "silent" });
+      return [];
+    } catch (error) {
+      return [`${path}: ${(error as Error).message}`];
+    }
+  });
+
 export function openEmitter(name: string, files: Readonly<Record<string, string>>): Emitter {
   const root = writeSite(name, { ...files, "tsconfig.json": emitterTsconfig });
   const session = openSession(join(root, "tsconfig.json"));
@@ -166,9 +178,10 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
     refusePart(path, name) {
       throwRefusal(this.part(path, name).diagnostics, root);
     },
-    // Every module a test had emitted is read for names that nothing declares, and for first values of another number.
+    // Every module a test had emitted is read for JSX that is left in it, for names that nothing declares, and for first values of another number.
     close() {
       session.close();
+      assert.deepEqual(unread([...served, ...written]), []);
       // On the server a module may use any name of Node, and what the compiler adds begins with `$`.
       assert.deepEqual(freeNames(new Map([...written, ...served]), own).filter((found) => !found.includes(" on the server (") || found.includes(": $")), []);
       assert.deepEqual(stray, []);
