@@ -310,7 +310,7 @@ export async function theme({ open }: Visitor) {
 | ----------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `component` | The file, the name, the id, and `live` or `static`                                                                     |
 | `markers`   | One line per marker: its number, the tag, and `binding`, `handler`, `ref`, `row` or `branch` for its uses              |
-| `captures`  | One line per capture: its slot, its scope and the expression as written                                                |
+| `captures`  | One line per capture: its slot, its scope and the expression as written, or a context and its fields, `box { unit }`   |
 | `server`    | The server module as a build emits it, before esbuild                                                                  |
 | `client`    | The client module, for a live component                                                                                |
 

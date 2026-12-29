@@ -34,6 +34,8 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - In Safari a click counts when a text under the pointer is written between the press and the release, wherever it stands, as with a label that follows the press. 0.8.2 did this for rows, for the children of a component and for a prop that follows state. A text costs 33 bytes more for a number and 46 for a string; two or more in one component share a function.
 - A text that something else has split, wrapped or put a comment beside shows the new value everywhere.
 - A component that uses others hundreds of times builds faster.
+- The build report and `stato explain` name a context among the captures of a component, `basket { unit }`. The name was empty.
+- The fix of `SS1900` for state that is read in a function given to a component names the prop: `children({ …, n })` between the tags. It always said `render({ …, ...rest })`.
 - A component that wraps a part with `render ? <Part … /> : <div {...props} />` may spread into it and give a handler or state beside: `<Box {...own} onClick={…}>` and `<Badge {...props} onKeyDown={…} />` build where no use gives `render`. It was `SS1900`. Where the text does not tell what a spread holds, the error names the spread and the prop, and `render={undefined}` after it settles the matter.
 - A component that reads a context may calculate on a field that follows a live prop, `{ctx.name.toUpperCase()}`, where its provider stands in a row of a client list or in a side that is hidden at first. The build failed there with `Cannot read properties of null`.
 - `$use(Box)!`, `$use(Box) as T` and a pattern on them, `const { size } = $use(Box)!`, are read as `$use(Box)`. They were `SS1900`.

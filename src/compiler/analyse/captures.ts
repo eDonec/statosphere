@@ -37,6 +37,7 @@ import {
   handlerIn,
   isPlacedFunction,
   isPropertyAccessExpression,
+  isJsxExpression,
   isJsxElementLike,
   isJsxSpreadAttribute,
   isStringLiteral,
@@ -197,6 +198,13 @@ export function resolveNames(
   return names;
 }
 
+// What stands between the tags has no attributes to spread, so the call names the value. A function with a name may be given to several props.
+function handedOn(fn: Node, name: string): string {
+  const { parent: given } = wrapped(fn);
+  if (!isJsxExpression(given)) return " that it calls the function with";
+  return isJsxAttribute(given.parent) ? `: \`${given.parent.name.getText()}({ …, ...rest })\`` : `: \`children({ …, ${name} })\``;
+}
+
 // A function that a tag is given has a script of its own, so nothing that changes in the component around it reaches it.
 export function checkPlaced(work: Work, names: Names): void {
   const placed = work.components.filter(({ fn }) => isPlacedFunction(fn));
@@ -218,7 +226,7 @@ export function checkPlaced(work: Work, names: Names): void {
       node,
       `\`${name}\` of \`${owner.name}\`, read in a function that another component calls,`,
       "The function is a component of its own with its own script, which sees what the build knows there and nothing that changes in the browser.",
-      `Give \`${name}\` to the component that calls the function, as an attribute, and let that component pass it on in the object: \`render({ …, ...rest })\`. Or make a component of the part that needs it, with the state in it.`,
+      `Give \`${name}\` to the component that calls the function, as an attribute, and let that component pass it on in the object${handedOn(inner.fn, name)}. Or make a component of the part that needs it, with the state in it.`,
     );
   }
 }
