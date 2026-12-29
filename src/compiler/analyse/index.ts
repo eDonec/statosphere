@@ -185,6 +185,7 @@ export interface GivenSyntax {
 export interface ProvidedSyntax {
   // Whether each read gives the same value while nothing changes.
   kept?: boolean;
+  called?: boolean;
   value: Node;
   field: FieldWork;
 }

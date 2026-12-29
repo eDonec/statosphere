@@ -47,12 +47,13 @@ let first = $state(value);
 return <div><Drawing.Provider value={{ value: first, off }}><Parts /></Drawing.Provider></div>;
 ```
 
-The error names the provider and each use between it and the state. What it can be about:
+A reader that now follows gets a script of its own, also where its page had none for it. The error names the provider and each use between it and the state. What it can be about:
 
 - `SS1900`, a reader that uses the context as a whole: hands it to a function or a component, `label(slot)`, takes names out of it later, `const { title } = slot`, or renames, gives a default or goes deeper in the pattern of `$use`, or writes `slot["title"]`, `slot ?? other` or `Boolean(slot)`. Read `slot.title` by name, and hand on what is needed. For the test, write `!!slot`.
 - `SS1900`, a text that may be empty, `{slot?.title}` or `{slot && slot.title}` on a context that may be `null`: write `{slot?.title ?? ""}`.
 - `SS1900`, a reader that returns another element, or nothing, by the field: `if (!menu.open) return null`. Return one element and choose inside it, or hide it, `<div hidden={!menu.open}>`.
-- `SS1900`, a reader that takes `...rest`, spreads the field on an element, `{...slot.attributes}`, tests it in a statement or shows it as markup: read what it needs by name, `title={slot.title}`, and make a text of a value that may be `undefined`, `{slot.label ?? ""}`.
+- `SS1900`, a reader that takes `...rest`, spreads the field on an element, `{...slot.attributes}`, or shows it as markup: read what it needs by name, `title={slot.title}`, and make a text of a value that may be `undefined`, `{slot.label ?? ""}`.
+- `SS1104`, a reader that tests the field in a statement, `if (!slot.open) throw …`: the body runs only in the build. Test it in the markup, `{slot.open ? … : …}`, or in an `$effect`.
 - `SS1131`, a reader that calls a function of the context with a value that follows, `slot.format(slot.size)`, where the function itself reads no state: give what it makes as a field, `value={{ size, text: format(size) }}`.
 - `SS1001`, a reader with two root elements, a fragment or text at its root: put one element around them.
 - `SS1301`, a reader that makes a list from the field without a `key`: `<li key={item.id}>`.
@@ -66,7 +67,7 @@ The error names the provider and each use between it and the state. What it can 
 - A field of a live provider may be any expression: a prop that follows state, a `$derived`, a handler prop, a function. It is read-only for readers, and an assignment is `SS1900`. It was `SS1400`.
 - A field of a `$context` that follows state is followed by its readers. They kept the first value before, with no error. The value is then an object literal, and that field is read as `name.field` or by its plain name in a pattern. A rename, a default or a rest in that pattern, a bare `name`, a statement that reads it and another form of value, which compiled and went stale, are now errors that name the provider and the use. Fields that follow nothing, and their readers, compile as before.
 - A function in a field of a context follows the state it reads, `value={{ textOf: (item) => item.name + n }}`: the components that call it while they write the page write again. Read in handlers alone, it costs nothing. One that reads no state cannot be called by a component that the browser runs (`SS1131`): give what it makes as a field, `value={{ text: show(value) }}`.
-- A field that makes a new object at each read, `value={{ shown: items ?? [] }}`, a choice between two literals or a `$derived` that filters a list, is made once until what it reads changes. A reader with an effect that assigns state would never come to rest otherwise.
+- A field that makes a new object at each read, `value={{ shown: items ?? [] }}`, a choice between two literals or a `$derived` that filters a list, is made once until what it reads changes. So is one that calls something, `value={{ id: value + next() }}`. A reader with an effect that assigns state would never come to rest otherwise.
 - A text that follows a field of a context keeps its text node, as one that follows a prop does, so a press that changes it keeps its click in Safari.
 - `use={behaviour.with({ first })}` takes a first value, `let first = $state(open)`. It was `SS1900`.
 - A plain `const` that a component makes from a prop follows the state a page passes. It was `SS1105`. `let first = $state(value)` that nothing assigns keeps the first value, also for a constant made from it. Where such a constant calls something, as in `const own = id ?? next()`, all that read it get one value, which is made again only when what it reads has changed. `const own = id ?? $id()` keeps the id of the page; in a `$derived` the call stays `SS1900`.
