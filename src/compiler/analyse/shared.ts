@@ -1,5 +1,6 @@
 import ss1400 from "../diagnostics/ss1400.ts";
 import {
+  functionIn,
   aliasedName,
   attributeValue,
   type BindingElement,
@@ -166,8 +167,8 @@ function readProvider(work: Work, component: ComponentWork, names: Names, name: 
 
 const followedAt = (fact: SharedFact): string | undefined => (fact.kind === "context" && fact.moves?.followed === true ? fact.moves.place : undefined);
 
-export const holdsFunction = (node: Node): boolean => {
-  let found = false;
+export const holdsFunction = (work: Work, node: Node): boolean => {
+  let found = functionIn(node, work.functions).written;
   walk(node, (inner) => {
     found ||= isFunctionLike(inner);
     return found ? false : undefined;
@@ -183,15 +184,15 @@ export const isFunctionValue = (names: Names, value: Node): boolean => {
 const firstMask = (component: ComponentWork): number => component.states.reduce((mask, state) => (isFirst(component, state) ? mask | (1 << state.bit) : mask), 0);
 
 // A value with no state and no function in it is the same for as long as the page stands, so the build alone provides it.
-function hasMoving(component: ComponentWork, names: Names, value: Node): boolean {
-  return holdsFunction(value) || (readMask(component, names, value) & ~firstMask(component)) !== 0 || identifiersIn(value).some((id) => ["function", "given"].includes(names.get(id)?.own?.kind ?? ""));
+function hasMoving(work: Work, component: ComponentWork, names: Names, value: Node): boolean {
+  return holdsFunction(work, value) || (readMask(component, names, value) & ~firstMask(component)) !== 0 || identifiersIn(value).some((id) => ["function", "given"].includes(names.get(id)?.own?.kind ?? ""));
 }
 
 export function settleProvided(work: Work, component: ComponentWork, names: Names): void {
   const { syntax } = component;
   for (const channel of component.channels.filter(({ kind }) => kind === "provider")) {
     const literal = channel.literal as Node;
-    const isMoving = (value: Node): boolean => hasMoving(component, names, value);
+    const isMoving = (value: Node): boolean => hasMoving(work, component, names, value);
     const given = isObjectLiteralExpression(literal) ? [...channel.unnamed, ...syntax.provided.filter(({ field }) => channel.fields.includes(field)).map(({ value }) => value)] : [literal];
     const isStill = channel.followed !== undefined && !given.some(isMoving);
     // What a spread holds may stand in the place of a field written before it.

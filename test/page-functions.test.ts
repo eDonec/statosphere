@@ -57,7 +57,9 @@ describe("a function that a page gives to a component", () => {
     const { result, html } = await built("changes-handler", use("Told"));
     deepEqual(result.diagnostics, []);
     match(html, /class="told"/);
-    await rejects(built("changes-render", use("Still")), /The build called a handler that a component is given\..* or one that changes state, runs in the browser only/);
+    deepEqual((await built("changes-build-only", use("Still"))).result.diagnostics.map(({ code }) => code), ["SS1101"]);
+    const both = "function Both({ value, textOf }: { value: Country; textOf: (one: Country) => string }) { return <b onClick={() => console.log(textOf(value))}>{textOf(value)}</b>; }";
+    await rejects(built("changes-render", only(`<button type="button" onClick={() => (one = "a")}>{one}</button><Both value={all[0] as Country} textOf={(it) => { one = it.name; return it.name; }} />`, 'let one = $state("");', both)), /src\/pages\/index\.tsx:5:\d+: The build called `textOf`, a function that changes state or reads what only the browser has\./);
   });
 
   it("is refused beside a value that follows state in another use, with the form that works", async () => {
@@ -79,13 +81,22 @@ describe("a function that a page gives to a component", () => {
   const moving = '<button type="button" onClick={() => (one = { code: "FR", name: "France" })}>x</button>';
   const state = "let one = $state(all[0] as Country);";
 
-  it("is refused where a call gives it, and with a start before the one that gives it", async () => {
+  it("is absent in a live context where no page gives it", async () => {
+    const { result } = await built("absent", { "src/pages/index.tsx": `import type { Children } from "statosphere";
+const Month = $context.live<{ disabled?: (day: number) => boolean; month: number }>();
+function Around({ disabled, children }: { disabled?: (day: number) => boolean; children: Children }) { let month = $state(0); return <section><button type="button" onClick={() => (month += 1)}>m</button><Month.Provider value={{ disabled, month }}>{children}</Month.Provider></section>; }
+function Day({ day }: { day: number }) { const shown = $use(Month); return <b data-off={shown.disabled?.(day + shown.month)}>{day}</b>; }
+export default () => <main><Around><Day day={2} /></Around></main>;
+` });
+    deepEqual(result.diagnostics, []);
+  });
+
+  it("is refused with a start before the one that gives it", async () => {
     const refused: readonly [string, string, RegExp, RegExp][] = [
-      ["call", "<Direct value={one} textOf={write(1)} /><Direct value={one} textOf={nameOf} />", /^A call in the place of the function `textOf` of `<Direct>`,/, /textOf=\{\(value\) => …\}/],
       ["eager", '<Direct value={one} load="eager" textOf={nameOf} />', /^`load="eager"` on `<Direct>`,/, /Leave `load` out/],
     ];
     for (const [name, body, message, fix] of refused) {
-      const { result } = await built(`refused-${name}`, only(moving + body, state, "const write = (size: number) => (one: Country) => one.name.slice(size);"));
+      const { result } = await built(`refused-${name}`, only(moving + body, state));
       deepEqual(result.diagnostics.map(({ code, file }) => `${code} ${file}`), ["SS1900 src/pages/index.tsx"], name);
       match(result.diagnostics[0]?.message ?? "", message);
       match(result.diagnostics[0]?.fix ?? "", fix);

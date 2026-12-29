@@ -90,6 +90,8 @@ export interface LiveParts {
   // The name of the live component whose root the tag is, as code.
   rootOf(opening: JsxTagged): string | undefined;
   own(opening: JsxTagged): { test: string; pieces: readonly Piece[] } | undefined;
+  // Whether it gives a function that the build and the browser call.
+  isShared(attribute: JsxAttribute): boolean;
   isSettled(attribute: JsxAttribute): boolean;
   // Whether it gives a function under another name than `on*` that changes state, which the build does not call.
   isOnlyClient(attribute: JsxAttribute): boolean;
@@ -755,14 +757,19 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
       e.out.insert(`${propertyKey(jsxAttributeName(attribute))}: `);
       const { written, functions } = handlerIn(attribute, e.functions);
       if (e.live?.isOnlyClient(attribute) === true) {
-        e.helpers.add("$given");
-        e.out.insert("$given");
+        e.helpers.add("$only");
+        e.out.insert(`$only(${literal(jsxAttributeName(attribute))}, $file, ${positionOf(attribute)})`);
       } else if (written) {
         e.helpers.add("$given");
         if (e.live?.isSettled(attribute) === true) {
           for (const found of functions) e.givenFor.add(found);
           writeValue(e, attribute);
         } else e.out.insert("$given");
+      } else if (e.live?.isShared(attribute) === true) {
+        e.helpers.add("$gives");
+        e.out.insert("$gives(");
+        writeValue(e, attribute);
+        e.out.insert(")");
       } else writeValue(e, attribute);
     }
   }

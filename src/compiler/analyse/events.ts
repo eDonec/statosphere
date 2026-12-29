@@ -4,8 +4,15 @@ import {
   type ArrowFunction,
   attributeValue,
   declarationAround,
-  findJsxAttribute,
+  type Expression,
   type FunctionExpression,
+  functionIn,
+  entryOf,
+  providedContext,
+  isObjectLiteralExpression,
+  findJsxAttribute,
+  mayBeFunction,
+  propsBase,
   handlerAt,
   type Identifier,
   identifiersIn,
@@ -42,12 +49,14 @@ import {
   unwrap,
   walk,
 } from "../ts/nodes.ts";
+import type { Type } from "../ts/queries.ts";
+import ss1131 from "../diagnostics/ss1131.ts";
 import type { Names } from "./captures.ts";
 import { assignmentOf, assignsIn } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { attempt, type ComponentWork, contains, type HandlerOrigin, type HostElement, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
 import { readsFailed } from "./failed.ts";
-import { checkBefore, givenIn, isCalled, givenTo, heldBy, isGiven, isWrittenIn, refuseUnknownTag } from "./live-props.ts";
+import { checkBefore, givenIn, givenTo, heldBy, isGiven, isWrittenIn, refuseUnknownTag } from "./live-props.ts";
 import { factOf } from "./load.ts";
 import type { Given, Handler, Range } from "./model.ts";
 import { loadingMask, refreshOf } from "./resource.ts";
@@ -186,23 +195,70 @@ function checkFunction(work: Work, attribute: JsxAttribute): void {
   }
 }
 
-// A value that the build may find to be a function, and that the browser would then not have.
-function refuseUnfollowed(work: Work, component: ComponentWork): void {
-  for (const opening of jsxOpenings(component.fn)) {
-    const functions = factOf(work, opening)?.handlers.filter((name) => !isHandlerName(name)) ?? [];
-    if (functions.length === 0 || isWrittenIn(work, opening)) continue;
-    for (const attribute of opening.attributes.properties.filter(isJsxAttribute)) attempt(() => {
-      const prop = jsxAttributeName(attribute);
-      const value = attributeValue(attribute);
-      if (!functions.includes(prop) || value === undefined || !isCallExpression(unwrapAll(value))) return;
-      refuse(
-        work,
-        value,
-        `A call in the place of the function \`${prop}\` of \`<${jsxTagName(opening)}>\`,`,
-        "The browser calls that function too, and the compiler does not look into what a call gives.",
-        `Write the function in place and call it there: \`${prop}={(value) => …}\`.`,
-      );
+export interface Unfollowed {
+  node: Node;
+  opening: JsxTagged;
+  // The prop that it is given as, or those that client code may read of what is spread.
+  props: readonly string[];
+  spread: boolean;
+}
+
+// What a component whose client code may call it is given, and the compiler does not know for a function or for something else.
+export function unfollowedIn(work: Work): Unfollowed[] {
+  if (work.input.part !== undefined) return [];
+  return jsxOpenings(work.input.tree).flatMap((opening) => {
+    const context = providedContext(opening);
+    if (context !== undefined) return unfollowedFields(work, opening, context);
+    const asked = isHostElement(work.tags, opening) ? [] : (factOf(work, opening)?.asked ?? []);
+    if (asked.length === 0 || isWrittenIn(work, opening)) return [];
+    const { properties } = opening.attributes;
+    return properties.flatMap((attribute, index): Unfollowed[] => {
+      if (isJsxSpreadAttribute(attribute)) {
+        const later = properties.slice(index).filter(isJsxAttribute).map(jsxAttributeName);
+        return propsBase(attribute.expression) !== undefined ? [] : [{ node: attribute.expression, opening, props: asked.filter((prop) => !later.includes(prop)), spread: true }];
+      }
+      const prop = isJsxAttribute(attribute) ? jsxAttributeName(attribute) : "";
+      if (!isJsxAttribute(attribute) || !asked.includes(prop)) return [];
+      return functionIn(attributeValue(attribute), work.functions).rest.filter(mayBeFunction).map((node) => ({ node, opening, props: [prop], spread: false }));
     });
+  });
+}
+
+export const givenInRows = (work: Work): number[] =>
+  jsxOpenings(work.input.tree).filter((opening) => isWrittenIn(work, opening)).flatMap(({ attributes }) => attributes.properties.filter(isJsxAttribute)
+    .filter((attribute) => !isHandlerName(jsxAttributeName(attribute)) && functionIn(attributeValue(attribute), work.functions).written)
+    .map((attribute) => attribute.getStart()));
+
+function unfollowedFields(work: Work, opening: JsxTagged, context: Node): Unfollowed[] {
+  const fact = work.shared.get(context.getText());
+  const asked = fact?.kind === "context" ? fact.moves?.asked : undefined;
+  const attribute = findJsxAttribute(opening, "value");
+  const given = attribute === undefined ? undefined : attributeValue(attribute);
+  const value = given === undefined ? undefined : unwrapAll(given);
+  if (asked === undefined || value === undefined || !isObjectLiteralExpression(value)) return [];
+  return value.properties.map(entryOf).flatMap((entry) => {
+    if (entry === undefined || !isIdentifier(entry.name) || !asked.has(entry.name.text)) return [];
+    const { text } = entry.name;
+    return functionIn(entry.value, work.functions).rest.filter(mayBeFunction).map((node) => ({ node, opening, props: [text], spread: false }));
+  });
+}
+
+export function refuseUnfollowed(work: Work, types: ReadonlyMap<Node, Type>, found: readonly Unfollowed[]): void {
+  const { queries, session, tree } = work.input;
+  const isLoose = ({ node, spread }: Unfollowed): boolean => {
+    const type = types.get(node);
+    return !spread && type !== undefined && queries.loose(type);
+  };
+  const loose = found.filter(isLoose).map(({ node }) => node);
+  const declared = session.declared(loose as Expression[]);
+  queries.prime(declared.filter((one) => one !== undefined));
+  for (const use of found) {
+    const { node, opening, props, spread } = use;
+    const type = isLoose(use) ? declared[loose.indexOf(node)] : types.get(node);
+    const prop = type === undefined ? undefined : spread ? props.find((name) => queries.mayCall(type, name)) : queries.mayCall(type) ? props[0] : undefined;
+    if (prop === undefined) continue;
+    const text = tree.text.slice(node.getStart(), node.end);
+    reportAt(work, ss1131, node, spread ? `...${text}` : text, "", prop, undefined, jsxTagName(opening), "function");
   }
 }
 
@@ -239,10 +295,9 @@ export function findGiven(work: Work, names: Names): void {
       const isFunction = isArrowFunction(inner) || isFunctionExpression(inner) || (isIdentifier(inner) && givenIn(work, attribute).functions.includes(inner));
       const source: Given["source"] = resource !== undefined ? { kind: "refresh", resource: resource.name } : isFunction ? { kind: "function" } : { kind: "expression", settled: isSettled(work, names, attribute, value) };
       if (!isHandlerName(prop)) checkFunction(work, attribute);
-      const isOnlyClient = isCalled(work, attribute) && !isForBuild(component, names, value);
-      add(opening, { element: -1, list: undefined, prop, value: rangeOf(value), source, ...(isOnlyClient && { client: true as const }) });
+      if (!isHandlerName(prop) && !isForBuild(component, names, value)) work.onlyClient.add(value.getStart());
+      add(opening, { element: -1, list: undefined, prop, value: rangeOf(value), source });
     });
-    refuseUnfollowed(work, component);
     if (component.takes.length === 0) continue;
     for (const opening of jsxOpenings(component.fn)) {
       if (isHostElement(work.tags, opening)) continue;

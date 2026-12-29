@@ -1,4 +1,9 @@
 import {
+  isAssignmentOperator,
+  isDeleteExpression,
+  isElementAccessExpression,
+  isSpreadAssignment,
+  type ObjectLiteralElementLike,
   type ArrowFunction,
   type CallExpression,
   type FunctionDeclaration,
@@ -443,30 +448,138 @@ export function handlerAt(given: Node | undefined): string | undefined {
 const isNoFunction = (node: Node, value: Node | undefined): boolean =>
   isBinaryExpression(node) || isPrefixUnaryExpression(node) || isStringLiteral(node) || isNumericLiteral(node) || node.kind === SyntaxKind.TrueKeyword || (value !== undefined && ["$state", "$derived"].includes(runeOf(unwrap(value)) ?? ""));
 
-const isFunctionNode = (node: Node | undefined): boolean => node !== undefined && (isFunctionDeclaration(node) || isFunctionValue(node));
-
-// The names of a module that hold a function, as far as its own text tells.
-export function moduleFunctions(tree: SourceFile): ReadonlySet<string> {
-  const names = tree.statements.flatMap((statement) => (isFunctionDeclaration(statement) && statement.name !== undefined ? [statement.name.text] : []));
-  return new Set([...names, ...moduleConstants(tree).flatMap(({ name, declaration, value }) => (isFunctionNode(value) && (declaration.parent.flags & NodeFlags.Const) !== 0 ? [name] : []))]);
-}
-
 export function exportedFunctions(tree: SourceFile): ReadonlySet<string> {
-  const own = moduleFunctions(tree);
-  return new Set([...ownExports(tree)].flatMap(([name, target]) => ((typeof target === "string" ? own.has(aliasedName(tree, target)) : isFunctionNode(target)) ? [name] : [])));
+  return new Set([...ownExports(tree)].flatMap(([name, target]) => {
+    const value = typeof target === "string" ? constantsOf(tree).get(target) : target;
+    const found = value === undefined ? undefined : declaredAs(value);
+    return found !== undefined && "node" in found && isFunctionLikeDeclaration(found.node) ? [name] : [];
+  }));
 }
 
 // The handlers an `on*` attribute of a component may give: functions written in the component or the module, imports that `imported` names as functions, and props of its own. `unknown` holds the other names of the module. Beside a value, what a prop holds is told by what the parents pass.
 export function handlerIn(attribute: JsxAttribute, imported: ReadonlySet<string> | undefined): HandlerSource {
-  return isHandlerProp(jsxAttributeName(attribute)) ? functionIn(attributeValue(attribute), imported, handlerAt) : { written: false, props: [], functions: [], unknown: [], isValue: false };
+  return isHandlerProp(jsxAttributeName(attribute)) ? functionIn(attributeValue(attribute), imported, handlerAt) : { written: false, props: [], functions: [], unknown: [], isValue: false, rest: [] };
 }
+
+const constants = new WeakMap<SourceFile, ReadonlyMap<string, Node>>();
+
+function constantsOf(tree: SourceFile): ReadonlyMap<string, Node> {
+  const known = constants.get(tree);
+  if (known !== undefined) return known;
+  const functions = tree.statements.flatMap((statement): [string, Node][] => (isFunctionDeclaration(statement) && statement.name !== undefined ? [[statement.name.text, statement]] : []));
+  const found = new Map([...functions, ...moduleConstants(tree).flatMap(({ name, declaration, value }): [string, Node][] => ((declaration.parent.flags & NodeFlags.Const) !== 0 ? [[name, value]] : []))]);
+  constants.set(tree, found);
+  return found;
+}
+
+const keyIn = (entry: ObjectLiteralElementLike): string | undefined => (!isSpreadAssignment(entry) && entry.name !== undefined && (isIdentifier(entry.name) || isStringLiteral(entry.name)) ? entry.name.text : undefined);
+
+function memberIn(object: Node, name: string): Node | undefined {
+  if (!isObjectLiteralExpression(object)) return undefined;
+  const entry = object.properties.findLast((one) => [undefined, name].includes(keyIn(one)));
+  if (entry === undefined || keyIn(entry) === undefined) return undefined;
+  return isPropertyAssignment(entry) ? entry.initializer : isMethodDeclaration(entry) ? entry : isShorthandPropertyAssignment(entry) ? entry.name : undefined;
+}
+
+const changed = new WeakMap<SourceFile, ReadonlySet<string>>();
+
+// The names whose members a module sets, or hands to `Object.assign` and its like.
+function changedIn(tree: SourceFile): ReadonlySet<string> {
+  const known = changed.get(tree);
+  if (known !== undefined) return known;
+  const found = new Set<string>();
+  const add = (node: Node | undefined): void => {
+    let inner = node === undefined ? undefined : unwrapAll(node);
+    while (inner !== undefined && (isPropertyAccessExpression(inner) || isElementAccessExpression(inner))) inner = unwrapAll(inner.expression);
+    if (inner !== undefined && isIdentifier(inner)) found.add(inner.text);
+  };
+  walk(tree, (node) => {
+    if (isBinaryExpression(node) && isAssignmentOperator(node.operatorToken.kind)) add(node.left);
+    else if (isDeleteExpression(node)) add(node.expression);
+    else if (isCallExpression(node) && /^Object\s*\.\s*(assign|define|setPrototypeOf)/.test(node.expression.getText())) add(node.arguments[0]);
+    return undefined;
+  });
+  changed.set(tree, found);
+  return found;
+}
+
+// What a name, or a member of what it names, is declared as: the node, or the path of an import such as `library.formats.upper`.
+export function declaredAs(given: Node, seen: ReadonlySet<Node> = new Set()): { node: Node } | { path: string } | undefined {
+  const node = unwrapAll(given);
+  if (seen.has(node)) return undefined;
+  const further = (next: Node): ReturnType<typeof declaredAs> => declaredAs(next, new Set([...seen, node]));
+  if (isPropertyAccessExpression(node)) {
+    const object = further(node.expression);
+    if (object === undefined) return undefined;
+    if ("path" in object) return { path: `${object.path}.${node.name.text}` };
+    const member = memberIn(object.node, node.name.text);
+    return member === undefined ? undefined : further(member);
+  }
+  if (!isIdentifier(node)) return { node };
+  const declaration = declarationAround(node);
+  if (declaration === undefined) {
+    const tree = node.getSourceFile();
+    const constant = constantsOf(tree).get(node.text);
+    if (constant !== undefined && isObjectLiteralExpression(constant) && changedIn(tree).has(node.text)) return undefined;
+    if (constant !== undefined) return isIdentifier(constant) || isPropertyAccessExpression(constant) ? further(constant) : { node: constant };
+    return importsAt(tree, [`${node.text}.*`]).length > 0 ? { path: node.text } : undefined;
+  }
+  if (isFunctionDeclaration(declaration)) return { node: declaration };
+  // The browser has no copy of another constant that a component makes.
+  return isVariableDeclaration(declaration) && isFunctionValue(declaration.initializer) ? { node: unwrapAll(declaration.initializer as Node) } : undefined;
+}
+
+// The imports that these paths start at, each with the rest of its path in the name.
+export function importsAt(tree: SourceFile, paths: readonly string[]): NamedImport[] {
+  if (paths.length === 0) return [];
+  const [named, spaces] = [valueImports(tree), namespaceImports(tree)];
+  return paths.flatMap((path): NamedImport[] => {
+    const [head = "", ...rest] = path.split(".");
+    const found = named.find(({ local }) => local === head);
+    if (found !== undefined) return [{ local: path, specifier: found.specifier, name: [found.name, ...rest].join(".") }];
+    const space = rest.length === 0 ? undefined : spaces.find(({ local }) => local === head);
+    return space === undefined ? [] : [{ local: path, specifier: space.specifier, name: rest.join(".") }];
+  });
+}
+
+// The functions in the exported objects of a module by their paths, and the imports that others of their members are.
+export function exportedMembers(tree: SourceFile): ReadonlyMap<string, { paths: readonly string[]; imports: readonly NamedImport[] }> {
+  const found = new Map<string, { paths: readonly string[]; imports: readonly NamedImport[] }>();
+  for (const [name, target] of ownExports(tree)) {
+    const local = typeof target === "string" ? aliasedName(tree, target) : undefined;
+    const object = typeof target === "string" ? constantsOf(tree).get(local ?? target) : unwrapAll(target);
+    if (object === undefined || !isObjectLiteralExpression(object) || (local !== undefined && changedIn(tree).has(local))) continue;
+    const functions: string[] = [];
+    const imports: NamedImport[] = [];
+    const visit = (literal: Node, path: string, depth: number): void => {
+      if (!isObjectLiteralExpression(literal) || depth > 4) return;
+      for (const key of literal.properties.map(keyIn)) {
+        const member = key === undefined ? undefined : memberIn(literal, key);
+        const value = member === undefined ? undefined : declaredAs(member);
+        if (value === undefined) continue;
+        if ("path" in value) imports.push(...importsAt(tree, [value.path]).map((entry) => ({ ...entry, local: `${path}${key}` })));
+        else if (isFunctionLikeDeclaration(value.node)) functions.push(`${path}${key}`);
+        else visit(value.node, `${path}${key}.`, depth + 1);
+      }
+    };
+    visit(object, "", 0);
+    if (functions.length + imports.length > 0) found.set(name, { paths: functions, imports });
+  }
+  return found;
+}
+
+// Whether a part of a value that is not known for a function could be one, as far as its form tells.
+export const mayBeFunction = (node: Node): boolean => (isIdentifier(node) ? node.text !== "undefined" : isPropertyAccessExpression(node) || isElementAccessExpression(node) || isCallExpression(node));
 
 export interface HandlerSource {
   written: boolean;
   props: readonly string[];
   functions: readonly Node[];
+  // The paths of imports that may be functions.
   unknown: readonly string[];
   isValue: boolean;
+  // The parts of the value that are none of these.
+  rest: readonly Node[];
 }
 
 // What a value that may be a function is made of, whatever the name it is given under.
@@ -474,6 +587,7 @@ export function functionIn(value: Node | undefined, imported: ReadonlySet<string
   const unknown: string[] = [];
   const props: string[] = [];
   const functions: Node[] = [];
+  const rest: Node[] = [];
   let isValue = false;
   const visit = (given: Node): void => {
     const node = unwrapAll(given);
@@ -485,18 +599,20 @@ export function functionIn(value: Node | undefined, imported: ReadonlySet<string
       const owner = isPropertyAccessExpression(node) && node.name.text === "refresh" ? node.expression : node;
       const declaration = isIdentifier(owner) ? declarationAround(owner) : undefined;
       const value = declaration !== undefined && isVariableDeclaration(declaration) ? declaration.initializer : undefined;
-      if (owner === node ? (declaration !== undefined && isFunctionDeclaration(declaration)) || isFunctionValue(value) : value !== undefined && runeOf(unwrap(value)) === "$resource") functions.push(node);
-      else if (isIdentifier(node) && declaration === undefined) {
-        if (imported?.has(node.text) === true || moduleFunctions(node.getSourceFile()).has(node.text)) functions.push(node);
-        else unknown.push(node.text);
-      }
+      const found = declaredAs(node);
+      const path = found !== undefined && "path" in found ? found.path : undefined;
+      const isFunction = (found !== undefined && "node" in found && isFunctionLikeDeclaration(found.node)) || (path !== undefined && imported?.has(path) === true);
+      const isRefresh = owner !== node && value !== undefined && runeOf(unwrap(value)) === "$resource";
       const prop = propOf(node);
+      if (isFunction || isRefresh) functions.push(node);
+      else if (path !== undefined) unknown.push(path);
       if (prop !== undefined) props.push(prop);
       isValue ||= isNoFunction(node, value);
+      if (!isFunction && !isRefresh && prop === undefined && !isNoFunction(node, value)) rest.push(node);
     }
   };
   if (value !== undefined) visit(value);
-  return { written: functions.length > 0, props, functions, unknown, isValue };
+  return { written: functions.length > 0, props, functions, unknown, isValue, rest };
 }
 
 // The `on*` props that the client code of a component calls, or that are the handler of a host element, with how each is read. The value of a provider is client code where `isLive` says so of its context.

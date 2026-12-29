@@ -73,5 +73,6 @@ describe("a prop declared unknown", () => {
   it("stops the build where a use without state gives a script what it cannot hold", async () => {
     const found = await built("own-script", { "src/pages/index.tsx": 'import { Told } from "../told";\nfunction Example() { let n = $state(0); return <div><button type="button" onClick={() => (n += 1)}>x</button><Told value={n} /></div>; }\nexport default () => <main><Example /><Told value={new Date(0)} /></main>;' });
     deepEqual(found.map(({ at }) => at.split(" ")[0]), ["SS2020"]);
+    match(found[0]?.message ?? "", /^The prop `value` of a use of `<Told>` holds a Date, which is not JSON\.\nThis use passes no state, but another does: `<Told value=\{…\}>` in src\/pages\/index\.tsx:2:\d+ makes `value` follow state on every page\./);
   });
 });

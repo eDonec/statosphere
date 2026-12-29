@@ -8,6 +8,7 @@ import ss1133 from "../diagnostics/ss1133.ts";
 import { isChanged } from "./state.ts";
 import ss1134 from "../diagnostics/ss1134.ts";
 import {
+  isShorthandRead,
   type ArrowFunction,
   callsAtLoad,
   type FunctionExpression,
@@ -18,7 +19,6 @@ import {
   isCallExpression,
   isIdentifier,
   isImportDeclaration,
-  isShorthandPropertyAssignment,
   optionalPropAt,
   isObjectBindingPattern,
   isLiteralInitialiser,
@@ -45,11 +45,13 @@ import {
   declarationAround,
   runeOf,
   isHandlerName,
+  isHandlerProp,
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import type { DeclarationSite } from "../ts/session.ts";
 import { bindingAt, assignmentOf, holdsJsx, isCallee, isClientRegion, regionOf } from "./classify.ts";
 import { isFunctionLike, ownNodes, placeOf } from "./components.ts";
+import { givenTo } from "./live-props.ts";
 import { failedIn, readsFailed } from "./failed.ts";
 import {
   attempt,
@@ -934,7 +936,7 @@ const isUndefined = (names: Names, node: Node): boolean => isIdentifier(node) &&
 
 // A handler that no parent gives and only a condition reads. It is known by its type alone, since a value of the build may have such a name.
 function takeAbsent(component: ComponentWork, capture: Capture, prop: string): void {
-  const shorthands = new Set(identifiersIn(component.fn).flatMap((id) => (isShorthandPropertyAssignment(id.parent) ? [id.getStart()] : [])));
+  const shorthands = new Set(identifiersIn(component.fn).flatMap((id) => (isShorthandRead(id) ? [id.getStart()] : [])));
   component.takes.push({ prop, reads: capture.reads.map((range) => ({ range, shorthand: shorthands.has(range.start) })) });
   component.takes.sort((one, other) => (one.prop < other.prop ? -1 : 1));
   dropCapture(component, capture);
@@ -987,14 +989,17 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
         capture.optional = true;
         continue;
       }
-      if (type !== undefined && queries.open(type) && component.states.some((state) => state.origin === "live" && component.syntax.initials.get(state) === node)) {
+      const open = type !== undefined && queries.open(type) ? component.receives.find(({ state }) => state !== undefined && component.syntax.initials.get(state) === node)?.prop : undefined;
+      if (open !== undefined) {
         capture.optional = true;
+        const place = givenTo(work, component.fn)?.get(open)?.place;
+        if (place !== undefined) capture.open = { prop: open, place };
         component.syntax.unbounded = true;
         continue;
       }
       const read = withoutIndexes(work, types, component.syntax.captureFields.get(capture));
       // A use that gives a function is found in the source, and the build refuses one that was not.
-      if (values !== undefined && values.length > 0 && read === undefined && (capture.called === true || prop !== undefined) && values.every((value) => queries.serialisable(value) === "yes")) {
+      if (values !== undefined && values.length > 0 && read === undefined && (capture.called === true || (prop !== undefined && !isHandlerProp(prop))) && values.every((value) => queries.serialisable(value) === "yes")) {
         capture.optional = true;
         capture.shape = "general";
         continue;

@@ -18,7 +18,7 @@ function copyChain(out: Splice, source: string, range: Range, optional: boolean)
   if (links > 0 && !optional) out.insert(" ?? null");
 }
 
-function writeCapture(out: Splice, helpers: Set<string>, source: string, { expression, pick, built, optional, called }: Capture): void {
+function writeCapture(out: Splice, helpers: Set<string>, source: string, { expression, pick, built, optional, open, called }: Capture): void {
   if (optional) openMaybe(out, helpers);
   if (pick !== undefined) {
     helpers.add("$pick");
@@ -32,13 +32,15 @@ function writeCapture(out: Splice, helpers: Set<string>, source: string, { expre
   if (built) out.copy(expression.start, expression.end);
   else copyChain(out, source, expression, optional);
   if (pick !== undefined) out.insert(`, ${JSON.stringify(pick.fields)}${pick.each ? ", true" : ""})`);
-  if (optional) out.insert(")");
+  if (optional) closeMaybe(out, open);
 }
 
 function openMaybe(out: Splice, helpers: Set<string>): void {
   helpers.add("$maybe");
   out.insert("$maybe(");
 }
+
+const closeMaybe = (out: Splice, open: Capture["open"]): void => out.insert(open === undefined ? ")" : `, ${JSON.stringify(open.prop)}, ${JSON.stringify(open.place)})`);
 
 export function markerParts(
   out: Splice,
@@ -199,7 +201,7 @@ function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel,
     if (capture.optional) openMaybe(out, helpers);
     if (isHeld) out.insert(capture.optional ? held.text : `${held.text} ?? null`);
     else out.insert(waits && !capture.optional ? `[${state.name}${absent}]` : `${state.name}${absent}`, capture.expression.start);
-    if (capture.optional) out.insert(")");
+    if (capture.optional) closeMaybe(out, capture.open);
     if (waits) out.insert(" : null");
   });
   out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}], $load${component.island === "never" || component.island === "late" ? "" : ", $data"}`);

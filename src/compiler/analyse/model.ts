@@ -23,6 +23,10 @@ export interface ModuleModel {
   clientOnlyImports: readonly Range[];
   // The imports known to be functions, which a component may take as handlers.
   functions: readonly string[];
+  // Where a row that writes a component in place gives it a function, which the build may call as well.
+  rowGives: readonly number[];
+  // The functions under another name than `on*` that the build cannot call, because they change state.
+  onlyClient: readonly number[];
   stores: readonly StoreModel[];
   contexts: readonly ContextModel[];
   // The types this module declares, which tell the dev client whether a value from before an edit still fits.
@@ -159,8 +163,6 @@ export interface Given {
   list: number | undefined;
   prop: string;
   value: Range;
-  // A function under another name than `on*` that the build cannot call, because it changes state.
-  client?: true;
   // Of an expression, `settled` says that the build knows whether it gives a handler, because no condition in it reads state.
   source: { kind: "function" } | { kind: "refresh"; resource: string } | { kind: "expression"; settled: boolean } | { kind: "given"; prop: string };
 }
@@ -495,6 +497,8 @@ export interface Capture {
   pick: { each: boolean; fields: Fields } | undefined;
   // It may be `undefined`, so it is written in an array of its own.
   optional: boolean;
+  // Of a prop declared `unknown`: its name, and the use that makes it follow state.
+  open?: { prop: string; place: string };
   // An expression the build evaluates: client code reads it under a generated name.
   built: boolean;
   // A use may give no value, which is written as `null`.

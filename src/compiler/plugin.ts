@@ -354,6 +354,7 @@ interface Site {
   contexts: SitePasses["contexts"];
   tags: SitePasses["tags"];
   together: SitePasses["together"];
+  doubted: SitePasses["doubted"];
 }
 
 function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
@@ -459,7 +460,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       if (!modules.has(path) || written.get(path)?.compiled === true) continue;
       record.modules.set(toRootPath(root, path), { component: false, written: true, imports: await recordsOf(path, runtimeImports(session.tree(path)), new Set()) });
     }
-    const links = linksTo({ live: new Map(), places: new Map(), contexts: new Map(), tags: new Map(), together: new Map() });
+    const links = linksTo({ live: new Map(), places: new Map(), contexts: new Map(), tags: new Map(), together: new Map(), doubted: new Set() });
     const find = (specifier: string, name: string, importer: string): Fact | undefined => {
       const file = fileOf(specifier, importer);
       return file === undefined ? undefined : findFact(file, name, links);
@@ -510,7 +511,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const ids = idsFor(options.ids, srcDir, path);
     followed ??= findFollowed();
     const site = await followed;
-    const { live, places, contexts, tags } = site;
+    const { live, places, contexts, tags, doubted } = site;
     const values = tagValues(path, site, linksTo(site));
     const handed = handedIn(path, tags);
     const given = values === undefined && handed.length === 0 ? "" : JSON.stringify([handed, [...(values ?? [])].map(([component, held]) => [component, [...held.tags], held.together.map((given) => [...given])])]);
@@ -520,7 +521,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       const reached = new Set([file, ...imports]);
       const placed = [...places].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { gives, written, unused, inner, linked, late, deep, holds, hideable, rootless, apart, rowed, ends, ids, controls }]) => [component, gives, unused, [...written].sort((a, b) => a - b), inner, linked, late, deep, holds, hideable, rootless, apart, rowed, ends, ids, ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { gives, written, unused, asked, inner, linked, late, deep, holds, hideable, rootless, apart, rowed, ends, ids, controls }]) => [component, gives, unused, asked, [...written].sort((a, b) => a - b), inner, linked, late, deep, holds, hideable, rootless, apart, rowed, ends, ids, ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])] : [];
       });
       const found = [...live].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
@@ -528,9 +529,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       });
       const moving = [...contexts].flatMap(([other, named]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...named].map(([context, { fields, fixed, unread, functions }]) => [context, [...fields.keys()].sort(), [...unread].sort(), [...functions].map(([field, { readers }]) => [field, ...[...readers].map((reader) => toRootPath(root, reader)).sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)), ...[...fixed.keys()].sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1))])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...named].map(([context, { fields, fixed, unread, functions, asked }]) => [context, [...asked].sort(), [...fields.keys()].sort(), [...unread].sort(), [...functions].map(([field, { readers }]) => [field, ...[...readers].map((reader) => toRootPath(root, reader)).sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)), ...[...fixed.keys()].sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1))])] : [];
       });
-      return [...found.sort(), "", ...placed.sort(), "", ...moving.sort(), given].join("\n");
+      return [...found.sort(), "", ...placed.sort(), "", ...moving.sort(), String(doubted.has(path)), given].join("\n");
     };
     const previous = cache.get(file);
     const fresh = previous?.ids === ids && previous.followed === followedBy(previous.imports) && ((own === undefined && contexts.size === 0) || previous.diagnostics.length === 0) && (options.cache !== undefined || previous.analysis.source === session.tree(path).text);
@@ -540,7 +541,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     if (errors.length > 0) return errors.map(({ start, message }) => syntaxMessage(file, tree.text, start, message, written.get(path)?.plugin));
     const pageModule = pages.has(file);
     const rootLayout = options.library === true || file === options.rootLayout;
-    const usesFacts = readsFacts(tree, own !== undefined || used !== undefined || (passes.get(path)?.found.components.size ?? 0) > 0);
+    const usesFacts = readsFacts(tree, own !== undefined || used !== undefined || doubted.has(path) || (passes.get(path)?.found.components.size ?? 0) > 0);
     const facts = usesFacts ? await importedFacts(path, runtimeImports(tree).filter((specifier) => !cssFilter.test(specifier)), site) : new Map<string, Facts>();
     const trees = new Set<string>();
     const noting: Session = {

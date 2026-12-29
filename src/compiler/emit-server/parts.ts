@@ -16,6 +16,7 @@ const nothing: LiveParts = {
   skipsHandlers: () => true,
   rootOf: () => undefined,
   island: () => false,
+  isShared: () => false,
   isSettled: () => false,
   isOnlyClient: () => false,
   own: () => undefined,
