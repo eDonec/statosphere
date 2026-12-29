@@ -109,7 +109,8 @@ for (const where of ["build", "dev"] as const) {
       await expect(page.locator("#early")).toHaveAttribute("data-times", "1");
     });
 
-    test("a behaviour waits for a component that is still fetched", async ({ page }) => {
+    test("a behaviour shares the trigger of its component, and waits while that one is fetched", async ({ page }) => {
+      await page.addInitScript("window.seen = 0; const { observe } = IntersectionObserver.prototype; IntersectionObserver.prototype.observe = function (root) { window.seen += 1; observe.call(this, root); };");
       let held = false;
       await page.route(/parts_own/, async (route) => {
         held = true;
@@ -120,6 +121,7 @@ for (const where of ["build", "dev"] as const) {
       await page.locator("#both").scrollIntoViewIfNeeded();
       await saw(page, "both", "component both");
       expect(held).toBe(true);
+      expect(await page.evaluate("window.seen")).toBe(1);
     });
 
     test("both start in a branch once it shows them", async ({ page }) => {

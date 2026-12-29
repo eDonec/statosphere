@@ -1661,7 +1661,7 @@ import carousel from "./carousel.client.ts";
 - **On the root of a live component.** The element starts both, the component and the behaviour. It does not matter which of the two wrote it: `use` stands on the element that a live component returns, or a live component returns the element of a behaviour ([7.1](#a-component-as-the-root)), and `use` is written or comes in a spread.
   - The component keeps `data-c`, `data-p` and `data-l`. The behaviour has `data-u`, with its props in `data-p-<id>` and its strategy in `data-l-<id>`. The code of both is what it is elsewhere: while the behaviour is called, and only then, `data-p` holds its props.
   - Each has its own `load`: the one of the component on its tag, the one of the behaviour beside `use`.
-  - The component starts first, so the behaviour sees what it wrote. A behaviour whose trigger comes waits for a component whose trigger has come too, also while that one is still fetched, and starts all the same if it fails. It does not wait for a component whose own trigger has not come: an eager behaviour on a component with `load="interact"` starts with the page.
+  - The component starts first, so the behaviour sees what it wrote. A behaviour whose trigger comes waits for a component whose trigger has come too, also while that one is still fetched, and starts all the same if it fails. With the same `load` on both, they share one trigger. It does not wait for a component whose own trigger has not come: an eager behaviour on a component with `load="interact"` starts with the page.
   - `data-enhanced` tells that the component has started.
   - In dev and in a mount both stop when the element leaves, the behaviour first.
   - A page with no such element ships nothing for this.

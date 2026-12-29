@@ -86,6 +86,8 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
   };
   // The start of a component that is still fetched, which its behaviour waits for.
   const starting = new WeakMap<Element, Promise<void>>();
+  // The behaviours that share the trigger of their component, since the browser does not say which of two would come first.
+  const followers = new WeakMap<Element, () => void>();
   const parents = new WeakMap<Element, Element>();
   let seen = new WeakSet<Element>();
   let observer: MutationObserver | undefined;
@@ -153,8 +155,18 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
       if (started || signal.aborted) return;
       started = true;
       const done = finish();
-      if (part === component) starting.set(root, done);
+      if (part !== component) return;
+      starting.set(root, done);
+      followers.get(root)?.();
     };
+    if (part === component) {
+      starting.delete(root);
+      followers.delete(root);
+    } else if (component.waiting.has(root) && component.loadOf(root) === load) {
+      if (starting.has(root)) begin();
+      else followers.set(root, begin);
+      return;
+    }
     if (load === "visible") {
       const observer = new window.IntersectionObserver(
         (entries) => {

@@ -33,7 +33,7 @@ const strategies: readonly { name: string; code(load: LoadConfig): string }[] = 
   },
 ];
 
-// A page where a behaviour is on the root of a component. `u` tells the behaviour of a root from its component, and P holds the starts of components that are still fetched.
+// A page where a behaviour is on the root of a component. `u` tells the behaviour of a root from its component, P holds the starts of components that are still fetched, and X the roots whose two parts share one trigger, since the browser does not say which of two would come first.
 function sharedEntry(
   loads: ReadonlySet<string>,
   { visibleMargin, idleTimeout }: LoadConfig,
@@ -49,11 +49,11 @@ function sharedEntry(
   const imported = "(await import(L[i])).default";
   const later = isStatic ? `M[i]||${imported}` : imported;
   return [
-    "P=new WeakMap,",
+    "P=new WeakMap,X=new WeakSet,",
     branches ? "S=[new WeakSet,new WeakSet]," : "",
-    `A=(f,r,u)=>{${branches ? "if(!r.isConnected)return S[u].delete(r);" : ""}const d=r.dataset,p=d.p,s=v=>v==null?delete d.p:d.p=v;try{u&&s(r.getAttribute("data-p-"+d.u));f(r);u||(d.enhanced="")}catch(e){reportError(e)}u&&s(p)},`,
+    `A=(f,r,u)=>{${branches ? "if(!r.isConnected)return X.delete(r),S[u].delete(r);" : ""}const d=r.dataset,p=d.p,s=v=>v==null?delete d.p:d.p=v;try{u&&s(r.getAttribute("data-p-"+d.u));f(r);u||(d.enhanced="")}catch(e){reportError(e)}u&&s(p)},`,
     `F=(r,u)=>{const i=u?r.dataset.u:r.dataset.c,w=u&&P.get(r);${isStatic ? "if(M[i]&&!w)return A(M[i],r,u);" : ""}const p=(async()=>{try{const f=${isFetched ? later : "M[i]"};await w;A(f,r,u)}catch(e){reportError(e)}})();u||P.set(r,p)},`,
-    `W=(r,u)=>{let n;const l=r.getAttribute(u?"data-l-"+r.dataset.u:"data-l"),g=()=>n||(n=1,F(r,u));${waits.join("")}g()},`,
+    `W=(r,u)=>{let n;const c=r.getAttribute("data-l"),b=r.getAttribute("data-l-"+r.dataset.u),l=u?b:c,t=!u&&l&&b==c,g=()=>n||(n=1,F(r,u),t&&F(r,1));if(u&&X.has(r))return;t&&X.add(r);${waits.join("")}g()},`,
     `G=()=>[0,1].map(u=>document.querySelectorAll(u?"[data-u]":"[data-c]").forEach(r=>${branches ? "r.isConnected&&!S[u].has(r)&&(S[u].add(r),W(r,u))" : "W(r,u)"}));`,
     branches ? "new MutationObserver(G).observe(document,{childList:true,subtree:true});" : "",
     "G()",
