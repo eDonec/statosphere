@@ -55,18 +55,29 @@ function Fold() { let open = $state(false); return <Folded.Provider value={{ ope
 export default () => <main><Demo /><Fold /></main>;
 `;
 
-const many = Array.from({ length: 20 }, (_, at) => `data-a${at}`);
-const crowd = `import { Slot } from "statosphere";
-import { Plain } from "../parts";
-const Outer = ({ render, ...rest }: Parameters<typeof Plain>[0]) => <Slot of={render ?? <button type="button" />} {...rest} />;
-function Demo() { let n = $state(0); return <section><b onClick={() => (n += 1)}>go</b><Plain ${many.map((name, at) => `${name}={n + ${at}}`).join(" ")}>x</Plain>
-<Outer title={String(n)} render={<Plain ${many.map((name, at) => `${name}="g${at}"`).join(" ")} />}>y</Outer><Outer title={String(n)} data-a5="own" render={<Plain data-a6="six" />}>z</Outer><Outer title={String(n)} onClick={() => (n += 10)}>w</Outer></section>; }
+const names = (part: string): string[] => Array.from({ length: 20 }, (_, at) => `data-${part}${at}`);
+const states = (part: string): string => names(part).map((name, at) => `${name}={n + ${at}}`).join(" ");
+const texts = (part: string, but?: string): string => names(part).filter((name) => name !== but).map((name) => `${name}="g"`).join(" ");
+const crowdParts = `${parts}
+export const Second = ({ render, children, ...rest }: Props) => <Slot of={render ?? <button type="button" />} {...rest}>{children}</Slot>;
+export const Giver = ({ children, ...rest }: Props) => <Outer {...rest}>{children}</Outer>;
+export const Mark = $context<{ mark: string }>({ mark: "" });
+export function Reader({ children, ...rest }: Props) { const { mark } = $use(Mark); return <Outer {...rest} data-a2={mark}>{children}</Outer>; }
+`;
+const crowd = `import { Giver, Mark, Outer, Plain, Reader, Second } from "../parts.tsx";
+function Demo() { let n = $state(0); let rows = $state([{ id: 1, mark: 0 }, { id: 2, mark: 10 }]);
+const go = () => { n += 1; rows = rows.map((row) => ({ ...row, mark: row.mark + 1 })); };
+return <section><b onClick={go}>go</b><i onClick={() => (rows = [...rows, { id: rows.length + 1, mark: 50 }])}>add</i><Plain ${states("a")}>x</Plain><Second ${states("b")}>x</Second>
+<Outer title={String(n)} render={<Plain ${texts("a")} />}>fixed</Outer><Outer title={String(n)} data-a5="own" render={<Second ${texts("b")} />}>fixed</Outer><Outer title={String(n)} onClick={() => (n += 10)}>fixed</Outer>
+<Giver title={String(n)} data-a1={String(n)} render={<Plain ${texts("a", "data-a1")} />}>giver</Giver><Giver data-a1={String(n)} render={<Second />}>giver</Giver>
+<Mark.Provider value={{ mark: String(n) }}><Reader title={String(n)} render={<Plain ${texts("a", "data-a2")} />}>context</Reader><Reader>context</Reader></Mark.Provider>
+<ul>{rows.map((row) => <li key={row.id}><Outer data-a3={String(row.mark)} render={<Plain ${texts("a", "data-a3")} />}>row</Outer><Giver data-a4={String(row.mark)} render={<Plain ${texts("a", "data-a4")} />}>row</Giver></li>)}</ul></section>; }
 export default () => <main><Demo /></main>;
 `;
 
-test("a part that hands on more names than there are bits keeps each value, and follows what is state", async ({ page: tab }) => {
+test("a part that hands on more names than there are bits keeps each value, and follows a name that one use gives state", async ({ page: tab }) => {
   const site = `given-crowd-${process.pid}`;
-  const root = writeSite(site, { ...devFiles, "src/parts.tsx": parts, "src/pages/index.tsx": crowd });
+  const root = writeSite(site, { ...devFiles, "src/parts.tsx": crowdParts, "src/pages/index.tsx": crowd });
   const problems: string[] = [];
   tab.on("pageerror", ({ message }) => problems.push(message));
   try {
@@ -74,16 +85,24 @@ test("a part that hands on more names than there are bits keeps each value, and 
     const server = await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
     try {
       await tab.goto(server.url);
-      const buttons = tab.getByRole("button");
-      const shows = async (n: number): Promise<void> => {
-        const read = (): Promise<string[]> => buttons.evaluateAll((all) => all.map((one) => ["title", "data-a0", "data-a5", "data-a6", "data-a19"].map((name) => one.getAttribute(name) ?? "").join()));
-        await expect.poll(read).toEqual([`,${n},${n + 5},${n + 6},${n + 19}`, `${n},g0,g5,g6,g19`, `${n},,own,six,`, `${n},,,,`]);
+      const read = (kind: string): Promise<string[]> =>
+        tab.getByRole("button", { name: kind, exact: true }).evaluateAll((all) => all.map((one) => ["title", "data-a0", "data-a1", "data-a2", "data-a3", "data-a4", "data-a5", "data-b19"].map((name) => one.getAttribute(name) ?? "").join()));
+      const shows = async (n: number, marks: readonly number[]): Promise<void> => {
+        await expect.poll(() => read("x")).toEqual([`,${[0, 1, 2, 3, 4, 5].map((at) => n + at).join()},`, `,,,,,,,${n + 19}`]);
+        await expect.poll(() => read("fixed")).toEqual([`${n},g,g,g,g,g,g,`, `${n},,,,,,own,g`, `${n},,,,,,,`]);
+        await expect.poll(() => read("giver")).toEqual([`${n},g,${n},g,g,g,g,`, `,,${n},,,,,`]);
+        await expect.poll(() => read("context")).toEqual([`${n},g,g,${n},g,g,g,`, `,,,${n},,,,`]);
+        await expect.poll(() => read("row")).toEqual(marks.flatMap((mark) => [`,g,g,g,${mark},g,g,`, `,g,g,g,g,${mark},g,`]));
       };
-      await shows(0);
-      await tab.getByText("go").click();
-      await shows(1);
-      await buttons.last().click();
-      await shows(11);
+      await shows(0, [0, 10]);
+      await tab.getByText("go", { exact: true }).click();
+      await shows(1, [1, 11]);
+      await tab.getByText("add", { exact: true }).click();
+      await shows(1, [1, 11, 50]);
+      await tab.getByText("go", { exact: true }).click();
+      await shows(2, [2, 12, 51]);
+      await tab.getByRole("button", { name: "fixed" }).last().click();
+      await shows(12, [2, 12, 51]);
     } finally {
       await server.close();
     }
