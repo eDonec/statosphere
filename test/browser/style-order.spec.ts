@@ -27,6 +27,8 @@ const wrongOnes = `(all) => {
 }`;
 
 test("a style that follows state is after every change what the page of that state would have", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", ({ message }) => errors.push(message));
   const name = `style-order-${process.pid}`;
   const root = writeSite(name, { ...devFiles, ...styleFiles() });
   try {
@@ -41,6 +43,9 @@ test("a style that follows state is after every change what the page of that sta
         const wrong = await page.evaluate<{ case: number }[]>(`(${wrongOnes})(${texts})`);
         expect(wrong.map((found) => ({ ...found, case: styles[found.case]?.name }))).toEqual([]);
         await page.evaluate("for (const button of document.querySelectorAll('button')) button.click()");
+        expect(errors).toEqual([]);
+        const rows = await page.evaluate<number[]>("[...document.querySelectorAll('body > div')].map((one) => one.querySelectorAll('p.late').length)");
+        expect(rows).toEqual(styles.map(() => [2, 3, 4, 1][step % 4]));
       }
     } finally {
       await server.close();

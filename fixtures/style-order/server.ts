@@ -5,7 +5,7 @@ export function Frame({ pad }: { pad: string }, $ctx: RenderContext, $load?: str
   let n = 1;
   const size = `${n}px`;
   return (
-    $h("<button", $c($ctx, "omii", $file, [pad], [215], $load, $data), ">", $d($data, "<b", $a("style", { color: "red", margin: size, "margin-top": pad }), " data-r=\"omii0\">", $t(n), "</b><i", $a("style", { margin: "2px", "margin-top": size }), " data-r=\"omii1\">", $t(n), "</i>", $b($ctx, $file, "8:8", -1, [{ marker: "omii2", last: 2, name: "u", start: 309, end: 398, html: () => $h("<u", $a("style", { color: "red", padding: null, "padding-top": null }), " data-r=\"omii2\">more</u>") }])), "</button>")
+    $h("<button", $c($ctx, "omii", $file, [pad], [215], $load, $data), ">", $d($data, "<b", $a("style", { color: "red", margin: size, "margin-top": pad }), " data-r=\"omii0\">", $t(n), "</b><i", $a("style", { margin: "2px", "margin-top": `${n}px` }), " data-r=\"omii1\">", $t(n), "</i><s", $a("style", { margin: "2px", "margin-top": size }), " data-r=\"omii2\">", $t(n), "</s>", $b($ctx, $file, "9:8", -1, [{ marker: "omii3", last: 3, name: "u", start: 376, end: 469, html: () => $h("<u", $a("style", { color: "red", padding: null, "padding-top": null }), " data-r=\"omii3\">more</u>") }])), "</button>")
   );
 }
 
@@ -13,7 +13,7 @@ export function Frames($props: unknown, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
   let sizes = ["1px", "2px"];
   return (
-    $h("<ul", $c($ctx, "wumt", $file, [], [], $load), ">", $rows($ctx, $file, 559, 682, "wumt0", sizes, (size) => $row(size, $h("<li", $a("style", { color: "red", "margin-left": size, "margin-inline-start": "3px" }), ">", $t(size), "</li>")), $h("<li", $a("style", { color: "red", "margin-left": null, "margin-inline-start": null }), "> </li>")), "</ul>")
+    $h("<ul", $c($ctx, "wumt", $file, [], [], $load), ">", $rows($ctx, $file, 630, 753, "wumt0", sizes, (size) => $row(size, $h("<li", $a("style", { color: "red", "margin-left": size, "margin-inline-start": "3px" }), ">", $t(size), "</li>")), $h("<li", $a("style", { color: "red", "margin-left": null, "margin-inline-start": null }), "> </li>")), "</ul>")
   );
 }
 

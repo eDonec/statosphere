@@ -4,19 +4,23 @@ export function $Frame($root) {
   const [pad] = JSON.parse($root.dataset.p ?? $root.querySelector("[data-d]").textContent);
   let n = 1;
   const $d_size = () => (`${n}px`);
-  const $e0 = $root.querySelector("[data-r=omii0]");
-  const $e1 = $root.querySelector("[data-r=omii1]");
-  const $t2 = $root.querySelector("[data-t=omii2]");
-  const $e2 = $t2.content.firstElementChild;
-  let $on2 = false;
+  const $one = ($n) => $root.querySelector("[data-r=omii" + $n + "]");
+  const $e0 = $one(0);
+  const $e1 = $one(1);
+  const $e2 = $one(2);
+  const $t3 = $root.querySelector("[data-t=omii3]");
+  const $e3 = $t3.content.firstElementChild;
+  let $on3 = false;
   const $flush = () => {
     $style($e0, { "margin": $d_size(), "margin-top": pad });
     $e0.textContent = n;
-    $e1.style.setProperty("margin-top", $d_size());
+    $e1.style.setProperty("margin-top", `${n}px`);
     $e1.textContent = n;
-    if (!!(n > 2) !== $on2) ($on2 = !$on2) ? $t2.replaceWith($e2) : $e2.replaceWith($t2);
-    if ($on2) {
-      $style($e2, { "padding": 4, "padding-top": n > 3 ? $d_size() : undefined });
+    $style($e2, { "margin": "2px", "margin-top": $d_size() });
+    $e2.textContent = n;
+    if (!!(n > 2) !== $on3) ($on3 = !$on3) ? $t3.replaceWith($e3) : $e3.replaceWith($t3);
+    if ($on3) {
+      $style($e3, { "padding": "4px", "padding-top": n > 3 ? $d_size() : undefined });
     }
   };
   $root.addEventListener("click", () => {

@@ -4,8 +4,9 @@ export function Frame({ pad }: { pad: string }) {
   return (
     <button onClick={() => (n += 1)}>
       <b style={{ color: "red", margin: size, "margin-top": pad }}>{n}</b>
-      <i style={{ margin: "2px", "margin-top": size }}>{n}</i>
-      {n > 2 && <u style={{ color: "red", padding: 4, "padding-top": n > 3 ? size : undefined }}>more</u>}
+      <i style={{ margin: "2px", "margin-top": `${n}px` }}>{n}</i>
+      <s style={{ margin: "2px", "margin-top": size }}>{n}</s>
+      {n > 2 && <u style={{ color: "red", padding: "4px", "padding-top": n > 3 ? size : undefined }}>more</u>}
     </button>
   );
 }

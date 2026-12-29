@@ -12,6 +12,8 @@ function once(value: string, isName: boolean, write: (value: string) => string):
   return isName ? write(value) : `{ const $u = ${value}; ${write("$u")}; }`;
 }
 
+export const isOrderedStyle = (target: BindingTarget): boolean => target.kind === "style" && target.form === "ordered";
+
 export const mediaFlag = ({ media }: BindingTarget & { kind: "url" }): string => (media ? "1" : "0");
 
 const checkedUrl = (value: string, media: string): string => `${urlCheck}(${value} === true ? "" : \`\${${value}}\`, ${media})`;

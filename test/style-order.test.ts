@@ -18,6 +18,9 @@ describe("a style whose entries share a side", () => {
       assert.deepEqual(diagnostics, []);
       assert.equal(client?.code.includes("$style("), entry.alone !== true);
       assert.equal(client?.code.includes("stato:helper/style"), entry.alone !== true);
+      const { code } = emitter.part("src/pages/index.tsx", "Part0");
+      assert.equal(code.includes("$style("), entry.alone !== true);
+      assert.equal(code.includes("stato:helper/style"), entry.alone !== true);
     });
   }
 });
@@ -29,4 +32,30 @@ test("two names meet when one holds the other, both hold a third, or they may be
     assert.equal(styleNamesMeet(one, other), wanted, `${one} ${other}`);
     assert.equal(styleNamesMeet(other, one), wanted, `${other} ${one}`);
   }
+});
+
+test("a component in a client-list row takes the helper for an element inside it", () => {
+  const emitter = openEmitter("style-order-inner", {
+    "row.tsx": `export const Row = ({ n }: { n: number }) => <p><b><i style={{ margin: \`\${n}px\`, "margin-top": "3px" }}>{n}</i></b></p>;\n`,
+  });
+  emitters.push(emitter);
+  const { code, diagnostics } = emitter.part("row.tsx", "Row");
+  assert.deepEqual(diagnostics, []);
+  assert.match(code, /\$style\(/);
+  assert.match(code, /from "stato:helper\/style"/);
+});
+
+test("a later value is written alone where its type holds only texts that are never empty nor important", () => {
+  const page = (size: string): string => `type Size = ${size};
+const sizes: Size[] = [${size.replaceAll(" | ", ", ")}];
+function Box() {
+  let n = $state(0);
+  return <button onClick={() => (n = 1 - n)} style={{ margin: "2px", "margin-top": sizes[n] as Size }}>{n}</button>;
+}
+export default function Page() { return <main><Box /></main>; }
+`;
+  const emitter = openEmitter("style-order-types", { "set.tsx": page('"9px" | "4px"'), "empty.tsx": page('"9px" | ""'), "important.tsx": page('"9px !important" | "4px"') });
+  emitters.push(emitter);
+  const isTogether = (path: string): boolean => emitter.emit(path).client?.code.includes("$style(") === true;
+  assert.deepEqual(["set.tsx", "empty.tsx", "important.tsx"].map(isTogether), [false, true, true]);
 });

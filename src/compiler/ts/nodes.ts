@@ -120,6 +120,8 @@ export type {
 export {
   isParameterDeclaration,
   isMethodDeclaration,
+  isNoSubstitutionTemplateLiteral,
+  isTemplateExpression,
   NodeFlags,
   isAssignmentOperator,
   isClassLikeDeclaration,

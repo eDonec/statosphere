@@ -19,9 +19,11 @@ import {
   isJsxElement,
   isJsxExpression,
   isLiteralInitialiser,
+  isNoSubstitutionTemplateLiteral,
   isObjectLiteralExpression,
   isSourceFile,
   isStringLiteral,
+  isTemplateExpression,
   type JsxAttribute,
   type JsxExpression,
   type JsxTagged,
@@ -199,9 +201,35 @@ interface StyleGroup {
   ordered: boolean;
 }
 
+const keyedEntries = (object: ObjectLiteralExpression): { key: string; value: Node }[] => object.properties.flatMap((entry) => keyedValue(entry) ?? []);
+const important = /!\s*important/i;
+const isImportant = (value: Node): boolean => important.test(value.getText());
+
+// Whether a value is a text with something in it, whatever its type says: a type `string` holds the empty text too, which is no value in CSS.
+function hasText(value: Node): boolean {
+  const node = unwrap(value);
+  if (isConditionalExpression(node)) return hasText(node.whenTrue) && hasText(node.whenFalse);
+  if (isTemplateExpression(node)) return [node.head, ...node.templateSpans.map(({ literal }) => literal)].some(({ text }) => text.trim() !== "");
+  return (isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node)) && node.text.trim() !== "";
+}
+
+// Of all styles in the module, the values whose type may be asked for, so that they are asked for together.
+function laterValues(work: Work): Node[] {
+  const found: Node[] = [];
+  walk(work.input.tree, (node) => {
+    if (!isJsxAttribute(node) || jsxAttributeName(node).toLowerCase() !== "style") return undefined;
+    const value = attributeValue(node);
+    const object = value === undefined ? undefined : unwrap(value);
+    const entries = object !== undefined && isObjectLiteralExpression(object) ? keyedEntries(object) : [];
+    found.push(...entries.flatMap(({ key, value: later }, at) => (!hasText(later) && entries.slice(0, at).some((one) => styleNamesMeet(one.key, key)) ? [later] : [])));
+    return undefined;
+  });
+  return found;
+}
+
 // The entries by the sides they share, those that nothing moves left out.
 export function styleGroups(work: Work, object: ObjectLiteralExpression, moves: (value: Node) => boolean): StyleGroup[] {
-  const entries = object.properties.flatMap((entry) => keyedValue(entry) ?? []);
+  const entries = keyedEntries(object);
   const moving = new Set(entries.filter(({ value }) => moves(value)));
   if (moving.size === 0) return [];
   let groups: (typeof entries)[] = [];
@@ -211,12 +239,19 @@ export function styleGroups(work: Work, object: ObjectLiteralExpression, moves: 
   }
   const found = groups.filter((group) => group.some((entry) => moving.has(entry))).map((group) => entries.filter((entry) => group.includes(entry)));
   const pairs = found.map((group) => group.flatMap((first, at) => group.slice(at + 1).flatMap((then) => ((moving.has(first) || moving.has(then)) && styleNamesMeet(first.key, then.key) ? [[first, then] as const] : []))));
-  const overFixed = pairs.flat().filter(([first]) => !moving.has(first) && !/!\s*important/i.test(first.value.getText())).map(([, then]) => then.value);
-  const always = new Set<Node>();
-  if (overFixed.length > 0) retryOnce(work, () => {
-    const types = typesOf(work, overFixed);
-    work.input.queries.prime(overFixed.map((node) => types.get(node) as Type));
-    for (const node of overFixed) if (/^(string|number)$/.test(work.input.queries.shape(types.get(node) as Type))) always.add(node);
+  // Where a fixed entry comes first, writing the later one alone is enough, if it has a value each time and none of the two is important.
+  const overFixed = pairs.flat().filter(([first, then]) => !moving.has(first) && !isImportant(first.value) && !isImportant(then.value)).map(([, then]) => then.value);
+  const always = new Set(overFixed.filter(hasText));
+  const asked = overFixed.filter((value) => !always.has(value));
+  if (asked.length > 0) retryOnce(work, () => {
+    const all = laterValues(work);
+    const types = typesOf(work, asked, () => all);
+    const { queries } = work.input;
+    queries.prime(all.flatMap((node) => types.get(node) ?? []));
+    for (const node of asked) {
+      const type = types.get(node) as Type;
+      if (queries.shape(type) === "number" || queries.literals(type)?.every((text) => text.trim() !== "" && !important.test(text)) === true) always.add(node);
+    }
   });
   return found.map((group, at) => ({ entries: group, ordered: pairs[at]?.some(([first, then]) => moving.has(first) || !always.has(then.value)) === true }));
 }
