@@ -5,6 +5,7 @@ import { ariaProperties, booleanAttributes, isReserved, isMediaUrl, isUrlAttribu
 import { styleNamesMeet } from "../css-tables.ts";
 import type { Type } from "../ts/queries.ts";
 import {
+  isOwnName,
   partsOf,
   ownName,
   slotUses,
@@ -195,7 +196,7 @@ function addPass(work: Work, component: ComponentWork, names: Names, nodes: Node
     const mix = found.pass?.mixes?.[slot];
     const pushed = entry === attribute && mark === undefined ? pushedName(work, component, names, attribute) : undefined;
     const text = pushed === undefined || pushed.reads === 0 ? mark : callOf(pushed.name);
-    if (entry === attribute) add(component, nodes, found, { kind: "pass", slot, text: mix === undefined ? text : undefined, ...(hidden !== undefined && { hidden }) }, value, found.reads, { called, mix, words: isText || mix?.join !== undefined ? wordsOf(work, name, value) : undefined });
+    if (entry === attribute) add(component, nodes, found, { kind: "pass", slot, text: mix === undefined ? text : undefined, ...(hidden !== undefined && { hidden }), ...(mix === undefined && isOwnName(jsxAttributeName(attribute)) && { own: true }) }, value, found.reads, { called, mix, words: isText || mix?.join !== undefined ? wordsOf(work, name, value) : undefined });
     else if (isFirst && !isExpression(entry)) {
       const binding: Binding = { element: -1, target: { kind: "pass", slot, text: mix === undefined ? literalText(entry) : undefined }, expression: rangeOf(entry), shape: "general", mask: found.reads, ...(mix !== undefined && { mix: { ...mix, value: literalText(entry) } }) };
       (found.inRow?.model.bindings ?? component.bindings).push(binding);
@@ -397,7 +398,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
           refuse(
             work,
             parent,
-            `\`${name}\` on \`<${jsxTagName(opening)}>\`, whose element has a \`${name}\` that follows state${passedTo(work, component.fn, ownName(name, slotUses.get(opening)?.prop ?? "")) || ","}`,
+            `\`${name}\` on \`<${jsxTagName(opening)}>\`, whose element has \`${name}\` of its own${passedTo(work, component.fn, ownName(name, slotUses.get(opening)?.prop ?? "")) || ","}`,
             "What the visitor enters is written back to one state.",
             `Leave \`${name}\` out on one of the two.`,
           );
@@ -501,6 +502,8 @@ export function setShapes(work: Work, types: ReadonlyMap<Node, Type>, names: Nam
       const given = types.get(node);
       const type = binding.mix !== undefined ? undefined : held === undefined || binding.target.kind === "pass" || given === undefined ? given : work.input.queries.member(given, held.prop);
       binding.shape = type === undefined ? "general" : work.input.queries.shape(type);
+      // Class names and styles of both sides are joined to one text.
+      if (binding.mix?.join !== undefined) binding.shape = "string";
       if (binding.target.kind === "property" && type !== undefined) binding.shape = work.input.queries.givenShape(type);
       const { target, shape } = binding;
       if (target.kind === "text" && found.inRow !== undefined && !isRowText(work, node, type)) return;
@@ -535,7 +538,7 @@ export function setShapes(work: Work, types: ReadonlyMap<Node, Type>, names: Nam
       }
       const optional = binding.mix !== undefined || (shape === "general" && type !== undefined && work.input.queries.plain(type));
       const attribute = target.kind === "pass" && held === undefined ? found.expression.parent : undefined;
-      if (attribute !== undefined && isJsxAttribute(attribute) && binding.words === undefined && (given === undefined || !work.input.queries.plain(given)) && !isPassedOn(names, node) && factOf(work, attribute.parent.parent as JsxTagged)?.texts.includes(jsxAttributeName(attribute)) === true) {
+      if (attribute !== undefined && isJsxAttribute(attribute) && !isJsxAttribute(node) && binding.words === undefined && (given === undefined || !work.input.queries.plain(given)) && !isPassedOn(names, node) && factOf(work, attribute.parent.parent as JsxTagged)?.texts.includes(jsxAttributeName(attribute)) === true) {
         const [name] = partsOf(jsxAttributeName(attribute));
         refuse(
           work,

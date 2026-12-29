@@ -97,7 +97,13 @@ export function writePush(out: Splice, component: ComponentModel, source: string
     if (slot === hidden) out.insert(`${el}.hidden`);
     else if (given === undefined) out.insert("void 0");
     else if (given.text !== undefined) out.insert(given.text);
-    else writeValue(out, component, source, given.binding);
+    else {
+      const { target, shape, words } = given.binding;
+      const mayLack = target.kind === "pass" && target.own === true && shape === "general" && words === undefined;
+      if (mayLack) out.insert("(");
+      writeValue(out, component, source, given.binding);
+      if (mayLack) out.insert(") ?? null");
+    }
   }
   out.insert("]);\n");
 }

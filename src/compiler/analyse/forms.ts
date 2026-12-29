@@ -30,6 +30,7 @@ import {
   isJsxElementLike,
   isJsxElement,
   isJsxExpression,
+  isJsxSelfClosingElement,
   significant,
   isJsxSpreadAttribute,
   isNumericLiteral,
@@ -76,6 +77,10 @@ export interface Held {
   sure: boolean;
   // The components and elements stand for a prop that is not given, as a default or behind `??`.
   spare: boolean;
+  // It is what an element is given as, which is an object where the component asks for its type.
+  element?: true;
+  // It is called, so none of those is an element.
+  called?: true;
 }
 
 // A prop of a component that is given something a tag can hold. The component is named by a tag, which may hold it too.
@@ -101,7 +106,7 @@ export function isHeldTag(tree: SourceFile, opening: JsxTagged): boolean {
   return propAt(tagName) !== undefined;
 }
 
-export function heldBy(tree: SourceFile, given: Node): Held {
+export function heldBy(tree: SourceFile, given: Node, called = false): Held {
   const components = new Map<string, Named>();
   const elements = new Set<string>();
   const props = new Set<string>();
@@ -130,6 +135,7 @@ export function heldBy(tree: SourceFile, given: Node): Held {
     const node = unwrapAll(from);
     if (seen.has(node)) return;
     seen.add(node);
+    if (called && elementTags.has(node)) return;
     const given = elementTags.has(node) ? node.getText() : undefined;
     if (given !== undefined && elementName.test(given)) {
       elements.add(given);
@@ -180,7 +186,7 @@ export function heldBy(tree: SourceFile, given: Node): Held {
     }
   };
   visit(given);
-  return { components: [...components.values()], elements: [...elements], props: [...props], sure, spare: props.size === 1 && isSpare(given, initialOf) };
+  return { components: [...components.values()], elements: [...elements], props: [...props], sure, spare: props.size === 1 && isSpare(given, initialOf), ...(elementTags.has(unwrapAll(given)) && { element: true as const }), ...(called && { called: true as const }) };
 }
 
 // Whether the text of a tag is a prop with a default: `as: Tag = Button`, or `as ?? Button`.
@@ -450,21 +456,28 @@ function tagTestOf(opening: JsxTagged): TagTest | undefined {
   return undefined;
 }
 
+// A tag that is the whole result needs no such form: the build comes to another result where it has no value.
 function testedIn(root: Node, tags: readonly string[]): Record<string, TagTest> {
   const openings = jsxOpenings(root);
   return Object.fromEntries(tags.flatMap((tag) => {
-    const tests = openings.filter((opening) => jsxTagName(opening) === tag).map(tagTestOf);
+    const own = openings.filter((opening) => jsxTagName(opening) === tag);
+    if (own.some((opening) => (isJsxSelfClosingElement(opening) ? opening : opening.parent) === unwrapAll(root))) return [];
+    const tests = own.map(tagTestOf);
     const [first] = tests;
     return first !== undefined && tests.every((test) => test === first) ? [[tag, first]] : [];
   }));
 }
+
+// No use of the component gives one of the tags a value, so the build refuses the result where it is returned all the same.
+export const isUnseen = ({ tags, tested }: Pick<TaggedLeaf<unknown>, "tags" | "tested">, values: HeldValues<object> | undefined): boolean => tags.some((tag) => tested[tag] === undefined && values?.tags.get(tag)?.length === 0);
 
 // Each element a component may return, once for every value of the tags in it that are chosen in the build.
 // A tag that only ever holds names of elements needs no form for each: one element is written with the name it has.
 // Of several such tags, only the values that some use of the component gives together make a form.
 // `split` holds the places of the leaves that are compiled twice, with a root they share and with one of their own.
 export function formsOf<Leaf, Value extends object>(leaves: readonly TaggedLeaf<Leaf>[], values: HeldValues<Value> | undefined, split: readonly number[]): Form<Leaf, Value>[] {
-  return leaves.flatMap((leaf) => {
+  const reached = leaves.filter((leaf) => !isUnseen(leaf, values));
+  return (reached.length === 0 ? leaves : reached).flatMap((leaf) => {
     const forms = pickedForms(leaf, values);
     return split.includes(leaf.place) ? [false, true].flatMap((apart) => forms.map((form) => ({ ...form, apart }))) : forms;
   });

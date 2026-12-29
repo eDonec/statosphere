@@ -3,7 +3,10 @@ import type { Diagnostic } from "../diagnostics/index.ts";
 import ss1131 from "../diagnostics/ss1131.ts";
 import ss1141 from "../diagnostics/ss1141.ts";
 import {
+  isOwnName,
   partsOf,
+  spareAt,
+  spares,
   attributeValue,
   calledTags,
   groups,
@@ -60,7 +63,7 @@ import { type Follow, isReached } from "./passes.ts";
 import { isHostElement } from "./tags.ts";
 import { ownBitOf } from "./unarrived.ts";
 import type { Type } from "../ts/queries.ts";
-import { isStarted, keepsInstance, rowRoot } from "./parts.ts";
+import { isStarted, keepsInstance, literalText, rowRoot } from "./parts.ts";
 import { listsIn } from "./rows.ts";
 import { accessOf } from "./state.ts";
 
@@ -102,7 +105,19 @@ export function sourceOf(work: Work, component: ComponentWork, states: readonly 
 
 // An error in a component that only a parent makes live names that parent, which is often in another file.
 export function explainFollowed(work: Work): Diagnostic[] {
-  return work.diagnostics.map((diagnostic) => explainSpread(work, explainPassed(work, diagnostic)));
+  return withoutOwnNames(work, work.diagnostics.map((diagnostic) => explainSpread(work, explainPassed(work, diagnostic))));
+}
+
+// `class/render` is a name of the compiler, which no message shows.
+function withoutOwnNames(work: Work, diagnostics: Diagnostic[]): Diagnostic[] {
+  if (diagnostics.length === 0) return diagnostics;
+  const written = jsxOpenings(work.input.tree).flatMap(({ attributes }) => attributes.properties.filter(isJsxAttribute).map(jsxAttributeName));
+  const names = [...new Set([...written, ...work.components.flatMap(({ fn }) => [...(givenTo(work, fn)?.keys() ?? [])])])].filter(isOwnName).sort((one, other) => other.length - one.length);
+  const plain = (text: string): string => names.reduce((said, name) => {
+    const [own, ...way] = partsOf(name);
+    return said.replaceAll(`\`${name}\``, `\`${own}\` of the element in \`${way.at(-1)}\``).replaceAll(name, own);
+  }, text);
+  return names.length === 0 ? diagnostics : diagnostics.map((one) => ({ ...one, message: plain(one.message), ...(one.fix !== undefined && { fix: plain(one.fix) }) }));
 }
 
 // Where only a use that gives some prop comes to this form, and a spread is why a use counts as giving it.
@@ -341,7 +356,7 @@ export function readLiveProps(work: Work): void {
         ...(reached?.get(name)?.settled === true && { settled: true }),
         ...(reached?.get(name)?.moves === true && { called: true }),
       };
-      const held = { ...(reached?.get(name)?.echo === true && { kept: true as const }), ...(reached?.get(name)?.text === true && { text: partsOf(name)[0] as "class" | "style" }) };
+      const held = { ...(reached?.get(name)?.echo === true && { kept: true as const }), ...(reached?.get(name)?.text === true && { text: partsOf(name)[0] as "class" | "style" }), ...(hasSpare(component, name) && { spare: true as const }) };
       if (base !== undefined) {
         state.local = `$l_${name.replace(/[^\w$]/g, "_")}`;
         component.receives.push({ state, prop: name, ...held, fallback: undefined, reads: [] });
@@ -464,16 +479,38 @@ export function ownOf(component: ComponentWork, opening: JsxTagged): HeldProps |
 }
 
 // What the build reads for a live prop that a spread of the props holds.
-export function readOfHeld(component: ComponentWork, { base }: HeldProps, state: StateVariable, name: string): { prop: string; text: string } {
+export function readOfHeld(component: ComponentWork, { base, spread }: HeldProps, state: StateVariable, name: string): { prop: string; text: string } {
   const prop = component.receives.find((entry) => entry.state === state)?.prop ?? name;
-  return { prop, text: /^[A-Za-z_$][\w$]*$/.test(prop) ? `${base}.${prop}` : `${base}[${JSON.stringify(prop)}]` };
+  const text = /^[A-Za-z_$][\w$]*$/.test(prop) ? `${base}.${prop}` : `${base}[${JSON.stringify(prop)}]`;
+  const [own, ...way] = partsOf(prop);
+  const element = way.length === 1 ? localOf(component, base, way[0] as string) : undefined;
+  if (element === undefined) return { prop, text };
+  const spare = spareAt.get(spread.expression)?.filter(isJsxAttribute).find((attribute) => jsxAttributeName(attribute) === own);
+  return { prop, text: `$mine(${element}, ${JSON.stringify(own)}${spare === undefined ? "" : `, ${literalText(spare)}`}) ?? ${text}` };
+}
+
+function hasSpare({ fn }: ComponentWork, prop: string): boolean {
+  const [own, ...way] = partsOf(prop);
+  return spares.get(fn)?.get(way.join("/"))?.some((attributes) => attributes.filter(isJsxAttribute).some((attribute) => jsxAttributeName(attribute) === own)) === true;
+}
+
+// How the component calls a prop that its rest does not hold.
+function localOf(component: ComponentWork, base: string, prop: string): string | undefined {
+  const pattern = component.fn.parameters[0]?.name;
+  if (pattern === undefined || !isObjectBindingPattern(pattern)) return `${base}.${prop}`;
+  const name = pattern.elements.find((entry) => keyOf(entry) === prop)?.name;
+  return name !== undefined && isIdentifier(name) ? name.text : undefined;
 }
 
 export const mixOf = (component: ComponentWork, own: HeldProps, name: string, value?: string): Mix | undefined => {
   const state = own.states.get(name);
   if (state === undefined) return undefined;
   const join = name === "class" ? " " : name === "style" ? ";" : undefined;
-  return { own: state.local as string, text: readOfHeld(component, own, state, name).text, ...(join !== undefined && { join }), ...(value !== undefined && { value }) };
+  const { text } = readOfHeld(component, own, state, name);
+  // One value is kept for each prop, so two elements after `??` that stand together have to agree.
+  const others = [...component.bindings.map(({ mix }) => mix), ...component.syntax.passes.flatMap(({ pass }) => pass.mixes ?? [])];
+  if (others.some((mix) => mix !== undefined && mix.own === state.local && mix.text !== text)) return undefined;
+  return { own: state.local as string, text, ...(join !== undefined && { join }), ...(value !== undefined && { value }) };
 };
 
 export interface HeldProps {
@@ -663,6 +700,7 @@ export function keepLiveProps(work: Work, names: Names): void {
       return undefined;
     });
     for (const derived of component.derived) if (isComputedConstant(work, component, derived)) kept |= derived.mask;
+    for (const { state, spare } of component.receives) if (spare === true && state !== undefined) kept |= 1 << state.bit;
     let absent = 0;
     for (const [binding, { control, expression }] of component.syntax.bindingFor) {
       if (binding.mix !== undefined && ((binding.mask & others) !== 0 || isInBranch(expression))) kept |= binding.mask;

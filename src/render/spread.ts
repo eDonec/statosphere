@@ -6,6 +6,7 @@ import { type RenderContext, reportOnce } from "./context.ts";
 import { $select, $textarea } from "./controls.ts";
 import { $given, refuseFunction } from "./handlers.ts";
 import { $nl, $t, type HeldName, join, type Part, write } from "./html.ts";
+import { placeOfLink } from "./slot.ts";
 import { $d, type Island } from "./serialize.ts";
 
 type Given = Readonly<Record<string, unknown>>;
@@ -46,7 +47,9 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
       if (Object.hasOwn(given, lower) || cased?.has(lower) === true) refuse(tag, name, `The element has \`${lower}\` too, which is the same attribute in HTML`, file, position, own?.held);
       cased = (cased ?? new Set()).add(lower);
     }
-    text += isUrlAttribute(lower, tag) ? $u(lower, value, ctx, file, start, tag) : $a(name, value);
+    if (typeof value === "function") refuse(tag, name, "An attribute is a text, and this is a function. Take it out of the object, or call it and give what it returns", file, position, own?.held);
+    const place = placeOfLink(given, lower);
+    text += isUrlAttribute(lower, tag) ? $u(lower, value, ctx, place?.file ?? file, place?.start ?? start, tag) : $a(name, value);
   }
   if (behaviour === undefined && own?.load !== undefined && own.load !== "eager") {
     const at = own?.loadAt ?? start;

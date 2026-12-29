@@ -338,6 +338,7 @@ export interface ComponentWork {
   chosen: boolean;
   idle: boolean;
   bare: { range: Range; guard: boolean; empty: boolean }[];
+  unseen: { range: Range; tags: readonly string[] }[];
   place: Place | undefined;
   ends: boolean;
   starts: StateVariable[];
@@ -658,6 +659,16 @@ function unite(found: readonly (readonly Range[])[]): Range[] {
   return [...new Map(found.flat().map((range) => [range.start, range])).values()].sort((one, other) => one.start - other.start);
 }
 
+// The names of a tag, which only the form that returns it knows. Those that make a form are written for that form alone.
+function uniteTags(models: readonly ModuleModel[]): TagUse[] {
+  const found = new Map<number, TagUse>();
+  for (const { tags, components } of models) {
+    const isPicked = ({ opening, tag }: TagUse): boolean => components.some(({ fn, picks }) => fn.start <= opening && opening < fn.end && picks.some((pick) => pick.tag === tag));
+    for (const use of tags) if (found.get(use.opening)?.names === undefined) found.set(use.opening, isPicked(use) ? { ...use, names: undefined } : use);
+  }
+  return [...found.values()].sort((one, other) => one.opening - other.opening);
+}
+
 function merge(passes: readonly Analysis[]): Analysis {
   const [first] = passes as readonly [Analysis];
   const models = passes.map(({ model }) => model);
@@ -673,6 +684,7 @@ function merge(passes: readonly Analysis[]): Analysis {
     diagnostics,
     model: {
       ...first.model,
+      tags: uniteTags(models),
       components: models.flatMap(({ components }, form) => components.filter((component) => form === 0 || component.form === form)),
       clientImports: unite(models.map(({ clientImports }) => clientImports)),
       clientScope: unite(models.map(({ clientScope }) => clientScope)),
