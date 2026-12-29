@@ -12,6 +12,8 @@ import {
   isBinaryExpression,
   isConditionalExpression,
   isIdentifier,
+  isArrowFunction,
+  isFunctionExpression,
   isJsxAttribute,
   isJsxElement,
   isJsxExpression,
@@ -319,6 +321,15 @@ export function setShapes(work: Work, types: ReadonlyMap<Node, Type>): void {
       binding.shape = type === undefined ? "general" : work.input.queries.shape(type);
       const { target, shape } = binding;
       if (target.kind === "text" && found.inRow !== undefined && !isRowText(work, node, type)) return;
+      if (target.kind === "text" && (isArrowFunction(unwrap(node)) || isFunctionExpression(unwrap(node)))) {
+        refuse(
+          work,
+          node,
+          "A function that reads state, written between the tags,",
+          "What stands between tags and follows state is a text that the browser writes, and a function is none.",
+          "Give it as an attribute, which the component gets as a live prop: `<Value children={(value) => …} />`.",
+        );
+      }
       if (target.kind === "text" && shape !== "string" && shape !== "number") {
         refuse(
           work,

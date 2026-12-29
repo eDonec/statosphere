@@ -618,6 +618,34 @@ function writeComponent(e: ServerEmit, opening: JsxTagged, children: readonly Ch
   if (idle) e.out.insert('), "element"))');
 }
 
+// The string that literal text is, or undefined where the page would not get its references back as they are written.
+function stringOf(text: string): string | undefined {
+  const value = decodeReferences(text);
+  return !value.includes("\uE000") && value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;") === escapeConstant(text, false) ? value : undefined;
+}
+
+// An only child is given as the value it is, unless the browser writes it too.
+function writeGivenChildren(e: ServerEmit, children: readonly Child[]): void {
+  const [only] = children;
+  if (children.length === 1 && only !== undefined) {
+    const text = only.text === undefined ? undefined : stringOf(only.text);
+    if (text !== undefined) {
+      e.out.insert(literal(text));
+      return;
+    }
+    const { node } = only;
+    const value = only.text === undefined && isJsxExpression(node) ? node.expression : undefined;
+    const followed = value !== undefined && [e.live?.branch(value), e.live?.projection(value), e.live?.clientList(value), e.live?.wrapper(node), e.live?.isBinding(value) || undefined].some((found) => found !== undefined);
+    if (value !== undefined && !followed) {
+      e.emitNode(value);
+      return;
+    }
+  }
+  const pieces: Piece[] = [];
+  childrenPieces(e, children, pieces, undefined);
+  writeCall(e, "$h", pieces);
+}
+
 function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child[], inRow = false): void {
   e.helpers.add("$k");
   e.out.insert("$k(");
@@ -647,9 +675,7 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
   if (children.length > 0) {
     separate();
     e.out.insert("children: ");
-    const pieces: Piece[] = [];
-    childrenPieces(e, children, pieces, undefined);
-    writeCall(e, "$h", pieces);
+    writeGivenChildren(e, children);
   }
   e.out.insert(count === 0 ? "}" : " }");
   if (load !== undefined) {

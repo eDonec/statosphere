@@ -95,6 +95,25 @@ describe("a root chosen in the build", () => {
   });
 });
 
+describe("an only child", () => {
+  const hostile = '</p><script>alert(1)</script><img src=x onerror=alert(1)> &amp; "';
+  const escaped = "&lt;/p&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;img src=x onerror=alert(1)&gt; &amp;amp; \"";
+  const parts = `import { type Children, raw } from "statosphere";\nconst bad = ${JSON.stringify(hostile)};\nfunction Show({ children }: { children?: Children }) {\n  return <p>{children}</p>;\n}\nfunction Through({ children }: { children?: Children }) {\n  return <Show>{children}</Show>;\n}\nfunction Titled({ children }: { children?: Children }) {\n  return <i title={typeof children === "string" ? children : "markup"}>x</i>;\n}\nfunction Call({ children }: { children: (text: string) => Children }) {\n  return <p>{children(bad)}</p>;\n}\n`;
+
+  test("is escaped once, where it is written, however far it is passed", async () => {
+    const result = await built("child-hostile", `${parts}export function App() {\n  return <div><Show>{bad}</Show><Through>{bad}</Through><Show>{[bad, <b>{bad}</b>]}</Show><Call>{(text) => text}</Call><Call>{(text) => <b>{text}</b>}</Call><Show>{raw("<u>raw</u>")}</Show><Titled>{bad}</Titled></div>;\n}\n`);
+    assert.deepEqual(result.diagnostics, []);
+    const html = htmlOf("child-hostile");
+    assert.ok(html.includes(`<div><p>${escaped}</p><p>${escaped}</p><p>${escaped}<b>${escaped}</b></p><p>${escaped}</p><p><b>${escaped}</b></p><p><u>raw</u></p><i title="${escaped.replaceAll('"', "&quot;")}">x</i></div>`), html);
+    assert.doesNotMatch(html, /<script|<img/);
+  });
+
+  test("a function that reads state is refused between the tags, with the form that works", async () => {
+    const { diagnostics } = await built("child-function", 'function Value({ children }: { children: (n: number) => string }) {\n  return <p>{children(5)}</p>;\n}\nexport function App() {\n  let n = $state(0);\n  return <div onClick={() => (n += 1)}><Value>{(v) => v + "," + n}</Value><Value children={(v) => v + "," + n} /></div>;\n}\n');
+    assert.deepEqual(diagnostics.map(({ code, message }) => [code, message.split("\n")[0]]), [["SS1900", "A function that reads state, written between the tags, is not supported."]]);
+  });
+});
+
 describe("effects of a component in a branch", () => {
   const lock = (name: string): string => `export function ${name}() {\n  $effect(() => { document.title = "in"; return () => { document.title = "out"; }; });\n  return <i>x</i>;\n}\n`;
   const parts = 'import type { Children } from "statosphere";\nfunction Lock() {\n  $effect(() => { document.title = "in"; return () => { document.title = "out"; }; });\n  return <i>x</i>;\n}\nfunction Fold({ children }: { children?: Children }) {\n  let open = $state(false);\n  return <div><button onClick={() => (open = !open)}>x</button>{open && <div>{children}</div>}</div>;\n}\nfunction Plain({ children }: { children?: Children }) {\n  return <div>{children}</div>;\n}\n';

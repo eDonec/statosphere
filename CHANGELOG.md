@@ -9,6 +9,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A value of a `$context` that follows state is followed by its readers. They kept the first value before, with no error. The value is then an object literal, read as `name.field`: a pattern, a bare `name` and another form of value, which compiled, are now errors in such a site.
 - A live component may choose what it returns by a condition the build knows: `return render ? <Slot render={render} /> : <span {...props} />`, an early `return null`, several `return`s. Each is compiled for itself, and a use in which nothing is live ships no script. It was `SS1001` or `SS1900`.
 - A tag that a parent chooses works in a live component: `as: Tag = Button` with components, and `as ?? Button` where `as` may be `"a"` too. It was `SS1001`, `SS1013` or, with a cast, an error of the render.
+- An only child that is one expression reaches the component as its value, as with `children={…}`: a string can be split, a function called, and `null`, `""` and `false` tested. Literal text alone is a string. It was always markup, so a function printed its source. A component that tests `children` now sees `<FieldError>{undefined}</FieldError>` as empty.
 
 ## 0.4.0 (2026-12-28)
 

@@ -21,7 +21,7 @@ export function Counter($props: unknown, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
   let count = 0;
   return (
-    $h("<div", $c($ctx, "vdir", $file, [], [], $load), ">", $k(Button, { onClick: $given, disabled: count > 2, children: $h("Add") }, undefined, " data-o=\"vdir0\""), "<b data-r=\"vdir1\">", $t(count), "</b></div>")
+    $h("<div", $c($ctx, "vdir", $file, [], [], $load), ">", $k(Button, { onClick: $given, disabled: count > 2, children: "Add" }, undefined, " data-o=\"vdir0\""), "<b data-r=\"vdir1\">", $t(count), "</b></div>")
   );
 }
 
@@ -42,7 +42,7 @@ export function Picker({ values }: { values: string[] }, $ctx: RenderContext, $l
     $h("<div", $c($ctx, "ktcu", $file, [], [], $load), ">", $t(values.map((value) => (
         $h($k(Choice, { value: value, onPick: $given }, undefined, " data-o=\"ktcu0\""))
       ))), $t(values.map((value) => (
-        $h($k(Button, { onClick: $given, children: $h($t(value)) }, undefined, " data-o=\"ktcu1\"" + $v($ctx, "s", $file, [value], [1126])))
+        $h($k(Button, { onClick: $given, children: value }, undefined, " data-o=\"ktcu1\"" + $v($ctx, "s", $file, [value], [1126])))
       ))), "<b data-r=\"ktcu2\">", $t(picked), "</b></div>")
   );
 }
@@ -50,6 +50,6 @@ export function Picker({ values }: { values: string[] }, $ctx: RenderContext, $l
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $k(Counter, {}), $k(Picker, { values: ["a", "b"] }), $k(Button, { class: "plain", children: $h("Static") }), "</main>")
+    $h("<main>", $k(Counter, {}), $k(Picker, { values: ["a", "b"] }), $k(Button, { class: "plain", children: "Static" }), "</main>")
   );
 }

@@ -419,6 +419,11 @@ Terms are defined in `SPEC.md` section 3.
   The `await 0` in its `catch` makes a fetcher that throws at once fail after the code that called `refresh()`, as a rejection does; without it that code would see `loading` already `false`.
 - At build a resource is the object `{ value, loading: false, error: undefined, refresh() {} }`. A capture of `initial` is written `r.value`, so `initial` is evaluated once. An import only a fetcher uses is client-only.
 
+### Children
+
+- `writeGivenChildren` in `emit-server/jsx.ts` gives an only child as its value. What the browser writes too, a binding, a branch or a list, stays markup, because its markers are part of it.
+- `stringOf` compares the text it would give, escaped again, with the text as written. They differ for a reference such as `&nbsp;`, and then the child stays markup, so the HTML of a page keeps its bytes.
+
 ### Live props, contexts and stores
 
 - A live prop, a field of a live context and a field of a store are state variables with an `origin`, so masks, derived constants and `SS1103` treat them as state. `StateVariable.name` is how the author reads it (`cart.lines`), and `local`, where there is one, how the client code writes it: `$x0.lines` for a shared value is the object behind the accessor, declared only in a component that assigns. Read a shared value by `name`.

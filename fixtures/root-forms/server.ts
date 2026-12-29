@@ -11,7 +11,7 @@ function Button({ children, ...rest }: Rest, $ctx: RenderContext, $load?: string
 
 function Badge({ render, children, ...props }: { render?: (props: { children?: Children }) => JSX.Element; children?: Children } & Omit<JSX.IntrinsicElements["span"], "children">, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
-  return render ? $h($t($bare($own, $h($k(Slot, { render: render, children: $h($t(children)) })), "element"))) : $h("<span", $s("span", { ...props }, $ctx, $file, 496, "10:67"), $own === undefined ? "" : $c($ctx, "ggst", $file, [], [], $load), $own ?? "", ">", $t(children), "</span>");
+  return render ? $h($t($bare($own, $h($k(Slot, { render: render, children: children })), "element"))) : $h("<span", $s("span", { ...props }, $ctx, $file, 496, "10:67"), $own === undefined ? "" : $c($ctx, "ggst", $file, [], [], $load), $own ?? "", ">", $t(children), "</span>");
 }
 
 function Slot({ render, children }: { render: (props: { children?: Children }) => JSX.Element; children?: Children }, $ctx: RenderContext) {
@@ -29,21 +29,21 @@ function Press({ as, children, ...rest }: { as?: typeof Button | "a"; href?: str
   $ctx.used($file);
   const Tag = as ?? Button;
   let times = 0;
-  return ($which(Tag, ["input.tsx#Button", "a"], $file, "25:10") === 0 ? $h($k(Tag, { ...rest, title: `${times}`, onClick: $given, children: $h($t(children)) }, $load, $q($ctx, "aiqk", $file, [], [], $load))) : $h($e($n(Tag, ["a"], $file, "25:11"), $s("a", { ...rest, title: undefined, onClick: undefined }, $ctx, $file, 1056, "25:15"), $a("title", `${times}`), $c($ctx, "xorh", $file, [], [], $load), ">", $t(children))));
+  return ($which(Tag, ["input.tsx#Button", "a"], $file, "25:10") === 0 ? $h($k(Tag, { ...rest, title: `${times}`, onClick: $given, children: children }, $load, $q($ctx, "aiqk", $file, [], [], $load))) : $h($e($n(Tag, ["a"], $file, "25:11"), $s("a", { ...rest, title: undefined, onClick: undefined }, $ctx, $file, 1056, "25:15"), $a("title", `${times}`), $c($ctx, "xorh", $file, [], [], $load), ">", $t(children))));
 }
 
 export function Filter($props: unknown, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
   let on = false;
   return (
-    $h("<section", $c($ctx, "avks", $file, [], [], $load), ">", $k(Badge, { "aria-pressed": on, onClick: $given, children: $h("Open") }, undefined, " data-o=\"avks0\""), $k(Badge, { render: (props) => $h("<a", $u("href", "/", $ctx, $file, 1319, "a"), ">", $t(props.children), "</a>"), children: $h("Link") }), $k(FieldError, { hidden: !on, children: $h("Wrong") }, undefined, " data-o=\"avks1\""), $k(FieldError, { hidden: !on }, undefined, " data-o=\"avks2\""), "</section>")
+    $h("<section", $c($ctx, "avks", $file, [], [], $load), ">", $k(Badge, { "aria-pressed": on, onClick: $given, children: "Open" }, undefined, " data-o=\"avks0\""), $k(Badge, { render: (props) => $h("<a", $u("href", "/", $ctx, $file, 1319, "a"), ">", $t(props.children), "</a>"), children: "Link" }), $k(FieldError, { hidden: !on, children: "Wrong" }, undefined, " data-o=\"avks1\""), $k(FieldError, { hidden: !on }, undefined, " data-o=\"avks2\""), "</section>")
   );
 }
 
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $k(Filter, {}), $k(Badge, { class: "still", children: $h("Still") }), $k(FieldError, {}), $k(Press, { children: $h("Button") }), $k(Press, { as: "a", href: "/", children: $h("Link") }), "</main>")
+    $h("<main>", $k(Filter, {}), $k(Badge, { class: "still", children: "Still" }), $k(FieldError, {}), $k(Press, { children: "Button" }), $k(Press, { as: "a", href: "/", children: "Link" }), "</main>")
   );
 }
 

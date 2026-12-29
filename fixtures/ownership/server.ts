@@ -57,6 +57,6 @@ export function Tree({ label, children }: { label: string; children?: Children }
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $k(Panel, { title: "Outer", children: $h($k(Panel, { title: "Inner", children: $h("Inner text") })) }), $k(Badge, {}), $k(Tally, {}), $k(Menu, { items: ["a", "b"], children: $h($k(Menu, { items: ["c"] })) }), $k(Tree, { label: "outer", children: $h($k(Tree, { label: "inner" })) }), "</main>")
+    $h("<main>", $k(Panel, { title: "Outer", children: $h($k(Panel, { title: "Inner", children: "Inner text" })) }), $k(Badge, {}), $k(Tally, {}), $k(Menu, { items: ["a", "b"], children: $h($k(Menu, { items: ["c"] })) }), $k(Tree, { label: "outer", children: $h($k(Tree, { label: "inner" })) }), "</main>")
   );
 }

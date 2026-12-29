@@ -26,7 +26,7 @@ export function Panel({ children }: { children: Children }, $ctx: RenderContext,
 export function Named({ name, children }: { name: string; children: Children }, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
   
-  return $anchor("hwbc", $h($c($ctx, "hwbc", $file, [name], [997], $load)), $h($k(Root, { children: $h($t(children)) })));
+  return $anchor("hwbc", $h($c($ctx, "hwbc", $file, [name], [997], $load)), $h($k(Root, { children: children })));
 }
 
 export function Toolbar($props: unknown, $ctx: RenderContext, $load?: string) {
@@ -41,6 +41,6 @@ export function Toolbar($props: unknown, $ctx: RenderContext, $load?: string) {
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $k(Root, { children: $h($k(Trigger, { label: "Outer" }), "text", $k(Panel, { children: $h($k(Root, { children: $h($k(Trigger, { label: "Inner" }), $k(Panel, { children: $h("Inner panel") })) }), $k(Trigger, { label: "Outer again" })) })) }), $k(Named, { name: "Named", children: $h($k(Trigger, { label: "Named" })) }), $k(Toolbar, {}), "</main>")
+    $h("<main>", $k(Root, { children: $h($k(Trigger, { label: "Outer" }), "text", $k(Panel, { children: $h($k(Root, { children: $h($k(Trigger, { label: "Inner" }), $k(Panel, { children: "Inner panel" })) }), $k(Trigger, { label: "Outer again" })) })) }), $k(Named, { name: "Named", children: $h($k(Trigger, { label: "Named" })) }), $k(Toolbar, {}), "</main>")
   );
 }
