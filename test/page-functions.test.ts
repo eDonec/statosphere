@@ -60,6 +60,16 @@ describe("a function that a page gives to a component", () => {
   const moving = '<button type="button" onClick={() => (one = { code: "FR", name: "France" })}>x</button>';
   const state = "let one = $state(all[0] as Country);";
 
+  it("is absent in a live context where no page gives it", async () => {
+    const { result } = await built("absent", { "src/pages/index.tsx": `import type { Children } from "statosphere";
+const Month = $context.live<{ disabled?: (day: number) => boolean; month: number }>();
+function Around({ disabled, children }: { disabled?: (day: number) => boolean; children: Children }) { let month = $state(0); return <section><button type="button" onClick={() => (month += 1)}>m</button><Month.Provider value={{ disabled, month }}>{children}</Month.Provider></section>; }
+function Day({ day }: { day: number }) { const shown = $use(Month); return <b data-off={shown.disabled?.(day + shown.month)}>{day}</b>; }
+export default () => <main><Around><Day day={2} /></Around></main>;
+` });
+    deepEqual(result.diagnostics, []);
+  });
+
   it("is refused where it changes state and with a start before the one that gives it", async () => {
     const refused: readonly [string, string, RegExp, RegExp][] = [
       ["changes", '<Direct value={one} textOf={(it) => { one = it; return it.name; }} />', /^A function that changes state, given as `textOf` to `<Direct>`,/, /`onTextOf`/],

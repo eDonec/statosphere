@@ -8,6 +8,7 @@ import ss1133 from "../diagnostics/ss1133.ts";
 import { isChanged } from "./state.ts";
 import ss1134 from "../diagnostics/ss1134.ts";
 import {
+  isShorthandRead,
   type ArrowFunction,
   callsAtLoad,
   type FunctionExpression,
@@ -892,7 +893,7 @@ const isUndefined = (names: Names, node: Node): boolean => isIdentifier(node) &&
 
 // A handler that no parent gives and only a condition reads. It is known by its type alone, since a value of the build may have such a name.
 function takeAbsent(component: ComponentWork, capture: Capture, prop: string): void {
-  const shorthands = new Set(identifiersIn(component.fn).flatMap((id) => (isShorthandPropertyAssignment(id.parent) ? [id.getStart()] : [])));
+  const shorthands = new Set(identifiersIn(component.fn).flatMap((id) => (isShorthandRead(id) ? [id.getStart()] : [])));
   component.takes.push({ prop, reads: capture.reads.map((range) => ({ range, shorthand: shorthands.has(range.start) })) });
   component.takes.sort((one, other) => (one.prop < other.prop ? -1 : 1));
   component.captures.splice(component.captures.indexOf(capture), 1);
