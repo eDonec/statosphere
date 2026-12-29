@@ -144,11 +144,16 @@ export function Side({ textOf }: Given) {
 }
 export function Handed(props: Given) { return <section class="handed"><Rows textOf={props.textOf} /></section>; }
 export function Spread(props: Given) { return <Side {...props} />; }
+function Said({ textOf }: Given) { return <u title="said">{textOf(4)}</u>; }
+export function Listed({ textOf }: Given) {
+  let rows = $state([1]);
+  return <div class="listed"><button type="button" onClick={() => (rows = [...rows, rows.length + 1])}>Add</button><ol>{rows.map((row) => <li key={row}><Said textOf={textOf} /></li>)}</ol></div>;
+}
 `;
 export const earlyPage = `
-import { Control, Handed, Rows, Side, Spread } from "../early";
+import { Control, Handed, Listed, Rows, Side, Spread } from "../early";
 export default function Page() {
   let mark = $state("a");
-  return <main><button type="button" onClick={() => (mark += "b")}>Mark</button><Control textOf={(n) => mark + n} /><Rows textOf={(n) => mark + n} /><Side textOf={(n) => mark + n} /><Handed textOf={(n) => mark + n} /><section class="spread"><Spread textOf={(n) => mark + n} /></section></main>;
+  return <main><button type="button" onClick={() => (mark += "b")}>Mark</button><Control textOf={(n) => mark + n} /><Rows textOf={(n) => mark + n} /><Side textOf={(n) => mark + n} /><Handed textOf={(n) => mark + n} /><section class="spread"><Spread textOf={(n) => mark + n} /></section><Listed textOf={(n) => mark + n} /></main>;
 }
 `;
