@@ -832,6 +832,25 @@ test("an event stream closed before it is added is not kept", () => {
   assert.equal(writes, 0);
 });
 
+test("a look that runs when the watcher is closed reads no further", async (t) => {
+  const root = writeSite("dev-closed", Object.fromEntries(Array.from({ length: 300 }, (_, at) => [`content/${at}.md`, "a"])));
+  const watcher = watchProject({ root, outDir: () => join(root, "dist"), onChange: () => assert.fail("a change"), onError: (error) => assert.fail(error) });
+  const { stat } = fs.promises;
+  const reads = t.mock.method(fs.promises, "stat", (path: string) => {
+    watcher.close();
+    return stat(path);
+  });
+  syncBuiltinESMExports();
+  try {
+    await watcher.look();
+    assert.ok(reads.mock.callCount() > 0 && reads.mock.callCount() < 100, `${reads.mock.callCount()} files read`);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    removeSite("dev-closed");
+  }
+});
+
 test("a folder replaced within one collection is still watched", async () => {
   const root = writeSite("dev-watch", { "src/components/a.ts": "1" });
   const batches: string[][] = [];

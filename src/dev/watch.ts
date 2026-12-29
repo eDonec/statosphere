@@ -49,12 +49,6 @@ async function ifThere<T>(read: Promise<T>): Promise<T | undefined> {
   }
 }
 
-async function inSteps<T, R>(items: readonly T[], each: (item: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = [];
-  for (let at = 0; at < items.length; at += readsAtOnce) out.push(...(await Promise.all(items.slice(at, at + readsAtOnce).map(each))));
-  return out;
-}
-
 export function ignored(root: string, outDir: string, path: string): boolean {
   const out = resolve(root, outDir);
   if ([out, `${out}.stato-new`, `${out}.stato-old`].some((dir) => path === dir || path.startsWith(dir + sep))) return true;
@@ -173,12 +167,18 @@ export function watchProject(options: WatchOptions): Watcher {
     }
   };
 
+  const inSteps = async <T, R>(items: readonly T[], each: (item: T) => Promise<R>): Promise<R[]> => {
+    const out: R[] = [];
+    for (let at = 0; at < items.length && !closed; at += readsAtOnce) out.push(...(await Promise.all(items.slice(at, at + readsAtOnce).map(each))));
+    return out;
+  };
+
   // `scan` in steps of a few files, so that the process answers requests between them.
   const read = async (): Promise<ReadonlyMap<string, string>> => {
     const found = new Map<string, string>();
     for (let folders = [root]; folders.length > 0 && !closed; ) {
       const entries = await inSteps(folders, async (dir) => {
-        if (!closed) listenIn(dir);
+        listenIn(dir);
         const inside = (await ifThere(readdir(dir, { withFileTypes: true }))) ?? [];
         return inside.map((entry) => ({ entry, path: join(dir, entry.name) })).filter(({ path }) => !skip(path));
       });
