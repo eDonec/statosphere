@@ -572,18 +572,20 @@ function typesStep(
 // The first pass compiles the first form of every component, and each further one the next form of those that have it.
 export function analyse(input: AnalyseInput): Analysis {
   const derive = new Set<number>();
+  let fetched: Work["fetched"];
   for (;;) {
     const known = derive.size;
-    const analysis = analyseForms(input, derive);
-    if (derive.size === known) return analysis;
+    const found = analyseForms(input, fetched, derive);
+    if (derive.size === known) return found.analysis;
+    fetched = found.fetched;
   }
 }
 
-function analyseForms(input: AnalyseInput, derive: Set<number>): Analysis {
-  const first = analyseForm(input, 0, undefined, derive);
+function analyseForms(input: AnalyseInput, fetched: Work["fetched"], derive: Set<number>): { analysis: Analysis; fetched: Work["fetched"] } {
+  const first = analyseForm(input, 0, fetched, derive);
   const passes = [first];
   for (let form = 1; form < first.forms; form += 1) passes.push(analyseForm(input, form, first.fetched, derive));
-  return passes.length === 1 ? first.analysis : merge(passes.map(({ analysis }) => analysis));
+  return { analysis: passes.length === 1 ? first.analysis : merge(passes.map(({ analysis }) => analysis)), fetched: first.fetched };
 }
 
 function unite(found: readonly (readonly Range[])[]): Range[] {
