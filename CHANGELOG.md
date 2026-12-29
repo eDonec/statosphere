@@ -70,6 +70,24 @@ The error names the provider and each use between it and the state. What it can 
   - `SS1003` for a list or an object names the field that may hold JSX.
   - `SS1900` for props that are copied into an object also offers `{...props}` in JSX.
 
+## 0.8.4 (2026-12-29)
+
+- To change: a component with a `load` now takes along what stands in its markup. A live component or a behaviour inside was in the first script and worked at once; now its script comes with that of the outer one, and it starts straight after it.
+  - Look at each `load` on a component that holds buttons, fields or other live components: until its script has come, a press on them is lost. With `load={{ media: "(…)" }}` they do nothing where the query does not match.
+  - Write `load="eager"` on an inner one that must work at once. It has no handler of the outer one until that has started.
+  - Children and JSX that the page gives to the component do not wait. A component that reads a live context waits for the one that provides it.
+  - It holds too where the outer one gets no handler and no state, and so has no script itself. Such a `load` was dropped.
+  - A library that was built with an older version keeps the old way until it is built again.
+- To change: `data-w` is reserved for the compiler: a site that writes it by hand gets `SS1012`.
+- `load={{ interact: id }}` starts a component or a behaviour when it or another element is first hovered, focused or touched, for a popup that is hidden until its trigger is used.
+- A component that provides a live context may have a `load`: its readers wait for it. `SS2030` is left for a row of a client list whose list does not wait.
+- A late component is no longer in the first script because another component of its file is.
+- A page loads fewer files: a component whose code is in a chunk with others no longer has a file of its own that only names an export of that chunk.
+- A late component and all the chunks it imports are fetched together. They were fetched level by level, one round trip for each.
+- The rows of a list that starts late hold their props in the page, so they work when the script of the list does not arrive. They held `null`, and a page with such a list grows by that data.
+- `$id()` or an address in JSX that a function called at once makes in the default of a parameter, `({ icon = (() => <b id={$id()} />)() })`, is `SS1900`. The build failed with "Cannot access '$ctx' before initialization".
+- The guide says what the page budget counts: the start scripts as one text, so the files sent are more.
+
 ## 0.8.3 (2026-12-29)
 
 - To change: in a module that holds a component with a script, a module-scope value that a bare statement changes, `let size = 1; size = 2;` or `map.set("a", 1);`, is `SS1134` where code in the browser reads it. The page had 2 and the browser 1. Write the value where it is declared, or let a function make it: `const map = make();`. An export of such a value cannot be imported by code in the browser: move it to a module without a component, with the statement.

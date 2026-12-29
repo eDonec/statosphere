@@ -163,6 +163,22 @@ describe("client code that imports what a component module re-exports", () => {
     });
   }
 
+  test("says it of a module whose components are modules of their own, and gets what the browser has from one", async () => {
+    const late = other('const make = () => ({ Red: "red" });\nexport const made = make();\nexport const list: number[] = [];\nlist.push(1);\nexport const size = "size of ";');
+    const files = (from: string, name: string) => ({
+      "src/index.ts": 'export { list, made, size } from "./other.tsx";\n',
+      "src/other.tsx": `${late}${box("").replace("Box", "Late").trimStart()}`,
+      "src/pages/index.tsx": page(`import { Late, Other as Box } from "../other.tsx";\nimport { ${name} } from "${from}";`, `String(${name})`).replace("return <Example />", 'return <><Example /><Late id="b" load="visible" /></>'),
+    });
+    for (const from of ["../index.ts", "../other.tsx"]) {
+      await assert.rejects(built("reexport-split", files(from, "made")), /No matching export in "src\/other\.tsx" for import "made".*`made` is made by a call as the module loads/s, from);
+      await assert.rejects(built("reexport-split", files(from, "list")), /`list` is changed by `list\.push\(1\);` in line/s, from);
+      const { codes, code } = await built("reexport-split", files(from, "size"));
+      assert.deepEqual(codes, []);
+      assert.equal(once(code), 1, code);
+    }
+  });
+
   test("asks for no value where a module reads only the type of one", async () => {
     const help = 'import { kept, size } from "./box.tsx";\nexport const help = (): typeof size => String(kept);\n';
     const { codes, code } = await built("reexport-type", {
@@ -235,6 +251,7 @@ describe("client code that imports what a component module re-exports", () => {
       };
       setupReexports(plugin as never, {
         errorSource: "import",
+        scopeOf: () => undefined,
         moduleAt({ path }) {
           asked += 1;
           return { file: path, tree: emitter.session.tree(path), model: path.endsWith(".tsx") ? model : undefined, resolveDir: undefined, pluginData: undefined };
@@ -284,12 +301,13 @@ export default { site: "https://example.com", esbuildPlugins: [own] };\n`,
 
 test("JSX in the parameter of a component is refused only where an element needs the page", async () => {
   const source = (jsx: string): string => `function Star() {\n  return <i>*</i>;\n}\nfunction Box({ icon = ${jsx} }: { icon?: unknown }) {\n  return <div>{typeof icon === "function" ? icon() : icon}</div>;\n}\nexport default function Page() {\n  return <main><Star /><Box /></main>;\n}\n`;
-  for (const jsx of ['<a href="/">x</a>', '<img src="/a.png" alt="" />', 'true ? <p><a href="/">x</a></p> : null', '<b {...{ id: "x" }} />', "<span id={$id()}>x</span>", "<span>{$id()}</span>", "<p>{[1].map(() => $id())}</p>", 'true ? <p><b title={$id() + "-b"} /></p> : null']) assert.deepEqual((await built("jsx-default", { "src/pages/index.tsx": source(jsx) })).codes, ["SS1900 src/pages/index.tsx"], jsx);
+  for (const jsx of ['<a href="/">x</a>', '<img src="/a.png" alt="" />', 'true ? <p><a href="/">x</a></p> : null', '<b {...{ id: "x" }} />', "<span id={$id()}>x</span>", "<span>{$id()}</span>", "<p>{[1].map(() => $id())}</p>", 'true ? <p><b title={$id() + "-b"} /></p> : null', "(() => <b id={$id()} />)()", '(function () { return <a href="/">x</a>; })()']) assert.deepEqual((await built("jsx-default", { "src/pages/index.tsx": source(jsx) })).codes, ["SS1900 src/pages/index.tsx"], jsx);
   for (const jsx of ["<b>x</b>", "<Star />", "true ? <p><Star /></p> : null", '() => <a href="/">x</a>', "() => <b id={$id()} />"]) assert.deepEqual((await built("jsx-default", { "src/pages/index.tsx": source(jsx) })).codes, [], jsx);
 });
 
 test("`$id()` in the parameter of a component is refused, and in a function of it is not", async () => {
   const source = (id: string): string => `function Box({ id = ${id} }: { id?: unknown }) {\n  return <div>{typeof id}</div>;\n}\nexport default function Page() {\n  return <main><Box /></main>;\n}\n`;
   assert.deepEqual((await built("id-default", { "src/pages/index.tsx": source("$id()") })).codes, ["SS1900 src/pages/index.tsx"]);
+  assert.deepEqual((await built("id-default", { "src/pages/index.tsx": source("(() => $id())()") })).codes, ["SS1900 src/pages/index.tsx"]);
   assert.deepEqual((await built("id-default", { "src/pages/index.tsx": source("() => $id()") })).codes, []);
 });
