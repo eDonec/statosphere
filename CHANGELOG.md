@@ -8,6 +8,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A component that provides a live context may have a `load`: its readers wait for it. `SS2030` is left for a row of a client list whose list does not wait.
 - A late component is no longer in the first script because another component of its file is.
 - `load={{ interact: id }}` starts a component or a behaviour when another element is first hovered, focused or touched, for a popup that is hidden until its trigger is used.
+- A page loads fewer files: a component whose code is in a chunk with others no longer has a file of its own that only names an export of that chunk.
 - `data-w` is reserved for the compiler: a site that writes it by hand gets `SS1012`.
 
 ## 0.7.0 (2026-12-29)

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { build } from "../src/build/index.ts";
@@ -66,9 +66,13 @@ describe("what stands in a late component", () => {
   });
 
   test("shares the script of its module where the module assigns a name of its own", async () => {
-    const { first } = await built("nested-load-whole", months("let times = 0;", "times += 1;", "times += 2;"), { "src/pages/index.tsx": page('<Today /><Month load="visible" />') });
+    const { first, entry } = await built("nested-load-whole", months("let times = 0;", "times += 1;", "times += 2;"), { "src/pages/index.tsx": page('<Today /><Month load="visible" />') });
     assert.match(first, /today/);
     assert.match(first, /pointerenter/);
+    assert.match(entry, /^import \{\w+ as a\} from"|^import\{\w+ as a\}from"/);
+    assert.match(entry, /H=\{[a-z]{4}:"\w+"/);
+    const files = readdirSync(join(import.meta.dirname, "..", ".tmp", "nested-load-whole", "dist", "_stato"));
+    assert.equal(files.filter((name) => name.endsWith(".js")).length, 1, "no file that only names an export of another");
   });
 
   test("adds to the entry only of a page that has it", () => {

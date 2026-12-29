@@ -134,7 +134,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const client =
       live.length === 0
         ? undefined
-        : await buildClient({ config, root, session, components: live, models: server.models, split, sourceMaps: options.sourceMaps === true && !inline });
+        : await buildClient({ config, root, session, components: live, models: server.models, split, direct: true, sourceMaps: options.sourceMaps === true && !inline });
     if (client !== undefined && hasError(client.diagnostics)) return failed(client.diagnostics);
     const prefix = publicPath(config.base);
     const serverAssets = new Set(server.assets.map((file) => file.path));
@@ -167,7 +167,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       const relative = inline && page.route.kind === "page";
       const stylesheets = relative ? linkedHere.map((url) => posix.relative(posix.dirname(page.file), url.slice(prefix.length))) : linkedHere;
       const layout = page.route.layouts[0] === rootLayout ? rootLayout : undefined;
-      const text = client === undefined ? undefined : pageEntry(page.usage.components, client.chunks, config.load, { whole: inline, branches: page.usage.branches, shared: page.usage.shared, nested: page.usage.nested });
+      const text = client === undefined ? undefined : pageEntry(page.usage.components, client.chunks, config.load, { whole: inline, branches: page.usage.branches, shared: page.usage.shared, nested: page.usage.nested, names: client.names });
       const entry = text === undefined ? undefined : await entryOf(text);
       const { eager, preloads, lazy } = pageChunks(client, page.usage.components);
       const result = finalisePage(page.html, page.usage, {
@@ -239,7 +239,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
             config.links === "warn" ? "warning" : "error",
           );
     const measured: Measured[] = [
-      ...measuredComponents(live, server.models, (id) => chunkFiles.get(client?.chunks.get(id) ?? "")),
+      ...measuredComponents(live.filter(({ id }) => client?.names.has(id) !== true), server.models, (id) => chunkFiles.get(client?.chunks.get(id) ?? "")),
       ...pages.flatMap(({ url: at, source: file, report }): Measured[] => [
         { budget: "pageJs", at, file, bytes: report.scriptGzipBytes },
         { budget: "pageHtml", at, file, bytes: report.htmlGzipBytes },

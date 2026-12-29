@@ -26,6 +26,8 @@ export interface ClientBuild {
   inputs: ReadonlySet<string>;
   watched: ReturnType<SiteResolve["watched"]>;
   chunks: ReadonlyMap<string, string>;
+  // The name that the chunk of a component exports it by, where that is not `default`.
+  names: ReadonlyMap<string, string>;
   frame: string | undefined;
   imports: ReadonlyMap<string, readonly string[]>;
   later: ReadonlyMap<string, readonly string[]>;
@@ -74,6 +76,18 @@ function laterFiles(metafile: Metafile, from: string, assets: ReadonlyMap<string
   return [...found, ...[...reached].filter((path) => !eager.has(path))].sort();
 }
 
+const naming = /^import\{([\w$]+)(?: as ([\w$]+))?\}from"\.\/([^"]+)";((?:import"\.\/[^"]+";)*)export\{([\w$]+) as default\};\s*(?:\/\/# sourceMappingURL=\S*\s*)?$/;
+
+// The chunk and the name that an entry only passes on, unless it also starts a chunk that this one does not reach.
+function passedOn(metafile: Metafile, output: string, text: string): { chunk: string; name: string } | undefined {
+  const [, name, local = name, file, others = "", exported] = naming.exec(text) ?? [];
+  if (name === undefined || file === undefined || local !== exported) return undefined;
+  const folder = output.slice(0, output.lastIndexOf("/") + 1);
+  const chunk = folder + file;
+  const reached = new Set([chunk, ...staticImports(metafile, chunk)]);
+  return [...others.matchAll(/"\.\/([^"]+)"/g)].every(([, other]) => reached.has(folder + other)) ? { chunk, name } : undefined;
+}
+
 const hashedImport = /((?:\bfrom|\bimport)\s*"\.\/[^"\n]*)-[A-Z0-9]{8}\.js"/g;
 
 function codeOf(text: string): string {
@@ -94,6 +108,8 @@ export interface ClientGraphInput {
   components: readonly LiveComponent[];
   models: ReadonlyMap<string, Analysis>;
   split?: ReadonlySet<string>;
+  // Whether an entry that only names an export of a chunk is left out, for a build that writes the pages itself.
+  direct?: boolean;
 }
 
 export interface ClientGraph {
@@ -202,6 +218,9 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
       ...[...assets].map(([path, contents]) => ({ path, contents })),
     ].sort((a, b) => byCodeUnit(a.path, b.path));
     const chunks = new Map<string, string>();
+    const names = new Map<string, string>();
+    const left = new Set<string>();
+    const plain = new Map(input.direct === true ? result.outputFiles.map((output) => [toRootPath(root, output.path), output.text]) : []);
     let frame: string | undefined;
     const codes = new Map<string, string>();
     const texts = new Map(result.outputFiles.map((output) => [toRootPath(root, output.path), codeOf(output.text)]));
@@ -213,7 +232,12 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
       if (meta.entryPoint === frameEntryPath) frame = url(output);
       const id = meta.entryPoint?.startsWith("stato:component/") ? meta.entryPoint.slice("stato:component/".length) : undefined;
       if (id === undefined) continue;
-      chunks.set(id, url(output));
+      const passed = passedOn(result.metafile, output, plain.get(output) ?? "");
+      chunks.set(id, url(passed?.chunk ?? output));
+      if (passed !== undefined) {
+        names.set(id, passed.name);
+        for (const file of [output, `${output}.map`]) left.add(file);
+      }
       const parts = [output, ...staticImports(result.metafile, output)].map((path) => texts.get(path) ?? "");
       codes.set(id, createHash("sha256").update(parts.sort().join("\0")).digest("hex").slice(0, 12));
     }
@@ -222,10 +246,11 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
       watched: siteResolve.watched(),
       inputs: new Set(Object.keys(result.metafile.inputs).map((input) => input.replace(variantSuffix, ""))),
       chunks,
+      names,
       frame,
       imports,
       later,
-      files,
+      files: files.filter(({ path }) => !left.has(path)),
       diagnostics: markWritten(diagnostics, models).sort((a, b) => byCodeUnit(a.file, b.file) || a.start - b.start || byCodeUnit(a.message, b.message)),
     };
   };
