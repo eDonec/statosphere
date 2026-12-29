@@ -28,9 +28,11 @@ function isPlainObject(value: object): boolean {
 // A value that may be `undefined`, which JSON cannot say: `[]`, or the value in an array.
 class Maybe {
   readonly value: unknown;
+  readonly open: readonly [prop: string, place: string] | undefined;
 
-  constructor(value: unknown) {
+  constructor(value: unknown, open?: readonly [prop: string, place: string]) {
     this.value = value;
+    this.open = open;
   }
 
   toJSON(): readonly unknown[] {
@@ -38,7 +40,7 @@ class Maybe {
   }
 }
 
-export const $maybe = (value: unknown): Maybe => new Maybe(value);
+export const $maybe = (value: unknown, prop?: string, place?: string): Maybe => new Maybe(value, prop === undefined || place === undefined ? undefined : [prop, place]);
 
 function walkValue(value: unknown, path: string, property: boolean): Refused | undefined {
   if (value === null || typeof value === "string" || typeof value === "boolean") return undefined;
@@ -73,6 +75,7 @@ export function serialiseAll(ctx: RenderContext, values: readonly unknown[], fil
     const found = value instanceof Maybe ? walkValue(value.value, "", true) : walkValue(value, "", false);
     if (found === undefined) return;
     ok = false;
+    const open = value instanceof Maybe ? value.open : undefined;
     const at = offsets[index] ?? 0;
     stateOf(ctx).diagnostics.push({
       code: ss2020.code,
@@ -80,8 +83,8 @@ export function serialiseAll(ctx: RenderContext, values: readonly unknown[], fil
       file,
       start: at,
       end: at,
-      message: ss2020.message(found.found, found.bad),
-      fix: ss2020.fix(found.found, found.bad),
+      message: ss2020.message(found.found, found.bad, nameIn(ctx), open),
+      fix: ss2020.fix(found.found, found.bad, nameIn(ctx), open),
     });
   });
   return ok ? JSON.stringify(values) : undefined;

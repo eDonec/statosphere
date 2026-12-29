@@ -489,6 +489,8 @@ export interface Capture {
   pick: { each: boolean; fields: Fields } | undefined;
   // It may be `undefined`, so it is written in an array of its own.
   optional: boolean;
+  // Of a prop declared `unknown`: its name, and the use that makes it follow state.
+  open?: { prop: string; place: string };
   // An expression the build evaluates: client code reads it under a generated name.
   built: boolean;
   // A use may give no value, which is written as `null`.

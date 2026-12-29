@@ -49,6 +49,7 @@ import type { Type } from "../ts/queries.ts";
 import type { DeclarationSite } from "../ts/session.ts";
 import { bindingAt, assignmentOf, holdsJsx, isCallee, isClientRegion, regionOf } from "./classify.ts";
 import { isFunctionLike, ownNodes, placeOf } from "./components.ts";
+import { givenTo } from "./live-props.ts";
 import { failedIn, readsFailed } from "./failed.ts";
 import {
   attempt,
@@ -934,8 +935,11 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
         capture.optional = true;
         continue;
       }
-      if (type !== undefined && queries.open(type) && component.states.some((state) => state.origin === "live" && component.syntax.initials.get(state) === node)) {
+      const open = type !== undefined && queries.open(type) ? component.receives.find(({ state }) => state !== undefined && component.syntax.initials.get(state) === node)?.prop : undefined;
+      if (open !== undefined) {
         capture.optional = true;
+        const place = givenTo(work, component.fn)?.get(open)?.place;
+        if (place !== undefined) capture.open = { prop: open, place };
         component.syntax.unbounded = true;
         continue;
       }
