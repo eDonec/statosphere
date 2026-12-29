@@ -1,0 +1,26 @@
+name: Probe
+on:
+  push:
+    branches: ["probe/styles-first"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [webkit, chromium, firefox]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - run: npm run build
+      - run: node probe/real.mjs ${{ matrix.engine }} ${{ matrix.engine == 'webkit' && 7200 || 2000 }}
+      - run: node probe/styles.mjs ${{ matrix.engine }} ${{ matrix.engine == 'webkit' && 1200 || 200 }} 0,400,404,hang
+        if: always()
