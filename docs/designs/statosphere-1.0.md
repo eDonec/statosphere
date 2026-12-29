@@ -1438,6 +1438,7 @@ export function format(diagnostic: Diagnostic, sourceText: string): string;
 //   stato:render-entry              maps each route to its page module
 //   stato:component/<component id>  re-exports one live component's attach function (from M1): the client variant exports it as `$<Name>` and the entry re-exports that as default
 //   stato:helper/<name>             resolves to dist/client/<name>.js (from M5)
+//   stato:own/<file>#<name>         one live component of a module that a page starts late in part, or with no name the scope that they share
 
 // src/build/protocol.ts: messages between the main process and a render worker
 export type Request =
