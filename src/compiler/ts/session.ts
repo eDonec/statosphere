@@ -56,9 +56,15 @@ export interface Session {
   // Makes such modules part of the project under the file names given, or no longer where there is none.
   include(files: ReadonlyMap<string, string | undefined>): void;
   aliases(configFile: string): PathAliases;
-  // What its own config and those it extends add up to on the disk now.
-  settings(): string;
+  // What a config, its own if none is named, and those it extends add up to on the disk now.
+  settings(configFile?: string): string;
   close(): void;
+}
+
+interface ConfigOptions {
+  paths?: Record<string, string[]>;
+  pathsBasePath?: string;
+  baseUrl?: string;
 }
 
 export interface SessionOptions {
@@ -116,7 +122,20 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
   const provided = new Map<string, Provided>();
   const included = new Map<string, { name: string; text: string }>();
   const dropped = new Set<string>();
-  let settled: { stamps: ConfigStamps["stamps"]; text: string } | undefined;
+  const parsed = new Map<string, { stamps: ConfigStamps["stamps"]; options: ConfigOptions }>();
+
+  // TypeScript lists every file of the project for its answer, so it is asked again only when a config has changed.
+  const optionsOf = (configFile: string): ConfigOptions => {
+    const known = parsed.get(configFile);
+    if (known?.stamps.every(([file, stamp]) => stampOf(file) === stamp) === true) return known.options;
+    return run([configFile], ({ api }) => {
+      const { stamps, whole } = stampsOf(configFile, (file) => api.readConfigFile(file).config);
+      const options: ConfigOptions = api.parseConfigFile(configFile).options;
+      if (whole) parsed.set(configFile, { stamps, options });
+      else parsed.delete(configFile);
+      return options;
+    });
+  };
 
   const nameOf = (file: string): string | undefined => {
     const found = included.get(file);
@@ -375,16 +394,10 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
       run(changed, (current) => advance(current, { fileSystem: layerOf(current.api), fileNotifications: { changed } }));
     },
     aliases(configFile) {
-      const { paths = {}, pathsBasePath, baseUrl } = run([configFile], ({ api }) => api.parseConfigFile(configFile)).options as { paths?: Record<string, string[]>; pathsBasePath?: string; baseUrl?: string };
-      return { paths, from: baseUrl ?? pathsBasePath ?? dirname(configFile), ...(baseUrl === undefined ? {} : { baseUrl }) };
+      const { paths = {}, pathsBasePath, baseUrl } = optionsOf(configFile);
+      return { paths, from: pathsBasePath ?? dirname(configFile), ...(baseUrl === undefined ? {} : { baseUrl }) };
     },
-    settings() {
-      if (settled?.stamps.every(([file, stamp]) => stampOf(file) === stamp) === true) return settled.text;
-      const { stamps, whole } = run([config], ({ api }) => stampsOf(config, (file) => api.readConfigFile(file).config));
-      const text = JSON.stringify(run([config], ({ api }) => api.parseConfigFile(config)).options);
-      settled = whole ? { stamps, text } : undefined;
-      return text;
-    },
+    settings: (configFile = config) => JSON.stringify(optionsOf(configFile)),
     close() {
       if (closed) return;
       closed = true;
