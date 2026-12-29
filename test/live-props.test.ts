@@ -222,13 +222,25 @@ const optional: readonly (readonly [string, string, readonly string[]])[] = [
 ];
 
 describe("a control that some uses give no value", () => {
-  const controls = openEmitter("live-props-optional", Object.fromEntries(optional.map(([, source], index) => [`${index}.tsx`, source])));
+  const controls = openEmitter("live-props-optional", {
+    ...Object.fromEntries(optional.map(([, source], index) => [`${index}.tsx`, source])),
+    "null.tsx": control.replace("value?: string", "value?: string | null") + giving("text"),
+    "tick.tsx": 'export function Field({ checked }: { checked?: boolean | null }) {\n  return <input type="checkbox" checked={checked} />;\n}\nexport function User() {\n  let on = $state(false);\n  return <p><button onClick={() => (on = !on)}>+</button><Field checked={on} /><Field /></p>;\n}\n',
+    "state.tsx": 'export function Field() {\n  let text = $state<string | null>(null);\n  return <input value={text} onInput={(event) => (text = event.currentTarget.value)} />;\n}\n',
+  });
   after(() => controls.close());
   optional.forEach(([name, , codes], index) => {
     test(`given ${name}: ${codes[0] ?? "compiles"}`, () => {
       const { diagnostics } = controls.emit(`${index}.tsx`, { pageModule: false });
       assert.deepEqual(diagnostics.map(({ code }) => code), codes, diagnostics.map(({ message }) => message).join("\n"));
     });
+  });
+
+  test("the advice for a prop is on the type of the prop, and for state on its first value", () => {
+    const fixes = (path: string): string[] => controls.emit(path, { pageModule: false }).diagnostics.map(({ fix }) => fix ?? "");
+    assert.deepEqual(fixes("null.tsx"), ["Give the prop `value` a type that is a `string` or a `number`, without `null`, such as `value?: string`. A use that has no value passes `undefined`, and the control stays as it is."]);
+    assert.deepEqual(fixes("tick.tsx"), ["Give the prop `checked` the type `boolean`, such as `checked?: boolean`. A use that has no value passes `undefined`, and the control stays as it is."]);
+    assert.deepEqual(fixes("state.tsx"), ['Bind a `string` or a `number`: give the state a first value of that type, such as `$state(initial ?? "")`.']);
   });
 
   test("the browser tests for the value before it writes one", () => {
@@ -304,6 +316,37 @@ const partSite = (config: string, href: string, name: string): string =>
     "src/pages/index.tsx": 'import { Tags } from "../components/tags.tsx";\nexport default () => <main><Tags /></main>;\n',
   });
 
+describe("what marks props at the start", () => {
+  const props = "{ theme, look }: { theme: string; look: string }";
+  const both = "title={theme + look}";
+  const rows = '{items.map((item) => <p key={item.id} title={look}>{item.parts.map((part) => <b key={part}>{part}</b>)}</p>)}';
+  const items = "let items = $state([{ id: 1, parts: [1] }]);";
+  const outer = 'export function Outer() {\n  let a = $state("");\n  return <div onClick={() => (a += 1)}><Box theme={a} look={a} /></div>;\n}\n';
+  const side = 'export function Outer() {\n  let a = $state("");\n  return <div onClick={() => (a += 1)}>{a !== "none" && <Box theme={a} look={a} />}</div>;\n}\n';
+  const box = (attribute: string, inside: string, before = "", after = outer): string => `export function Box(${props}) {\n  let n = $state(0);\n  ${before}\n  return <div ${attribute}><button onClick={() => { n += look.length; }}>{n}</button>${inside}</div>;\n}\n${after}`;
+  const cases: readonly (readonly [string, string, readonly RegExp[]])[] = [
+    ["the first pass of rows has a bit of its own beside an attribute of a prop with no value", box(both, rows, items), [/let theme = \$root;/, /if \(\$mask & 3\) \{\n\s+\$root\.setAttribute\("title"/, /if \(\$mask & 41\) \$list/, /\$dirty \|= 32;\n {2}\$flush\(\);/]],
+    ["and marks its state and props where there is none", box("title={look}", rows, items), [/if \(\$mask & 9\) \$list/, /\$dirty \|= 9;\n {2}\$flush\(\);/]],
+    ["a control has a bit of its own too", box(both, "<input value={look} />"), [/if \(\$mask & 17\) \{/, /\$sync = \(\) => \{\n {4}\$dirty \|= 16;/]],
+    ["and marks its prop where there is none", box("title={look}", "<input value={look} />"), [/\$sync = \(\) => \{\n {4}\$dirty \|= 1;/]],
+    ["a component in a side starts clean when nothing was waiting", box(both, "", "", side), [/let \$dirty = 1;/, /\n {2}\}\);\n {2}\$dirty = 0;\n/]],
+    ["and keeps its bits where there is none", box("title={look}", "", "", side), [/let \$dirty = 1;/, /^(?![\s\S]*\n {2}\$dirty = 0;)/]],
+  ];
+  const emitter = openEmitter("live-props-start", Object.fromEntries(cases.map(([, source], index) => [`${index}.tsx`, source])));
+  after(() => {
+    emitter.close();
+    removeSite("live-props-start");
+  });
+  for (const [index, [name, , expected]] of cases.entries()) {
+    test(name, () => {
+      const { client, diagnostics } = emitter.emit(`${index}.tsx`, { pageModule: false });
+      assert.deepEqual(diagnostics, []);
+      const code = client?.code.slice(client.code.indexOf("export function $Box"), client.code.indexOf("export function $Outer")) ?? "";
+      for (const pattern of expected) assert.match(code, pattern);
+    });
+  }
+});
+
 describe("how a build finds the parents", () => {
   test("through a script, a dynamic import and a store of the parent's own module", async () => {
     const root = writeSite("live-props-found", {
@@ -364,4 +407,15 @@ test("a live prop that a handler or a handler passed on reads is kept, not only 
   const kept = openEmitter("live-props-kept", files);
   after(() => kept.close());
   for (const file of Object.keys(files)) assert.match(kept.emit(file, { pageModule: false }).client?.code ?? "", /let id = \$p0;[\s\S]*\bid = \$n0;/, file);
+});
+
+test("in dev, a component that reads its live prop only in a handler calls no flush, since it has none", () => {
+  const user = `export function User() {\n  let id = $state("a");\n  return <div><button onClick={() => (id += "b")}>+</button><Watch id={id} /><b>{id}</b></div>;\n}\n`;
+  const handler = openEmitter("live-props-handler", { "watch.tsx": `export function Watch({ id }: { id: string }) {\n  return <form onChange={() => console.log(id)}><input /></form>;\n}\n${user}` });
+  after(() => handler.close());
+  const code = handler.emit("watch.tsx", { pageModule: false, dev: true }).client?.code ?? "";
+  const [watch = "", parent = ""] = code.split("export function $User");
+  assert.match(watch, /\$receive\(\$root, \(\[\$n0\]\) => \{\n\s+id = \$n0;\n\s+\}\);/);
+  assert.doesNotMatch(watch, /\$flush/);
+  assert.match(parent, /const \$flush = /);
 });

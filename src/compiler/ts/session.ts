@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { isShorthandPropertyAssignment, type Node, ScriptKind, type SourceFile, type SyntaxKind } from "typescript/ast";
 import { createFileSystemLayer } from "typescript/fs";
 import { API, type Project, SignatureKind, type Snapshot, type Type, type TypeReference } from "typescript/sync";
+import { type ConfigStamps, stampOf, stampsOf } from "./configs.ts";
 
 export interface DeclarationSite {
   file: string;
@@ -55,6 +56,8 @@ export interface Session {
   // Makes such modules part of the project under the file names given, or no longer where there is none.
   include(files: ReadonlyMap<string, string | undefined>): void;
   aliases(configFile: string): PathAliases;
+  // What its own config and those it extends add up to on the disk now.
+  settings(): string;
   close(): void;
 }
 
@@ -113,7 +116,7 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
   const provided = new Map<string, Provided>();
   const included = new Map<string, { name: string; text: string }>();
   const dropped = new Set<string>();
-  const aliases = new Map<string, PathAliases>();
+  let settled: { stamps: ConfigStamps["stamps"]; text: string } | undefined;
 
   const nameOf = (file: string): string | undefined => {
     const found = included.get(file);
@@ -372,12 +375,15 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
       run(changed, (current) => advance(current, { fileSystem: layerOf(current.api), fileNotifications: { changed } }));
     },
     aliases(configFile) {
-      const known = aliases.get(configFile);
-      if (known !== undefined) return known;
       const { paths = {}, pathsBasePath, baseUrl } = run([configFile], ({ api }) => api.parseConfigFile(configFile)).options as { paths?: Record<string, string[]>; pathsBasePath?: string; baseUrl?: string };
-      const found = { paths, from: baseUrl ?? pathsBasePath ?? dirname(configFile), ...(baseUrl === undefined ? {} : { baseUrl }) };
-      aliases.set(configFile, found);
-      return found;
+      return { paths, from: baseUrl ?? pathsBasePath ?? dirname(configFile), ...(baseUrl === undefined ? {} : { baseUrl }) };
+    },
+    settings() {
+      if (settled?.stamps.every(([file, stamp]) => stampOf(file) === stamp) === true) return settled.text;
+      const { stamps, whole } = run([config], ({ api }) => stampsOf(config, (file) => api.readConfigFile(file).config));
+      const text = JSON.stringify(run([config], ({ api }) => api.parseConfigFile(config)).options);
+      settled = whole ? { stamps, text } : undefined;
+      return text;
     },
     close() {
       if (closed) return;

@@ -32,7 +32,7 @@ const header = [
   "  type Value = string | number | boolean | null | undefined;",
   "  type Class = Value | readonly Class[] | { readonly [name: string]: boolean | null | undefined };",
   "  type CamelCaseStyle = { readonly [Name in keyof CSSStyleDeclaration as Name extends string ? (Name extends Lowercase<Name> ? never : Name) : never]?: never };",
-  "  type Style = string | ({ readonly [property: string]: string | number | boolean | null | undefined } & CamelCaseStyle);",
+  "  type Style = string | false | null | ({ readonly [property: string]: string | number | boolean | null | undefined } & CamelCaseStyle);",
   "  type Key = string | number;",
   '  type Load = "eager" | "visible" | "idle" | "interact" | { readonly media: string } | { readonly interact: string };',
   "  // biome-ignore lint/suspicious/noConfusingVoidType: a behaviour returns nothing or its cleanup",

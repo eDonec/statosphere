@@ -133,7 +133,7 @@ export function writeJoin(out: Splice, component: ComponentModel): void {
     if (channel.kind !== "provider" && told.includes(channel)) out.insert(`${indent}$y${at}.add($flush);\n`);
   });
   const rows = component.lists.filter(hasInstances);
-  const marks = rows.length > 0 && hasDirty(component) ? `${indent}$dirty |= ${rows.reduce((all, { mask }) => all | mask, 0)};\n` : "";
+  const marks = rows.length > 0 && hasDirty(component) ? `${indent}$dirty |= ${component.first || rows.reduce((all, { mask }) => all | mask, 0)};\n` : "";
   const later = hasControls(component);
   if (!later) out.insert(marks);
   if (later ? marks === "" && sharedReads(component).length > 0 : sharedReads(component).length > 0 || rows.length > 0) out.insert(`${indent}$flush();\n`);
@@ -225,7 +225,7 @@ export function writeReceive(out: Splice, component: ComponentModel, source: str
       out.insert(hasDirty(component) ? `${two}Object.is(${local}, ${local} = $n${slot}) || ($dirty |= ${1 << state.bit});\n` : `${two}${local} = $n${slot};\n`);
     });
     writeStarts(out, component, source, two);
-    if (component.dev || liveReads(component) || (waits(component) && needsFlush(component))) out.insert(`${two}$flush();\n`);
+    if (needsFlush(component) && (component.dev || liveReads(component) || waits(component))) out.insert(`${two}$flush();\n`);
   }
   out.insert(`${indent}});\n`);
 }
