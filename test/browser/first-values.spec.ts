@@ -263,3 +263,58 @@ for (const kind of kinds) {
     });
   });
 }
+
+const rowPage = `const Ids = $context<{ on: boolean; id: string | undefined }>({ on: false, id: undefined });
+function Given({ id }: { id?: string }) {
+  const made = $id();
+  const own = $derived(id ?? made);
+  return <li class="given"><label for={own}>x</label><input id={own} /></li>;
+}
+function Read() {
+  const { id } = $use(Ids);
+  const own = id ?? $id();
+  let log = $state("-");
+  return <li class="read"><label for={own}>x</label><input id={own} /><button type="button" onClick={() => (log = own)}>{log}</button></li>;
+}
+function Demo() {
+  let id = $state<string>();
+  let items = $state<{ key: number; id?: string }[]>([{ key: 1 }]);
+  return (
+    <Ids.Provider value={{ on: true, id }}>
+      <section>
+        <button type="button" id="set" onClick={() => (id = "given")}>set</button>
+        <button type="button" id="add" onClick={() => (items = [...items, { key: items.length + 1 }, { key: items.length + 2, id: "own" + items.length }])}>add</button>
+        <ul>{items.map((item) => <Given key={item.key} id={item.id} />)}</ul>
+        <ul>{items.map((item) => <Read key={item.key} />)}</ul>
+      </section>
+    </Ids.Provider>
+  );
+}
+export default function Page() {
+  return <main><Demo /></main>;
+}
+`;
+
+for (const kind of kinds) {
+  test(`a row that is added later has an id of its own, in a ${kind}`, async ({ page }) => {
+    await onSite("row-ids", kind, page, rowPage, async () => {
+      const ids = (rows: string): Promise<string[]> => page.locator(`${rows} input`).evaluateAll((all) => all.map(({ id }) => id));
+      const linked = (): Promise<boolean> => page.locator("li").evaluateAll((all) => all.every((row) => row.querySelector("label")?.htmlFor === row.querySelector("input")?.id));
+      const first = [...(await ids(".given")), ...(await ids(".read"))];
+      await page.locator("#add").click();
+      await expect(page.locator(".read")).toHaveCount(3);
+      const all = [...(await ids(".given")), ...(await ids(".read"))];
+      expect(all.every((id) => id !== "")).toBe(true);
+      expect(new Set(all).size).toBe(6);
+      expect([all[0], all[3]]).toEqual(first);
+      expect(all[2]).toBe("own1");
+      expect(await linked()).toBe(true);
+      await page.locator(".read button").nth(2).click();
+      await expect(page.locator(".read button").nth(2)).toHaveText(all[5] ?? "");
+      await page.locator("#set").click();
+      expect(await ids(".read")).toEqual(["given", "given", "given"]);
+      expect(await ids(".given")).toEqual(all.slice(0, 3));
+      expect(await linked()).toBe(true);
+    });
+  });
+}

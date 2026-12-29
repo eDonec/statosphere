@@ -223,6 +223,7 @@ test.describe("an update", () => {
 test.describe("rows of a mount", () => {
   test("a row made of components starts, follows its item and ends with its row or with the mount", async ({ page }) => {
     await run(page, 'globalThis.log = []; mounts.push(await show("Lines", { start: ["ab"] }), await show("Lines", { start: ["ab"] }, document.querySelector("#other")))');
+    await attached(page, 10);
     await page.locator("#at .more").click();
     const lines = page.locator("#at .lines > .frame");
     await expect(lines.locator(".open")).toHaveText(["c", "ab", "d", "e"]);

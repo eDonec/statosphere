@@ -122,7 +122,7 @@ function isClassArrayEntry(entry: Node): boolean {
   return isConditionalExpression(inner) && isStringLiteral(unwrap(inner.whenTrue)) && isStringLiteral(unwrap(inner.whenFalse));
 }
 
-function keyedValue(entry: Node): { key: string; value: Node } | undefined {
+export function keyedValue(entry: Node): { key: string; value: Node } | undefined {
   const found = entryOf(entry);
   if (found === undefined || !(isIdentifier(found.name) || isStringLiteral(found.name))) return undefined;
   return { key: found.name.text, value: found.value };
@@ -187,6 +187,13 @@ function checkScript(work: Work, expression: JsxExpression): void {
       `Put the code in \`$effect(() => { … })\`, or load a script when it is needed with \`$client(async () => { await import("…"); })\`.`,
     );
   }
+}
+
+function isEdited(expression: Node): boolean {
+  for (let current = expression.parent; current !== undefined && !isSourceFile(current); current = current.parent) {
+    if (isJsxElement(current) && current.openingElement.attributes.properties.some((attribute) => isJsxAttribute(attribute) && jsxAttributeName(attribute) === "contenteditable")) return true;
+  }
+  return false;
 }
 
 function insideHead(work: Work, expression: Node, heads: ReadonlySet<string>): boolean {
@@ -308,7 +315,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         }
         found.element = expression;
       }
-      add(component, nodes, found, { kind: "text" }, value, found.reads);
+      add(component, nodes, found, { kind: "text", ...(isEdited(expression) && { edited: true }) }, value, found.reads);
     });
     nodes.push(...holdBindings(work, component));
     component.bindings.sort((a, b) => a.expression.start - b.expression.start);
