@@ -38,7 +38,7 @@ export function $Picker($root) {
         $dirty = 0;
         if ($mask & 1) {
           const $in0 = new Set(names.filter((name) => name <= picked).map(($i) => $e0[$o0[names.indexOf($i)]]));
-          let $at0 = $e0[0]?.parentNode.firstElementChild;
+          let $at0 = $e0[0]?.parentNode.firstChild;
           $e0.forEach(($el) => ($el.hidden = !$in0.has($el)));
           $in0.forEach(($el) => {
             while (!$in0.has($at0)) $at0 = $at0.nextElementSibling;

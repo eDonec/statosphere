@@ -30,17 +30,17 @@ export function $Loader($root) {
     }
     if ($i4 === 0) {
       if ($m4 & 4) {
-        $e5.textContent = tries;
+        ($e5.lastChild || $e5).textContent = tries;
       }
     }
     if ($i4 === 1) {
       if ($m4 & 2) {
         $e7.setAttribute("title", error.message);
-        $e7.textContent = error.message;
+        ($e7.childNodes[1] || !$e7.textContent ? $e7 : $e7.lastChild).textContent = error.message;
       }
     }
     if ($mask & 4) {
-      $e10.textContent = tries;
+      ($e10.lastChild || $e10).textContent = tries;
     }
   };
   $root.addEventListener("click", ($ev) => {
@@ -91,7 +91,7 @@ export function $Nested($root) {
       }
       if ($m3 & 4) {
         $e3.style.setProperty("--n", n);
-        $e4.textContent = n;
+        ($e4.lastChild || $e4).textContent = n;
       }
       let $m5 = $m3;
       if ($m3 & 2) {
@@ -103,7 +103,7 @@ export function $Nested($root) {
       if ($on5) {
         if ($m5 & 4) {
           $e5.hidden = n > 5;
-          $e5.textContent = n;
+          ($e5.lastChild || $e5).textContent = n;
         }
       }
     }
@@ -229,7 +229,7 @@ export function $Cards($root) {
       }
       if ($on2) {
         if ($m2 & 2) {
-          $e4.textContent = n;
+          ($e4.lastChild || $e4).textContent = n;
         }
       }
     };
@@ -254,7 +254,7 @@ export function $Cards($root) {
       }
       if ($i5 === 0) {
         if ($m5 & 2) {
-          $e5.textContent = n;
+          ($e5.lastChild || $e5).textContent = n;
         }
       }
     };
@@ -304,7 +304,7 @@ export function $Rename($root) {
           if (!!(editing) !== $on0) ($on0 = !$on0) ? $t0.replaceWith($e0) : $e0.replaceWith($t0);
         }
         if ($mask & 2) {
-          $e1.textContent = saves;
+          ($e1.lastChild || $e1).textContent = saves;
         }
       } while ($dirty);
     } finally {
@@ -355,7 +355,7 @@ export function $Picks($root) {
       }
       if ($i2 === 0) {
         if ($m2 & 4) {
-          $e3.textContent = n;
+          ($e3.lastChild || $e3).textContent = n;
         }
       }
     };
@@ -409,7 +409,7 @@ export function $Picks($root) {
     }
     if ($i8 === 1) {
       if ($m8 & 4) {
-        $e9.textContent = n;
+        ($e9.lastChild || $e9).textContent = n;
       }
     }
   };
@@ -458,7 +458,7 @@ export function $Draft($root) {
           }
         }
         if ($mask & 2) {
-          $e2.textContent = saves;
+          ($e2.lastChild || $e2).textContent = saves;
         }
       } while ($dirty);
     } finally {
@@ -502,7 +502,7 @@ export function $Leave($root) {
           }
         }
         if ($mask & 2) {
-          $e3.textContent = left;
+          ($e3.lastChild || $e3).textContent = left;
         }
       } while ($dirty);
     } finally {

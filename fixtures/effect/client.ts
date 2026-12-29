@@ -25,13 +25,13 @@ export function $Clock($root) {
         const $mask = $dirty;
         $dirty = 0;
         if ($mask & 1) {
-          $e0.textContent = n;
+          ($e0.lastChild || $e0).textContent = n;
         }
         if ($mask & 2) {
-          $e1.textContent = status;
+          ($e1.childNodes[1] || !$e1.textContent ? $e1 : $e1.lastChild).textContent = status;
         }
         if ($mask & 4) {
-          $e2.textContent = width;
+          ($e2.lastChild || $e2).textContent = width;
         }
         if ($live && $mask & 9) {
           $u0?.($u0 = undefined);
@@ -100,7 +100,7 @@ export function $Focus($root) {
         const $mask = $dirty;
         $dirty = 0;
         if ($mask & 2) {
-          $e2.textContent = focused;
+          ($e2.lastChild || $e2).textContent = focused;
         }
         if ($mask & 5) {
           if (open) $e1.focus();

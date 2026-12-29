@@ -6,10 +6,10 @@ export function $Clicks($root) {
   const $e2 = $root.querySelectorAll("[data-r=oqol2]");
   const $e3 = $one(3);
   const $flush = () => {
-    $e0.textContent = count;
-    $e1.textContent = count;
+    ($e0.lastChild || $e0).textContent = count;
+    ($e1.lastChild || $e1).textContent = count;
     $e2.forEach(($el) => {
-      $el.textContent = count;
+      ($el.lastChild || $el).textContent = count;
     });
   };
   $e3.addEventListener("click", () => {
@@ -25,11 +25,11 @@ export function $Picks($root) {
   const $flush = () => {
     $e1.forEach(($el) => {
       const i = +$el.dataset.i;
-      $el.textContent = sel === i ? "on" : "off";
+      ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = sel === i ? "on" : "off";
     });
     $e2.forEach(($el) => {
       const $p2_0 = +$el.dataset.v;
-      $el.textContent = sel + $p2_0;
+      ($el.lastChild || $el).textContent = sel + $p2_0;
     });
   };
   $root.addEventListener("click", ($ev) => {

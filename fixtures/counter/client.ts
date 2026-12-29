@@ -3,7 +3,7 @@ export function $Counter($root) {
   let count = $p0;
   const $e1 = $root.querySelector("[data-r=vdir1]");
   const $flush = () => {
-    $e1.textContent = count;
+    ($e1.lastChild || $e1).textContent = count;
   };
   $root.addEventListener("click", ($ev) => {
     const $hit = $ev.target;

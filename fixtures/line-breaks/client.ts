@@ -14,10 +14,10 @@ export function $Pair($root) {
     const $mask = $dirty;
     $dirty = 0;
     if ($mask & 1) {
-      $e1.textContent = a;
+      ($e1.lastChild || $e1).textContent = a;
     }
     if ($mask & 2) {
-      $e2.textContent = b;
+      ($e2.lastChild || $e2).textContent = b;
     }
   };
   $e0.addEventListener("click", ($ev) => {
@@ -52,7 +52,7 @@ export function $Steps($root) {
         const $mask = $dirty;
         $dirty = 0;
         if ($mask & 7) {
-          $e1.textContent = `${count} ${last} ${$d_twice()} ${runs}`;
+          ($e1.childNodes[1] || !$e1.textContent ? $e1 : $e1.lastChild).textContent = `${count} ${last} ${$d_twice()} ${runs}`;
         }
         if ($mask & 9) {
           $d_twice();

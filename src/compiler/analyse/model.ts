@@ -386,7 +386,7 @@ export type BindingTarget =
   | { kind: "class"; form: "literal"; entries: readonly ClassEntry[] }
   | { kind: "style"; form: "string" }
   | { kind: "style"; form: "literal"; property: string }
-  | { kind: "text"; place?: TextPlace }
+  | { kind: "text"; edited?: true; place?: TextPlace }
   | { kind: "pass"; slot: number; text: string | undefined }
   | { kind: "part"; prop: string | undefined };
 

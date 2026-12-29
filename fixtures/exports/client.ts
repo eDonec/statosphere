@@ -12,7 +12,7 @@ export { label as tag };
 export function $Step($root) {
   let n = 0;
   const $flush = () => {
-    $root.textContent = n;
+    ($root.lastChild || $root).textContent = n;
   };
   $root.addEventListener("click", () => {
     (n += STEP);

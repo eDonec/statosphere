@@ -22,6 +22,8 @@ export function rowUrlLines(element: string, name: string, value: string, media:
   ];
 }
 
+const textNode = (element: string): string => `(${element}.childNodes[1] || !${element}.textContent ? ${element} : ${element}.lastChild).textContent`;
+
 const nodeAt = { first: "firstChild", last: "lastChild", after: "nextSibling", before: "previousSibling" } as const;
 const putAt = { first: "prepend", last: "append", after: "after", before: "before" } as const;
 
@@ -37,6 +39,12 @@ export const makesText = ({ target, shape }: Pick<Binding, "target" | "shape">):
 
 export const putStatement = (element: string, place: TextPlace, value: string): string => `$put(${element}, "${nodeAt[place]}", "${putAt[place]}").textContent = ${value}`;
 
+export const textFunction = `const $text = ($el, $value) => {
+    ${textNode("$el")} = $value;
+  };`;
+
+export const guardsText = ({ target, shape }: Pick<Binding, "target" | "shape">): boolean => target.kind === "text" && target.place === undefined && (shape !== "number" || target.edited === true);
+
 export function bindingStatement(
   target: BindingTarget,
   shape: Binding["shape"],
@@ -50,8 +58,8 @@ export function bindingStatement(
       throw new Error("A pass and a part are written by the flush and by the fill of a row.");
     case "text":
       if (target.place !== undefined) return `${placedText(element, target.place, shape === "number")} = ${value}`;
-      if (shape === "string" || shape === "number") return `${element}.textContent = ${value}`;
-      return unsupported(target, shape);
+      if (shape !== "string" && shape !== "number") return unsupported(target, shape);
+      return `${guardsText({ target, shape }) ? textNode(element) : `(${element}.lastChild || ${element}).textContent`} = ${value}`;
     case "property":
       if (target.optional === true) return `${value} == null || ${target.name === "value" && shape !== "string" ? `Object.is(+${element}.value, ${value}) || ` : ""}(${element}.${target.name} = ${value})`;
       if (target.name === "value" && shape === "number") return `Object.is(+${element}.value, ${value}) || (${element}.value = ${value})`;

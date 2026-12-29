@@ -50,10 +50,10 @@ export function $Clock($root) {
         const $mask = $dirty;
         $dirty = 0;
         if ($mask & 1) {
-          $e0.textContent = ticks;
+          ($e0.lastChild || $e0).textContent = ticks;
         }
         if ($mask & 2) {
-          $e1.textContent = $rv_latest ?? 0;
+          ($e1.lastChild || $e1).textContent = $rv_latest ?? 0;
         }
         if ($mask & ($off === undefined ? 16 : 0)) {
           $rf_latest();

@@ -150,7 +150,7 @@ export default (r) => {
   const [a, s] = JSON.parse(r.dataset.p);
   let c = a;
   const o = r.querySelector("[data-r=c1]");
-  const u = () => { o.textContent = c; };
+  const u = () => { (o.lastChild || o).textContent = c; };
   r.addEventListener("click", (e) => {
     const t = e.target;
     if (t.closest("[data-r=c0]")) { c -= s; u(); }
@@ -672,7 +672,7 @@ Any JSX attribute value or child expression that reads state, a derived constant
 | `class={["tab", active && "is-active"]}` | `el.className = …`                                             |
 | `style={{ "--progress": pct }}`          | `el.style.setProperty("--progress", pct)`                      |
 | `value={query}` on a form control        | `el.value = q` (and see [8.9](#89-form-controls))              |
-| `{count}` as an only child               | `el.textContent = c`                                           |
+| `{count}` as an only child               | `(el.lastChild \|\| el).textContent = c`                       |
 | `{open && <Panel />}`                    | moves the element in or out ([8.7](#87-conditional-rendering)) |
 
 Bindings write the DOM directly and do not compare against the previous value.
@@ -702,9 +702,8 @@ The statement is fixed by the attribute, the element and the shape of the expres
 | An `aria-*` name not in `ariaProperties` | any | `string`, `number` | `el.setAttribute(name, v)` |
 | An `aria-*` name not in `ariaProperties` | any | `boolean`, general | `v == null ? el.removeAttribute(name) : el.setAttribute(name, v)`, which writes `"true"` and `"false"` as [7.3](#73-attribute-values) says |
 | `data-*` or any other name | any | general | `v == null \|\| v === false ? el.removeAttribute(name) : el.setAttribute(name, v === true ? "" : v)` |
-| Text | any | `string`, `number` | `el.textContent = v` |
-| Text beside elements, found by its place ([8.6](#86-text-bindings)) | any | `number` | `el.firstChild.textContent = v`, with `lastChild`, `nextSibling` or `previousSibling` for another place |
-| Text beside elements, found by its place | any | `string` | The same, after `/#\|FONT/.test(el.firstChild?.nodeName) \|\| el.prepend("")`, with `append`, `after` or `before` for another place. A component with two or more holds it in one function |
+| Text | any | `number` | `(el.lastChild \|\| el).textContent = v` |
+| Text | any | `string`, or in an element with `contenteditable` | `(el.childNodes[1] \|\| !el.textContent ? el : el.lastChild).textContent = v` |
 
 A property row applies only where assigning the property gives the attribute the table of [7.3](#73-attribute-values) gives: `el.tabIndex = undefined` sets `0`, and `div.disabled = true` sets no attribute, so neither is emitted. The `aria-*` property rows need a browser with ARIA reflection, a floor that `target` does not express.
 
@@ -730,7 +729,7 @@ const tabs = $ref.all<HTMLButtonElement>();
 
 ### 8.6 Text bindings
 
-- When the expression is the **only child** of its element, the flush sets that element's `textContent`.
+- When the expression is the **only child** of its element, the flush writes the text of that element. It writes into the text node that is there, because WebKit sends no `click` when the node under the pointer has left the page between `mousedown` and `mouseup`. An empty text has no node in the HTML, so the element gets one. Where a visitor, a translator or an extension has put other nodes in the element, a `string` takes the place of all of them. A `number` does so only in an element that is written with `contenteditable`, or inside one, since the table of [8.4](#84-bindings) gives it the shorter statement. A component with two or more such texts holds the statement in one function.
 - When it touches only elements and the ends of its element, as in `<em>{day}<small>note</small></em>`, it is a text node of its own and nothing is added around it. The script finds it by its place: the first or the last node of the element, or the node beside an element, which then carries the `data-r`. An empty text has no node in the HTML, so the first write makes one at that place. White space that JSX drops is no text.
 - When it touches other text, as in `<p>Clicked {count} times</p>`, the HTML parser would join the two, so the compiler wraps the value in `<span data-r>` and updates the span. The fixed text stays in the HTML and out of the script.
 - When it is a direct child of a component, as in `<Card>{count}</Card>`, the parent has no host element to own it, so it is wrapped the same way.
@@ -820,7 +819,7 @@ export default (r) => {
   let on = false;
   const u = () => {
     if (!!e !== on) (on = !on) ? t.replaceWith(p) : p.replaceWith(t);
-    if (on) p.textContent = e.message;
+    if (on) (p.childNodes[1] || !p.textContent ? p : p.lastChild).textContent = e.message;
   };
   r.addEventListener("submit", (ev) => { s(ev); u(); });
 };
@@ -1020,7 +1019,7 @@ export default (r) => {
 // badge chunk
 import { receive } from "/_stato/props-1C2D3E4F.js";
 export default (r) => {
-  receive(r, ([c]) => { r.hidden = c === 0; r.textContent = c; });
+  receive(r, ([c]) => { r.hidden = c === 0; (r.lastChild || r).textContent = c; });
 };
 ```
 
@@ -2400,6 +2399,8 @@ Measured in Milestone 8B (2026-12-23, esbuild 0.28.2): 1170 bytes for `reconcile
 
 Measured in Milestone 6 (2026-12-23, esbuild 0.28.2): 251 bytes for `Stepper` and 121 for `Badge` on the reference site, each its entry file alone; each helper bundled alone and minified is 145 bytes for live props, 135 for live contexts, 133 for a store and 497 for one with `persist`. The other chunks keep their sizes.
 
+Measured on 2026-12-29 (esbuild 0.28.2), after a text keeps its node ([8.6](#86-text-bindings)): 275 bytes for `Counter`, 136 for `Badge`, 447 for `Signup` and 1200 for the table, which is its ceiling. The table was 1207 before a projection looked for its first row from `firstChild`. `Tabs`, `Stepper` and `AmbientVideo` keep their sizes.
+
 ### 25.2 Site budgets
 
 A value over its key in `budgets` is the warning `SS2060`. The build succeeds. A site accepts a size by raising the key in its config, and the warning goes. Sizes are gzip. A budget that several pages of one page file exceed is reported once, for the largest.
@@ -2931,7 +2932,9 @@ Decided on 2026-12-28, for a port of shadcn/ui, whose owner had authorised exten
 - **`$client` in a row** was refused because its body has no cleanup. It has none anywhere, and a component that works on a page should work in a row. The guide says to use `$effect` for what must stop.
 - **Captures of any depth.** JSON has no limit, so the limit of three levels is gone ([8.8](#88-captures)). It refused `modifiers={{ booked: [{ dayOfWeek: [0, 6] }] }}`. A type that holds itself stays refused, as it was.
 - **A handler in a value.** A value that reads a handler prop, as in `$derived(onPick ? value : own)`, is a value and is followed as one ([8.12](#812-live-props)). Only a prop whose name starts with `on` holds a handler ([9.1](#91-handlers)).
+- **A text keeps its node.** `el.textContent = v` puts a new text node in the place of the old one, and Safari then loses the click of a press in progress. The statement writes into the node that is there, for 15 bytes with a number and 46 with a string ([8.6](#86-text-bindings)). `Counter` went from 260 to 275 bytes, `Badge` from 121 to 136, `Signup` from 401 to 447 and the table from 1192 to 1200.
 - **A text that touches no text has no wrapper.** An extension of the rule for the port of shadcn/ui, whose styles use `[&>span]`, `:first-child` and `gap`: an element that the author did not write is hit by them. The `<span>` stays for a text that touches other text, and comment anchors stay rejected. A text between elements is found by its place, which costs script and saves HTML ([8.6](#86-text-bindings)).
 - **A style name in camel case is refused.** `style={{ backgroundColor: x }}` compiled and did nothing ([7.3](#73-attribute-values)). Turning it into `background-color` was the other way: it would give two spellings of each name.
+- **No comparison with the last value.** A binding still writes a value that did not change ([8.4](#84-bindings)).
 - **A `style` or a `class` without a value** is no attribute, as `title` and `data-*` have it.
 - **A handler that only serves an absent prop** ships no script ([8.12](#812-live-props)). `onClick={onPick && ((event) => …)}` on a host element stays `SS1200`: the optional call says the same.

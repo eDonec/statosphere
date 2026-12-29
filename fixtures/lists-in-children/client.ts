@@ -86,7 +86,7 @@ export function $People($root) {
     new Set([...$e1].map(($el) => $el.parentNode)).forEach(($p) => {
       const $r1 = [...$e1].filter(($el) => $el.parentNode === $p);
       const $in1 = new Set(people.filter((person) => person.age > min).map(($i) => $r1[$o1[people.indexOf($i)]]));
-      let $at1 = $r1[0]?.parentNode.firstElementChild;
+      let $at1 = $r1[0]?.parentNode.firstChild;
       $r1.forEach(($el) => ($el.hidden = !$in1.has($el)));
       $in1.forEach(($el) => {
         while (!$in1.has($at1)) $at1 = $at1.nextElementSibling;

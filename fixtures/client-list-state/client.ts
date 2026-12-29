@@ -9,7 +9,7 @@ export function $Money($root) {
   const $e0 = $root.querySelector("[data-r=knsq0]");
   $receive($root, ([cents]) => {
     $e0.setAttribute("value", String(cents));
-    $e0.textContent = money(cents);
+    ($e0.childNodes[1] || !$e0.textContent ? $e0 : $e0.lastChild).textContent = money(cents);
   });
 }
 
@@ -26,6 +26,9 @@ export function $Note($root) {
   const $e0 = $one(0);
   const $e1 = $one(1);
   const $e2 = $one(2);
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
@@ -33,13 +36,13 @@ export function $Note($root) {
       $e0.ariaExpanded = open;
     }
     if ($mask & 2) {
-      $e0.textContent = $d_label();
+      $text($e0, $d_label());
     }
     if ($mask & 1) {
       $e2.hidden = !open;
     }
     if ($mask & 2) {
-      $e2.textContent = `${$d_label()} for ${name}`;
+      $text($e2, `${$d_label()} for ${name}`);
     }
   };
   $root.addEventListener("click", ($ev) => {
@@ -58,7 +61,7 @@ export function $Note($root) {
 export function $Like($root) {
   let liked = false;
   const $flush = () => {
-    $root.textContent = liked ? "Liked" : "Like";
+    ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = liked ? "Liked" : "Like";
   };
   $root.addEventListener("click", () => {
     (liked = !liked);

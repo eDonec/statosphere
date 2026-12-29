@@ -113,8 +113,8 @@ describe("the dev form of the client variant", () => {
     const text = code("branches.tsx");
     const id = emitter.emit("branches.tsx", { dev: true }).model?.components[0]?.id;
     assert.ok(text.includes(`  $find("${id}", [[1, $t1]]);\n  const $e1 = $t1.content.firstElementChild;\n`));
-    assert.ok(text.includes(`  if ($on1) {\n    $same($e1, "${id}", 0, ($copy) => {\n      $copy.textContent = n;\n    });\n  }\n`));
-    assert.ok(text.includes(`    if ($i2 === 0) {\n      $same($e2, "${id}", 1, ($copy) => {\n        $copy.textContent = n;\n      });\n    }\n    return ($mask) => {`));
+    assert.ok(text.includes(`  if ($on1) {\n    $same($e1, "${id}", 0, ($copy) => {\n      ($copy.lastChild || $copy).textContent = n;\n    });\n  }\n`));
+    assert.ok(text.includes(`    if ($i2 === 0) {\n      $same($e2, "${id}", 1, ($copy) => {\n        ($copy.lastChild || $copy).textContent = n;\n      });\n    }\n    return ($mask) => {`));
     assert.ok(text.includes(`$find("${id}", [[0, $e0]]);`));
   });
 
@@ -164,7 +164,7 @@ describe("the dev form of the client variant", () => {
     const text = code("panel.tsx");
     assert.match(text, /\$find\("Panel_[a-z]{4}", \[\[0, \$e0\], \[1, \$e1\], \[2, \$e2\]\]\);/);
     assert.match(text, /\$same\(\$e1, "Panel_[a-z]{4}", 0, \(\$copy\) => \{\n\s+\$copy\.hidden = !open;/);
-    assert.match(text, /\$same\(\$e2, "Panel_[a-z]{4}", 1, \(\$copy\) => \{\n\s+\$copy\.textContent = rows\.length;/);
+    assert.match(text, /\$same\(\$e2, "Panel_[a-z]{4}", 1, \(\$copy\) => \{\n\s+\(\$copy\.lastChild \|\| \$copy\)\.textContent = rows\.length;/);
     assert.equal(text.split("$shown($e1, ").length - 1, 2);
     assert.match(code("tabs.tsx"), /\.forEach\(\(\$el\) => \{\n\s+const i = \+\$el\.dataset\.i;\n\s+\$same\(\$el, /);
   });

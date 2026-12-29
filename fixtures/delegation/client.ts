@@ -18,14 +18,17 @@ export function $Events($root) {
   const $e9 = $one(9);
   const $e10 = $one(10);
   const $e11 = $one(11);
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
     if ($mask & 1) {
-      $e0.textContent = describe(n);
+      $text($e0, describe(n));
     }
     if ($mask & 2) {
-      $e1.textContent = last;
+      $text($e1, last);
     }
   };
   $e2.addEventListener("dblclick", () => {

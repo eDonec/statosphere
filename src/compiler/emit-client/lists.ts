@@ -7,7 +7,7 @@ import { innerCaptures } from "../html-tables.ts";
 import { createSplice, type Splice, writeIndex } from "../splice.ts";
 import { anyMarker, copyCode, indent, lookupName, markerSelector, templateSelector, writeClientFunctions, writeDerived } from "./attach.ts";
 import { writeGivenTo, writeRowListener } from "./events.ts";
-import { bindingStatement, makesText, mediaFlag, placeFunction, putStatement, rowUrlLines } from "./bindings.ts";
+import { bindingStatement, guardsText, makesText, mediaFlag, placeFunction, putStatement, rowUrlLines, textFunction } from "./bindings.ts";
 import { copiesIn, writeShows } from "./branches.ts";
 import { hasStarted, partsOf, pulls } from "./shared.ts";
 import { needsFlush, writePush, writeStatement, writeValue } from "./flush.ts";
@@ -40,7 +40,7 @@ export function writeProjection(out: Splice, component: ComponentModel, source: 
   out.insert(`${optional ? "?" : ""}.map(($i) => ${rows}[$o${element}[`);
   copyCode(out, component, source, items);
   out.insert(".indexOf($i)]]));\n");
-  out.insert(`${depth}let ${at} = ${rows}[0]?.parentNode.firstElementChild;\n`);
+  out.insert(`${depth}let ${at} = ${rows}[0]?.parentNode.firstChild;\n`);
   out.insert(`${depth}${rows}.forEach(($el) => ($el.hidden = !${shown}.has($el)));\n`);
   out.insert(`${depth}${shown}.forEach(($el) => {\n`);
   out.insert(`${depth}${indent}while (!${shown}.has(${at})) ${at} = ${at}.nextElementSibling;\n`);
@@ -482,12 +482,18 @@ function writeSwitch(fill: Fill, conditional: Conditional, depth: string): void 
 
 export const hearName = ({ local }: RowPart): string => `$on_${local.replace(/^\$+/, "")}`;
 
+const importsText = (component: ComponentModel): boolean => needsFlush(component) && listsIn(component).some(fillsText);
+
+const sharesText = (component: ComponentModel): boolean => !importsText(component) && component.bindings.filter(guardsText).length > 1;
+
 const sharesPlace = (component: ComponentModel): boolean => [component, ...listsIn(component)].flatMap(({ bindings }) => bindings.filter(makesText)).length > 1;
 
 // The call of the function that writes a text, where the component has one.
 export function sharedText(component: ComponentModel, binding: Binding, el: string, value: string): string | undefined {
   const { target } = binding;
-  return target.kind === "text" && target.place !== undefined && makesText(binding) && sharesPlace(component) ? putStatement(el, target.place, value) : undefined;
+  if (target.kind !== "text") return undefined;
+  if (target.place !== undefined) return makesText(binding) && sharesPlace(component) ? putStatement(el, target.place, value) : undefined;
+  return importsText(component) || sharesText(component) ? `$text(${el}, ${value})` : undefined;
 }
 
 export const fillsText = ({ bindings }: ClientList): boolean => bindings.some(({ target }) => target.kind === "text" && target.place === undefined);
@@ -517,6 +523,7 @@ export function writeUrlFunction(out: Splice, component: ComponentModel, outer: 
 export function writeListFunctions(out: Splice, component: ComponentModel, source: string): void {
   const flush = needsFlush(component);
   if (flush) writeUrlFunction(out, component, indent);
+  if (flush && sharesText(component)) out.insert(`${indent}${textFunction}\n`);
   if (flush && sharesPlace(component)) out.insert(`${indent}${placeFunction}\n`);
   if (flush && component.lists.some(hasStarted)) {
     out.insert(`${indent}const $safe = ($r, $on) => {\n${indent}${indent}try {\n${indent.repeat(3)}return $r[1]($on);\n${indent}${indent}} catch ($x) {\n`);

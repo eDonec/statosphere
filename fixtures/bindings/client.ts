@@ -27,6 +27,7 @@ export function $Bindings($root) {
   const $e22 = $one(22);
   const $e23 = $one(23);
   const $e24 = $one(24);
+  const $e25 = $one(25);
   const $flush = () => {
     $root.setAttribute("data-n", n);
     $e0.hidden = n > 0;
@@ -51,10 +52,11 @@ export function $Bindings($root) {
     $e18.setAttribute("data-count", n);
     (n > 0 ? "y" : null) == null || (n > 0 ? "y" : null) === false ? $e19.removeAttribute("data-maybe") : $e19.setAttribute("data-maybe", (n > 0 ? "y" : null) === true ? "" : n > 0 ? "y" : null);
     $e20.setAttribute("title", n > 0 ? "a" : "b");
-    $e21.textContent = n;
-    $e22.setAttribute("href", $safeUrl(n > 0 ? "/on/" : "/off/", 0));
-    $e23.setAttribute("src", $safeUrl(n > 0 ? "/on.png" : "/off.png", 1));
-    { const $u = n > 0 ? "/on/" : null; ($u ?? false) === false ? $e24.removeAttribute("href") : $e24.setAttribute("href", $safeUrl($u === true ? "" : `${$u}`, 0)); }
+    ($e21.lastChild || $e21).textContent = n;
+    ($e22.childNodes[1] || !$e22.textContent ? $e22 : $e22.lastChild).textContent = n;
+    $e23.setAttribute("href", $safeUrl(n > 0 ? "/on/" : "/off/", 0));
+    $e24.setAttribute("src", $safeUrl(n > 0 ? "/on.png" : "/off.png", 1));
+    { const $u = n > 0 ? "/on/" : null; ($u ?? false) === false ? $e25.removeAttribute("href") : $e25.setAttribute("href", $safeUrl($u === true ? "" : `${$u}`, 0)); }
   };
   $root.addEventListener("click", () => {
     (n += 1);

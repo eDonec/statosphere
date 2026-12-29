@@ -14,7 +14,7 @@ export function $Counter($root) {
   const $e1 = $root.querySelector("[data-r=vdir1]");
   const $flush = ($v) => {
     $push($e0, [count > 2]);
-    $e1.textContent = count;
+    ($e1.lastChild || $e1).textContent = count;
     return $v;
   };
   $e0.$given = {
@@ -37,7 +37,7 @@ export function $Detail($root) {
   const $e1 = [...$root.querySelectorAll("[data-r=klgj1]")].find($own);
   const $flush = () => {
     $e0.forEach(($el) => {
-      $el.textContent = seen;
+      ($el.lastChild || $el).textContent = seen;
     });
   };
   $root.addEventListener("click", () => {
@@ -59,7 +59,7 @@ export function $Picker($root) {
   const $e1 = $root.querySelectorAll("[data-o=ktcu1]");
   const $e2 = $root.querySelector("[data-r=ktcu2]");
   const $flush = ($v) => {
-    $e2.textContent = picked;
+    ($e2.childNodes[1] || !$e2.textContent ? $e2 : $e2.lastChild).textContent = picked;
     return $v;
   };
   $e0.forEach(($el) => {

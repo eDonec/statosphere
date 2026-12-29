@@ -18,7 +18,7 @@ export function $Picture($root) {
         const $mask = $dirty;
         $dirty = 0;
         if ($mask & 1) {
-          $e1.textContent = status;
+          ($e1.childNodes[1] || !$e1.textContent ? $e1 : $e1.lastChild).textContent = status;
         }
         if ($live && $mask & 3) {
           report(`effect ${status}`);
@@ -51,7 +51,7 @@ export function $Thumbs($root) {
   const $e0 = $root.querySelectorAll("[data-r=fuwg0]");
   const $e1 = $root.querySelector("[data-r=fuwg1]");
   const $flush = () => {
-    $e1.textContent = ready;
+    ($e1.lastChild || $e1).textContent = ready;
   };
   $e0.forEach(($el) => {
     const $f0 = () => {
@@ -71,7 +71,7 @@ export function $Clip($root) {
   const $e0 = $root.querySelector("[data-r=htuo0]");
   const $e1 = $root.querySelector("[data-r=htuo1]");
   const $flush = () => {
-    $e1.textContent = length;
+    ($e1.lastChild || $e1).textContent = length;
   };
   const $fire = ($el, $type, $handler) =>
     $handler.call($el, Object.defineProperties(new Event($type), { target: { value: $el }, currentTarget: { value: $el } }));
@@ -92,7 +92,7 @@ export function $Zoom($root) {
   let scale = 1;
   const $e0 = $root.querySelector("[data-r=cdcj0]");
   const $flush = () => {
-    $e0.textContent = scale;
+    ($e0.lastChild || $e0).textContent = scale;
   };
   $e0.addEventListener("wheel", (e) => {
     (scale += e.deltaY);
@@ -122,7 +122,7 @@ export function $Pads($root) {
   const $e4 = $one(4);
   const $e5 = $one(5);
   const $flush = () => {
-    $e5.textContent = last;
+    ($e5.childNodes[1] || !$e5.textContent ? $e5 : $e5.lastChild).textContent = last;
   };
   $root.addEventListener("wheel", ($ev) => {
     const $hit = $ev.target;

@@ -14,22 +14,25 @@ export function $Derived($root) {
   const $e2 = $one(2);
   const $e3 = $one(3);
   const $e4 = $one(4);
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
     if ($mask & 3) {
-      $e0.textContent = $d_sum();
+      $text($e0, $d_sum());
     }
     if ($mask & 7) {
-      $e1.textContent = `${$d_sum()} ${c}`;
+      $text($e1, `${$d_sum()} ${c}`);
     }
     if ($mask & 1) {
-      $e2.textContent = (max - a);
+      $text($e2, (max - a));
     }
     if ($mask & 4) {
       $e3.setAttribute("title", $d_first());
-      $e3.textContent = $d_size();
-      $e4.textContent = shout();
+      $text($e3, $d_size());
+      $text($e4, shout());
     }
   };
   $root.addEventListener("click", ($ev) => {

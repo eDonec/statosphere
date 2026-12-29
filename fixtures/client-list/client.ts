@@ -51,7 +51,7 @@ export function $ProductList($root) {
     $dirty = 0;
     if ($mask & 3) $list0($mask & 1 ? -1 : $mask, $mask & 1);
     if ($mask & 4) {
-      $e8.textContent = place;
+      $text($e8, place);
     }
   };
   $root.addEventListener("click", ($ev) => {

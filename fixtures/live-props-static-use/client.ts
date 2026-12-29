@@ -2,7 +2,7 @@ import { push as $push, receive as $receive } from "stato:helper/props";
 export function $Amount($root) {
   $receive($root, ([count]) => {
     $root.hidden = count === 0;
-    $root.textContent = count;
+    ($root.lastChild || $root).textContent = count;
   });
 }
 

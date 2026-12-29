@@ -47,13 +47,13 @@ export function $Day($root) {
       $put($e9, "firstChild", "prepend").textContent = name;
     }
     if ($mask & 1) {
-      $e10.textContent = day;
-      $e11.textContent = day;
-      $e12.textContent = day;
-      $e13.textContent = day;
+      ($e10.lastChild || $e10).textContent = day;
+      ($e11.lastChild || $e11).textContent = day;
+      ($e12.lastChild || $e12).textContent = day;
+      ($e13.lastChild || $e13).textContent = day;
     }
     if ($mask & 2) {
-      $e14.textContent = name;
+      ($e14.childNodes[1] || !$e14.textContent ? $e14 : $e14.lastChild).textContent = name;
     }
   };
   $e0.addEventListener("click", () => {

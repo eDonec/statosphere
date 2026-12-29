@@ -31,7 +31,7 @@ export function $Badge($root) {
     $dirty = 0;
     if ($mask & 1) {
       $e0.forEach(($el) => {
-        $el.textContent = text;
+        ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = text;
       });
     }
   };
