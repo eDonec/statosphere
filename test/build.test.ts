@@ -98,6 +98,8 @@ interface Opened {
   root: string;
   session: Session;
   graph: ReturnType<typeof createServerGraph>;
+  // The module of each compile, in order.
+  compiled: readonly string[];
   cache: string;
   config: ResolvedConfig;
   routes: readonly Route[];
@@ -114,9 +116,17 @@ function open(
   const root = writeSite(full, { ...base, ...extra });
   const resolved = { ...validateConfig({ site: "https://example.com" }), ...config };
   const { routes } = discoverRoutes(join(root, "src", "pages"), root);
-  const session = openSession(join(root, "tsconfig.json"));
+  const compiled: string[] = [];
+  const opened = openSession(join(root, "tsconfig.json"));
+  const session: Session = {
+    ...opened,
+    syntaxErrors(path) {
+      compiled.push(path);
+      return opened.syntaxErrors(path);
+    },
+  };
   const graph = createServerGraph(resolved, routes, session, root);
-  return { root, session, graph, cache: join(root, "node_modules", ".cache", "statosphere"), config: resolved, routes };
+  return { root, compiled, session, graph, cache: join(root, "node_modules", ".cache", "statosphere"), config: resolved, routes };
 }
 
 async function shut(opened: Opened): Promise<void> {
@@ -141,6 +151,17 @@ function listFiles(dir: string, prefix = ""): string[] {
 }
 
 describe("the server graph", () => {
+  test("each module is compiled once, although the first build only finds the modules", async () => {
+    const site = open("compiled-once");
+    try {
+      const { modules } = await site.graph.rebuild();
+      assert.ok(modules.size > 3);
+      assert.equal(site.compiled.length, new Set(site.compiled).size, site.compiled.join("\n"));
+    } finally {
+      await shut(site);
+    }
+  });
+
   test("rebuild writes one hashed .mjs file per module, plus the render entry", async () => {
     const site = open("one-per-module");
     try {
@@ -711,13 +732,29 @@ describe("the render workers", () => {
   });
 
   test("workers are added while slow paths wait", async () => {
-    const slow = Object.fromEntries(
+    const folder = join(repoRoot, ".tmp", "workers-slow-paths-opened");
+    const opened = JSON.stringify(folder);
+    rmSync(folder, { recursive: true, force: true });
+    const held = Object.fromEntries(
       Array.from({ length: 6 }, (_, i) => [
         `src/pages/s${i}/[slug].tsx`,
-        `import { threadId } from "node:worker_threads";\nexport const paths = async () => {\n  await new Promise((done) => setTimeout(done, 1500));\n  return [{ params: { slug: "a" } }];\n};\nexport default function Page() {\n  return <main>thread {threadId}.</main>;\n}\n`,
+        [
+          'import { mkdirSync, readdirSync } from "node:fs";',
+          'import { threadId } from "node:worker_threads";',
+          "export const paths = async () => {",
+          `  mkdirSync(${opened} + "/" + threadId, { recursive: true });`,
+          `  for (let tries = 0; tries < 500 && readdirSync(${opened}).length < 5; tries += 1) await new Promise((done) => setTimeout(done, 20));`,
+          '  return [{ params: { slug: "a" } }];',
+          "};",
+          "export default function Page() {",
+          "  return <main>thread {threadId}.</main>;",
+          "}",
+          "",
+        ].join("\n"),
       ]),
     );
-    const threads = threadsOf(await renderOf("workers-slow-paths", slow, { maxWorkers: 6 })).size;
+    const threads = threadsOf(await renderOf("workers-slow-paths", held, { maxWorkers: 6 })).size;
+    rmSync(folder, { recursive: true, force: true });
     assert.ok(threads > 4 && threads <= 6, `${threads} workers`);
   });
 

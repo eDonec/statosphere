@@ -1017,7 +1017,23 @@ export function valueImports(tree: SourceFile): NamedImport[] {
   return found;
 }
 
-export function moduleConstants(tree: SourceFile): { name: string; declaration: VariableDeclaration; value: Node }[] {
+interface ModuleConstant {
+  name: string;
+  declaration: VariableDeclaration;
+  value: Node;
+}
+
+// Both are asked for each name of a module, and a tree never changes.
+const constantsOf = new WeakMap<SourceFile, readonly ModuleConstant[]>();
+const constOf = new WeakMap<SourceFile, ReadonlyMap<string, Node>>();
+
+export function moduleConstants(tree: SourceFile): readonly ModuleConstant[] {
+  const known = constantsOf.get(tree) ?? readConstants(tree);
+  constantsOf.set(tree, known);
+  return known;
+}
+
+function readConstants(tree: SourceFile): ModuleConstant[] {
   return tree.statements.filter(isVariableStatement).flatMap((statement) =>
     statement.declarationList.declarations.flatMap((declaration) =>
       isIdentifier(declaration.name) && declaration.initializer !== undefined ? [{ name: declaration.name.text, declaration, value: unwrapAll(declaration.initializer) }] : [],
@@ -1027,7 +1043,8 @@ export function moduleConstants(tree: SourceFile): { name: string; declaration: 
 
 export function aliasedName(tree: SourceFile, name: string): string {
   const seen = new Set<string>();
-  const constants = new Map(moduleConstants(tree).filter(({ declaration }) => (declaration.parent.flags & NodeFlags.Const) !== 0).map((constant) => [constant.name, constant.value]));
+  const constants = constOf.get(tree) ?? new Map(moduleConstants(tree).filter(({ declaration }) => (declaration.parent.flags & NodeFlags.Const) !== 0).map((constant) => [constant.name, constant.value]));
+  constOf.set(tree, constants);
   for (let found = name; ; ) {
     const value = constants.get(found);
     if (value === undefined || !isIdentifier(value) || seen.has(found)) return found;

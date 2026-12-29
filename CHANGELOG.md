@@ -12,6 +12,8 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A list whose callback chooses between two rows follows the state that the second one reads too. Its script stopped with "$e4 is not defined", or the build refused a component there.
 - Where a component in a row of a list, or in a side that is not shown, reads a value that is still to come, the error of the row now has a place and a way out too: `items ?? []`. It said only "Cannot read properties of null".
 - The dev server finds a page that is asked for in the moment it is written. For about 70 ms after the write, and longer on a busy machine, it answered 404.
+- A large site builds faster: each module of the server build is compiled once, where it was read twice, and the constants of a module are looked up once. On the documentation of a component library, 1000 modules, this takes the compiler half the processor time, 14 seconds for 31.
+- The 30 seconds that a page may take to render no longer include the time that a worker takes to load the site, so a slow machine or a module that loads slowly does not fail a page that never ran.
 
 ## 0.9.0 (2026-12-29)
 

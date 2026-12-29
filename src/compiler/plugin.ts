@@ -358,21 +358,27 @@ interface Site {
   together: SitePasses["together"];
 }
 
-function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
+// What the builds of one server plugin share: the build of a site finds its modules in the first and has them all as entries in the second.
+function serverState({ root, session, siteResolve, cache }: ServerPluginOptions) {
+  return {
+    cache: cache ?? createModelCache<Compiled>(),
+    facts: new Map<string, { text: string; found: ModuleFacts }>(),
+    passes: new Map<string, { text: string; found: ModulePasses; targets: readonly Target[] }>(),
+    written: createPluginModules(root, session, siteResolve),
+  };
+}
+
+function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, facts, passes, written }: ReturnType<typeof serverState>): void {
   const { root, srcDir, record, session, queries } = options;
   const pages = new Set(options.pages ?? options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
-  const cache = options.cache ?? createModelCache<Compiled>();
   const siblings = options.siblings ?? createSiblingCache(() => true);
   const aliases = aliasesOf(root, session);
   const direct = new Map<string, Promise<(string | undefined)[]>>();
-  const facts = new Map<string, { text: string; found: ModuleFacts }>();
   const files = new Map<string, string>();
-  const passes = new Map<string, { text: string; found: ModulePasses; targets: readonly Target[] }>();
   const resolved = new Map<string, Promise<string | undefined>>();
   const packages = new Map<string, Promise<string | undefined>>();
   const external = new Map<string, Promise<boolean>>();
   let followed: Promise<Site> | undefined;
-  const written = createPluginModules(root, session, options.siteResolve);
 
   const isOurs = (path: string): boolean => written.get(path) !== undefined || (!written.isVirtual(path) && isSiteModule(path));
 
@@ -1050,10 +1056,11 @@ function setupCss(build: PluginBuild, options: CssPluginOptions): void {
 }
 
 export function statoPlugin(options: PluginOptions): Plugin {
+  const state = options.mode === "server" ? serverState(options) : undefined;
   return {
     name: "statosphere",
     setup(build) {
-      if (options.mode === "server") setupServer(build, options);
+      if (options.mode === "server") setupServer(build, options, state ?? serverState(options));
       else if (options.mode === "client") setupClient(build, options);
       else setupCss(build, options);
     },
