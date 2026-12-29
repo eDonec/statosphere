@@ -298,7 +298,7 @@ test("a component with a script of its own in a row of the build hears what was 
   await expect(page.locator(".told i")).toHaveText(["first", ""]);
   await page.getByRole("button", { name: "Add" }).click();
   await expect(page.locator(".own i")).toHaveText(["", "early", ""]);
-  expect(await page.locator("p").evaluateAll((cells) => cells.map((cell) => (cell as HTMLElement).dataset.times))).toEqual(["0", "1", "0", "1", "0"]);
+  expect(await page.locator("p").evaluateAll((cells) => cells.map((cell) => cell.getAttribute("data-times")))).toEqual(["0", "1", "0", "1", "0"]);
   await expect(page.locator(".told b")).toHaveText("first,b");
   await expect(field(page, "Told 1")).toHaveValue("first");
   await field(page, "Own 1").fill("later");
