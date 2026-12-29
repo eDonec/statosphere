@@ -413,7 +413,7 @@ function writePart({ out, component, source, list, gated }: Fill, binding: Bindi
     if (followed.includes(prop)) out.insert(kept(prop));
     else writeGiven(prop);
   });
-  const started = part.started ? `, $kept${list.marker}, $row${part.consumes ? ", $root" : ""}` : "";
+  const started = part.started ? `, $kept${list.marker}, $row${part.consumes ? `, ${component.channels.some(({ kind }) => kind === "provider") ? "{ parentElement: $root }" : "$root"}` : ""}` : "";
   out.insert(` };\n${inner}${next} ? ${next}(${given}) : (${next} = ${part.local}(${element}, ${given}${started}));\n`);
   if (followed.length > 0) out.insert(`${depth}}\n`);
 }
