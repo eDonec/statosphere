@@ -341,6 +341,12 @@ export function takePlace(ctx: RenderContext, id: string, load: string | undefin
   return load ?? root.load;
 }
 
+// Whether the component of this frame wrote a root, or a place that may become one.
+export function hasRoot(ctx: RenderContext, html: string): boolean {
+  const { root, waits } = frameOf(ctx);
+  return root?.waits === waits && (root.place === undefined || html.includes(placeToken));
+}
+
 export function settlePlace(ctx: RenderContext, html: string, write: (root: Root, waits: ReadonlySet<string>) => string): string {
   if (!html.includes(placeToken)) return html;
   const frame = frameOf(ctx);

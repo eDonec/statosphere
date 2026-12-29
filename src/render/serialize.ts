@@ -1,7 +1,7 @@
 import ss3020 from "../compiler/diagnostics/ss3020.ts";
 import ss2020 from "../compiler/diagnostics/ss2020.ts";
 import { innerCaptures, ownLoad } from "../compiler/html-tables.ts";
-import { nameIn, type Outer, outerOf, ownRoot, ownWaits, type RenderContext, refuseLoad, reportOnce, settlePlace, stateOf, takePlace, waitsOf } from "./context.ts";
+import { hasRoot, nameIn, type Outer, outerOf, ownRoot, ownWaits, type RenderContext, refuseLoad, reportOnce, settlePlace, stateOf, takePlace, waitsOf } from "./context.ts";
 import { escapeAttribute, join, map, passing, type Part } from "./html.ts";
 import { scan } from "./scan.ts";
 import { byteLength, inert } from "./tokens.ts";
@@ -178,11 +178,16 @@ function writtenRoot(ctx: RenderContext, id: string, json: string | undefined, l
 }
 
 // What `$k` writes on the element of a component that has a `load` and nothing to start itself.
-export const settled = (ctx: RenderContext, html: string): string =>
-  settlePlace(ctx, html, ({ id, load = "" }, waits) => {
+export function settled(ctx: RenderContext, html: string): string {
+  if (!hasRoot(ctx, html)) {
+    const { top, loose } = scan(html);
+    if (top.length > 1 || (top.length === 1 && loose)) return refuseLoad(ctx);
+  }
+  return settlePlace(ctx, html, ({ id, load = "" }, waits) => {
     stateOf(ctx).place(id, load, nameIn(ctx));
     return ` data-c="${id}" data-l="${escapeAttribute(load)}"${waits.size === 0 ? "" : ` data-w="${[...waits].join(" ")}"`}`;
   });
+}
 
 const behaviourText = (id: string, data: string | undefined, load: string | undefined): string =>
   ` data-u="${id}"${data === undefined ? "" : ` ${innerCaptures(id)}="${data}"`}${load === undefined ? "" : ` ${ownLoad(id)}="${load}"`}`;
