@@ -7,12 +7,15 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { type BuildOptions, build as esbuild } from "esbuild";
 import { build } from "../src/build/index.ts";
+import { compileSite } from "../src/cli/commands/check.ts";
 import { listFiles } from "../src/build/write.ts";
 import { bindingStatement, rowUrlLines } from "../src/compiler/emit-client/bindings.ts";
 import { compilerAttributes, voidElements } from "../src/compiler/html-tables.ts";
 import { runes } from "../src/compiler/ts/nodes.ts";
+import { openEmitter } from "./helpers/emit.ts";
 import { freeNames, pageNames } from "./helpers/free-names.ts";
 import { copySite, removeSite, repoRoot } from "./helpers/site.ts";
+import { strayValues } from "./helpers/slots.ts";
 
 type Tree = ReadonlyMap<string, Buffer>;
 
@@ -390,6 +393,37 @@ function g(): Promise<Missing> { return new Promise((done) => setTimeout(done, 1
     const named = new Map([["f.ts", "export const n = history.value + location.href;"], ["g.ts", "history.back();"]]);
     assert.deepEqual(freeNames(named), []);
     assert.deepEqual(freeNames(named, new Map([["f.ts", new Set(["history"])]])), ["f.ts: history"]);
+  });
+
+  test("every first value that a script of an example reads has the number under which the server writes it", async () => {
+    let count = 0;
+    for (const [name, skip] of [["site", []], ["todomvc", []], ["block-kit", ["editor"]], ["edge-cases", []]] as const) {
+      const root = copySite(`stray-${name}`, join(repoRoot, "examples", name), ["node_modules", "dist", "package-lock.json", ...skip]);
+      const { server } = await compileSite(root, undefined, { types: false });
+      removeSite(`stray-${name}`);
+      assert.ok(server !== undefined, name);
+      for (const { model } of server.models.values()) {
+        assert.deepEqual(strayValues(model), [], `${name}/${model.file}`);
+        count += model.components.flatMap(({ states }) => states.filter(({ capture }) => capture !== undefined)).length;
+      }
+    }
+    assert.ok(count > 0);
+  });
+
+  test("the check of numbers finds a value that was dropped, one that has the number of another, and a gap", () => {
+    const emitter = openEmitter("stray-values", { "a.tsx": 'export function Two({ first, second, third }: { first: string; second: number; third: string }) {\n  let one = $state(first);\n  let two = $state(second);\n  return <button type="button" onClick={() => { one += third; two += 1; }}>{one}{two}</button>;\n}\n' });
+    const { model } = emitter.emit("a.tsx");
+    emitter.close();
+    const [two] = model?.components ?? [];
+    assert.ok(two !== undefined);
+    const [first, second, third] = two.captures;
+    assert.ok(first !== undefined && second !== undefined && third !== undefined);
+    const found = (captures: typeof two.captures, states = two.states) => strayValues({ components: [{ ...two, captures, states }] });
+    assert.deepEqual(found(two.captures), []);
+    // `one` keeps the number of a capture that is gone, and `second` moved up to it.
+    assert.deepEqual(found([{ ...second, slot: 0 }, { ...third, slot: 1 }], two.states.map((state) => (state.capture === 1 ? { ...state, capture: 0 } : state))), ["Two: one", "Two: two"]);
+    assert.deepEqual(found([first]), ["Two: two"]);
+    assert.deepEqual(found([first, second, { ...third, slot: 3 }]), ["Two: a number is left out"]);
   });
 
   test("every URL attribute a fixture's client code sets goes through safeUrl", () => {
