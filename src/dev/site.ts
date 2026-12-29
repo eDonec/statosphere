@@ -251,6 +251,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     if (client.status === "rejected") throw client.reason;
     if (css.status === "rejected") throw css.reason;
     known = new Set([...server.inputs, ...client.value.inputs, ...css.value.inputs]);
+    watched = { files: new Set([...server.watched.files, ...client.value.watched.files]), folders: new Set([...server.watched.folders, ...client.value.watched.folders]) };
     report(client.value.diagnostics);
     if (stale) await renderer.load(server.entryUrl, siteInfo(current));
     return withFiles({ config, routes, shell: shellOf(current, server.models), server, client: client.value, css: css.value });

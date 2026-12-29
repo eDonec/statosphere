@@ -1720,12 +1720,12 @@ Packages are external to the server graph and are not compiled, except their ass
 
 A module may be written by a plugin of `esbuildPlugins`: one its `onResolve` puts in a namespace, or a file of any ending but `.ts`, `.tsx`, CSS and the assets of [15.2](#152-assets), for which its `onLoad` gives JavaScript or TypeScript. The compiler follows such a module as it follows a file: what a site compiles to does not depend on whether an import goes through one. Rules:
 
-- The text comes from the plugin's `onLoad`. A build may ask for it several times, so the plugin gives the same text for the same files. The imports in it are resolved as esbuild does, from the `resolveDir` the plugin gives.
-- A module that holds JSX or a rune is compiled as a file of the site is, whichever of `js`, `jsx`, `ts` and `tsx` its loader is. Any other is left as the plugin gives it.
+- The text comes from the plugin's `onLoad`. A build may ask for it several times, so the plugin gives the same text for the same files. The imports in it are resolved as esbuild does, from the `resolveDir` and with the `pluginData` the plugin gives. The modules a file imports are asked for at once.
+- A module that holds JSX or a rune is compiled as a file of the site is, whichever of `js`, `jsx`, `ts` and `tsx` its loader is. Any other is left as the plugin gives it. A text that imports nothing, exports nothing from another module and holds neither JSX nor a rune is not read by the compiler at all, so a module that is only data costs nothing.
 - While it compiles, TypeScript has the module as a file beside the site's own, so its types and those of its importers are the real ones. The author's `declare module` is what `stato check` and the editor check types against. A type error in the module itself is not reported, because the author did not write it; where a rule needs a type and the text has none, the rule's code refuses it.
-- A diagnostic, a syntax error, an unresolved import and a stack trace name the module: a file by its path, any other as `namespace:path`, with a frame of the text the plugin gave. A diagnostic adds which plugin that is.
+- A diagnostic, a syntax error, an unresolved import and a stack trace name the module: a file by its path, any other as `namespace:path`, where `^` stands for each `..` of a path above the site, with a frame of the text the plugin gave. A diagnostic adds which plugin that is.
 - Its id comes from that name ([16.5](#165-component-ids-and-markers)).
-- The CSS it imports, and the CSS of what it imports, is linked as if the module were a file ([15.1](#151-css)).
+- The CSS it imports, and the CSS of what it imports, is linked as if the module were a file ([15.1](#151-css)), also where only a behaviour imports it.
 - In dev, a file in the plugin's `watchFiles`, or one that comes or goes in its `watchDirs`, builds the modules again when it changes, and reloads the page.
 - `stato check`, the build, dev and the test helpers follow it alike.
 

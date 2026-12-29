@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Diagnostic } from "./diagnostics/index.ts";
 import type { ImporterAddress, ModuleAddress, PluginScript, SiteResolve } from "./site-resolve.ts";
-import { isJsxElement, isJsxFragment, isJsxSelfClosingElement, runeOf, type SourceFile, walk } from "./ts/nodes.ts";
+import { isJsxElement, isJsxFragment, isJsxSelfClosingElement, runeOf, runes, type SourceFile, walk } from "./ts/nodes.ts";
 import type { Session } from "./ts/session.ts";
 
 export interface PluginModule extends PluginScript {
@@ -12,7 +12,7 @@ export interface PluginModule extends PluginScript {
 }
 
 // Kept with what is known of a module that a plugin wrote.
-export type Written = Pick<PluginModule, "plugin" | "address" | "resolveDir">;
+export type Written = Pick<PluginModule, "plugin" | "address" | "resolveDir" | "pluginData">;
 
 // The modules that plugins of the site write, each under a path in the root of the site that names no file unless it is one.
 export interface PluginModules {
@@ -22,7 +22,7 @@ export interface PluginModules {
   byInput(input: string): { file: string; module: PluginModule } | undefined;
   isVirtual(path: string): boolean;
   mayRead(path: string): boolean;
-  // Asks the plugins for a module again, and says whether they write it and whether its text is new.
+  // Asks the plugins for a module again, and says whether they write one that is more than data and whether its text is new.
   read(path: string): Promise<{ written: boolean; changed: boolean }>;
   // The name the module has in the TypeScript project, where it is compiled.
   typedName(path: string): string | undefined;
@@ -32,7 +32,8 @@ export interface PluginModules {
 function nameOf(root: string, { path, namespace, suffix }: ModuleAddress): string {
   const inside = isAbsolute(path) ? relative(root, path) : path;
   const plain = (isAbsolute(inside) ? path : inside).split(sep).join("/") + suffix;
-  return namespace === "file" ? plain : `${namespace}:${plain}`;
+  // A path keeps the namespace when it is resolved, which a `..` would take away.
+  return namespace === "file" ? plain : `${namespace}:${plain.replace(/(?<=^|\/)\.\.(?=\/|$)/g, "^")}`;
 }
 
 export const isPlainFile = ({ namespace, suffix }: ModuleAddress): boolean => namespace === "file" && suffix === "";
@@ -60,6 +61,22 @@ function holdsSyntax(tree: SourceFile): boolean {
   return found;
 }
 
+function isJson(text: string): boolean {
+  const [before] = /^\s*export\s+default\b/.exec(text) ?? [];
+  if (before === undefined) return false;
+  const value = text.slice(before.length).trimEnd().replace(/;$/, "");
+  try {
+    JSON.parse(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Tells without a parser, which a large text would wait for, that a module imports nothing and holds neither JSX nor a rune.
+const syntax = new RegExp(`\\bimport\\b|\\bfrom\\s*(?:["']|/[/*])|<\\s*/|/\\s*>|(?:${runes.map((rune) => `\\${rune}`).join("|")})\\b`);
+const isData = (text: string): boolean => !syntax.test(text) || isJson(text);
+
 export function createPluginModules(root: string, session: Session, siteResolve: SiteResolve): PluginModules {
   const placed = new Map<string, ModuleAddress>();
   const modules = new Map<string, PluginModule>();
@@ -79,7 +96,8 @@ export function createPluginModules(root: string, session: Session, siteResolve:
     mayRead: (path) => siteResolve.loads(addressOf(path)),
     async read(path) {
       const address = addressOf(path);
-      const script = await siteResolve.script(address);
+      const given = await siteResolve.script(address);
+      const script = given === undefined || isData(given.text) ? undefined : given;
       const known = modules.get(path);
       const changed = session.provide(path, script);
       if (script === undefined) modules.delete(path);
@@ -97,8 +115,8 @@ export function createPluginModules(root: string, session: Session, siteResolve:
     importer(path) {
       const module = modules.get(path);
       if (module === undefined) return { path, namespace: "file", resolveDir: dirname(path) };
-      const { address, resolveDir } = module;
-      return resolveDir === undefined ? undefined : { path: address.path, namespace: address.namespace, resolveDir };
+      const { address, resolveDir, pluginData } = module;
+      return resolveDir === undefined ? undefined : { path: address.path, namespace: address.namespace, resolveDir, pluginData };
     },
   };
 }

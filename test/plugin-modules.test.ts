@@ -4,8 +4,11 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { main } from "../src/cli/main.ts";
+import { createPluginModules } from "../src/compiler/plugin-modules.ts";
+import type { PluginScript, SiteResolve } from "../src/compiler/site-resolve.ts";
+import type { Session } from "../src/compiler/ts/session.ts";
 import { createDevSite, type DevSite } from "../src/dev/site.ts";
-import { removeSite, writeSite } from "./helpers/site.ts";
+import { removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
 const tsconfig = JSON.stringify({
   compilerOptions: { jsx: "preserve", jsxImportSource: "statosphere", types: ["statosphere"], module: "esnext", moduleResolution: "bundler", strict: true },
@@ -188,6 +191,93 @@ describe("a module that a plugin of the site writes", { concurrency: false }, ()
     assert.match(through["\\index.html"] ?? through["/index.html"] ?? "", /<h1>Hello<\/h1><section/);
   });
 
+  test("the modules one file imports are asked for at once", async () => {
+    const names = ["a", "b", "c", "d", "e", "f"];
+    const setup = `
+      let asked = 0;
+      let all;
+      const started = new Promise((done) => (all = done));
+      build.onLoad({ filter: /\\.slow$/ }, async () => {
+        asked += 1;
+        if (asked === ${names.length}) all("together");
+        const how = await Promise.race([started, new Promise((done) => setTimeout(done, 3000, "alone"))]);
+        return { contents: "import '../button'; export default " + JSON.stringify(how) + ";", loader: "js" };
+      });`;
+    const root = site("plugin-modules-at-once", setup, {
+      ...Object.fromEntries(names.map((name) => [`src/content/${name}.slow`, ""])),
+      "src/slow.d.ts": 'declare module "*.slow" {\n  const how: string;\n  export default how;\n}\n',
+      "src/pages/index.tsx": `${names.map((name) => `import ${name} from "../content/${name}.slow";`).join("\n")}\nexport default () => <main>{[${names.join(", ")}].join()}</main>;\n`,
+    });
+    const output = await outputOf(root);
+    assert.match(Object.values(output).join(), new RegExp(`<main>${names.map(() => "together").join()}</main>`));
+  });
+
+  test("what a plugin gives with a text reaches whoever resolves its imports", async () => {
+    const setup = `
+      build.onResolve({ filter: /^site:/ }, ({ path }) => ({ path: path.slice(5), namespace: "site" }));
+      build.onResolve({ filter: /^the-/ }, ({ path, pluginData }) => (pluginData?.home ? { path: join(pluginData.home, path.slice(4) + ".tsx") } : undefined));
+      build.onLoad({ filter: /.*/, namespace: "site" }, () => ({ contents: 'import count from "the-count"; export const examples = { count };', loader: "ts", resolveDir: root, pluginData: { home: join(root, "src", "examples") } }));`;
+    const output = await outputOf(site("plugin-modules-data", setup, { "src/site.d.ts": exampleTypes, "src/pages/index.tsx": mapPage('import { examples } from "site:examples";', "examples.count!") }));
+    assert.match(Object.values(output).join(), /<output/);
+  });
+
+  test("two namespaces of one file above the site are two modules", async () => {
+    const setup = `
+      const list = join(root, "..", "..", "shared", "list.txt");
+      build.onResolve({ filter: /^(map|title):list$/ }, ({ path }) => ({ path: list, namespace: path.split(":")[0] }));
+      build.onLoad({ filter: /.*/, namespace: "map" }, () => ({ contents: 'import count from "./src/examples/count"; export const examples = { count };', loader: "ts", resolveDir: root }));
+      build.onLoad({ filter: /.*/, namespace: "title" }, () => ({ contents: 'import "./src/button"; export const title = "Examples";', loader: "ts", resolveDir: root }));`;
+    const types = 'declare module "map:list" {\n  export const examples: Readonly<Record<string, () => JSX.Element>>;\n}\ndeclare module "title:list" {\n  export const title: string;\n}\n';
+    const imports = ['import { examples } from "map:list";', 'import { title } from "title:list";'];
+    for (const [order, lines] of [["map", imports], ["title", imports.toReversed()]] as const) {
+      const page = `${lines.join("\n")}\nexport default function Page() {\n  const Example = examples.count!;\n  return <main><h1>{title}</h1><Example /></main>;\n}\n`;
+      const output = await outputOf(site(`plugin-modules-above-${order}`, setup, { "src/site.d.ts": types, "src/pages/index.tsx": page }));
+      assert.match(Object.values(output).join(), /<h1>Examples<\/h1><div/);
+    }
+  });
+
+  const tip = 'import tip from "../tip.client";\nexport default () => <main><button type="button" use={tip}>Tip</button></main>;\n';
+  const behaviour = 'import { delay } from "FROM";\nexport default (root: HTMLElement) => {\n  const timer = setTimeout(() => root.classList.add("tip"), delay);\n  return () => clearTimeout(timer);\n};\n';
+  const delayTypes = 'declare module "site:tip" {\n  export const delay: number;\n}\n';
+
+  test("the CSS that a behaviour reaches through one is linked", async () => {
+    const css = { "src/tip.css": ".tip { color: rebeccapurple; }\n", "src/pages/index.tsx": tip };
+    const through = await outputOf(site("plugin-modules-behaviour", virtual(`'import "./src/tip.css"; export const delay = 100;'`), { ...css, "src/site.d.ts": delayTypes, "src/tip.client.ts": behaviour.replace("FROM", "site:tip") }));
+    const plain = await outputOf(site("plugin-modules-behaviour-direct", "", { ...css, "src/delay.ts": 'import "./tip.css"; export const delay = 100;\n', "src/tip.client.ts": behaviour.replace("FROM", "./delay") }));
+    assert.match(Object.values(through).join(), /<link rel="stylesheet"/);
+    assert.deepEqual(Object.keys(through).filter((path) => path.endsWith(".css")), Object.keys(plain).filter((path) => path.endsWith(".css")));
+  });
+
+  test("the CSS that a behaviour reaches through another one and a module of a plugin is linked", async () => {
+    const outer = 'import inner from "./inner.client";\nexport default (root: HTMLElement) => inner(root);\n';
+    const output = await outputOf(site("plugin-modules-behaviours", virtual(`'import "./src/tip.css"; export const delay = 100;'`), { "src/tip.css": ".tip { color: rebeccapurple; }\n", "src/pages/index.tsx": tip, "src/site.d.ts": delayTypes, "src/inner.client.ts": behaviour.replace("FROM", "site:tip"), "src/tip.client.ts": outer }));
+    assert.match(Object.values(output).join(), /<link rel="stylesheet"/);
+  });
+
+  test("a store that only behaviours reach through one is compiled", async () => {
+    const setup = virtual(`'export const cart = $store({ count: 7 });'`);
+    const use = 'import { cart } from "site:cart";\nexport default (root: HTMLElement) => {\n  root.title = String(cart.count);\n};\n';
+    const output = await outputOf(site("plugin-modules-behaviour-store", setup, { "src/site.d.ts": 'declare module "site:cart" {\n  export const cart: { count: number };\n}\n', "src/tip.client.ts": use, "src/pages/index.tsx": tip }));
+    assert.doesNotMatch(Object.values(output).join(), /\$store/);
+  });
+
+  test("a text that is only data is not read by the compiler", async () => {
+    const parsed: string[] = [];
+    let text = "";
+    const session = { provide: () => true, tree: (path: string) => { parsed.push(path); throw new Error("parsed"); } } as unknown as Session;
+    const siteResolve = { script: async (): Promise<PluginScript> => ({ plugin: "writer", text, loader: "js", resolveDir: undefined }) } as unknown as SiteResolve;
+    const modules = createPluginModules(repoRoot, session, siteResolve);
+    for (const data of ["export default { a: 1 };", 'export const rows = ["from here", "x"];', 'export default {"html":"<p>import a from \\"b\\"</p>","price":"$state(1)"};']) {
+      text = data;
+      assert.deepEqual((await modules.read(join(repoRoot, "a.data"))).written, false, data);
+    }
+    assert.deepEqual(parsed, []);
+    for (const code of ['import "a";', 'export{a}from"b";', 'export * from // x\n "b";', 'const a = () => import("b");', "export default () => <p/>;", "export default () => <p>x</p>;", "let a = $state(0);", "export const a = $store({});"]) {
+      text = code;
+      await assert.rejects(modules.read(join(repoRoot, "a.data")), /parsed/, code);
+    }
+  });
+
   test("two builds of one are the same bytes", async () => {
     const root = site("plugin-modules-twice", mdx, { "src/site.d.ts": mdxTypes, "src/content/intro.css": "b { color: red; }\n", "src/content/intro.mdx": live, "src/pages/index.tsx": mdxPage });
     assert.deepEqual(await outputOf(root), await outputOf(root));
@@ -297,6 +387,25 @@ describe("a module that a plugin of the site writes", { concurrency: false }, ()
       await dev.close();
     }
   });
+
+  for (const [name, use] of [
+    ["live component", { "src/pages/index.tsx": 'import { delay } from "site:tip";\nfunction Counter() {\n  let n = $state(0);\n  return <button onClick={() => (n += delay)}>Count {n}</button>;\n}\nexport default () => <main><Counter /></main>;\n' }],
+    ["behaviour", { "src/tip.client.ts": behaviour.replace("FROM", "site:tip"), "src/pages/index.tsx": tip }],
+  ] as const) {
+    test(`dev follows an edit to what one is made of that only a ${name} reads`, async () => {
+      const setup = virtual('"export const delay = " + readFileSync(join(root, "delay.txt"), "utf8").trim() + ";"', 'watchFiles: [join(root, "delay.txt")]');
+      const { root, dev } = await opened(`plugin-modules-dev-client-${name.split(" ")[0]}`, setup, { "delay.txt": "1234\n", "src/site.d.ts": delayTypes, ...use });
+      const scripts = (): string => [...(dev.build()?.files ?? [])].flatMap(([path, contents]) => (path.endsWith(".js") ? [new TextDecoder().decode(contents)] : [])).join();
+      try {
+        assert.match(scripts(), /1234/);
+        writeFileSync(join(root, "delay.txt"), "5678\n");
+        await dev.update({ added: [], changed: [join(root, "delay.txt")], removed: [] });
+        assert.match(scripts(), /5678/);
+      } finally {
+        await dev.close();
+      }
+    });
+  }
 
   test("dev follows an edit to a file it writes components for", async () => {
     const { root, dev } = await opened("plugin-modules-dev-mdx", mdx, { "src/site.d.ts": mdxTypes, "src/content/intro.css": "", "src/content/intro.mdx": live, "src/pages/index.tsx": mdxPage });
