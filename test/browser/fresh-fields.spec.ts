@@ -308,3 +308,73 @@ for (const kind of ["build", "dev"] as const) {
     });
   }
 }
+
+// What a provider makes of a resource: its value, whether it is fetching, and its error, also through a constant.
+const fetched: Readonly<Record<string, string>> = {
+  otherwise: "data.value ?? []",
+  object: "{ value: data.value }",
+  loading: "[data.loading]",
+  failed: "{ failed: data.error !== undefined }",
+  through: "via",
+  named: "all",
+  call: "String(data.value)",
+};
+
+const fetchedPage = (context: string): string => `import type { Children } from "statosphere";
+const Ctx = ${context}<{ ${Object.keys(fetched).map((name) => `${name}: unknown`).join("; ")}; again: () => void }>();
+function Part() {
+  const c = $use(Ctx);
+  let seen = $state("-");
+  $effect(() => { seen = JSON.stringify([${Object.keys(fetched).map((name) => `c.${name}`).join(", ")}]); });
+  return <p title={JSON.stringify([${Object.keys(fetched).map((name) => `c.${name}`).join(", ")}])}><button type="button" onClick={() => c.again()}>again</button><output>{seen}</output></p>;
+}
+function Around({ start, children }: { start: number; children: Children }) {
+  let turn = $state(start);
+  const data = $resource(async () => {
+    const at = turn;
+    await new Promise((done) => setTimeout(done, 20));
+    if (at === 2) throw new Error("two");
+    return ["v" + at];
+  }, { initial: undefined as string[] | undefined });
+  const via = $derived([data.value, turn]);
+  const all = $derived(data.value ?? ["none"]);
+  return <div><Ctx.Provider value={{ ${Object.entries(fetched).map(([name, field]) => `${name}: ${field}`).join(", ")}, again: () => { turn += 1; } }}>{children}</Ctx.Provider></div>;
+}
+export default function Page() {
+  let late = $state(false);
+  let rows = $state([1]);
+  return <main><button type="button" id="open" onClick={() => { late = true; rows = [...rows, 2]; }}>open</button><section><Around start={0}><Part /></Around></section>{late && <article><Around start={0}><Part /></Around></article>}<ul>{rows.map((row) => <li key={row}><Around start={0}><Part /></Around></li>)}</ul></main>;
+}
+`;
+
+for (const kind of ["build", "dev"] as const) {
+  for (const context of ["$context", "$context.live"]) {
+    test(`a field made of a resource follows it in ${context} (${kind})`, async ({ page: tab }) => {
+      const site = `fetched-fields-${context.length}-${kind}-${process.pid}-${test.info().project.name}`;
+      const root = writeSite(site, { ...devFiles, "src/pages/index.tsx": fetchedPage(context) });
+      const errors: string[] = [];
+      tab.on("pageerror", ({ message }) => errors.push(message));
+      if (kind === "build") expect((await build({ root })).diagnostics).toEqual([]);
+      const server = kind === "dev" ? await openDev(root) : await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
+      const wanted = (turn: number): string => {
+        const value = turn === 2 ? ["v1"] : [`v${turn}`];
+        return JSON.stringify([value, { value }, [false], { failed: turn === 2 }, [value, turn], value, String(value)]);
+      };
+      try {
+        await tab.goto(new URL("/", server.url).href, { timeout: 8000 });
+        await tab.locator("#open").click();
+        for (const place of ["main section", "main article", "li:nth-of-type(1)", "li:nth-of-type(2)"]) {
+          for (const turn of [0, 1, 2, 3]) {
+            if (turn > 0) await tab.locator(`${place} button`).click();
+            await expect(tab.locator(`${place} output`), `${place} ${turn}`).toHaveText(wanted(turn));
+            await expect(tab.locator(`${place} p`), `${place} ${turn}`).toHaveAttribute("title", wanted(turn));
+          }
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await server.close();
+        removeSite(site);
+      }
+    });
+  }
+}

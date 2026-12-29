@@ -23,16 +23,27 @@ export function dateOf(changelog: string, version: string): string {
   return date;
 }
 
-export async function unpublished(links: ReadonlyMap<string, string>): Promise<string[]> {
+export const draftsOf = (list: string): string[] => [...list.matchAll(/^- (https:\S+(?: examples\/guides\/\S+)?)$/gm)].map(([, entry = ""]) => entry);
+
+export function reportOf(version: string, notes: string, gaps: ReadonlyMap<string, string>, drafts: readonly string[]): { out: string; warnings: string[] } {
+  const stops = [...gaps].filter(([entry]) => !drafts.includes(entry)).map(([, line]) => line);
+  if (stops.length > 0) throw new Error(`The site is not ready for ${version}:\n${stops.join("\n")}`);
+  const waiting = gaps.size === 0 ? [] : [`Written and not published yet, by the list in docs/drafts.md:\n${[...gaps.values()].join("\n")}`];
+  const done = drafts.filter((entry) => !gaps.has(entry)).map((entry) => `Take it off the list in docs/drafts.md, it is published or not checked: ${entry}`);
+  return { out: `${notes}\n`, warnings: [...waiting, ...done] };
+}
+
+// What the site does not have, by the entry that `docs/drafts.md` would name it with.
+export async function unpublished(links: ReadonlyMap<string, string>): Promise<Map<string, string>> {
   const found = await Promise.all(
-    [...links].map(async ([code, link]) => {
+    [...links].map(async ([code, link]): Promise<[string, string] | undefined> => {
       const response = await fetch(link, { signal: AbortSignal.timeout(30_000) });
       const page = await response.text();
-      if (!response.ok) return `${code}  ${link}  ${response.status}`;
-      return page.toLowerCase().includes(code.toLowerCase()) ? undefined : `${code}  ${link}  does not name ${code}`;
+      if (!response.ok) return [link, `${code}  ${link}  ${response.status}`];
+      return page.toLowerCase().includes(code.toLowerCase()) ? undefined : [link, `${code}  ${link}  does not name ${code}`];
     }),
   );
-  return found.filter((line) => line !== undefined);
+  return new Map(found.filter((gap) => gap !== undefined));
 }
 
 const read = (path: string): string => readFileSync(join(repoRoot, path), "utf8").replaceAll("\r\n", "\n");
@@ -52,16 +63,16 @@ export function linksOf(readme: string, site: string): Map<string, string> {
   return new Map([...readme.matchAll(/\[([^\]]+)\]\((https:[^)\s]+)\)/g)].map(([, text = "", link = ""]): [string, string] => [text, link]).filter(([, link]) => link.startsWith(`${site}/`)));
 }
 
-async function staleGuides(site: string): Promise<string[]> {
+async function staleGuides(site: string): Promise<Map<string, string>> {
   const found = await Promise.all(
-    [...guideFiles()].map(async ([name, files]) => {
+    [...guideFiles()].map(async ([name, files]): Promise<[string, string][]> => {
       const link = `${site}/docs/${name}`;
       const response = await fetch(`${link}.md`, { signal: AbortSignal.timeout(30_000) });
-      if (!response.ok) return [`${link}  ${response.status}`];
-      return missingFrom(await response.text(), files).map((path) => `${link}  does not show examples/guides/${name}/${path}`);
+      if (!response.ok) return [[link, `${link}  ${response.status}`]];
+      return missingFrom(await response.text(), files).map((path) => [`${link} examples/guides/${name}/${path}`, `${link}  does not show examples/guides/${name}/${path}`]);
     }),
   );
-  return found.flat();
+  return new Map(found.flat());
 }
 
 if (import.meta.main) {
@@ -70,7 +81,8 @@ if (import.meta.main) {
   const notes = notesOf(changelog, versionOf(process.argv[2] ?? `v${version}`, version));
   dateOf(changelog, version);
   const pages = new Map([...[...definitions.keys()].map((code): [string, string] => [code, docsLink(code)]), ...linksOf(read("README.md"), homepage)]);
-  const missing = [...(await unpublished(pages)), ...(await staleGuides(homepage))];
-  if (missing.length > 0) throw new Error(`The site is not ready for ${version}:\n${missing.join("\n")}`);
-  process.stdout.write(`${notes}\n`);
+  const gaps = new Map([...(await unpublished(pages)), ...(await staleGuides(homepage))]);
+  const { out, warnings } = reportOf(version, notes, gaps, draftsOf(read("docs/drafts.md")));
+  for (const warning of warnings) process.stderr.write(`${warning}\n`);
+  process.stdout.write(out);
 }

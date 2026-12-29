@@ -145,7 +145,8 @@ Object.assign(files, {
 
 const emitter: Emitter = openEmitter("all-errors", files);
 after(() => {
-  emitter.close();
+  // Not `close`, which reads the output for names: these modules stand beside ones that are refused.
+  emitter.session.close();
   removeSite("all-errors");
 });
 const found = (file: string): readonly Diagnostic[] => emitter.emit(file, { pageModule: false }).diagnostics;
