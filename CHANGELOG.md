@@ -4,6 +4,8 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 ## Unreleased
 
+- A part that is shown later may give a field of a context to a component that starts from it, `<Switch checked={form.on} />` in a dialog or a new row. The state begins with the value of that moment. It was `SS1900`, at a line of the library.
+- A function in the value of a provider that nothing on the site reads, `value={{ size, grow: () => { size += 1; } }}`, is left out of every script. It was `SS1101`.
 - A function in a field of a context may have a name that starts with `on`, `<Bar.Provider value={{ value, onPick: (n) => { … } }}>`, and readers call it as they call one named `pick`. It was `SS1131`.
 - A component that wraps a part with `render ? <Part … /> : <div {...props} />` may spread into it and give a handler or state beside: `<Box {...own} onClick={…}>` and `<Badge {...props} onKeyDown={…} />` build where no use gives `render`. It was `SS1900`. Where the text does not tell what a spread holds, the error names the spread and the prop, and `render={undefined}` after it settles the matter.
 - A component that reads a context may calculate on a field that follows a live prop, `{ctx.name.toUpperCase()}`, where its provider stands in a row of a client list or in a side that is hidden at first. The build failed there with `Cannot read properties of null`.

@@ -542,7 +542,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       const reached = new Set([file, ...imports]);
       const placed = [...places].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { gives, written, unused, asked, always, runs, gets, inner, linked, late, unfed, deep, holds, hideable, rootless, apart, rowed, ends, ids, again, controls, behind, calls }]) => [component, gives, unused, asked, always, runs, [...gets].sort(), [...written].sort((a, b) => a - b), inner, linked, late, unfed, deep, holds, hideable, rootless, apart, rowed, ends, ids, again, [...behind].sort(([a], [b]) => (a < b ? -1 : 1)), [...calls].sort(), ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { gives, written, unused, asked, always, runs, gets, inner, linked, late, unfed, deep, holds, hideable, rootless, apart, rowed, ends, ids, again, controls, away, calls }]) => [component, gives, unused, asked, always, runs, [...gets].sort(), [...written].sort((a, b) => a - b), inner, linked, late, unfed, deep, holds, hideable, rootless, apart, rowed, ends, ids, again, away, [...calls].sort(), ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])] : [];
       });
       const found = [...live].flatMap(([other, components]) => {
         const name = toRootPath(root, other);

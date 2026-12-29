@@ -245,6 +245,8 @@ export interface ComponentSyntax {
   handlers: HandlerSyntax[];
   gives: GivenSyntax[];
   provided: ProvidedSyntax[];
+  // Functions that stand only in fields which nothing on the site reads.
+  unread: Set<Node>;
   givenFor: Map<Given, Node>;
   lifecycle: LifecycleSyntax[];
   bindings: BindingSyntax[];
@@ -317,6 +319,7 @@ export interface ComponentWork {
   inner: boolean;
   late: boolean;
   unfed: boolean;
+  away: boolean;
   deep: boolean;
   holds: boolean;
   hideable: boolean;

@@ -52,7 +52,7 @@ import { isFunctionLike, ownNodes } from "./components.ts";
 import { consumedBy, type ContextFact, type Fact, fieldPlace, fieldRead, isFollowed, makesLive, patternField, type SharedFact, sharedOf, usedAsShared, withMoves } from "./facts.ts";
 import { contextId } from "./ids.ts";
 import { failName, failNames } from "./failed.ts";
-import { type ComponentWork, guarded, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
+import { type ComponentWork, contains, guarded, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { Channel, ChannelField, Picked, Range, StateVariable } from "./model.ts";
 import type { Type } from "../ts/queries.ts";
 import { assignmentOf, isCallee, readMask } from "./classify.ts";
@@ -284,6 +284,39 @@ export function settleProvided(work: Work, component: ComponentWork, names: Name
   }
 }
 
+// The functions of a component that stand in such a field, or that only those call. Nothing ever runs them.
+export function unreadFunctions(work: Work, component: ComponentWork, names: Names): Set<Node> {
+  const inline = new Set<Node>();
+  const values: Node[] = [];
+  ownNodes(component.fn, (node) => {
+    if (!isJsxOpeningElement(node) && !isJsxSelfClosingElement(node)) return;
+    const name = providedBy(work, node);
+    const fact = name === undefined ? undefined : work.shared.get(name);
+    const unread = fact?.kind === "context" ? fact.moves?.unread : undefined;
+    const attribute = unread === undefined ? undefined : findJsxAttribute(node, "value");
+    const given = attribute === undefined ? undefined : attributeValue(attribute);
+    const literal = given === undefined ? undefined : unwrapAll(given);
+    if (literal === undefined || !isObjectLiteralExpression(literal)) return;
+    for (const entry of literal.properties) {
+      const { name: key, value } = entryOf(entry) ?? {};
+      if (key === undefined || value === undefined || !isIdentifier(key) || unread?.has(key.text) !== true || !isFunctionValue(names, value)) continue;
+      values.push(value);
+      if (isFunctionLike(unwrap(value))) inline.add(unwrap(value));
+    }
+  });
+  if (values.length === 0) return inline;
+  const uses = identifiersIn(component.fn).flatMap((id) => {
+    const own = names.get(id)?.own;
+    return own?.kind === "function" && !contains(own.fn.declaration, id) ? [{ id, fn: own.fn.fn as Node }] : [];
+  });
+  const named = new Set(uses.map(({ fn }) => fn));
+  for (let size = -1; size !== named.size; ) {
+    size = named.size;
+    for (const { id, fn } of uses) if (![...values, ...named].some((part) => contains(part, id))) named.delete(fn);
+  }
+  return new Set([...inline, ...named]);
+}
+
 // The site-wide search follows names, and what it could not follow would keep its first value with no word.
 export function checkBuiltProvider(work: Work, component: ComponentWork, names: Names, attribute: JsxAttribute): void {
   const opening = attribute.parent.parent as JsxTagged;
@@ -328,12 +361,7 @@ export function refuseLateFirsts(work: Work): void {
       if (runeOf(call) !== "$state" || initial === undefined) continue;
       let found: { name: string; what: string; why: string } | undefined;
       readsSource(initial, (id, source) => {
-        if (!isVariableDeclaration(source)) {
-          const prop = propAt(id) ?? propAt(id.parent);
-          const from = prop === undefined ? undefined : place.behind.get(prop);
-          if (prop !== undefined && from !== undefined) found ??= { name: prop, what: "prop", why: `${from} passes it from a context that follows state` };
-          return found !== undefined;
-        }
+        if (!isVariableDeclaration(source)) return false;
         const { name, initializer } = source;
         const used = usedOf(initializer);
         const [context] = used?.call.arguments ?? [];

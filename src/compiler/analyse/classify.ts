@@ -85,7 +85,7 @@ import { givenTo, ownOf, heldBy, isCalled, isGiven, isState, isWrittenIn, passOf
 import { factOf } from "./load.ts";
 import { loadingMask } from "./resource.ts";
 import { listsIn } from "./rows.ts";
-import { checkBuiltProvider, holdsFunction, isProviderValue, settleProvided } from "./shared.ts";
+import { checkBuiltProvider, holdsFunction, isProviderValue, settleProvided, unreadFunctions } from "./shared.ts";
 import { accessOf, derivedNames, keyword } from "./state.ts";
 import { isHostElement } from "./tags.ts";
 
@@ -100,6 +100,7 @@ export type Region =
   | { kind: "derived"; derived: DerivedConstant; nested: boolean }
   | { kind: "state"; state: StateVariable }
   | { kind: "failed" }
+  | { kind: "unread" }
   | { kind: "body"; statement: Statement | undefined; nested: boolean };
 
 function destructuringTarget(node: Node): Node | undefined {
@@ -261,6 +262,7 @@ export function regionOf(component: ComponentWork, node: Node): Region {
   let nested = false;
   for (let current: Node = node; current !== fn; current = current.parent) {
     if (syntax.failed.has(current)) return { kind: "failed" };
+    if (syntax.unread.has(current)) return { kind: "unread" };
     const handler = syntax.handlers.find((h) => h.value !== undefined && unwrap(h.value) === current);
     if (handler !== undefined && isFunctionLike(current)) return { kind: "handler", handler, node: current, nested };
     const given = syntax.gives.find(({ value }) => value === current);
@@ -850,6 +852,7 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
     const { syntax } = component;
     settleMasks(component, names);
     settleProvided(work, component, names);
+    syntax.unread = unreadFunctions(work, component, names);
     if (work.input.part === undefined) readLoopConstants(work, component, names);
     const reads = ownReads(component, names);
     if (work.input.part !== undefined) {

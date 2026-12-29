@@ -155,6 +155,8 @@ export interface ComponentModel {
   late: boolean;
   // The build may render it before the fields it reads of a context have one.
   unfed: boolean;
+  // As in `Place`.
+  away: boolean;
   // Its elements may stand in a side of another component, in a template, so its lookups go into those.
   deep: boolean;
   // Its sides may hold elements of another component, so one that is not shown is kept in its template.

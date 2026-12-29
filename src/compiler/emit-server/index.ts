@@ -330,7 +330,11 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
       const marker = elementsOf(component).find(({ opening }) => opening.start === at)?.marker ?? (component.core !== undefined && component.root.start === at ? -1 : undefined);
       const passed = [component, ...listsIn(component)].flatMap((list) => list.bindings).filter(({ element, target }) => target.kind === "pass" && element === marker);
       if (passed.length === 0) return undefined;
-      return arrivedTest(component, passed.reduce((all, { mask }) => all | mask, 0)) ?? "known";
+      const mask = passed.reduce((all, one) => all | one.mask, 0);
+      const isField = component.away && component.states.some(({ origin, bit }) => origin === "context" && (mask & (1 << bit)) !== 0);
+      const tests = [arrivedTest(component, mask) ?? [], isField ? (component.passive ? "($still || $shown($ctx))" : "$shown($ctx)") : []].flat();
+      if (isField) helpers.add("$shown");
+      return tests.length === 0 ? "known" : tests.join(" && ");
     },
     markerOf: (marker: number, side: Node) => markerOf(ownerOf(side), marker),
     isMarked: (marker: number, side: Node) => listsIn(ownerOf(side)).some((list) => list.elements.some((element) => element.marker === marker && isFoundByMarker(ownerOf(side), list, marker))),

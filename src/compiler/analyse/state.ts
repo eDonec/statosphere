@@ -470,6 +470,7 @@ export function checkState(work: Work, names: Map<Node, NameInfo>): void {
       if (own === undefined || own.kind === "ref" || own.kind === "failed") return undefined;
       const region = regionOf(component, node);
       if (region.kind === "failed" && own.kind !== "state") return undefined;
+      if (region.kind === "unread" && own.kind !== "state") return undefined;
       if (own.kind === "given") {
         const read = isPropertyAccessExpression(node.parent) && node.parent.expression === node ? node.parent : node;
         if (isHandlerProp(own.taken.prop) && isServer(region) && isInCall(read)) {
@@ -503,7 +504,7 @@ export function checkState(work: Work, names: Map<Node, NameInfo>): void {
           reportAt(work, ss1102, changed.range, name, changed.method, replacingFix(work, component, node, own.state, changed, isServer(region)));
           return undefined;
         }
-        if (region.kind === "failed") return undefined;
+        if (region.kind === "failed" || region.kind === "unread") return undefined;
         const assignment = assignmentOf(access);
         if (assignment !== undefined && isServer(region)) {
           reportAt(work, ss1101, assignment, name);

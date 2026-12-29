@@ -885,10 +885,10 @@ describe("a value of the build in a part that is shown later", () => {
     });
   }
 
-  test("so is that of a prop which a component in the branch gives the field", async () => {
+  test("that of a prop which a component in the branch gives the field is not", async () => {
     const [, text] = late[2] as readonly [string, string];
     const { diagnostics } = await built("late-first-prop", text);
-    assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1900"]);
+    assert.deepEqual(diagnostics.map(({ code }) => code), []);
   });
 
   for (const [name, use] of [["is hidden by an attribute", "<div hidden={!open}><Leaf /></div>"], ["is always there", "<Leaf />"]] as const) {
@@ -919,4 +919,20 @@ describe("a function in a context that follows", () => {
     assert.deepEqual(diagnostics, []);
     assert.match(htmlOf("field-passive"), /<button type="button">none<\/button>/);
   });
+});
+
+describe("a handler in the value of a provider that no reader takes", () => {
+  const source = (use: string, value = "{ size, grow: () => { size += 1; } }"): string =>
+    `import type { Children } from "statosphere";\nconst Box = $context<{ size: number; grow?: () => void }>({ size: 0 });\nfunction Size() {\n  const box = $use(Box);\n  return <b>{box.size}</b>;\n}\nfunction Grow() {\n  const box = $use(Box);\n  return <button type="button" onClick={() => box.grow?.()}>grow</button>;\n}\nfunction Root({ children }: { children: Children }) {\n  let size = $state(1);\n  return <div onDoubleClick={() => (size = 1)}><Box.Provider value={${value}}>{children}</Box.Provider></div>;\n}\nexport const App = () => <main>${use}</main>;\n`;
+  const uses: readonly (readonly [name: string, source: string])[] = [
+    ["one use without it and one with it", source("<Root><Size /></Root><Root><Grow /></Root>")],
+    ["no use with it", source("<Root><Size /></Root>").replace(/function Grow[\s\S]*?\n}\n/, "")],
+    ["a name for it", source("<Root><Size /></Root>", "{ size, grow }").replace(/function Grow[\s\S]*?\n}\n/, "").replace("let size = $state(1);", "let size = $state(1);\n  const grow = () => { size += 1; };")],
+  ];
+  for (const [name, text] of uses) {
+    test(`is left out where there is ${name}`, async () => {
+      const { diagnostics } = await built(`idle-handler-${name.replaceAll(" ", "-")}`, text);
+      assert.deepEqual(diagnostics.map(({ code, message }) => `${code} ${message}`), []);
+    });
+  }
 });

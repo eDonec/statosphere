@@ -390,6 +390,9 @@ export function settleLent(ctx: RenderContext, html: string): string {
 
 export const templateOf = (ctx: RenderContext): Template | undefined => frameOf(ctx).template;
 
+// Whether what is written stands in the page, and not in a template that the browser shows or copies later.
+export const $shown = (ctx: RenderContext): boolean => templateOf(ctx) === undefined;
+
 export function inTemplate(ctx: RenderContext, template: Template): RenderContext {
   const { page, names, root, provided, scopes } = frameOf(ctx);
   return new Frame(page, names, root, provided, undefined, scopes, template);
