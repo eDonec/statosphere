@@ -128,7 +128,7 @@ export function isRendered(work: Work, component: Pick<ComponentWork, "fn" | "fi
   });
 }
 
-function wakesOf(work: Work, component: ComponentWork): number[] {
+function wakesOf(work: Work, component: ComponentWork): { marker: number; shown: boolean }[] {
   const given = new Set([...component.gives.map(({ element }) => element), ...component.bindings.filter(({ target }) => target.kind === "pass").map(({ element }) => element), ...listsIn(component).flatMap(({ bindings }) => bindings).filter(({ target }) => target.kind === "pass").map(({ element }) => element)]);
   if (given.size === 0) return [];
   const { marked } = component.syntax;
@@ -140,7 +140,7 @@ function wakesOf(work: Work, component: ComponentWork): number[] {
     if (!isGiven) return [];
     const { parent } = opening;
     const marker = marked.get(isJsxElement(parent) && parent.openingElement === opening ? parent : opening) ?? (opening === root ? -1 : undefined);
-    return marker !== undefined && given.has(marker) ? [marker] : [];
+    return marker !== undefined && given.has(marker) ? [{ marker, shown: isRendered(work, component, opening) }] : [];
   });
 }
 
@@ -166,6 +166,8 @@ export function findControls(work: Work, names: Names): void {
       for (const binding of others) binding.mask |= ownBit;
       written = ownBit;
     }
-    component.controls = { reads, written, meets, wakes: [...new Set(wakesOf(work, component))].sort((a, b) => a - b) };
+    const wakes = wakesOf(work, component);
+    const markersOf = (found: typeof wakes): number[] => [...new Set(found.map(({ marker }) => marker))].sort((a, b) => a - b);
+    component.controls = { reads, written, meets, wakes: markersOf(wakes), shown: markersOf(wakes.filter(({ shown }) => shown)) };
   }
 }

@@ -60,10 +60,10 @@ export function listsIn<T extends Lists<T> & { shapes: readonly T[] }>({ lists }
 // Whether the rows of a list need a first pass when the script starts, which writes what each of them holds.
 export const hasInstances = (list: ClientList): boolean => list.keeps || [list, ...list.shapes].some(({ parts }) => parts.some(({ instance }) => instance));
 
-// The lists whose rows hold a control that a visitor may have changed before the script.
+// The lists whose rows hold a control that a visitor may have changed before the script, also in a component with a script of its own, which a row wakes.
 export function metLists<List extends ClientList>({ lists, controls }: { lists: readonly List[]; controls: ComponentModel["controls"] }): List[] {
   const met = new Set(controls.meets.map(({ binding }) => binding));
-  return lists.filter((list) => listsIn({ lists: [list as ClientList] }).some(({ bindings, parts }) => parts.some((part) => part.met) || bindings.some((binding) => met.has(binding))));
+  return lists.filter((list) => listsIn({ lists: [list as ClientList] }).some(({ elements, bindings, parts }) => elements.some(({ marker }) => controls.shown.includes(marker)) || parts.some((part) => part.met) || bindings.some((binding) => met.has(binding))));
 }
 
 // Whether a row that the build wrote can take the template of a list in it from the template of the row.
