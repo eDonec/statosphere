@@ -14,7 +14,6 @@ import {
   isBinaryExpression,
   isCallExpression,
   isConditionalExpression,
-  isElementAccessExpression,
   isLiteralInitialiser,
   isIdentifier,
   isJsxAttribute,
@@ -50,7 +49,7 @@ import { failName, failNames } from "./failed.ts";
 import { type ComponentWork, guarded, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
 import type { Channel, ChannelField, Range, StateVariable } from "./model.ts";
 import type { Type } from "../ts/queries.ts";
-import { assignmentOf, computes, isCallee, readMask } from "./classify.ts";
+import { assignmentOf, isCallee, readMask } from "./classify.ts";
 import { isFirstValue, readsSource } from "./first.ts";
 import { logical } from "./runs.ts";
 import { accessOf, isFirst, runeCalls } from "./state.ts";
@@ -206,15 +205,17 @@ function hasMoving(component: ComponentWork, names: Names, value: Node): boolean
 export const mayBeFresh = (work: Work): Node[] =>
   liveComponents(work).flatMap((component) => component.syntax.provided.flatMap(({ value, field, kept }) => (field.fresh === undefined && kept !== true && isWrittenField(work, component, field) ? [value] : [])));
 
-// Whether each read gives the same value while nothing changes. In doubt it does not: the type then tells whether that matters.
+// Whether it is proven that each read gives the same value while nothing changes. In doubt the type tells whether that matters.
 function isKept(component: ComponentWork, names: Names, value: Node): boolean {
   const inner = unwrapAll(value);
-  if (isIdentifier(inner)) {
-    const own = names.get(inner)?.own;
-    const from = own?.kind === "derived" ? component.syntax.derivedCalls.get(own.derived)?.arguments[0] : undefined;
-    return from === undefined || computes(from) || isKept(component, names, from);
+  const own = names.get(inner)?.own;
+  if (own?.kind === "state") return own.state.origin !== "context";
+  if (own?.kind === "derived") {
+    const from = component.syntax.derivedCalls.get(own.derived)?.arguments[0];
+    return from !== undefined && own.derived.accessors.every((accessor) => accessor === "") && isKept(component, names, from);
   }
-  if (isPropertyAccessExpression(inner) || isElementAccessExpression(inner)) return isKept(component, names, inner.expression);
+  if (own !== undefined) return own.kind === "given";
+  if (isIdentifier(inner)) return true;
   if (isConditionalExpression(inner)) return isKept(component, names, inner.whenTrue) && isKept(component, names, inner.whenFalse);
   if (isBinaryExpression(inner) && logical.has(inner.operatorToken.kind)) return isKept(component, names, inner.left) && isKept(component, names, inner.right);
   return isLiteralInitialiser(inner) && !isObjectLiteralExpression(inner) && !isArrayLiteralExpression(inner);
