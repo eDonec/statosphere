@@ -1,13 +1,16 @@
-type Link = { dataset?: DOMStringMap; $early?: true | (() => void) };
+import type { Meet } from "./early.ts";
 
-// Whether what gives an instance its values and handlers has started. `run` is called when it has.
-export const ready = (link: Link, run?: () => void): boolean => {
-  link.$early ??= link.dataset?.o == null || run;
-  return link.$early === true;
+type Link = { dataset?: DOMStringMap; $early?: Meet; $wait?: () => void };
+
+const none: Meet = () => 0;
+
+// What runs the handlers of an instance, once all that gives it values and handlers has started. `run` is called then.
+export const ready = (link: Link, run: () => void): Meet | undefined => {
+  link.$wait ??= run;
+  return link.dataset?.o == null ? none : link.$early;
 };
 
-export const wake = (link: Link): void => {
-  const run = link.$early;
-  link.$early = true;
-  (run as { call?: () => void } | undefined)?.call?.();
+export const wake = (link: Link, meet: Meet = none): void => {
+  link.$early = meet;
+  link.$wait?.();
 };

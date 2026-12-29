@@ -54,14 +54,20 @@ export function inputType(opening: JsxTagged): string | undefined {
 
 const openingOf = (element: Node): JsxTagged => (isJsxElement(element) ? element.openingElement : element) as JsxTagged;
 
+// What a visitor can do to it, as far as the tag says it.
+export function editsOf(opening: JsxTagged): { radio: boolean; typed: boolean } {
+  const type = inputType(opening);
+  const isSelect = isHostTag(opening) && jsxTagName(opening) === "select";
+  return { radio: !isSelect && (type ?? "radio") === "radio", typed: !isSelect && !pickedValues.test(type ?? "text") && !fixedValues.has(type ?? "text") };
+}
+
 const mayBeRadio = (element: Node, { target }: Binding): boolean => target.kind === "property" && target.name === "checked" && (inputType(openingOf(element)) ?? "radio") === "radio";
 
 const pickedValues = /^(?:range|color|date|time|month|week)/;
 
 function mayBeTyped(element: Node, { target }: Binding, handlers: readonly Handler[]): boolean {
   if (target.kind !== "property" || target.name !== "value" || handlers.some(({ event }) => event !== "change")) return false;
-  const opening = openingOf(element);
-  return !(isHostTag(opening) && jsxTagName(opening) === "select") && !pickedValues.test(inputType(opening) ?? "text");
+  return editsOf(openingOf(element)).typed;
 }
 
 // A visitor, or a browser that restores the page, can change what this control holds.
@@ -111,7 +117,7 @@ function meetingsOf(component: ComponentWork, bindings: readonly Binding[]): Mee
 }
 
 // Nothing can have reached a control in a row that the build did not render.
-function isRendered(work: Work, component: ComponentWork, element: Node): boolean {
+export function isRendered(work: Work, component: Pick<ComponentWork, "fn" | "filled">, element: Node): boolean {
   if (work.input.part !== undefined) return component.filled;
   const startOf = emptyStart(work.input.tree, component.fn);
   return !rowsAround(component.fn, element).some((source) => {
@@ -154,7 +160,7 @@ export function findControls(work: Work, names: Names): void {
     for (const [binding, { control, element }] of component.syntax.bindingFor) {
       if (control === true && isJsxElement(element)) binding.mask |= contentsMask(component, { start: element.openingElement.end, end: element.end });
     }
-    const meets = !component.met ? [] : meetingsOf(component, [...others, ...inLists]).filter(({ binding }) => isRendered(work, component, component.syntax.bindingFor.get(binding)?.element as Node));
+    const meets = !component.heard.met ? [] : meetingsOf(component, [...others, ...inLists]).filter(({ binding }) => isRendered(work, component, component.syntax.bindingFor.get(binding)?.element as Node));
     const ownBit = ownBitOf(component);
     if (written !== 0 && ownBit !== 0 && (component.effects.some(({ mask }) => mask !== 0) || writesUnarrived(component, written, others))) {
       for (const binding of others) binding.mask |= ownBit;

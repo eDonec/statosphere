@@ -49,6 +49,6 @@ for (const [name, met] of cases) {
   test(`a control in a row of ${name} ${met ? "takes what came before the script" : "has no code for what cannot have been there"}`, () => {
     const file = readdirSync(dist).find((entry) => entry.replaceAll("_", "").startsWith(`${name.toLowerCase()}-`));
     assert.ok(file, `a chunk for ${name}`);
-    assert.equal(/\.isConnected&&/.test(readFileSync(join(dist, file), "utf8")), met);
+    assert.equal(/\.\$bound=/.test(readFileSync(join(dist, file), "utf8")), met);
   });
 }

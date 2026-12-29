@@ -4,7 +4,7 @@ import { sendsOf } from "../analyse/shared.ts";
 import type { Splice } from "../splice.ts";
 import { copyCode, indent, linkOf, type Rewrite } from "./attach.ts";
 import { keptStates } from "./resource.ts";
-import { hasControls, meetsControls, metRows } from "./controls.ts";
+import { hasControls, meetsControls, writeHold } from "./controls.ts";
 import { effectMask, isReentrant } from "./effects.ts";
 import { hasDirty, needsFlush, writeBlocks } from "./flush.ts";
 import { takesNodes } from "./lists.ts";
@@ -193,11 +193,10 @@ export function writeJoin(out: Splice, component: ComponentModel): void {
   });
   const rows = component.lists.filter(hasInstances);
   const listed = rows.length === 0 ? 0 : component.first || rows.reduce((all, { mask }) => all | mask, 0);
-  const first = listed | (meetsControls(component) ? 0 : metRows(component));
-  const marks = first !== 0 && hasDirty(component) ? `${indent}$dirty |= ${first};\n` : "";
+  const marks = listed !== 0 && hasDirty(component) ? `${indent}$dirty |= ${listed};\n` : "";
   const later = hasControls(component);
   if (!later) out.insert(marks);
-  if (later ? marks === "" && !meetsControls(component) && sharedReads(component).length > 0 : sharedReads(component).length > 0 || rows.length > 0 || first !== 0) out.insert(`${indent}$flush();\n`);
+  if (later ? marks === "" && !meetsControls(component) && sharedReads(component).length > 0 : sharedReads(component).length > 0 || rows.length > 0) out.insert(`${indent}$flush();\n`);
   if (later) out.insert(marks);
 }
 
@@ -290,7 +289,8 @@ export function writeReceive(out: Splice, component: ComponentModel, source: str
       out.insert(marks !== "" ? `${two}Object.is(${local}, ${local} = $n${slot}) || (${marks});\n` : `${two}${local} = $n${slot};\n`);
     });
     writeStarts(out, component, source, two);
-    if (needsFlush(component) && (component.dev || liveReads(component) || waits(component))) out.insert(`${two}${meetsControls(component) ? "$on && " : ""}$flush();\n`);
+    writeHold(out, component, two);
+    if (needsFlush(component) && (component.dev || liveReads(component) || waits(component))) out.insert(`${two}$flush();\n`);
   }
   out.insert(`${indent}});\n`);
 }

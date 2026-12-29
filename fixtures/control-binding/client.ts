@@ -1,5 +1,6 @@
-import { meet as $meet } from "stato:helper/early";
-import { chosen as $chosen } from "stato:helper/early-radio";
+import { meet as $plain } from "stato:helper/early";
+import { judge as $judge } from "stato:helper/early-hard";
+const $meet = ($meetings, $later) => $plain($meetings, $later, $judge);
 export function $Search($root) {
   let query = "";
   const $e0 = $root.querySelector("[data-r=sxxz0]");
@@ -117,7 +118,7 @@ export function $Order($root) {
         const name = $el.dataset.v;
         return [$el, plan === name, ["change", $h4]];
       }),
-    ], false, () => $flush($dirty |= 256), $chosen)) $dirty &= -257;
+    ], () => $flush($dirty |= 256))) $dirty &= -257;
     else $dirty |= 256;
     $flush();
   };

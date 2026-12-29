@@ -73,6 +73,8 @@ Object.assign(globalThis, {
   localStorage: window.localStorage,
   Element: window.Element,
   Event: window.Event,
+  InputEvent: window.InputEvent,
+  reportError: console.error,
   addEventListener: window.addEventListener.bind(window),
 });
 

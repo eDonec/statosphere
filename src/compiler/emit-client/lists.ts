@@ -9,7 +9,7 @@ import { anyMarker, copyCode, elementOf, indent, lookupName, markerSelector, tem
 import { writeGivenTo, writeRowListener } from "./events.ts";
 import { bindingStatement, guardsText, mediaFlag, rowUrlLines, textFunction, textNode } from "./bindings.ts";
 import { copiesIn, writeShows } from "./branches.ts";
-import { boundName, meetsOf, writeRowMeets } from "./controls.ts";
+import { boundName, meetsOf, writeRowMeets, writeRowWake } from "./controls.ts";
 import { hasStarted, partsOf, pulls, receivesInPlace } from "./shared.ts";
 import { needsFlush, writePush, writeStatement, writeValue } from "./flush.ts";
 
@@ -302,7 +302,7 @@ function writeShapeFill(out: Splice, component: ComponentModel, source: string, 
   writeRowState(out, component, list, "$row", depth);
   writeRowMeets(out, component, source, list, "$row", depth);
   writeKept(out, component, source, list, depth);
-  for (const element of component.controls.wakes) if (list.elements.some(({ marker }) => marker === element)) out.insert(`${depth}$wake(${element === list.root ? "$row" : lookupName(element)});\n`);
+  for (const element of component.controls.wakes) if (list.elements.some(({ marker }) => marker === element)) writeRowWake(out, component, element === list.root ? "$row" : lookupName(element), depth);
   const kept = new Set(list.keeps ? keptParameters(component, list).map((parameter) => list.parameters.indexOf(parameter)) : []);
   out.insert(`${depth}return (`);
   writeParameters(out, list, gated, kept);
@@ -434,7 +434,7 @@ function writeRowBinding(fill: Fill, index: number, depth: string): void {
       out.insert(`${depth}${bound} = `);
       writeValue(out, component, source, binding);
       const statement = bindingStatement(target, shape, html, el, bound);
-      out.insert(`;\n${depth}if ($met) ${statement}${statement.endsWith("}") ? "" : ";"}\n`);
+      out.insert(`;\n${depth}if (!${el}.$held) ${statement}${statement.endsWith("}") ? "" : ";"}\n`);
       return;
     }
     writeStatement(out, component, source, binding, el, depth, html);

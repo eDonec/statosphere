@@ -1,8 +1,9 @@
 import { reconcile as $reconcile } from "stato:helper/reconcile";
 import { push as $push, receive as $receive } from "stato:helper/props";
-import { meet as $meet } from "stato:helper/early";
-import { meetRow as $meetRow } from "stato:helper/early-rows";
-import { chosen as $chosen } from "stato:helper/early-radio";
+import { meet as $plain } from "stato:helper/early";
+import { judge as $judge } from "stato:helper/early-hard";
+import { meetRows as $meetRows } from "stato:helper/early-rows";
+const $meet = ($meetings, $later) => $plain($meetings, $later, $judge);
 import { ready as $ready, wake as $wake } from "stato:helper/wake";
 import { consume as $consume, provide as $provide } from "stato:helper/context";
 import { store as $store } from "stato:helper/store";
@@ -20,13 +21,15 @@ export function $Box($root) {
   const $h0 = ($ev) => {
     $root.$given?.onChange?.($ev);
   };
-  let $on;
+  let $meet, $on;
   $receive($root, ([$n0]) => {
     Object.is(checked, checked = $n0) || ($dirty |= 1);
-    $on && $flush();
+    $on || ($dirty &= -2);
+    $flush();
   });
   const $sync = () => {
-    if ($ready($root, $sync)) {
+    if ($meet = $ready($root, $sync)) {
+      $on = 1;
       $meet(() => [
         [$root, checked, ["change", $h0]],
       ]);
@@ -34,7 +37,6 @@ export function $Box($root) {
     }
     $flush();
   };
-  $on = 1;
   $sync();
   addEventListener("pageshow", $sync);
   $root.addEventListener("change", $h0);
@@ -100,7 +102,7 @@ export function $Item($root) {
     $pull();
     if ($meet(() => [
       [$root, group.value === value, ["change", $h0]],
-    ], false, () => $flush($dirty |= 1), $chosen)) $dirty &= -2;
+    ], () => $flush($dirty |= 1))) $dirty &= -2;
     else $dirty |= 1;
     $flush();
   };
@@ -119,20 +121,21 @@ export function $Rows($root) {
   const $fill0 = ($row, $key) => {
     $row.setAttribute("data-k", $key);
     const $e1 = $row.querySelector("[data-r=rkjr1]");
-    const $h0 = ($ev) => {
-      const $it = $at0($ev.currentTarget);
-      if ($it) {
-        let [row] = $it;
-        flip(row.id);
-        $flush();
-      }
-    };
     let $b0;
-    let $met = 1;
-    if ($row.isConnected) $meetRow($meet, () => [[$e1, $b0, ["change", $h0]]], ($v) => ($met = $v));
+    if ($row.isConnected) {
+      const $h0 = ($ev) => {
+        const $it = $at0($ev.currentTarget);
+        if ($it) {
+          let [row] = $it;
+          flip(row.id);
+          $flush();
+        }
+      };
+      $e1.$bound = () => [$e1, $b0, ["change", $h0]];
+    }
     return (row) => {
       $b0 = row.on;
-      if ($met) $e1.checked = $b0;
+      if (!$e1.$held) $e1.checked = $b0;
     };
   };
   const $list0 = $reconcile($t0, () => list, $k0, $fill0);
@@ -155,8 +158,12 @@ export function $Rows($root) {
       $busy = 0;
     }
   };
-  $dirty |= 1;
-  $flush();
+  const $sync = () => {
+    $meetRows($meet, $root, () => $flush($dirty |= 1));
+    if ($dirty) $flush();
+  };
+  $sync();
+  addEventListener("pageshow", $sync);
   $root.addEventListener("change", ($ev) => {
     const $hit = $ev.target.closest("[data-r=rkjr1]");
     if ($hit) {
@@ -191,7 +198,7 @@ export function $Form($root) {
   $e0.$given = {
     onChange: () => $flush((($dirty |= 1, on = !on))),
   };
-  $wake($e0);
+  $wake($e0, $meet);
   $e2.addEventListener("click", () => {
     (($dirty |= 2, text = "set"));
     $flush();

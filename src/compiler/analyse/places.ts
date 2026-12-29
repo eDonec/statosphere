@@ -202,7 +202,6 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   const hideable = new Set<string>(tucksPages ? known : []);
   const renders = new Map<string, (string | undefined)[]>();
   const named = [...modules].flatMap(([file, { values }]) => values.flatMap((value) => targetOf(file, value) ?? []));
-  const heard = followHeard(modules, keyOf, targetOf, named);
   const mark = (into: Set<string>, to: string | undefined): void => {
     for (const key of to === undefined ? named : [to]) into.add(key);
   };
@@ -232,6 +231,7 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   }
   for (const key of hideable) for (const to of renders.get(key) ?? []) hide(to);
   for (const key of rowed) for (const to of renders.get(key) ?? []) mark(rowed, to);
+  const heard = followHeard(modules, keyOf, targetOf, named, rowed);
   // What holds of a component holds of each one that renders it.
   const reach = (holds: (file: string, name: string) => boolean): Set<string> => {
     const found = new Set([...rowed].filter((key) => holds(...(key.split("\n") as [string, string]))));

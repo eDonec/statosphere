@@ -19,14 +19,16 @@ export function $Field($root) {
   const $h0 = ($ev) => {
     $root.$given?.onInput?.($ev);
   };
-  let $on;
+  let $meet, $on;
   $receive($root, ([$n0, $n1]) => {
     Object.is($l_disabled, $l_disabled = $n0) || ($dirty |= 1);
     Object.is(value, value = $n1) || ($dirty |= 2);
-    $on && $flush();
+    $on || ($dirty &= -3);
+    $flush();
   });
   const $sync = () => {
-    if ($ready($root, $sync)) {
+    if ($meet = $ready($root, $sync)) {
+      $on = 1;
       $meet(() => [
         [$root, value, ["input", $h0]],
       ]);
@@ -34,7 +36,6 @@ export function $Field($root) {
     }
     $flush();
   };
-  $on = 1;
   $sync();
   addEventListener("pageshow", $sync);
   $root.addEventListener("input", $h0);
@@ -182,7 +183,7 @@ export function $Form($root) {
   $e0.$given = {
     onInput: (event) => $flush((($dirty |= 1, text = event.currentTarget.value))),
   };
-  $wake($e0);
+  $wake($e0, $meet);
   $e8.addEventListener("click", () => {
     try {
       ($dirty |= 4, busy = !busy); ($dirty |= 2, level++);

@@ -933,8 +933,8 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const partOf = (path: string, part: string, resolveDir: string): OnLoadResult => {
     const file = toRootPath(root, path);
     const whole = options.models().get(file);
-    const { hideable, filled, met } = whole?.model.components.find(({ name }) => name === part) ?? {};
-    const { model, source, diagnostics } = analyse({ file, root, srcDir: options.srcDir, tree: session.tree(path), session, queries: options.queries, pageModule: false, dev: options.devUrl !== undefined, facts: whole?.facts, part, hideable, filled, met });
+    const { hideable, filled, heard } = whole?.model.components.find(({ name }) => name === part) ?? {};
+    const { model, source, diagnostics } = analyse({ file, root, srcDir: options.srcDir, tree: session.tree(path), session, queries: options.queries, pageModule: false, dev: options.devUrl !== undefined, facts: whole?.facts, part, hideable, filled, heard });
     options.diagnostics.push(...diagnostics);
     partReads.set(file, new Set([...(partReads.get(file) ?? []), ...model.clientReads]));
     if (diagnostics.some(({ severity }) => severity === "error")) return stub(part);

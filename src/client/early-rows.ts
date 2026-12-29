@@ -1,15 +1,22 @@
-import type { Control, meet, Meeting } from "./early.ts";
+import type { Control, Meet, Meeting } from "./early.ts";
 
-// The same for a row, which writes no control while `hold` has said 0. A browser puts values back by name, and those of one name by order,
-// so then only a control with a name of its own is told, since the list may have had other rows when the visitor left.
-export const meetRow = (run: typeof meet, meetings: () => readonly Meeting[], hold: (on: number) => void, chosen?: (el: Control) => Control | null): void => {
-  const take = (then: (wait: () => void) => unknown): void => {
-    hold(0);
-    then(() => {
-      run(meetings, performance.navigation.type, undefined, chosen);
-      hold(1);
-    });
+type Row = Control & { $bound?: () => Meeting; $held?: boolean; options?: HTMLOptionsCollection };
+
+const touched = (el: Row): boolean =>
+  el.options ? [...el.options].some((option) => option.selected !== option.defaultSelected) : /^(ch|rad)/.test(el.type) ? el.checked !== el.defaultChecked : el.value !== el.defaultValue;
+
+// Rows are made at the first pass of their list, which costs time for each. So `pass` runs at the start only where a control has changed.
+export const meetRows = (meet: Meet, root: Element, pass: () => void): void => {
+  const found = [...root.querySelectorAll<Row>("input,select,textarea")];
+  const hold = (held: boolean): void => {
+    for (const el of found) el.$held = held;
   };
-  take(queueMicrotask);
-  addEventListener("pageshow", () => take(setTimeout), { once: true });
+  if (!found.some(touched)) return;
+  hold(true);
+  try {
+    pass();
+    meet(() => found.flatMap((el) => (el.$bound ? [el.$bound()] : [])));
+  } finally {
+    hold(false);
+  }
 };

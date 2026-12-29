@@ -63,7 +63,7 @@ import {
   valueImports,
   walk,
 } from "../ts/nodes.ts";
-import { isControl } from "./controls.ts";
+import { editsOf, isControl } from "./controls.ts";
 import { isFirstValue, settledBy } from "./first.ts";
 import { writtenBy, consumedBy, type ContextRead, type Fact, fieldPlace, fieldRead, handlerImports, isFunctionFact, livenessOf, patternField, type SharedFact, shareable, sharedOf, usedAsShared } from "./facts.ts";
 import { type Hand, type Held, type HeldValues, handsOf, heldBy, isHeldTag, type Named, propsNeeded } from "./forms.ts";
@@ -529,7 +529,7 @@ function feedsOf(tree: SourceFile, fn: ComponentFunction): Feed[] {
       if (isHostTag(opening) && name === written && ![...controlValues, ...controlHandlers].includes(name)) return [];
       return [{ name, from: fromOf(attributeValue(property), isHandlerProp(name)) }];
     });
-    return [{ control, targets, gifts }];
+    return [{ control, ...(control ? editsOf(opening) : { radio: false, typed: false }), row: rowsAround(fn, opening).length > 0, targets, gifts }];
   });
 }
 

@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { build } from "../../src/build/index.ts";
 import { startStaticServer, type StaticServer } from "../../src/dev/static.ts";
 import { devFiles } from "../helpers/dev-site.ts";
-import { page as index, rows, saved, stored } from "../helpers/early-rows.ts";
+import { held, page as index, parts, rows, saved, stored } from "../helpers/early-rows.ts";
 import { removeSite, writeSite } from "../helpers/site.ts";
 
 const site = `early-rows-${process.pid}`;
@@ -14,8 +14,10 @@ test.beforeAll(async () => {
     "public/late.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1" />',
     "src/components/rows.tsx": rows,
     "src/components/stored.tsx": stored,
+    "src/components/parts.tsx": parts,
     "src/components/saved.ts": saved,
     "src/pages/index.tsx": index,
+    "src/pages/held.tsx": held,
     "src/pages/other.tsx": "export default () => <p>Other</p>;\n",
   });
   const result = await build({ root });
@@ -66,7 +68,7 @@ async function beforeLoad(page: Page, act: () => Promise<void>): Promise<void> {
 const store = (page: Page, part: object): Promise<unknown> =>
   page.addInitScript((text) => {
     if (localStorage.getItem("saved") === null) localStorage.setItem("saved", text);
-  }, JSON.stringify([1, { plan: "free", size: "s", sizes: ["s", "m", "l"], notes: [{ id: 1, text: "a" }, { id: 2, text: "b" }, { id: 3, text: "c" }], ...part }]));
+  }, JSON.stringify([1, { text: "", plan: "free", size: "s", sizes: ["s", "m", "l"], notes: [{ id: 1, text: "a" }, { id: 2, text: "b" }, { id: 3, text: "c" }], ...part }]));
 
 test("a tick whose row left the page before `load` stays", async ({ page }) => {
   await beforeLoad(page, async () => {
@@ -201,4 +203,69 @@ test("what the browser puts back reaches the row it was typed in, though the lis
     await expect(field(page, `Plain ${id}`)).toHaveValue(text);
     await expect(field(page, `Named ${id}`)).toHaveValue(text);
   }
+});
+
+test("a row of components without a `name` takes nothing that the browser puts back", async ({ page }) => {
+  await page.goto(server.url);
+  await expect(page.locator("[data-c]:not([data-enhanced])")).toHaveCount(0);
+  await field(page, "Task 3").fill("C");
+  await field(page, "Done 3").check();
+  await page.getByText("Drop a task").click();
+  await expect(page.locator(".tasks")).toHaveText("2b|3C+ 2");
+  await page.locator("a").click();
+  await expect(page.locator("p")).toHaveText("Other");
+  await page.goBack();
+  await expect(page.locator("[data-c]:not([data-enhanced])")).toHaveCount(0);
+  await page.waitForLoadState("load");
+  await settled(page);
+  await expect(page.locator(".tasks")).toHaveText("1a|2b|3c 0");
+  for (const [id, text] of [[1, "a"], [2, "b"], [3, "c"]] as const) {
+    await expect(field(page, `Task ${id}`)).toHaveValue(text);
+    await expect(field(page, `Done ${id}`)).not.toBeChecked();
+  }
+});
+
+test("a row of components tells the list what came before the script", async ({ page }) => {
+  await beforeScript(page, async () => {
+    await field(page, "Task 3").fill("C");
+    await field(page, "Done 2").check();
+  });
+  await expect(page.locator(".tasks")).toHaveText("1a|2b+|3C 2");
+});
+
+test("a control in a row may share its name with an element that is no control", async ({ page }) => {
+  await page.goto(server.url);
+  await expect(page.locator("[data-c]:not([data-enhanced])")).toHaveCount(0);
+  await field(page, "Own 1").fill("A");
+  await page.locator("a").click();
+  await expect(page.locator("p")).toHaveText("Other");
+  await page.goBack();
+  await expect(page.locator("[data-c]:not([data-enhanced])")).toHaveCount(0);
+  await page.waitForLoadState("load");
+  await settled(page);
+  await expect(page.locator(".named")).toHaveText("A,b");
+});
+
+test("text typed in a component wins over what its parent, which starts later, has stored", async ({ page }) => {
+  await store(page, { text: "old" });
+  await page.goto(new URL("/held/", server.url).href);
+  await expect(page.locator("[data-enhanced]").first()).toBeAttached();
+  await field(page, "Held").fill("new");
+  await page.setViewportSize({ width: 1600, height: 800 });
+  await expect(page.locator(".held")).toHaveText("new 1");
+  await expect(field(page, "Held")).toHaveValue("new");
+});
+
+test("what a later parent has stored is written where nobody typed", async ({ page }) => {
+  await store(page, { text: "old" });
+  await page.goto(new URL("/held/", server.url).href);
+  await page.setViewportSize({ width: 1600, height: 800 });
+  await expect(page.locator(".held")).toHaveText("old 0");
+  await expect(field(page, "Held")).toHaveValue("old");
+});
+
+test("text that is no number stays in its field", async ({ page }) => {
+  await beforeScript(page, () => field(page, "Again").fill("abc"));
+  await expect(field(page, "Again")).toHaveValue("abc");
+  await expect(page.locator(".count")).toHaveText("NaN");
 });

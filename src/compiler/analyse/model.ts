@@ -1,3 +1,4 @@
+import type { Heard } from "./heard.ts";
 export interface Range {
   start: number;
   end: number;
@@ -125,8 +126,7 @@ export interface ComponentModel {
   hideable: boolean;
   // Its rows may be in the page when its script runs.
   filled: boolean;
-  // Some use gives a control in it both a value and a handler.
-  met: boolean;
+  heard: Heard;
   // It may stand in a row of a client list and holds work that ends with the row.
   ends: boolean;
   // The state whose first value is read from a live prop, so the browser computes it where the build had none.
@@ -455,6 +455,8 @@ export interface RowPart {
   // It writes what a visitor changes, so every pass that evaluates the list calls it.
   controls: boolean;
   hears: boolean;
+  // It holds a control that a visitor may have changed before the script.
+  met: boolean;
 }
 
 export interface RowParameter {

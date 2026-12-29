@@ -57,7 +57,7 @@ for (const [index, [name, woken, uses]] of cases.entries()) {
       if (woken === undefined) return;
       const parent = chunks.find((text) => /\.\$given=\{(?!get )/.test(text)) ?? "";
       const tail = parent.slice(parent.lastIndexOf(".$given={"));
-      assert.equal([...tail.matchAll(/\b(\w+)\((\w+)\)(?=[,;])/g)].filter(([, , given]) => new RegExp(`\\b${given}=[^,;]*querySelector`).test(parent)).length, woken);
+      assert.equal([...tail.matchAll(/\b(\w+)\((\w+)(?:,\w+)?\)(?=[,;])/g)].filter(([, , given]) => new RegExp(`\\b${given}=[^,;]*querySelector`).test(parent)).length, woken);
     } finally {
       removeSite(site);
     }

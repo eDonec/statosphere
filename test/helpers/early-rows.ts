@@ -76,6 +76,45 @@ export function Commits() {
 }
 `;
 
+export const parts = `import { saved } from "./saved.ts";
+
+function Field({ value, onInput, label, name }: { value: string; onInput: (text: string) => void; label: string; name?: string }) {
+  return <input aria-label={label} name={name} value={value} onInput={(event) => onInput(event.currentTarget.value)} />;
+}
+
+function Check({ checked, onTick, label }: { checked: boolean; onTick: () => void; label: string }) {
+  return <input type="checkbox" aria-label={label} checked={checked} onChange={() => onTick()} />;
+}
+
+export function Tasks() {
+  let list = $state([{ id: 1, text: "a", done: false }, { id: 2, text: "b", done: false }, { id: 3, text: "c", done: false }]);
+  let calls = $state(0);
+  const change = (id: number, part: { text?: string; done?: boolean }) => { calls++; list = list.map((row) => (row.id === id ? { ...row, ...part } : row)); };
+  return (
+    <section>
+      <ul>{list.map((row) => <li key={row.id}><Field label={\`Task \${row.id}\`} value={row.text} onInput={(text) => change(row.id, { text })} /><Check label={\`Done \${row.id}\`} checked={row.done} onTick={() => change(row.id, { done: !row.done })} /></li>)}</ul>
+      <button type="button" onClick={() => (list = list.slice(1))}>Drop a task</button>
+      <p class="tasks">{\`\${list.map(({ id, text, done }) => \`\${id}\${text}\${done ? "+" : ""}\`).join("|")} \${calls}\`}</p>
+    </section>
+  );
+}
+
+export function Named() {
+  let list = $state([{ id: 1, text: "a" }, { id: 2, text: "b" }]);
+  return <section><ul>{list.map((row) => <li key={row.id}><Field label={\`Own \${row.id}\`} name={row.id === 1 ? "description" : "own-2"} value={row.text} onInput={(text) => (list = list.map((one) => (one.id === row.id ? { ...one, text } : one)))} /></li>)}</ul><p class="named">{list.map(({ text }) => text).join()}</p></section>;
+}
+
+export function Holder() {
+  let calls = $state(0);
+  return <section><h2>Holder</h2><Field label="Held" value={saved.text} onInput={(text) => { calls++; saved.text = text; }} /><p class="held">{\`\${saved.text} \${calls}\`}</p></section>;
+}
+
+export function Count() {
+  let count = $state(1);
+  return <section><input aria-label="Count" value={count} onInput={(event) => (count = Number.parseFloat(event.currentTarget.value))} /><input aria-label="Again" value={Math.round(count)} onInput={(event) => (count = Number.parseFloat(event.currentTarget.value))} /><p class="count">{count}</p></section>;
+}
+`;
+
 export const stored = `import { saved } from "./saved.ts";
 
 function Radio({ checked, onChange, label }: { checked: boolean; onChange: () => void; label: string }) {
@@ -95,10 +134,17 @@ export function Notes() {
 }
 `;
 
-export const saved = `export const saved = $store({ plan: "free", size: "s", sizes: ["s", "m", "l"], notes: [{ id: 1, text: "a" }, { id: 2, text: "b" }, { id: 3, text: "c" }] }, { persist: "local", key: "saved", version: 1 });\n`;
+export const saved = `export const saved = $store({ text: "", plan: "free", size: "s", sizes: ["s", "m", "l"], notes: [{ id: 1, text: "a" }, { id: 2, text: "b" }, { id: 3, text: "c" }] }, { persist: "local", key: "saved", version: 1 });\n`;
 
-export const page = `import { Active, Amounts, Commits, Gate, Texts } from "../components/rows.tsx";
+export const page = `import { Head } from "statosphere";
+import { Active, Amounts, Commits, Gate, Texts } from "../components/rows.tsx";
+import { Count, Named, Tasks } from "../components/parts.tsx";
 import { Notes, Plans, Sizes } from "../components/stored.tsx";
 
-export default () => <main><Active /><Gate /><Amounts /><Commits /><Texts /><Plans /><Sizes /><Notes /><img src="/late.svg" alt="" /><a href="/other/">Other</a></main>;
+export default () => <main><Head><meta name="description" content="Rows" /></Head><Tasks /><Named /><Count /><Active /><Gate /><Amounts /><Commits /><Texts /><Plans /><Sizes /><Notes /><img src="/late.svg" alt="" /><a href="/other/">Other</a></main>;
+`;
+
+export const held = `import { Holder } from "../components/parts.tsx";
+
+export default () => <main><Holder load={{ media: "(min-width: 1500px)" }} /></main>;
 `;

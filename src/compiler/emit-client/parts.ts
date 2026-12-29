@@ -3,7 +3,7 @@ import { listsIn } from "../analyse/rows.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import { copyCode, indent, writeClientFunctions, writeDerived, writeDrops, writeState } from "./attach.ts";
 import { urlCheck } from "./bindings.ts";
-import { controlRead, meetingImports, writeRowMeets } from "./controls.ts";
+import { controlRead, writeRowMeets } from "./controls.ts";
 import { writeListeners, writeRowHandlers, writeRowListeners } from "./events.ts";
 import { hasDirty, needsFlush, passesValue, usesOld, writeWrappers } from "./flush.ts";
 import { fillsText, hearName, writePartFill, writeRowState, writeRowValues, writeUrlFunction } from "./lists.ts";
@@ -184,7 +184,6 @@ export function emitPart({ sourceText: source, model }: { sourceText: string; mo
   if (list?.bindings.some(({ target }) => target.kind === "url") === true) out.insert(`import { safeUrl as ${urlCheck} } from "stato:helper/safe-url";\n`);
   out.insert(helperImport("reconcile", { text: list !== undefined && fillsText(list) }));
   out.insert(helperImport("pause", { pause: pauses(component) }));
-  out.insert(meetingImports([component], true));
   out.insert(helperImport("context", { consume: component.channels.some(({ kind }) => kind === "context") }));
   out.insert(storeHelpers(model.stores, false));
   for (const range of [...model.clientImports, ...model.clientScope]) {

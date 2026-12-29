@@ -11,6 +11,11 @@ export interface Gift {
 // A tag that may get a value and a handler for its change: a form control, or the components it may stand for.
 export interface Feed {
   control: boolean;
+  // The control may be a radio button, or a field that a visitor types in.
+  radio: boolean;
+  typed: boolean;
+  // It stands in a row of a list.
+  row: boolean;
   targets: readonly (Target | undefined)[];
   gifts: readonly Gift[];
 }
@@ -21,6 +26,10 @@ export interface Heard {
   met: boolean;
   // The props that hold the value of any control in it, and "" for one the component gives itself. A use that gives one tells it when to write.
   values: readonly string[];
+  // It gives a handler of its own to a control beside a value, so it imports what runs one. Any other component gets that from its giver.
+  brings: boolean;
+  // Such a control may be a radio button, a field with only `change`, or stand in a row.
+  hard: boolean;
 }
 
 interface Needs {
@@ -39,7 +48,7 @@ const flowOf = (gifts: readonly Gift[], names: Iterable<string>): string[] =>
     return gifts.filter((gift) => gift.name === "*" && gift.except?.includes(name) !== true).map(({ except }) => (except === undefined ? "" : name));
   });
 
-export function followHeard(modules: ReadonlyMap<string, ModulePasses>, keyOf: (file: string, name: string) => string, targetOf: (file: string, target: Target) => string | undefined, named: readonly string[]): ReadonlyMap<string, Heard> {
+export function followHeard(modules: ReadonlyMap<string, ModulePasses>, keyOf: (file: string, name: string) => string, targetOf: (file: string, target: Target) => string | undefined, named: readonly string[], rowed: ReadonlySet<string>): ReadonlyMap<string, Heard> {
   const feeds = [...modules].flatMap(([file, module]) =>
     [...module.feeds].flatMap(([name, found]) => found.map(({ targets, ...feed }) => ({ ...feed, from: keyOf(file, name), to: targets.flatMap((target) => (target === undefined ? named : (targetOf(file, target) ?? []))) }))),
   );
@@ -100,5 +109,59 @@ export function followHeard(modules: ReadonlyMap<string, ModulePasses>, keyOf: (
       }
     }
   }
-  return new Map([...written].map(([key, values]) => [key, { met: shapes.get(key)?.has(3) === true, values: [...values].sort() }]));
+  type Found = (typeof feeds)[number];
+  const spread = (start: (feed: Found) => readonly string[]): ((keys: readonly string[]) => string[]) => {
+    const found = new Map<string, Set<string>>();
+    const add = (key: string, names: readonly string[]): boolean => {
+      const own = found.get(key) ?? new Set<string>();
+      const { size } = own;
+      for (const name of names) own.add(name);
+      if (own.size > 0) found.set(key, own);
+      return own.size > size;
+    };
+    const at = (keys: readonly string[]): string[] => keys.flatMap((key) => [...(found.get(key) ?? [])]);
+    for (const feed of feeds) if (feed.control) add(feed.from, start(feed));
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const { from, to, gifts } of feeds) changed = add(from, flowOf(gifts, at(to))) || changed;
+    }
+    return at;
+  };
+  const radios = spread(({ radio, gifts }) => (radio ? flowOf(gifts, ["checked"]) : []));
+  const inputs = spread(({ gifts }) => flowOf(gifts, controlHandlers.filter((name) => name.startsWith("onInput"))));
+  const changes = spread(({ typed, gifts }) => (typed ? flowOf(gifts, controlHandlers.filter((name) => name.startsWith("onChange"))) : []));
+  const brings = new Set(loose);
+  const hard = new Set(loose);
+  const inRows = new Set([...rowed, ...feeds.filter(({ row }) => row).map(({ from }) => from)]);
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const { from, to } of feeds) {
+      if (inRows.has(from) || !to.some((key) => needs.has(key) && inRows.has(key))) continue;
+      inRows.add(from);
+      changed = true;
+    }
+  }
+  for (const feed of feeds) {
+    const { control, from, to, gifts } = feed;
+    const given = (names: readonly string[], own: (at: readonly string[]) => readonly string[]): string[] => flowOf(gifts, control ? names : own(to));
+    const values = given(controlValues, (keys) => keys.flatMap((key) => [...(needs.get(key)?.values ?? [])]));
+    const handlers = given(controlHandlers, (keys) => keys.flatMap((key) => [...(needs.get(key)?.handlers ?? [])].filter((name) => name !== "")));
+    if (values.length === 0 || !handlers.includes("")) continue;
+    brings.add(from);
+    const ticks = given(feed.radio ? ["checked"] : [], radios);
+    const typed = given(feed.typed ? ["onChange", "onChangeCapture"] : [], changes);
+    const told = given(["onInput", "onInputCapture"], inputs);
+    if (ticks.length > 0 || (typed.length > 0 && told.length === 0) || inRows.has(from)) hard.add(from);
+  }
+  // A row that is compiled into its list has no imports, so the list has what the row would bring.
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const { from, to } of feeds) {
+      if ((brings.has(from) && hard.has(from)) || !to.some((key) => rowed.has(key) && brings.has(key))) continue;
+      brings.add(from);
+      hard.add(from);
+      changed = true;
+    }
+  }
+  return new Map([...written].map(([key, values]) => [key, { met: shapes.get(key)?.has(3) === true, values: [...values].sort(), brings: brings.has(key), hard: hard.has(key) }]));
 }
