@@ -79,6 +79,7 @@ test.afterEach(() => expect(problems).toEqual([]));
 for (const place of ["#two", "#turned", "#three", "#link", "#late"]) {
   test(`triggers with the same helper inside, one given to the other, each do their part on ${place}`, async ({ page }) => {
     const element = page.locator(`${place} > [data-button]`);
+    await expect(element).toHaveAttribute("data-enhanced", "");
     await element.focus();
     await expect(element).toHaveAttribute("aria-pressed", "true");
     await page.keyboard.press("Enter");
