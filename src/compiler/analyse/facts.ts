@@ -26,6 +26,7 @@ import {
   functionNameOf,
   holdsDynamicImport,
   identifiersIn,
+  keeping,
   namespaceExports,
   isCallExpression,
   isHostTag,
@@ -282,7 +283,7 @@ function isShadowed(root: Node, id: Node & { text: string }): boolean {
   return scopesOf(root, id.text).some((scope) => scope !== root.parent && scope.getStart() <= id.getStart() && id.end <= scope.end);
 }
 
-export function givingOf(tree: SourceFile): (root: Node | string, name?: string) => Gives {
+export const givingOf = keeping((tree: SourceFile): ((root: Node | string, name?: string) => Gives) => {
   const statements = new Map<string, Node>(tree.statements.filter((statement) => !isImportDeclaration(statement)).flatMap((statement) => topLevelNames(statement).map((name) => [name, statement] as const)));
   const components = componentFunctions(tree);
   const imports = new Map(valueImports(tree).map((entry) => [entry.local, entry]));
@@ -310,7 +311,7 @@ export function givingOf(tree: SourceFile): (root: Node | string, name?: string)
     }
     return { gives, from: [...from.values()] };
   };
-}
+});
 
 export function isLeaf(fn: ComponentFunction): boolean {
   let consumes = false;

@@ -235,6 +235,18 @@ export function hiding<T>(nodes: ReadonlySet<Node>, run: () => T): T {
   }
 }
 
+// Keeps what is found below a node, which never changes: only the nodes hidden from the walk do.
+export function keeping<From extends Node, T>(find: (root: From) => T): (root: From) => T {
+  const kept = new WeakMap<From, { nodes: ReadonlySet<Node>; size: number; found: T }>();
+  return (root) => {
+    const known = kept.get(root);
+    if (known?.nodes === hidden && known.size === hidden.size) return known.found;
+    const found = find(root);
+    kept.set(root, { nodes: hidden, size: hidden.size, found });
+    return found;
+  };
+}
+
 // A signature of an overloaded function has no body, and is a type like any other.
 export const isSignature = (node: Node): boolean => isFunctionStatement(node) && node.body === undefined;
 
@@ -394,20 +406,29 @@ export function attributeValue({ initializer }: JsxAttribute): Node | undefined 
 
 const isFunctionValue = (node: Node | undefined): boolean => node !== undefined && (isArrowFunction(unwrapAll(node)) || isFunctionExpression(unwrapAll(node)));
 
+// What declares each name in a list of parameters or in a block, the first where there are two.
+const declaredBy = keeping((scope: Node): ReadonlyMap<string, Node> => {
+  const found = new Map<string, Node>();
+  const add = (name: string | undefined, holder: Node): void => {
+    if (name !== undefined && !found.has(name)) found.set(name, holder);
+  };
+  const addAll = (holders: Iterable<ParameterDeclaration | VariableDeclaration>): void => {
+    for (const holder of holders) for (const { text } of declaredNames(holder.name)) add(text, holder);
+  };
+  if (isFunctionLikeDeclaration(scope)) addAll(scope.parameters);
+  if (isBlock(scope)) for (const statement of scope.statements) {
+    if (isFunctionDeclaration(statement)) add(statement.name?.text, statement);
+    else if (isVariableStatement(statement)) addAll(statement.declarationList.declarations);
+  }
+  return found;
+});
+
 export function declarationAround(id: Identifier): Node | undefined {
-  const declares = (name: Node | undefined): boolean => name !== undefined && declaredNames(name).some((found) => found.text === id.text);
   for (let current: Node = id; current.parent !== undefined; current = current.parent) {
     const { parent } = current;
-    if (isFunctionLikeDeclaration(parent)) {
-      const parameter = parent.parameters.find(({ name }) => declares(name));
-      if (parameter !== undefined && parameter !== current) return parameter;
-    }
-    if (!isBlock(parent)) continue;
-    for (const statement of parent.statements) {
-      if (isFunctionDeclaration(statement) && statement.name?.text === id.text) return statement;
-      const declaration = isVariableStatement(statement) ? statement.declarationList.declarations.find(({ name }) => declares(name)) : undefined;
-      if (declaration !== undefined) return declaration;
-    }
+    if (!isFunctionLikeDeclaration(parent) && !isBlock(parent)) continue;
+    const found = declaredBy(parent).get(id.text);
+    if (found !== undefined && !(found === current && isParameterDeclaration(found))) return found;
   }
   return undefined;
 }
@@ -916,7 +937,7 @@ export function rootTagsOf(fn: ComponentFunction): JsxTagged[] {
   return rootLeaves(fn).flatMap(({ element }) => (element === undefined || isHostTag(openingOf(element)) ? [] : [openingOf(element)]));
 }
 
-export function componentFunctions(tree: SourceFile): Map<string, ComponentFunction> {
+export const componentFunctions = keeping((tree: SourceFile): ReadonlyMap<string, ComponentFunction> => {
   const local = new Map<string, ComponentFunction>();
   for (const statement of tree.statements) {
     const candidates = isVariableStatement(statement) ? statement.declarationList.declarations.map((d) => d.initializer) : [statement];
@@ -925,7 +946,7 @@ export function componentFunctions(tree: SourceFile): Map<string, ComponentFunct
     }
   }
   return local;
-}
+});
 
 export function exportedComponents(tree: SourceFile): Map<string, ComponentFunction> {
   const local = componentFunctions(tree);
@@ -1040,30 +1061,22 @@ interface ModuleConstant {
   value: Node;
 }
 
-// Both are asked for each name of a module, and a tree never changes.
-const constantsOf = new WeakMap<SourceFile, readonly ModuleConstant[]>();
-const constOf = new WeakMap<SourceFile, ReadonlyMap<string, Node>>();
-
-export function moduleConstants(tree: SourceFile): readonly ModuleConstant[] {
-  const known = constantsOf.get(tree) ?? readConstants(tree);
-  constantsOf.set(tree, known);
-  return known;
-}
-
-function readConstants(tree: SourceFile): ModuleConstant[] {
-  return tree.statements.filter(isVariableStatement).flatMap((statement) =>
+export const moduleConstants = keeping((tree: SourceFile): readonly ModuleConstant[] =>
+  tree.statements.filter(isVariableStatement).flatMap((statement) =>
     statement.declarationList.declarations.flatMap((declaration) =>
       isIdentifier(declaration.name) && declaration.initializer !== undefined ? [{ name: declaration.name.text, declaration, value: unwrapAll(declaration.initializer) }] : [],
     ),
-  );
-}
+  ),
+);
+
+const constants = keeping((tree: SourceFile): ReadonlyMap<string, Node> =>
+  new Map(moduleConstants(tree).filter(({ declaration }) => (declaration.parent.flags & NodeFlags.Const) !== 0).map(({ name, value }) => [name, value])),
+);
 
 export function aliasedName(tree: SourceFile, name: string): string {
   const seen = new Set<string>();
-  const constants = constOf.get(tree) ?? new Map(moduleConstants(tree).filter(({ declaration }) => (declaration.parent.flags & NodeFlags.Const) !== 0).map((constant) => [constant.name, constant.value]));
-  constOf.set(tree, constants);
   for (let found = name; ; ) {
-    const value = constants.get(found);
+    const value = constants(tree).get(found);
     if (value === undefined || !isIdentifier(value) || seen.has(found)) return found;
     seen.add(found);
     found = value.text;
@@ -1241,8 +1254,20 @@ export function scopeOf(id: Identifier): Node {
   return isVariableStatement(parent.parent) ? parent.parent.parent : parent.parent;
 }
 
+const declaredByName = keeping((root: Node): ReadonlyMap<string, readonly Identifier[]> => {
+  const found = new Map<string, Identifier[]>();
+  for (const id of declaredNames(root)) {
+    const named = found.get(id.text);
+    if (named === undefined) found.set(id.text, [id]);
+    else named.push(id);
+  }
+  return found;
+});
+
+export const declaredAs = (root: Node, name: string): readonly Identifier[] => declaredByName(root).get(name) ?? [];
+
 export function scopesOf(fn: Node, name: string): Node[] {
-  return declaredNames(fn).filter((id) => id.text === name).map(scopeOf);
+  return declaredAs(fn, name).map(scopeOf);
 }
 
 export interface Child {

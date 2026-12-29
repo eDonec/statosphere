@@ -9,6 +9,7 @@ import { isChanged } from "./state.ts";
 import ss1134 from "../diagnostics/ss1134.ts";
 import {
   type ArrowFunction,
+  type ComponentFunction,
   callsAtLoad,
   type FunctionExpression,
   type Identifier,
@@ -23,6 +24,7 @@ import {
   isEnumDeclaration,
   exportsOf,
   declarationIn,
+  keeping,
   namespaceExports,
   namespaceImports,
   ranExports,
@@ -250,17 +252,25 @@ interface Declared {
   key: string | undefined;
 }
 
+const ownVariables = keeping((fn: ComponentFunction): readonly VariableDeclaration[] => {
+  const found: VariableDeclaration[] = [];
+  ownNodes(fn, (node) => {
+    if (isVariableDeclaration(node)) found.push(node);
+    return undefined;
+  });
+  return found;
+});
+
 // With `module`, module-scope declarations are followed too.
 export function declaredAt(component: ComponentWork, start: number, module?: Work): Declared | undefined {
-  let found: VariableDeclaration | undefined;
-  const visit = (node: Node): boolean | undefined => {
-    if (found !== undefined) return false;
-    if (isVariableDeclaration(node) && node.name.getStart() <= start && start < node.name.end) found = node;
-    return undefined;
-  };
-  ownNodes(component.fn, visit);
+  const names = ({ name }: VariableDeclaration): boolean => name.getStart() <= start && start < name.end;
+  let found = ownVariables(component.fn).find(names);
   const statement = found === undefined && module !== undefined ? topStatementAt(module, start) : undefined;
-  if (statement !== undefined) walk(statement, (node) => (isFunctionLike(node) ? false : visit(node)));
+  if (statement !== undefined) walk(statement, (node) => {
+    if (found !== undefined || isFunctionLike(node)) return false;
+    if (isVariableDeclaration(node) && names(node)) found = node;
+    return undefined;
+  });
   if (found?.initializer === undefined) return undefined;
   const pattern = found.name;
   if (!isObjectBindingPattern(pattern)) return { declaration: found, initialiser: found.initializer, key: undefined };
