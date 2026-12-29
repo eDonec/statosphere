@@ -2313,6 +2313,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/browser/shared-edges.spec.ts` | M6 | A small site built for real: one page for each fault the reviews of M6 found |
 | `test/browser/configure.spec.ts` | M6 | The configurator of the example site on both hosts: live props, a live context, and no script |
 | `test/browser/shared-state.spec.ts` | M6 | The cart and the theme on both hosts: across pages and tabs, after Back, from an older version, and before the first paint |
+| `test/browser/combinations.spec.ts`, `test/helpers/combinations.ts` | 0.9.0 | Small components made from a seed, of all that can follow: after each change the page is what the build writes for those values |
 | `test/browser/people.spec.ts` | M4 | The people table on both hosts: filter, sort, paginate, reload with a restored control, and no script |
 | `playwright.config.ts`             | M0 | Sets `testDir` to `test/browser`, so Playwright never picks up the `node:test` files. Runs Chromium, Firefox and WebKit against the two reference hosts                                                               |
 
@@ -2328,7 +2329,7 @@ A diagnostics folder has one of three shapes:
 *   **Single file** (the compile-time codes): `trigger.tsx` and
     `near-miss.tsx`.
 *   **Project** (codes that need several files or config: `SS2001`, `SS2002`,
-    `SS2003`, `SS2004`, `SS2005`, `SS2006`, `SS2010`, from M3 `SS1120`, from M4 `SS2040`, `SS3020` and `SS3030`, and from M7 `SS2060` and `SS3010`): `trigger/` and
+    `SS2003`, `SS2004`, `SS2005`, `SS2006`, `SS2010`, from M3 `SS1120`, from M4 `SS2040`, `SS3020` and `SS3030`, from M7 `SS2060` and `SS3010`, and since 0.9.0 `SS2070`): `trigger/` and
     `near-miss/`, each a small site with its own `stato.config.ts`.
 *   **Browser** (`SS4001` to `SS4006`): `trigger.tsx` and `near-miss.tsx`, run
     by `test/browser/dev-checks.spec.ts` against `stato dev`.

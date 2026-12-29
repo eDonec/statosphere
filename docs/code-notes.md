@@ -958,6 +958,7 @@ Terms are defined in `SPEC.md` section 3.
 
 ## Tests and fixtures
 
+- `test/browser/combinations.spec.ts` compares the page after each change with the page that the build writes when the new values are the first ones. `moduleOf(case, step)` writes both. A `$state` that is meant to keep its first value is given that value by a prop of its own (`v0f`, `q0`) in the page to compare with. A new way to read or to pass a value belongs in `hows` or `vias`; that changes what every number means, so `refused` has to be listed again. An error in a case is a right answer, a difference never is: make its smallest form a test of its own.
 - `test/helpers/site.ts` writes each test site to `.tmp/<name>/`, deleting what was there, so every test uses a site name no other test file uses, and test files can run in parallel.
   It links `.tmp/<name>/node_modules/statosphere` to the repository root as a junction, which `fs.rmSync` removes without following.
 - Tests cannot import `typescript`, so `session.ts` exports `startApi`, the default `createApi`, for the tests that wrap or replace it.
