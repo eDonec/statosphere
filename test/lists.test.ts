@@ -55,6 +55,9 @@ const texts: readonly (readonly [string, string, readonly string[], readonly str
   ["a constant of a loop that no client code reads is not written", inline("{rows.map((r) => { const k = n + r.id; return <b title={String(n)}>x</b>; })}"), [], ["const k"]],
   ["a comment in a chain after an optional one", list("data?.rows // all\n  /* cut */.slice(n)", "const data = rows.length > 0 ? { rows } : null;"), ["$p0?.slice(n)?.map(($i)"], []],
   ["a key after an optional chain on the next line", control("<b title={data?.labels /* by */\n  [lang]} onClick={() => (lang = 'b')}>x</b>", "let lang = $state<'a' | 'b'>('a'); const data = globalThis.name ? { labels: { a: '1', b: '2' } } : null;"), ["$p0?. /* by */\n  [lang]"], []],
+  ["a chain after an optional one and a `!`", list("data?.rows! // all\n  .slice(n)", "const data = rows.length > 0 ? { rows } : null;"), ["$p0?.slice(n)?.map(($i)"], ["$p0!"]],
+  ["a key after an optional chain and a `!`", control("<b title={data?.labels![lang]} onClick={() => (lang = 'b')}>x</b>", "let lang = $state<'a' | 'b'>('a'); const data = globalThis.name ? { labels: { a: '1', b: '2' } } : null;"), ["$p0?.[lang]"], []],
+  ["a comparison after an optional chain", control("<b title={data?.labels !== undefined && lang} onClick={() => (lang = 'b')}>x</b>", "let lang = $state<'a' | 'b'>('a'); const data = globalThis.name ? { labels: { a: '1', b: '2' } } : null;"), ["$p0 !== undefined"], []],
 ];
 
 const none = "is not supported";
