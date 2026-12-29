@@ -142,7 +142,7 @@ export function $People($root) {
       $e2.forEach(($el) => {
         const [$p2_0, $p2_1] = JSON.parse($el.dataset.v);
         const same = $p2_0 === team;
-        $el.toggleAttribute("hidden", !same);
+        $el.toggleAttribute("hidden", !!(!same));
       });
     }
     if ($mask & 3) {

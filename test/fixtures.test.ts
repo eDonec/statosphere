@@ -842,7 +842,7 @@ describe("emit-client after the review", () => {
   test("a derived read on a many element with loop locals calls its function instead of pasting the initialiser", () => {
     const code = clientOf("unit/review-loop-derived.tsx");
     assert.ok(code.includes("const $d_big = () => (count > step);"), code);
-    assert.ok(code.includes("$el.toggleAttribute(\"hidden\", $d_big() && step > 0);"), code);
+    assert.ok(code.includes("$el.toggleAttribute(\"hidden\", !!($d_big() && step > 0));"), code);
   });
 
   test("an assignment through ! flushes", () => {
