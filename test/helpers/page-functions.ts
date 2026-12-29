@@ -129,3 +129,26 @@ const nameOf = (one: Country) => one.name;
 ${shapes.map(({ before = "", setup, body, name }, index) => `${before}\nfunction Shape${index}() { ${setup} return <div class="shape">${body.replace("NAME", name)}</div>; }`).join("\n")}
 export default () => <main>${shapes.map((_, index) => `<Shape${index} />`).join("")}</main>;
 `;
+
+// Each place that the browser writes before a push can bring anything, with the function read as a name and from the props.
+export const early = `
+type Given = { textOf: (n: number) => string };
+export function Control({ textOf }: Given) { return <input aria-label="control" value={textOf(1)} />; }
+export function Rows(props: Given) {
+  let rows = $state([1]);
+  return <div class="rows"><button type="button" onClick={() => (rows = [...rows, rows.length + 1])}>Add</button><ul>{rows.map((row) => <li key={row} title={props.textOf(row)}>{row}</li>)}</ul></div>;
+}
+export function Side({ textOf }: Given) {
+  let on = $state(false);
+  return <div class="side"><button type="button" onClick={() => (on = !on)}>Turn</button>{on ? <b title={textOf(3)}>shown</b> : null}</div>;
+}
+export function Handed(props: Given) { return <section class="handed"><Rows textOf={props.textOf} /></section>; }
+export function Spread(props: Given) { return <Side {...props} />; }
+`;
+export const earlyPage = `
+import { Control, Handed, Rows, Side, Spread } from "../early";
+export default function Page() {
+  let mark = $state("a");
+  return <main><button type="button" onClick={() => (mark += "b")}>Mark</button><Control textOf={(n) => mark + n} /><Rows textOf={(n) => mark + n} /><Side textOf={(n) => mark + n} /><Handed textOf={(n) => mark + n} /><section class="spread"><Spread textOf={(n) => mark + n} /></section></main>;
+}
+`;

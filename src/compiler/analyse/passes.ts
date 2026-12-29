@@ -911,17 +911,25 @@ function isBuiltChild(node: Node): boolean {
 function asksOf(tree: SourceFile, fn: ComponentFunction): Ask[] {
   const found: Ask[] = [];
   const { of } = originsIn(tree, fn);
-  const add = (node: Node, always: boolean): void => {
+  const add = (node: Node, always: boolean, beside = false): void => {
     const all = of(node).filter((origin) => origin.kind !== "state" || origin.fixed !== true);
+    if (beside && all.length > 0) all.push({ kind: "state", fixed: false });
     const from = isBuiltChild(node) && all.every(({ kind }) => kind !== "state") ? all.filter((origin) => origin.kind !== "prop" || origin.name !== "children") : all;
     if (from.some(({ kind }) => kind !== "state")) found.push({ always, provides: isJsxAttribute(node.parent?.parent) && jsxAttributeName(node.parent.parent) === "value" && providedContext(node.parent.parent.parent.parent as JsxTagged) !== undefined, from });
+  };
+  // A control, a row and a side that the component's own state shows are written before a push can bring anything.
+  const isBeside = (node: Node): boolean => {
+    const attribute = isJsxAttribute(node.parent) ? node.parent : undefined;
+    if (attribute !== undefined && isControl(jsxTagName(attribute.parent.parent as JsxTagged), jsxAttributeName(attribute))) return true;
+    for (let outer = node.parent; outer !== fn; outer = outer.parent) if (isJsxExpression(outer) && outer.expression !== undefined && of(outer.expression).some(({ kind }) => kind === "state")) return true;
+    return false;
   };
   walk(fn, (node) => {
     if (isHandlerRune(runeOf(node))) add(node, true);
     if (!isJsxExpression(node) || node.expression === undefined) return undefined;
     const attribute = isJsxAttribute(node.parent) ? node.parent : undefined;
     if (attribute !== undefined && isHandlerName(jsxAttributeName(attribute))) add(node.expression, true);
-    else if (!functionIn(node.expression, undefined).written) add(node.expression, false);
+    else if (!functionIn(node.expression, undefined).written) add(node.expression, false, isBeside(node));
     return undefined;
   });
   return found;
@@ -1774,9 +1782,9 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     if (live.get(key)?.get(prop)?.handler === true) live.get(key)?.delete(prop);
     // What a component hands on comes to it in the same way.
     for (const [from, found] of edges) {
-      for (const { to, prop: name, except, value, rename } of found) {
+      for (const { to, prop: name, except, called, rename } of found) {
         if (to !== key) continue;
-        if (except === undefined) for (const origin of name === prop ? value : []) if (origin.kind === "prop") make(from, origin.name);
+        if (except === undefined) for (const origin of name === prop ? (called?.props ?? []) : []) if (origin.kind === "prop") make(from, origin.name);
         const own = except === undefined ? undefined : sourceName(prop, rename);
         if (own !== undefined && except?.includes(own) !== true && !isTooLong(own) && isTaken(from, own)) make(from, own);
       }
@@ -1953,8 +1961,8 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
   for (let size = -1; size !== callers.size; ) {
     size = callers.size;
     for (const [key, found] of edges) {
-      for (const { to, prop, except, value } of found) {
-        if (except === undefined) for (const origin of callers.has(`${to}\n${prop}`) ? value : []) if (origin.kind === "prop") callers.add(`${key}\n${origin.name}`);
+      for (const { to, prop, except, called } of found) {
+        if (except === undefined) for (const origin of callers.has(`${to}\n${prop}`) ? (called?.props ?? []) : []) if (origin.kind === "prop") callers.add(`${key}\n${origin.name}`);
         if (except !== undefined) for (const name of browserCalls.get(to) ?? []) if (!except.includes(name) && callers.has(`${to}\n${name}`)) callers.add(`${key}\n${name}`);
       }
     }

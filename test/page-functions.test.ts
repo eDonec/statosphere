@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { build } from "../src/build/index.ts";
 import { devFiles } from "./helpers/dev-site.ts";
-import { page, parts } from "./helpers/page-functions.ts";
+import { early, earlyPage, page, parts } from "./helpers/page-functions.ts";
 import { writeSite } from "./helpers/site.ts";
 
 const built = async (name: string, files: Record<string, string>) => {
@@ -49,6 +49,24 @@ describe("a function that a page gives to a component", () => {
       deepEqual(result.diagnostics, []);
       match(html, new RegExp(`class="still"[^>]*>${name === "state" ? "-" : "--"}United States</b>`));
       equal(scripts.length > 0, true);
+    }
+  });
+
+  it("is found on the root by whatever the browser writes before a push", async () => {
+    const { result, scripts } = await built("early", { "src/early.tsx": early, "src/pages/index.tsx": earlyPage });
+    deepEqual(result.diagnostics, []);
+    match(scripts.join("\n"), /\.value=\w+\.\$given\?\.textOf\(1\)/);
+  });
+
+  it("is refused in a constant or a function of the component, under a name and from the props", async () => {
+    for (const [name, setup, body] of [["constant", "const once = CALL;", "{once}"], ["function", "const once = () => CALL;", "{once()}"]] as const) {
+      for (const [form, args, call] of [["name", "{ textOf }", "textOf(1)"], ["props", "props", "props.textOf(1)"]] as const) {
+        const use = (inside: string, before = "") => built(`kept-${name}-${form}`, only('<button type="button" onClick={() => (mark += "b")}>x</button><Kept textOf={(n) => mark + n} />', 'let mark = $state("a");', `function Kept(${args}: { textOf: (n: number) => string }) { ${before} return <b>${inside}</b>; }`));
+        const { result } = await use(body, setup.replace("CALL", call));
+        deepEqual(result.diagnostics.map(({ code }) => code), ["SS1131"], `${name} ${form}`);
+        match(result.diagnostics[0]?.fix ?? "", new RegExp(`Call it where its result is read, \`\\{${call.slice(0, -3)}\\(…\\)\\}\``));
+        deepEqual((await use(`{${call}}`)).result.diagnostics, []);
+      }
     }
   });
 
@@ -256,4 +274,39 @@ export default () => <main><Example /></main>;
       match(result.diagnostics[0]?.fix ?? "", /`<Root\.Provider value=\{\{ textOf \}\}>`.*`const \{ textOf \} = \$use\(Root\);`/, name);
     }
   });
+});
+
+describe("a value in a test beside one that follows", () => {
+  const box = (limit: string, called = "") => `import type { Children } from "statosphere";
+const Root = $context<{ items: readonly unknown[]; key: (one: unknown) => string }>({ items: [], key: String });
+export function Items() {
+  const { items, key } = $use(Root);
+  return <ul>{items.map((item) => <li>{key(item)}</li>)}</ul>;
+}
+function Store({ limit, textOf }: { limit?: number | undefined; textOf?: ((one: number) => string) | undefined }) {
+  return <input type="hidden" data-limit={limit} data-text={textOf?.(limit ?? 0)} />;
+}
+export function Box<Value>({ items = [], limit = -1, name, textOf, children }: { items?: readonly Value[]; limit?: number; name?: (one: Value) => string; textOf?: (one: number) => string; children?: Children }) {
+  const key = (one: unknown): string => (name ? name(one as Value) : String(one));
+  const root = { items, key };
+  return <Root.Provider value={root}>{children}<Store limit={${limit}} ${called} /></Root.Provider>;
+}
+`;
+  const used = (more = "") => `import { Box, Items } from "../parts";
+function App() { let limit = $state(2); return <section><button type="button" onClick={() => (limit += 1)}>x</button><Box items={["a", "b"]} limit={limit}${more}><Items /></Box></section>; }
+export default () => <main><App /></main>;
+`;
+
+  for (const [name, limit, called, more] of [
+    ["a condition", "limit < 0 || !items.length ? undefined : limit", "", ""],
+    ["the left side of `&&`", "items.length > 0 && limit > 0 ? limit : undefined", "", ""],
+    ["the choice of a function", "limit", "textOf={items.length ? textOf : undefined}", " textOf={(one) => String(one)}"],
+  ] as const) {
+    it(`stays with the build: ${name}`, async () => {
+      const { result, html } = await built("test-beside", { "src/parts.tsx": box(limit, called), "src/pages/index.tsx": used(more) });
+      deepEqual(result.diagnostics.map(({ code, message }) => `${code} ${message}`), []);
+      match(html, /<li>a<\/li><li>b<\/li>/);
+      match(html, /data-limit="2"/);
+    });
+  }
 });
