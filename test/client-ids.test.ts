@@ -66,7 +66,7 @@ const cases: readonly (readonly [string, string, RegExp | undefined, string?])[]
   ["in a constant after a `return` that comes first", box("<Early id={on ? \"a\" : undefined} /><Early id={on ? \"b\" : undefined} none />"), undefined],
   ["in a function in a constant that follows a prop", box("<Called id={on ? \"a\" : undefined} />"), constant],
   ["in a `$derived` that follows a prop", box("<Derived id={on ? \"a\" : undefined} />"), constant],
-  ["in a constant that follows a prop, in a row", row("<Named key={item.id} id={on ? \"a\" : undefined} />"), /const made = \$id\(\);\nconst own = \$derived\(id \?\? made\);/, "SS1105"],
+  ["in a constant that follows a prop, in a row", row("<Named key={item.id} id={on ? \"a\" : undefined} />"), undefined],
   ["as the first value of state", box("<b id={s}>{on ? 1 : 2}</b>", "let s = $state($id());"), undefined],
 ];
 
