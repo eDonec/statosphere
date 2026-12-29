@@ -307,6 +307,8 @@ for (const where of ["build", "dev"] as const) {
         await asleep(page, "#menu-count");
         await expect(page.locator("#menu .mark")).not.toHaveAttribute("title");
         await page.evaluate("document.querySelector('#menu').showPopover()");
+        // The observer of `visible` reports with a frame, and WebKit on Linux may draw the first one seconds late.
+        await page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
         const state = (): Promise<string> => page.evaluate("[document.querySelector('#menu'), document.querySelector('#menu-count')].map((root) => root.hasAttribute('data-enhanced') + ' ' + root.getClientRects().length).join()");
         await expect.poll(state).toBe("true 1,true 1");
         await page.locator("#menu-count button").click();
