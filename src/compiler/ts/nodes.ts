@@ -95,6 +95,8 @@ export type {
   ArrowFunction,
   BindingElement,
   CallExpression,
+  CaseBlock,
+  CaseOrDefaultClause,
   Expression,
   Identifier,
   ImportSpecifier,
@@ -115,6 +117,7 @@ export type {
   Node,
   ObjectBindingPattern,
   SourceFile,
+  SwitchStatement,
   TypeNode,
 } from "typescript/ast";
 export {

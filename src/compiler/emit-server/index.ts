@@ -426,11 +426,12 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const out = createSplice(source);
   const helpers = new Set<string>();
   const models = input.model?.components ?? [];
-  let live = liveParts(models.filter(({ picks }) => picks.length === 0), out, helpers, source);
-  let shown = models.filter(({ picks }) => picks.length === 0);
+  const isPicked = ({ picks, split }: ComponentModel): boolean => picks.length > 0 || split !== undefined;
+  let shown = models.filter((component) => !isPicked(component));
+  let live = liveParts(shown, out, helpers, source);
   // The forms of a root that holds a tag chosen in the build, by where that root starts.
   const picked = new Map<number, ComponentModel[]>();
-  for (const component of models) if (component.picks.length > 0) picked.set(component.root.start, [...(picked.get(component.root.start) ?? []), component]);
+  for (const component of models) if (isPicked(component)) picked.set(component.root.start, [...(picked.get(component.root.start) ?? []), component]);
   const bare = models.filter((component) => component.form === 0 && (formsAt.get(component.fn.start) ?? []).some(isOwned)).flatMap((component) => component.bare);
   // The forms that no use comes to with something that follows state, where another form has such a use.
   const lost = models.filter((component) => !models.some((other) => other.root.start === component.root.start && isOwned(other)) && (formsAt.get(component.fn.start) ?? []).some(isOwned)).map(({ root }) => root);
@@ -642,6 +643,24 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   };
 
   const writeForms = (node: Node, forms: readonly ComponentModel[]): void => {
+    const own = forms.filter(({ split }) => split?.own === true);
+    const [first] = own;
+    if (first?.split === undefined) {
+      writePicked(node, forms);
+      return;
+    }
+    out.insert(`(${first.split.when} ? `);
+    writePicked(node, own);
+    out.insert(" : ");
+    writePicked(node, forms.filter((form) => !own.includes(form)));
+    out.insert(")");
+  };
+
+  const writePicked = (node: Node, forms: readonly ComponentModel[]): void => {
+    if (forms[0]?.picks.length === 0) {
+      inForm(forms[0], node);
+      return;
+    }
     e.helpers.add("$which");
     const calls = (forms[0]?.picks ?? []).map(({ tag }, index) => {
       const keys = [...new Set(forms.map(({ picks }) => picks[index]?.key ?? ""))];

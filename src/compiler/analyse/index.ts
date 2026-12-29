@@ -85,6 +85,7 @@ import type {
   Wait,
   StateVariable,
   StoreModel,
+  SplitRoot,
   TagPick,
   TagUse,
   Taken,
@@ -313,6 +314,7 @@ export interface ComponentWork {
   forms: number;
   picks: TagPick[];
   facts: ReadonlyMap<string, ComponentFact>;
+  split: SplitRoot | undefined;
   chosen: boolean;
   idle: boolean;
   bare: { range: Range; guard: boolean; empty: boolean }[];
