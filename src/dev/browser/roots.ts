@@ -211,7 +211,7 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
       if ("requestIdleCallback" in window) window.requestIdleCallback(begin, { timeout: strategies().idleTimeout });
       else (window as Window).setTimeout(begin, strategies().idleTimeout);
     } else if (load.startsWith("interact")) {
-      const watched = root.ownerDocument.getElementById(load.slice("interact:".length)) ?? root;
+      const watched = (load === "interact" ? null : root.ownerDocument.getElementById(load.slice("interact:".length))) ?? root;
       for (const type of ["pointerenter", "focusin", "touchstart"]) watched.addEventListener(type, begin, { signal });
     } else {
       const query = window.matchMedia(load.slice("media:".length));

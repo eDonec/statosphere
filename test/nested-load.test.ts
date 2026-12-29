@@ -77,6 +77,19 @@ describe("what stands in a late component", () => {
     assert.equal(files.filter((name) => name.endsWith(".js")).length, 1, "no file that only names an export of another");
   });
 
+  test("leaves no file that only names an export where a package in CommonJS adds a chunk of helpers", async () => {
+    const { first, entry } = await built("nested-load-helpers", months("let times = 0;", "times += 1;", "times += 2;"), {
+      "src/old.cjs": "exports.double = (value) => value * 2;\n",
+      ...Object.fromEntries(["one", "two"].map((name) => [`src/components/${name}.tsx`, `import { double } from "../old.cjs";\nexport function ${name === "one" ? "One" : "Two"}() {\n  let n = $state(1);\n  return <i onClick={() => (n = double(n))}>{n}</i>;\n}\n`])),
+      "src/old.d.cts": "export declare const double: (value: number) => number;\n",
+      "src/pages/index.tsx": page("<Month />"),
+      "src/pages/old.tsx": 'import { One } from "../components/one";\nimport { Two } from "../components/two";\nexport default () => <main><One /><Two /></main>;\n',
+    });
+    assert.doesNotMatch(first, /as default/);
+    assert.doesNotMatch(first, /__esModule/);
+    assert.equal(new Set([...entry.matchAll(/from"([^"]+)"/g)].map(([, url]) => url)).size, 1);
+  });
+
   test("is fetched with all its chunks at once, for the bytes of their addresses and 50 more", () => {
     const { load } = defaults();
     const chunks = new Map([["aaaa", "/_stato/a.js"], ["bbbb", "/_stato/b.js"]]);

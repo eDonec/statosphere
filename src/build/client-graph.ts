@@ -78,14 +78,14 @@ function laterFiles(metafile: Metafile, from: string, assets: ReadonlyMap<string
 
 const naming = /^import\{([\w$]+)(?: as ([\w$]+))?\}from"\.\/([^"]+)";((?:import"\.\/[^"]+";)*)export\{([\w$]+) as default\};\s*(?:\/\/# sourceMappingURL=\S*\s*)?$/;
 
-// The chunk and the name that an entry only passes on, unless it also starts a chunk that this one does not reach.
+// The chunk and the name that an entry only passes on, unless it also starts a chunk that this one does not reach. A chunk with no input holds the helpers of esbuild alone, which do nothing by themselves.
 function passedOn(metafile: Metafile, output: string, text: string): { chunk: string; name: string } | undefined {
   const [, name, local = name, file, others = "", exported] = naming.exec(text) ?? [];
   if (name === undefined || file === undefined || local !== exported) return undefined;
   const folder = output.slice(0, output.lastIndexOf("/") + 1);
   const chunk = folder + file;
   const reached = new Set([chunk, ...staticImports(metafile, chunk)]);
-  return [...others.matchAll(/"\.\/([^"]+)"/g)].every(([, other]) => reached.has(folder + other)) ? { chunk, name } : undefined;
+  return [...others.matchAll(/"\.\/([^"]+)"/g)].every(([, other]) => reached.has(folder + other) || Object.keys(metafile.outputs[folder + other]?.inputs ?? {}).length === 0) ? { chunk, name } : undefined;
 }
 
 const hashedImport = /((?:\bfrom|\bimport)\s*"\.\/[^"\n]*)-[A-Z0-9]{8}\.js"/g;

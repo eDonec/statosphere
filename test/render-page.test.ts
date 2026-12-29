@@ -111,7 +111,7 @@ describe("renderPage", () => {
 
   test("a component that loads late is fetched from the same address", async () => {
     const { html, files: used } = await rendered("Lazy");
-    assert.match(plain(html), /L=\{[a-z]{4}:"\/a\/counter\.js"\}/);
+    assert.match(plain(html), /U=\["\/a\/chunk\.js","\/a\/counter\.js"\],L=\{[a-z]{4}:\[1,0\]\}/);
     assert.deepEqual(used.map(plain), ["chunk.js", "counter.js", "logo it's.svg"]);
   });
 
