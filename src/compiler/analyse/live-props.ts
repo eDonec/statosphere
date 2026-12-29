@@ -40,7 +40,7 @@ import {
 } from "../ts/nodes.ts";
 import { assignmentOf, bindingAt, isClientCode, regionOf } from "./classify.ts";
 import type { NameInfo, Names } from "./captures.ts";
-import { ownNodes, placeOf } from "./components.ts";
+import { isFunctionLike, ownNodes, placeOf } from "./components.ts";
 import { refuseBuildAttribute } from "./bindings.ts";
 import { failNames, isFailedTag } from "./failed.ts";
 import { attempt, type ComponentWork, guarded, leave, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
@@ -229,10 +229,14 @@ const keyOf = ({ propertyName, name, dotDotDotToken }: BindingElement): string |
 
 export const isWrittenIn = (work: Work, opening: JsxTagged): boolean => work.components.some(({ fn }) => placeOf(work, fn)?.written.has(opening.getStart()) === true);
 
+// The browser calls what this tag gives as the prop. Where nothing moves in a use, what the build made stays.
+export const isGotIn = (work: Work, opening: JsxTagged, prop: string): boolean =>
+  factOf(work, opening)?.always.includes(prop) === true || work.components.some(({ fn }) => placeOf(work, fn)?.gets.has(`${opening.getStart()} ${prop}`) === true);
+
 // The function that an attribute may give, where the component it stands on takes one under that name.
 export function givenIn(work: Work, attribute: JsxAttribute): HandlerSource {
   const name = jsxAttributeName(attribute);
-  if (isWrittenIn(work, attribute.parent.parent as JsxTagged) || isHandlerName(name) || factOf(work, attribute.parent.parent as JsxTagged)?.handlers.includes(name) !== true) return handlerIn(attribute, work.functions);
+  if (isWrittenIn(work, attribute.parent.parent as JsxTagged) || isHandlerName(name) || factOf(work, attribute.parent.parent as JsxTagged)?.handlers.includes(name) !== true || !isGotIn(work, attribute.parent.parent as JsxTagged, name)) return handlerIn(attribute, work.functions);
   return functionIn(attributeValue(attribute), work.functions);
 }
 
@@ -247,7 +251,7 @@ export function isGiven(work: Work, component: ComponentWork, attribute: JsxAttr
   const { written, props, isValue } = givenIn(work, attribute);
   const followed = givenTo(work, component.fn);
   if (written || props.some((prop) => followed?.get(prop)?.handler === true)) return true;
-  if (!isHandlerName(jsxAttributeName(attribute))) return !isWrittenIn(work, attribute.parent.parent as JsxTagged) && props.length === 0 && readsValue(attribute) && factOf(work, attribute.parent.parent as JsxTagged)?.handlers.includes(jsxAttributeName(attribute)) === true;
+  if (!isHandlerName(jsxAttributeName(attribute))) return !isWrittenIn(work, attribute.parent.parent as JsxTagged) && props.length === 0 && readsValue(attribute) && isGotIn(work, attribute.parent.parent as JsxTagged, jsxAttributeName(attribute)) && factOf(work, attribute.parent.parent as JsxTagged)?.handlers.includes(jsxAttributeName(attribute)) === true;
   return !isValue && props.length > 0 && propAt(attributeValue(attribute)) === undefined && props.every((prop) => followed?.get(prop) === undefined);
 }
 
@@ -600,7 +604,9 @@ export function setPassive(work: Work): void {
     const follows = channels.filter(({ followed }) => followed !== undefined);
     component.idle = component.chosen && isIdle(component);
     if (component.idle) component.rootless = false;
-    component.passive = !component.idle && (component.core === undefined || component.chosen) && receives.length + takes.length + follows.length > 0 && states.every((state) => isLive(state) || follows.some(({ fields }) => fields.some((field) => field.state === state))) && follows.length === channels.length && component.syntax.provided.every(({ value }) => !holdsFunction(work, value)) && handlers.every(({ source, idle }) => source.kind === "given" || idle === true) && component.syntax.gives.every(({ attribute }) => !handlerIn(attribute, work.functions).written) && [effects, clients, resources].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0) && listsIn(component).every(({ parts }) => parts.every(({ instance, hears }) => !instance && !hears));
+    // What it writes is called only where a use of it passes something.
+    const isOptional = placeOf(work, component.fn)?.gives === false;
+    component.passive = !component.idle && (component.core === undefined || component.chosen) && receives.length + takes.length + follows.length > 0 && states.every((state) => isLive(state) || follows.some(({ fields }) => fields.some((field) => field.state === state))) && follows.length === channels.length && component.syntax.provided.every(({ value, field }) => !holdsFunction(work, value) || (isOptional && !isHandlerName(field.name) && isFunctionLike(unwrap(value)))) && handlers.every(({ source, idle }) => source.kind === "given" || idle === true) && component.syntax.gives.every(({ attribute }) => (isOptional && !isHandlerName(jsxAttributeName(attribute))) || !handlerIn(attribute, work.functions).written) && [effects, clients, resources].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0) && listsIn(component).every(({ parts }) => parts.every(({ instance, hears }) => !instance && !hears));
     if (!component.passive) continue;
     component.captures = component.captures.filter(({ slot, scope }) => scope !== "instance" || !channels.some(({ capture }) => capture === slot));
     for (const channel of channels) channel.capture = undefined;

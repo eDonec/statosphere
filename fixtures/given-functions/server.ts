@@ -27,7 +27,7 @@ function Row({ value }: { value: Country }, $ctx: RenderContext, $load?: string,
 }
 
 function Badge({ value, textOf }: { value: Country; textOf?: TextOf }, $ctx: RenderContext, $load?: string, $own?: string) {
-  $ctx.used($file), $takes({ textOf: textOf }, $file, "29:16");
+  $ctx.used($file), $own === undefined || $takes({ textOf: textOf }, $file, "29:16");
   return $h("<b", $own === undefined ? "" : $c($ctx, "wgdd", $file, [], [], $load), $own ?? "", ">", $t(textOf ? textOf(value) : value.code), "</b>");
 }
 

@@ -13,6 +13,10 @@ export interface Place {
   unused: boolean;
   // The props that its client code reads, or may.
   asked: readonly string[];
+  // Those of them that every use has to give.
+  always: readonly string[];
+  // What its tags give that the browser calls in that use, as `start name`.
+  gets: ReadonlySet<string>;
   inner: boolean;
   // It is static itself, and stands between a live component and the one it returns.
   linked: boolean;
@@ -127,7 +131,7 @@ function followControls(modules: ReadonlyMap<string, ModulePasses>, targetOf: (f
   return found;
 }
 
-export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Find, { live: followed, contexts, tags, givers, written, unused, asked }: SitePasses): ReadonlyMap<string, Places> {
+export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Find, { live: followed, contexts, tags, givers, written, unused, asked, always, gets }: SitePasses): ReadonlyMap<string, Places> {
   const modules = withTags(given, tags);
   const targetOf = (file: string, target: Target): string | undefined => {
     if ("local" in target) return keyOf(file, target.local);
@@ -255,9 +259,9 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   const ends = reach((file, name) => traitsOf(file, name)?.ends === true || traitsOf(file, name)?.uses.some((use) => isShared(file, name, use)) === true || modules.get(file)?.lives.get(name)?.contexts.some((context) => isFollowed(file, name, context)) === true);
   const ids = reach((file, name) => traitsOf(file, name)?.ids === true);
   const byFile = new Map<string, Map<string, Place>>();
-  for (const key of new Set([...givers, ...written.keys(), ...unused, ...asked.keys(), ...inner, ...late, ...deep, ...holds, ...rootless, ...ends, ...ids, ...controls.keys(), ...[...hideable].filter((key) => modules.get(key.split("\n")[0] ?? "")?.effects === true)])) {
+  for (const key of new Set([...givers, ...written.keys(), ...unused, ...asked.keys(), ...gets.keys(), ...inner, ...late, ...deep, ...holds, ...rootless, ...ends, ...ids, ...controls.keys(), ...[...hideable].filter((key) => modules.get(key.split("\n")[0] ?? "")?.effects === true)])) {
     const [file = "", name = ""] = key.split("\n");
-    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { gives: givers.has(key), written: written.get(key) ?? new Set<number>(), unused: unused.has(key), asked: [...(asked.get(key) ?? [])].sort(), inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), rootless: rootless.has(key), apart: apart.get(key) ?? [], rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), controls: controls.get(key) ?? new Map() }));
+    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { gives: givers.has(key), written: written.get(key) ?? new Set<number>(), unused: unused.has(key), asked: [...(asked.get(key) ?? [])].sort(), always: [...(always.get(key) ?? [])].sort(), gets: gets.get(key) ?? new Set<string>(), inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), rootless: rootless.has(key), apart: apart.get(key) ?? [], rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), controls: controls.get(key) ?? new Map() }));
   }
   return byFile;
 }

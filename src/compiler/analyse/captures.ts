@@ -938,6 +938,11 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
         capture.optional = true;
         continue;
       }
+      if (capture.scope === "instance" && type !== undefined && isContextField(node) && queries.open(type)) {
+        capture.optional = true;
+        component.syntax.unbounded = true;
+        continue;
+      }
       const received = component.receives.find(({ state }) => state !== undefined && component.syntax.initials.get(state) === node)?.prop;
       const named = received ?? (capture.scope === "instance" ? propAt(node) : undefined);
       const open = type !== undefined && named !== undefined && queries.open(type, genericProps(component.fn).includes(named)) ? named : undefined;

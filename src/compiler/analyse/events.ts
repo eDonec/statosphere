@@ -57,7 +57,7 @@ import { assignmentOf, callsMask, maskOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { attempt, type ComponentWork, contains, type HandlerOrigin, type HostElement, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
 import { readsFailed } from "./failed.ts";
-import { checkBefore, givenIn, givenTo, heldBy, isGeneric, isGiven, isWrittenIn, refuseUnknownTag } from "./live-props.ts";
+import { checkBefore, givenIn, givenTo, heldBy, isGeneric, isGiven, isGotIn, isWrittenIn, refuseUnknownTag } from "./live-props.ts";
 import { factOf } from "./load.ts";
 import type { Given, Handler, Range } from "./model.ts";
 import { loadingMask, refreshOf } from "./resource.ts";
@@ -226,7 +226,7 @@ export function unfollowedIn(work: Work): Unfollowed[] {
   return jsxOpenings(work.input.tree).flatMap((opening) => {
     const context = providedContext(opening);
     if (context !== undefined) return unfollowedFields(work, opening, context);
-    const asked = isHostElement(work.tags, opening) ? [] : (factOf(work, opening)?.asked ?? []);
+    const asked = isHostElement(work.tags, opening) ? [] : (factOf(work, opening)?.asked ?? []).filter((prop) => isGotIn(work, opening, prop));
     if (asked.length === 0 || isWrittenIn(work, opening)) return [];
     const { properties } = opening.attributes;
     return properties.flatMap((attribute, index): Unfollowed[] => {
@@ -272,6 +272,15 @@ export const givenInRows = (work: Work): number[] =>
     .filter((attribute) => !isHandlerName(jsxAttributeName(attribute)) && functionIn(attributeValue(attribute), work.functions).written)
     .map((attribute) => attribute.getStart()));
 
+// Functions that the build gives beside state which does not make the browser call them.
+export const keptByBuild = (work: Work): number[] =>
+  jsxOpenings(work.input.tree).filter((opening) => (factOf(work, opening)?.asked.length ?? 0) > 0 && !isWrittenIn(work, opening)).flatMap((opening) => opening.attributes.properties.filter(isJsxAttribute)
+    .filter((attribute) => {
+      const [name, { written, rest }] = [jsxAttributeName(attribute), functionIn(attributeValue(attribute), work.functions)];
+      return factOf(work, opening)?.asked.includes(name) === true && !isGotIn(work, opening, name) && (written || rest.some(mayBeFunction));
+    })
+    .map((attribute) => attribute.getStart()));
+
 function unfollowedFields(work: Work, opening: JsxTagged, context: Node): Unfollowed[] {
   const fact = work.shared.get(context.getText());
   const asked = fact?.kind === "context" ? fact.moves?.asked : undefined;
@@ -280,7 +289,7 @@ function unfollowedFields(work: Work, opening: JsxTagged, context: Node): Unfoll
   const value = given === undefined ? undefined : unwrapAll(given);
   if (asked === undefined || value === undefined || !isObjectLiteralExpression(value)) return [];
   return value.properties.map(entryOf).flatMap((entry) => {
-    if (entry === undefined || !isIdentifier(entry.name) || !asked.has(entry.name.text)) return [];
+    if (entry === undefined || !isIdentifier(entry.name) || !asked.has(entry.name.text) || !isGotIn(work, opening, entry.name.text)) return [];
     const { text } = entry.name;
     return functionIn(entry.value, work.functions).rest.filter(mayBeFunction).map((node) => ({ node, opening, props: [text], spread: false }));
   });

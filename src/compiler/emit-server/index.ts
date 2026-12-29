@@ -129,7 +129,7 @@ function isFoundByMarker(component: ComponentModel, list: ClientList, marker: nu
   return isPassed(component, marker) || component.handlers.some(({ element, delegated }) => delegated && element === marker) || (marker !== list.root && sideOf(list, marker) !== marker);
 }
 
-function liveParts(components: readonly ComponentModel[], out: Splice, helpers: Set<string>, source: string, rowGives: readonly number[] = []): LiveParts | undefined {
+function liveParts(components: readonly ComponentModel[], out: Splice, helpers: Set<string>, source: string, { rowGives, kept }: Pick<ModuleModel, "rowGives" | "kept"> = { rowGives: [], kept: [] }): LiveParts | undefined {
   const live = components.filter((component) => component.live);
   const idle = new Set(components.filter((component) => component.idle && isOwned(component)).map(({ root }) => root.start));
   if (live.length + idle.size === 0) return undefined;
@@ -180,6 +180,8 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
     },
     isShared(attribute: JsxAttribute) {
       const value = attributeValue(attribute);
+      const found = kept.includes(attribute.getStart()) ? marked.get((attribute.parent.parent as JsxTagged).getStart()) : undefined;
+      if (found !== undefined && isPassed(found[0], found[1].marker)) return true;
       return rowGives.includes(attribute.getStart()) || (value !== undefined && live.some(({ gives }) => gives.some(({ prop, value: given }) => !isHandlerProp(prop) && isAt(value, given))));
     },
     isSettled(attribute: JsxAttribute) {
@@ -317,12 +319,14 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     const read = (formsAt.get(fn.getStart()) ?? []).flatMap(({ takes }) => takes).flatMap(({ prop, reads: [first] }): [string, string][] => (first === undefined ? [] : [[prop, source.slice(first.range.start, first.range.end)]]));
     return [...new Map([...read, ...handlerProps(fn)])].sort(([one], [other]) => (one < other ? -1 : 1));
   };
+  const check = (taken: readonly [string, string][], at: Node, test = ""): string =>
+    taken.length === 0 ? "" : `, ${test}$takes({ ${taken.map(([prop, text]) => `${propertyKey(prop)}: ${text}`).join(", ")} }, $file, ${positionOf(at)})`;
   const usedText = (fn: Node): string => {
     const { reflects = [] } = formsAt.get(fn.getStart())?.[0] ?? {};
     const taken = takenOf(fn);
-    const takes = taken.map(([prop, text]) => `${propertyKey(prop)}: ${text}`).join(", ");
+    const loose = new Set((formsAt.get(fn.getStart()) ?? []).flatMap(({ unforced }) => unforced));
     const at = isFunctionLikeDeclaration(fn) ? fn.parameters[0] : undefined;
-    return `$ctx.used($file)${taken.length === 0 || at === undefined ? "" : `, $takes({ ${takes} }, $file, ${positionOf(at)})`}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
+    return `$ctx.used($file)${at === undefined ? "" : check(taken.filter(([prop]) => !loose.has(prop)), at)}${at === undefined ? "" : check(taken.filter(([prop]) => loose.has(prop)), at, "$own === undefined || ")}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
   };
   let resting = false;
   for (const fn of components) {
@@ -389,7 +393,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const out = createSplice(source);
   const helpers = new Set<string>();
   const models = input.model?.components ?? [];
-  let live = liveParts(models.filter(({ picks }) => picks.length === 0), out, helpers, source, input.model?.rowGives);
+  let live = liveParts(models.filter(({ picks }) => picks.length === 0), out, helpers, source, input.model);
   let shown = models.filter(({ picks }) => picks.length === 0);
   // The forms of a root that holds a tag chosen in the build, by where that root starts.
   const picked = new Map<number, ComponentModel[]>();
@@ -553,7 +557,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const inForm = (component: ComponentModel, node: Node): void => {
     const before = { live, shown, tags: e.tags };
     shown = [component];
-    live = liveParts(shown, out, helpers, source, input.model?.rowGives);
+    live = liveParts(shown, out, helpers, source, input.model);
     const element = new Map(component.picks.filter(({ key }) => !key.includes("#")).map(({ tag, key }) => [tag, [key]]));
     e.live = live;
     e.tags = e.tags.map((use) => {

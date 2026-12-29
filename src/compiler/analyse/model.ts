@@ -25,6 +25,8 @@ export interface ModuleModel {
   functions: readonly string[];
   // Where a row that writes a component in place gives it a function, which the build may call as well.
   rowGives: readonly number[];
+  // Functions that the browser does not call in that use, which passes something else.
+  kept: readonly number[];
   // Where the values start that a use gives a prop declared `unknown`, and that JSON may not hold.
   untold: readonly number[];
   stores: readonly StoreModel[];
@@ -86,6 +88,8 @@ export interface ComponentModel {
   flush: FlushPlan;
   receives: readonly Received[];
   takes: readonly Taken[];
+  // Props that the browser calls only in a use that passes something.
+  unforced: readonly string[];
   gives: readonly Given[];
   passive: boolean;
   // The component this one returns in place of an element of its own.
