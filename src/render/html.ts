@@ -1,5 +1,6 @@
 import ss2006 from "../compiler/diagnostics/ss2006.ts";
-import { enter, type Outer, type RenderContext, stateOf } from "./context.ts";
+import { asWritten, enter, lentOf, mayStartAlone, type Outer, type RenderContext, settleLent, stateOf } from "./context.ts";
+import { settled } from "./serialize.ts";
 import { awaitUse, tagOf } from "./slot.ts";
 import { $tag } from "./spread.ts";
 import { inert, withoutHeads } from "./tokens.ts";
@@ -183,12 +184,26 @@ export function $apart(tags: Readonly<Record<string, unknown>>, file: string, po
   throw new Error(`${file}:${position}: ${held.join(" and ")}, and the compiler has seen no use that gives them together. Client code of the component around these tags reaches them, so each use has to name the values where it gives them.`);
 }
 
+// Stands for a mark in a component that is the root of another, which passes it something.
+export const passing = "  ";
+
+export const $passes = (outer: Outer): Outer => ({ ...outer, passes: true });
+
 // A parent reaches the element that carries its mark, and this one has nothing that takes what the parent passes.
 export function $lost(own: string | undefined, file: string, position: string): void {
-  if (own?.includes(" data-o=") === true) throw new Error(`${file}:${position}: a component around this one passes it state or a handler, and the compiler has seen no use with that which comes to this \`return\`. Give the props that lead here by their names where the component is used, not in an object.`);
+  if (own === passing || own?.includes(" data-o=") === true) throw new Error(`${file}:${position}: a component around this one passes it state or a handler, and the compiler has seen no use with that which comes to this \`return\`. Give the props that lead here by their names where the component is used, not in an object. In a library that use has to be in the library itself.`);
 }
 
 type Component = (props: object, ctx: RenderContext, load?: string, own?: string, fed?: boolean | number) => unknown;
+
+// The markup that one component gives to another.
+function given(props: object, author: RenderContext): object {
+  const written = (value: unknown): unknown => {
+    if (value instanceof Html) return typeof value.html === "string" ? value : new Html((ctx, out) => add(value.html, asWritten(ctx, author), out));
+    return Array.isArray(value) && value.some((item) => item instanceof Html) ? value.map(written) : value;
+  };
+  return Object.fromEntries(Object.entries(props).map(([name, value]) => [name, written(value)]));
+}
 
 // `fed` says whether the live props have a value. `sent` has a bit for each of them that the list sends to a built row at its first pass.
 export function $k(tag: unknown, props: object, load?: string, own?: string | Outer, fed?: boolean | number, sent?: number): Part {
@@ -196,11 +211,15 @@ export function $k(tag: unknown, props: object, load?: string, own?: string | Ou
   if (typeof tag !== "function") throw new Error(`A component in this markup is ${tag === null ? "null" : typeof tag}, not a function.`);
   return (at, out) => {
     const outer = typeof own === "object" ? own : undefined;
-    const ctx = enter(at, tag.name, load, outer);
+    const start = load === "eager" ? undefined : load;
+    const ctx = enter(at, tag.name, load, outer, own === "");
+    const all = stateOf(at).late ? given(props, at) : props;
     // A component with nothing live in this usage tells by `own` that a parent needs it, so the space stands for one.
-    const part = $t((tag as Component)(props, ctx, load, typeof own === "object" ? " " : own, sent ?? (fed && true)));
-    const placed = awaitUse(props, part);
-    add(outer === undefined ? placed : map(placed, (html) => outer.place(html, tag.name)), ctx, out);
+    const made = (tag as Component)(all, ctx, start, typeof own === "object" ? (own.passes === true ? passing : " ") : own, (mayStartAlone(ctx) ? undefined : sent) ?? (fed && true));
+    const written = (value: unknown): Part => (lentOf(ctx) === undefined ? $t(value) : map($t(value), (html) => settleLent(ctx, html)));
+    const part = awaitUse(props, made instanceof Promise ? later(made, written) : written(made));
+    const isPlace = start !== undefined && own === undefined;
+    add(outer !== undefined ? map(part, (html) => outer.place(html, tag.name)) : isPlace ? map(part, (html) => settled(ctx, html)) : part, ctx, out);
   };
 }
 

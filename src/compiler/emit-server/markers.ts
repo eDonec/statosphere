@@ -1,6 +1,7 @@
 import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
 import { markerOf } from "../analyse/ids.ts";
-import type { Channel, Capture, ComponentModel, MarkedElement, Range } from "../analyse/model.ts";
+import type { Capture, Channel, ChannelField, ComponentModel, MarkedElement, Range } from "../analyse/model.ts";
+import { isHandlerName } from "../ts/nodes.ts";
 import type { Splice } from "../splice.ts";
 import { literal, type Piece } from "./jsx.ts";
 
@@ -18,7 +19,9 @@ function copyChain(out: Splice, source: string, range: Range, optional: boolean)
   if (links > 0 && !optional) out.insert(" ?? null");
 }
 
-function writeCapture(out: Splice, helpers: Set<string>, source: string, { expression, pick, built, optional, open, called }: Capture): void {
+export const idName = (start: number): string => `$id_${start}`;
+
+function writeCapture(out: Splice, helpers: Set<string>, source: string, { expression, pick, built, optional, id, written, open, text, called }: Capture): void {
   if (optional) openMaybe(out, helpers);
   if (pick !== undefined) {
     helpers.add("$pick");
@@ -29,7 +32,13 @@ function writeCapture(out: Splice, helpers: Set<string>, source: string, { expre
     out.copy(expression.start, expression.end);
     out.insert(' === "function" ? undefined : ');
   }
-  if (built) out.copy(expression.start, expression.end);
+  if (written !== undefined) {
+    out.insert("(");
+    out.copy(expression.start, expression.end);
+    out.insert(written === "yes" ? ") ? 1 : 0" : ") ? 0 : 1");
+  } else if (id === true) out.insert(idName(expression.start));
+  else if (text !== undefined) out.insert(text, expression.start);
+  else if (built) out.copy(expression.start, expression.end);
   else copyChain(out, source, expression, optional);
   if (pick !== undefined) out.insert(`, ${JSON.stringify(pick.fields)}${pick.each ? ", true" : ""})`);
   if (optional) closeMaybe(out, open);
@@ -95,6 +104,12 @@ export function stillParameter(forms: readonly ComponentModel[]): string {
   return `, $still = ${[...(found.some(isOwned) ? ["$own === undefined"] : []), ...tests].join(" && ")}`;
 }
 
+// Whether each context that this component reads has the values of its fields.
+export function fedParameter(forms: readonly ComponentModel[]): string {
+  const tests = new Set(forms.filter(({ unfed }) => unfed).flatMap(({ channels }) => channels.filter(({ kind }) => kind === "context")).map(({ name, context }) => `$fills($ctx, ${context ?? name})`));
+  return tests.size === 0 ? "" : `, $fed = ${[...tests].join(" && ")}`;
+}
+
 // What a caller may give a component after its props and the context, in the order `$k` passes it on.
 const given = { $load: "$load?: string", $own: "$own?: string", $got: "$got = true" } as const;
 const givenNames = Object.keys(given) as (keyof typeof given)[];
@@ -120,9 +135,12 @@ function unmarkedTest(component: ComponentModel): string | undefined {
   return component.inRows ? '$own === ""' : undefined;
 }
 
-function unless(out: Splice, test: string, part: Piece): Piece {
+function unless(out: Splice, test: string, part: Piece, otherwise?: () => void): Piece {
   return () => {
-    out.insert(`${test} ? "" : `);
+    out.insert(`${test} ? `);
+    if (otherwise === undefined) out.insert('""');
+    else otherwise();
+    out.insert(" : ");
     if (typeof part === "string") out.insert(literal(part));
     else part();
   };
@@ -134,28 +152,47 @@ export function rootTest(component: ComponentModel): string {
   return unmarked === "$still" ? "!$still" : (unmarked?.replace(/^!|===/, (test) => (test === "!" ? "!!" : "!==")) ?? "true");
 }
 
+// A component whose script only holds functions for others: nothing of its own changes, and it hears no event.
+function lends({ island, inRows, passive, takes, states, channels, gives, handlers, effects, refs, resources, clients, captures }: ComponentModel): boolean {
+  const own = [states.filter(({ origin }) => origin !== "live"), handlers, effects, refs, resources, clients];
+  return !inRows && (island === "never" || island === "auto") && own.every(({ length }) => length === 0) && captures.every(({ scope }) => scope === "instance") && ((channels.length > 0 && !passive) || [...takes, ...gives].some(({ prop }) => !isHandlerName(prop))) && channels.every(({ kind }) => kind === "provider");
+}
+
 export function rootPart(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): readonly Piece[] {
   const ids = component.channels.filter(({ kind }) => kind === "provider").map(({ id }) => id);
   const unmarked = unmarkedTest(component);
   const scopes = ` data-x="${ids.join(" ")}"`;
+  const isLent = lends(component);
   const root = (): void => {
+    if (isLent) {
+      helpers.add("$lend");
+      out.insert(`$lend($ctx, ${literal(component.id)}, $load, ${isOwned(component) ? "$own" : "undefined"}, ${component.gives.length > 0}, ${component.island === "auto" ? "($data)" : "()"} => `);
+    }
     writeRoot(out, helpers, component, source, "$c");
-    out.insert(")");
+    out.insert(!isLent ? ")" : component.island === "auto" ? "), $data)" : "))");
+  };
+  const place = (): void => {
+    helpers.add("$late");
+    out.insert(`$late($ctx, ${literal(component.id)}, $load, $own)`);
   };
   return [
-    unmarked === undefined ? root : unless(out, unmarked, root),
+    unmarked === undefined ? root : unless(out, unmarked, root, component.passive && component.mayHold && !component.rootless ? place : undefined),
     ids.length === 0 ? "" : unmarked === undefined ? scopes : unless(out, unmarked, scopes),
     ...(component.receives.length + component.takes.length === 0 ? [] : [() => out.insert('$own ?? ""')]),
   ];
 }
 
 // The attributes of a component that returns another one: `$k` writes them on the element of that one.
-export function writeOuter(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): void {
+export function writeOuter(out: Splice, helpers: Set<string>, component: ComponentModel, source: string, passes: boolean): void {
   helpers.add("$q");
   if (component.passive) out.insert(`${stillTest(component)} ? undefined : `);
   if (component.link) {
     helpers.add("$inner");
     out.insert("!$inner($ctx) ? undefined : ");
+  }
+  if (passes) {
+    helpers.add("$passes");
+    out.insert("$passes(");
   }
   const ids = component.channels.filter(({ kind }) => kind === "provider").map(({ id }) => id);
   writeRoot(out, helpers, component, source, "$q");
@@ -163,13 +200,23 @@ export function writeOuter(out: Splice, helpers: Set<string>, component: Compone
   if (ids.length > 0 || owned) out.insert(`, ${literal(ids.join(" "))}`);
   if (owned) out.insert(", $own");
   if (component.island === "late") out.insert(`${ids.length > 0 || owned ? "" : ', ""'}${owned ? "" : ', ""'}, $data`);
-  out.insert(")");
+  out.insert(passes ? "))" : ")");
 }
 
 // The fields a reader needs where the provider around it follows nothing and so has no script.
-function writeResting(out: Splice, helpers: Set<string>, { name, context, fields, picked }: Channel): void {
+function writeResting(out: Splice, helpers: Set<string>, { name, context, fields, picked, takes }: Channel): void {
   helpers.add("$rests");
-  out.insert(`$rests($ctx, ${context}) ? { ${fields.map((field) => (picked === undefined ? `${field.name}: ${name}?.${field.name}` : field.name)).join(", ")} } : null`);
+  const entryFor = (field: ChannelField): string => {
+    const taken = picked?.filter((one) => one.field === field.name) ?? [];
+    const local = taken.find((one) => one.local !== undefined)?.local;
+    const [call] = taken;
+    if (local === undefined && call !== undefined) helpers.add("$get");
+    const read = picked === undefined ? `${name}?.${field.name}` : (local ?? (call === undefined ? field.name : `$get($ctx, ${context}, $file, ${call.range.start}, ${call.range.end}, "")?.${field.name}`));
+    if (field.called === undefined) return read === field.name ? read : `${field.name}: ${read}`;
+    helpers.add("$plain");
+    return `${field.name}: $plain($ctx, ${read}, $file, ${field.called.start}, ${literal(context)}, ${literal(field.name)}, ${literal(field.called.place)})`;
+  };
+  out.insert(`$rests($ctx, ${context}${takes === true ? ", true" : ""}) ? { ${fields.map(entryFor).join(", ")} } : null`);
 }
 
 export const maxSent = 28;

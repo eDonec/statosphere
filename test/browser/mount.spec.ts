@@ -130,6 +130,18 @@ test.describe("what a mount shows", () => {
     expect(await errors(page)).toEqual([]);
   });
 
+  test("what stands in a component that only passes its `load` on starts with it", async ({ page }) => {
+    await run(page, 'await show("TonesLater", {})');
+    await expect(page.locator('[data-c^="-"]')).toHaveCount(1);
+    await page.waitForTimeout(100);
+    await attached(page, 0);
+    await page.locator(".tone").hover();
+    await attached(page, 3);
+    await page.locator(".louder").click();
+    await expect(page.locator(".tone")).toHaveText("high");
+    expect(await errors(page)).toEqual([]);
+  });
+
   test("a script in a drawing does not run either, first or after an update", async ({ page }) => {
     const [same, size] = await run<[boolean, string]>(page, 'const m = await show("Drawn", { src: "/kit.js", size: "1" }); await m.update({ src: "/kit.js?2", size: "2" }); await new Promise((done) => setTimeout(done, 300)); return [globalThis.kit === kit, at.querySelector("circle").getAttribute("r")]');
     expect([same, size]).toEqual([true, "2"]);
@@ -223,6 +235,7 @@ test.describe("an update", () => {
 test.describe("rows of a mount", () => {
   test("a row made of components starts, follows its item and ends with its row or with the mount", async ({ page }) => {
     await run(page, 'globalThis.log = []; mounts.push(await show("Lines", { start: ["ab"] }), await show("Lines", { start: ["ab"] }, document.querySelector("#other")))');
+    await attached(page, 10);
     await page.locator("#at .more").click();
     const lines = page.locator("#at .lines > .frame");
     await expect(lines.locator(".open")).toHaveText(["c", "ab", "d", "e"]);

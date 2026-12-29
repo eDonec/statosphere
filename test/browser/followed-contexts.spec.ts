@@ -126,6 +126,15 @@ test("what a parent holds reaches the readers of a provider, and they call its h
   await drive(on);
 });
 
+test("a text of a field keeps its node, so a press that changes it keeps its click", async ({ page: on }) => {
+  await on.goto(server.url);
+  await expect(on.locator("section[data-enhanced] [data-enhanced] .value").first()).toBeAttached();
+  await on.evaluate('window.kept = [...document.querySelectorAll("#demo .value, #demo .percent")].map((node) => node.lastChild)');
+  await on.getByRole("button", { name: "Set" }).click();
+  await expect(on.locator("#demo .value").first()).toHaveText("66");
+  expect(await on.evaluate("window.kept.map((node) => [node.isConnected, node.textContent])")).toEqual([[true, "66"], [true, "33"], [true, "4"]]);
+});
+
 test("a page whose providers follow nothing has no script", () => {
   const html = readFileSync(`${root}/dist/still/index.html`, "utf8");
   expect(html).toMatch(/<main><div role="progressbar" aria-valuenow="50"><span class="value">50<\/span><p><span class="percent">25<\/span><\/p><\/div><span class="value">0<\/span><\/main>/);

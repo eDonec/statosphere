@@ -9,6 +9,17 @@ export const Told = ({ value }: { value?: unknown }) => {
 };`,
   "src/pair.tsx": `${keyOf}\nexport const Pair = ({ value, count }: { value: unknown; count: number }) => <p class="pair" data-key={keyOf(value) + count}>pair</p>;`,
   "src/keyed.tsx": `${keyOf}\nexport const Keyed = ({ values }: { values: readonly unknown[] }) => <p class="keyed" data-key={values.map(keyOf).join()}>keyed</p>;`,
+  "src/counted.tsx": `${keyOf}
+export const Counted = ({ value, count }: { value: unknown; count: number }) => {
+  let told = $state("");
+  return <button type="button" class="counted" onClick={() => (told = keyOf(value) + count)}>{told}</button>;
+};`,
+  "src/listed.tsx": `${keyOf}
+export const Listed = ({ values }: { values: readonly unknown[] }) => {
+  let told = $state("");
+  return <button type="button" class="listed" onClick={() => (told = values.map(keyOf).join())}>{told}</button>;
+};`,
+  "src/over.tsx": `import { Told } from "./told";\nexport const Over = ({ value }: { value?: unknown }) => <section><Told value={value} /></section>;`,
   "src/through.tsx": `import { Item } from "./item";\nexport const Through = ({ value }: { value?: unknown }) => <section><Item value={value} /></section>;`,
   "src/holder.tsx": `${keyOf}
 import type { Children } from "statosphere";
@@ -17,6 +28,11 @@ export const Holder = ({ value, children }: { value: unknown; children: Children
 export function Reader() {
   const { held } = $use(Field);
   return <p class="reader" data-key={keyOf(held)}>reader</p>;
+}
+export function Hearing() {
+  const { held } = $use(Field);
+  let told = $state("");
+  return <button type="button" class="hearing" onClick={() => (told = keyOf(held))}>{told}</button>;
 }`,
   "src/gen.tsx": `import { Told } from "./told";\nexport const Gen = <T,>({ value }: { value: T }) => <section class="gen"><Told value={value} /></section>;`,
   "src/shown.tsx": "export const Shown = ({ value }: { value: unknown }) => <p>{value}</p>;",
@@ -38,6 +54,7 @@ import { Through } from "../through";
 import { Told } from "../told";
 interface Country { code: string; name: { short: string } }
 const all: Country[] = [{ code: "US", name: { short: "us" } }, { code: "CA", name: { short: "ca" } }];
+const upper = (text: string): string => text.toUpperCase();
 
 function Live() {
   let at = $state(0);
@@ -53,6 +70,9 @@ function Live() {
       <Holder value={one.code}><Reader /></Holder>
       <Pair value={one} count={at} />
       <Keyed values={[at, one.code]} />
+      <Keyed values={[at, new Date(0), /x/, { upper }]} />
+      <Item value={new Date(at)} />
+      <Through value={new Date(at)} />
       <ul>{rows.map((row) => <li key={row.code}><Item value={row} /></li>)}</ul>
       <div class="rows">{rows.map((row) => <Item key={row.code} value={row.code} />)}</div>
       <Gen value={at} />

@@ -25,6 +25,7 @@ for (const kind of ["build", "dev"] as const) {
       await page.goto(server?.url ?? dev?.url ?? "");
       const sections = page.locator("main > section");
       await expect(sections).toHaveCount(names.length);
+      await expect(page.locator("[data-c]:not([data-enhanced])")).toHaveCount(0);
       for (const [step, button] of ["two", "three", "two", "three"].entries()) {
         const values = steps[button === "two" ? 1 : 2] ?? [];
         for (const [at, name] of names.entries()) {

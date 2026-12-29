@@ -35,12 +35,13 @@ for (const kind of ["build", "dev"] as const) {
       await page.goto(server?.url ?? dev?.url ?? "");
       const keys = (part: string) => page.locator(`${part} [data-key]`).evaluateAll((found) => found.map((one) => one.getAttribute("data-key")));
       const [us, ca, fr] = ["us", "ca", "fr"].map((short) => JSON.stringify({ code: short.toUpperCase(), name: { short } }));
+      const day = (at: number): string => JSON.stringify(new Date(at));
       const still = await keys(".still");
-      expect(await keys(".live")).toEqual(["0", us, us, "US", "US", `${us}0`, "0,US", us, ca, "US", "CA", "0"]);
+      expect(await keys(".live")).toEqual(["0", us, us, "US", "US", `${us}0`, "0,US", `0,${day(0)},{},{}`, day(0), day(0), us, ca, "US", "CA", "0"]);
       await page.locator(".live > .told").click();
       await expect(page.locator(".live > .told")).toHaveText(us as string);
       await page.locator(".next").click();
-      await expect.poll(() => keys(".live")).toEqual(["1", ca, ca, "CA", "CA", `${ca}1`, "1,CA", ca, fr, "CA", "FR", "1"]);
+      await expect.poll(() => keys(".live")).toEqual(["1", ca, ca, "CA", "CA", `${ca}1`, "1,CA", `1,${day(0)},{},{}`, day(1), day(1), ca, fr, "CA", "FR", "1"]);
       await page.locator(".live .gen .told").click();
       await expect(page.locator(".live .gen .told")).toHaveText("1");
       await page.locator(".live > .told").click();

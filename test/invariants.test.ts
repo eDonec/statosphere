@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { type BuildOptions, build as esbuild } from "esbuild";
 import { build } from "../src/build/index.ts";
 import { listFiles } from "../src/build/write.ts";
-import { rowUrlLines } from "../src/compiler/emit-client/bindings.ts";
+import { bindingStatement, rowUrlLines } from "../src/compiler/emit-client/bindings.ts";
 import { compilerAttributes, voidElements } from "../src/compiler/html-tables.ts";
 import { runes } from "../src/compiler/ts/nodes.ts";
 import { copySite, removeSite, repoRoot } from "./helpers/site.ts";
@@ -84,7 +84,7 @@ function markerProblems(html: string): string[] {
   const all = elements(html);
   for (const element of all) {
     const has = (name: string): boolean => element.attributes.has(name);
-    for (const name of ["data-b", "data-p", "data-l", "data-u", "data-enhanced"]) {
+    for (const name of ["data-b", "data-p", "data-l", "data-w", "data-u", "data-enhanced"]) {
       if (has(name) && !has("data-c")) problems.push(`<${element.tag} ${name}> without data-c`);
     }
     const inner = [...(element.attributes.get("data-b") ?? "").split(" "), element.attributes.get("data-u") ?? ""];
@@ -101,7 +101,7 @@ function markerProblems(html: string): string[] {
       if (root?.has("data-c") !== true || root.has("data-p")) problems.push(`<${element.tag} data-d> is not the only data of the root it is a child of`);
     }
     const load = element.attributes.get("data-l");
-    if (load !== undefined && !/^(visible|idle|interact|media:.*\S.*)$/s.test(load)) problems.push(`<${element.tag} data-l="${load}"> is no load strategy`);
+    if (load !== undefined && !/^(visible|idle|interact|interact:.+|media:.*\S.*)$/s.test(load)) problems.push(`<${element.tag} data-l="${load}"> is no load strategy`);
     if (has("data-h")) problems.push(`<${element.tag} data-h> is a hole, which only a mount has`);
     if (has("data-k") && !isListRow(all, element)) problems.push(`<${element.tag} data-k> is not a row before its template`);
     if (has("data-t") && element.tag !== "template") problems.push(`<${element.tag} data-t> is not a template`);
@@ -174,9 +174,32 @@ function runeCalls(code: string): string[] {
   return [...code.matchAll(/(?<![\w$.])(\$\w+)(?:\.\w+)?\(/g)].map(([, name]) => name as string).filter((name) => (runes as readonly string[]).includes(name));
 }
 
+function callEnd(code: string, open: number): number {
+  const token = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`|[()]/g;
+  token.lastIndex = open;
+  let depth = 0;
+  for (let match = token.exec(code); match !== null; match = token.exec(code)) {
+    if (match[0] === "(") depth += 1;
+    if (match[0] === ")") depth -= 1;
+    if (depth === 0) return token.lastIndex;
+  }
+  return code.length;
+}
+
+// Takes out each address that is loaded, `{ const $u = $safeUrl(…); … }`, where the call is all that `$u` is given.
+function withoutLoaded(code: string): string {
+  const start = "{ const $u = $safeUrl(";
+  const rest = /^; \$u === (\$\w+)\.getAttribute\(("[^"]+")\) \|\| \1\.setAttribute\(\2, \$u\); \}/;
+  const [before = "", ...blocks] = code.split(start);
+  return before + blocks.map((block) => {
+    const after = block.slice(callEnd(`(${block}`, 0) - 1);
+    return rest.test(after) ? after.replace(rest, "") : start + block;
+  }).join("");
+}
+
 function uncheckedUrls(code: string): string[] {
   const compared = /if \(\((\$u\d*) = \$safeUrl\(\1 === true \? "" : `\$\{\1\}`, (?:[01]|\$media)\)\) !== (\$\w+)\.getAttribute\(("[^"]+"|\$name)\)\) \2\.setAttribute\(\3, \1\);/g;
-  return [...code.replace(compared, "").matchAll(/\.setAttribute\((?:"(href|src|action|formaction|poster|xlink:href)"|(\$name)),(?!\s*\$safeUrl\()/gi)].map((match) => (match[1] ?? match[2]) as string);
+  return [...withoutLoaded(code.replace(compared, "")).matchAll(/\.setAttribute\((?:"(href|src|data|action|formaction|poster|xlink:href)"|(\$name)),(?!\s*\$safeUrl\()/gi)].map((match) => (match[1] ?? match[2]) as string);
 }
 
 // `data-x` stands on a root alone. A `data-o` may stand where a component has nothing live, and names a root the page opened before it.
@@ -350,6 +373,17 @@ describe("the output of examples/site", () => {
     assert.deepEqual(uncheckedUrls('$e0.setAttribute("href", $safeUrl(to, 0)); $e1.setAttribute("srcset", a); $e2.setAttribute("title", b);'), []);
   });
 
+  test("the URL scan reads the form of an address that is loaded, and finds one that is not checked", () => {
+    const code = bindingStatement({ kind: "url", name: "src", media: true }, "string", true, "$e0", "to");
+    assert.ok(code.includes("$safeUrl(to, 1)"));
+    assert.deepEqual(uncheckedUrls(code), []);
+    assert.deepEqual(uncheckedUrls(code.replace("$safeUrl(to, 1)", "to")), ["src"]);
+    assert.deepEqual(uncheckedUrls(code.replace('"src", $u)', '"src", to)')), ["src"]);
+    for (const joined of ["$safeUrl(a, 1) + raw(to, 1)", "$safeUrl(a, 1) && pick(to, 0)"]) assert.deepEqual(uncheckedUrls(code.replace("$safeUrl(to, 1)", joined)), ["src"], joined);
+    for (const value of ['on ? "/a;x=1" : "/b)"', "(a, b)(`)`)"]) assert.deepEqual(uncheckedUrls(code.replace("(to, 1)", `(${value}, 1)`)), [], value);
+    assert.deepEqual(uncheckedUrls(`${code} $e0.setAttribute("src", to); $e1.setAttribute("data", to);`), ["src", "data"]);
+  });
+
   test("the URL scan reads the form that compares and the function a row's attributes share", () => {
     const [removed, set] = rowUrlLines("$row", '"href"', "$u0", "0");
     const inPlace = `let $u0 = p.url;\n${removed}\n${set}`;
@@ -415,6 +449,8 @@ describe("the output of examples/site", () => {
     ]);
     for (const value of ["visible", "idle", "interact", "media:(width &gt; 40rem)"]) assert.deepEqual(markerProblems(`<p data-c="abcd" data-l="${value}">p</p>`), []);
     assert.deepEqual(markerProblems('<p data-l="idle">p</p>'), ["<p data-l> without data-c"]);
+    assert.deepEqual(markerProblems('<p data-w="abcd">p</p>'), ["<p data-w> without data-c"]);
+    assert.deepEqual(markerProblems('<p data-c="abcd" data-l="interact:id">p</p>'), []);
     for (const value of ["", "eager", "media:", "media: ", "visible idle", "Idle"]) {
       assert.deepEqual(markerProblems(`<p data-c="abcd" data-l="${value}">p</p>`), [`<p data-l="${value}"> is no load strategy`]);
     }
@@ -471,7 +507,7 @@ describe("the output of examples/site", () => {
     assert.deepEqual(misplacedShared('<template data-x="/p"></template>'), ["<template data-x>"]);
     assert.deepEqual(misplacedShared('<i data-c="p"><a data-o="p1">x</a><template data-o="p2"></template></i>'), []);
     assert.deepEqual(misplacedShared('<b data-c="q" data-o="p1">x</b>'), ["<b data-o> names no root around it"]);
-    assert.deepEqual(["data-x", "data-o", "data-c", "data-b", "data-d", "data-p", "data-l", "data-u", "data-r", "data-t", "data-i", "data-v", "data-k", "data-h", "data-enhanced"].sort(), [...compilerAttributes].sort());
+    assert.deepEqual(["data-x", "data-o", "data-c", "data-b", "data-d", "data-p", "data-l", "data-w", "data-u", "data-r", "data-t", "data-i", "data-v", "data-k", "data-h", "data-enhanced"].sort(), [...compilerAttributes].sort());
   });
 });
 

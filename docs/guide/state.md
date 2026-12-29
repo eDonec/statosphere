@@ -14,9 +14,9 @@ State, derived values, conditions, form controls and props that follow state.
 ## What client code may read
 
 - State, derived values, props, locals of the component, imports and browser globals.
-- A prop or local that client code reads is written into the page as JSON: a string, number, boolean, `null`, array or plain object, of any depth. An optional prop is `undefined` there too. A `Date`, `Map` or function is `SS1131`: pass a string or a number.
-- For `film.title` only `title` is written. A value read whole, given to a function, or an array read by number (`films[index]`) is written with every field it has at run time, also those that `Omit<User, "password">` leaves out. Keep secrets out: build an object of the fields you need.
-- `$id()` gives an id unique in the page, for `for` and `aria-controls`. Write it in the body, not as the default of a parameter: `const id = given ?? $id();`. The same holds for JSX with an `href`, a `src`, a spread or a `use`.
+- A prop or local that client code reads is written into the page as JSON: a string, number, boolean, `null`, array or plain object, of any depth. An optional prop may be `undefined`. A `Date`, `Map` or function is `SS1131`: pass a string or a number.
+- For `film.title` only `title` is written. A value read whole, given to a function, or an array read by number (`films[index]`) is written with every field it has at run time, also those that `Omit<User, "password">` leaves out. Keep secrets out: build an object of what you need.
+- `$id()` gives an id unique in the page, for `for` and `aria-controls`. Write it in the body: `const id = given ?? $id();`. It is no default of a parameter, nor for a handler, an effect or a row of a list in state: make that row a component. Nor is JSX with an `href`, a `src`, a spread or a `use` such a default.
 
 ## Conditions
 
@@ -87,7 +87,7 @@ export function Order() {
 
 - State bound to `value` is a string or a number, to `checked` a boolean (`SS1142`).
 - A component may take an optional `value` or `checked` and give it to its control as it is, alone or in a spread. A use without one leaves the control to the visitor. State that becomes `undefined` does too, so the last text or tick stays; `""` or `false` empties it.
-- A value the browser restores after a reload is read back into the state.
+- A value the browser restores after a reload goes into the state.
 
 ## Props that follow state
 
@@ -110,7 +110,7 @@ export function Volume() {
 }
 ```
 
-- Such a prop is read-only (`SS1141`). To change it, the parent gives a handler: `npx statosphere guide events`.
+- Such a prop is read-only (`SS1141`). To change it, give a handler too: `npx statosphere guide events`.
 - Destructure it in the parameter, not in the body, read `props.value`, or pass `{...props}` and `{...rest}` on in JSX.
 - A default for it is a literal.
 - `children` may hold state of the parent. The child cannot read `children` in client code.

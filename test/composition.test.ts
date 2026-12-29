@@ -21,6 +21,8 @@ async function built(name: string, app: string, body = "<App />") {
 
 const htmlOf = (name: string): string => readFileSync(`${repoRoot}/.tmp/composition-${name}/dist/index.html`, "utf8");
 
+const script = (name: string): string => readdirSync(`${repoRoot}/.tmp/composition-${name}/dist/_stato`).filter((file) => file.endsWith(".js")).map((file) => readFileSync(`${repoRoot}/.tmp/composition-${name}/dist/_stato/${file}`, "utf8")).join("\n");
+
 const leaf = "function Leaf({ n }: { n: number }) {\n  return <b>{n}</b>;\n}\n";
 const app = (root: string, before = "", more = ""): string => `import type { Children } from "statosphere";\n${leaf}${more}export function App() {\n  let n = $state(0);\n  $effect(() => { document.title = String(n); });\n  ${before}\n  return ${root};\n}\n`;
 
@@ -307,8 +309,9 @@ function Progress({ value, children }: { value: number; children?: Children }) {
   });
 
   for (const [name, reader, code, first] of [
-    ["another name", "const { value: now } = $use(Bar);\n  return <i>{now}</i>;", "SS1900", "`value: now` in a pattern on `$use(Bar)`, where `value` follows state"],
-    ["a default", "const { value = 4 } = $use(Bar);\n  return <i>{value}</i>;", "SS1900", "`value = 4` in a pattern on `$use(Bar)`, where `value` follows state"],
+    ["a default that is no literal", "const { value = Math.max(1, 2) } = $use(Bar);\n  return <i>{value}</i>;", "SS1900", "`value = Math.max(1, 2)` in a pattern on `$use(Bar)`, where `value` follows state"],
+    ["a field that is taken twice with a default", "const { value: a = 4, value: b = 5 } = $use(Bar);\n  return <i>{a}{b}</i>;", "SS1900", "`value: b = 5` in a pattern on `$use(Bar)`, where `value` follows state"],
+    ["a pattern inside the pattern", "const { value: { length } } = $use(Bar) as unknown as { value: string };\n  return <i>{length}</i>;", "SS1900", "`value: { length }` in a pattern on `$use(Bar)`, where `value` follows state"],
     ["a rest", "const { label, ...rest } = $use(Bar);\n  return <i title={label}>{rest.value}</i>;", "SS1900", "`...rest` in a pattern on `$use(Bar)`, where a field follows state"],
     ["the whole value", "const bar = $use(Bar);\n  return <i>{Object.keys(bar).length}</i>;", "SS1900", "A use of the context `bar` other than `bar.field`"],
     ["a statement", 'const { value } = $use(Bar);\n  if (value > 1) console.log("big");\n  return <i>{value}</i>;', "SS1104", "This statement reads state `Bar.value`"],
@@ -394,6 +397,62 @@ describe("an error in a component that only a page makes live", () => {
     const { diagnostics } = await built("origin-own", app("let own = $state(1);\n  return <b title={String(v)} onClick={() => (own += 1)}>{own > 1}</b>;"));
     assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1900"]);
     assert.doesNotMatch(diagnostics[0]?.message ?? "", /Child|Mid/);
+  });
+});
+
+describe("a function that a use gives and only the build can call", () => {
+  const shown = (body: string, uses: string): string => `import type { Children } from "statosphere";\nconst Bar = $context<{ value: number }>({ value: 0 });\nexport function Progress({ value, children }: { value: number; children?: Children }) {\n  return <Bar.Provider value={{ value }}><div aria-valuenow={value}>{children}</div></Bar.Provider>;\n}\nexport function Value({ children }: { children?: (value: number) => Children }) {\n  const { value } = $use(Bar);\n  ${body}\n}\nfunction Direct({ value, onPick, children }: { value: number; onPick?: () => void; children?: (value: number) => Children }) {\n  return <p onClick={onPick}>{children ? children(value) : value}</p>;\n}\nexport function Moving() {\n  let value = $state(50);\n  return <main onClick={() => (value = 77)}>${uses}</main>;\n}\nexport function Still() {\n  return <Progress value={3}><Value>{(v) => <b>{v} of 10</b>}</Value></Progress>;\n}\nexport function App() {\n  return <section><Moving /><Still /></section>;\n}\n`;
+  const inside = "return <span>{children ? children(value) : value}</span>;";
+  const text = "<Progress value={value}><Value /></Progress>";
+  const cases: readonly (readonly [string, string])[] = [
+    ["a condition in the element", inside],
+    ["a condition with the sides the other way", "return <span>{!children ? value : children(value)}</span>;"],
+    ["two returns", "return children ? <span>{children(value)}</span> : <span>{value}</span>;"],
+    ["an early return", "if (children) return <span>{children(value)}</span>;\n  return <span>{value}</span>;"],
+  ];
+  for (const [name, body] of cases) {
+    test(`does not stop the build because another page changes the value: ${name}`, async () => {
+      const root = `built-call-${name.split(" ").slice(0, 5).join("-")}`;
+      const { diagnostics } = await built(root, shown(body, text));
+      assert.deepEqual(diagnostics, []);
+      const html = htmlOf(root);
+      assert.ok(html.includes("<div aria-valuenow=\"3\"><span><b>3 of 10</b></span></div>"), html);
+      assert.match(html, /<span data-c="\w+"[^>]*>50<\/span>/);
+      assert.doesNotMatch(script(root), /of 10/);
+    });
+  }
+
+  test("takes the value from a prop, also beside a handler", async () => {
+    const { diagnostics } = await built("built-call-prop", shown(inside, "<Direct value={value} /><Direct value={4} onPick={() => (value = 1)}>{(v) => <b>{v} of 10</b>}</Direct>"));
+    assert.deepEqual(diagnostics, []);
+    assert.match(htmlOf("built-call-prop"), /<p data-c[^>]*><b>4 of 10<\/b><\/p>/);
+  });
+
+  test("builds where no use gives the function", async () => {
+    const { diagnostics } = await built("built-call-none", 'import type { Children } from "statosphere";\nconst Bar = $context<{ value: number }>({ value: 0 });\nfunction Value({ children }: { children?: (value: number) => Children }) {\n  const bar = $use(Bar);\n  return <span>{children ? children(bar.value) : bar.value}</span>;\n}\nexport function App() {\n  let count = $state(1);\n  return <div><button type="button" onClick={() => (count += 1)}>More</button><Bar.Provider value={{ value: count }}><Value /></Bar.Provider></div>;\n}\n');
+    assert.deepEqual(diagnostics, []);
+    assert.match(script("built-call-none"), /textContent=\w+\.value/);
+  });
+
+  test("leaves a function that reads state to the browser, which gets it", async () => {
+    const { diagnostics } = await built("built-call-sent", 'function Value({ value, children }: { value: number; children: (n: number) => string }) {\n  return <p>{children(value)}</p>;\n}\nexport function App() {\n  let n = $state(0);\n  return <div onClick={() => (n += 1)}><Value value={5} children={(v) => v + "," + n} /><Value value={n} children={(v) => v + "."} /></div>;\n}\n');
+    assert.deepEqual(diagnostics, []);
+    const html = htmlOf("built-call-sent");
+    assert.ok(html.includes(">5,0</p>") && html.includes(">0.</p>"), html);
+    assert.match(script("built-call-sent"), /textContent=(\w+)\(\w+\)/);
+  });
+
+  test("stops the build where one use has both, and names it", async () => {
+    const stopped = async (name: string, source: string): Promise<string> => (await built(name, source)).diagnostics.map(({ code, file, message }) => `${code} ${file} ${message}`).join("\n");
+    const context = await stopped("built-call-both", shown(inside, "<Progress value={value}><Value>{(v) => <b>{v}</b>}</Value></Progress>"));
+    assert.match(context, /^SS2070 src\/app\.tsx `<Value>` is given `children`, a function that the build calls with `value`, which follows state here\./);
+    assert.match(context, /`Layout` > `Page` > `App` > `Moving` > `Progress` > `Value`\.$/);
+    assert.match(await stopped("built-call-both-prop", shown(inside, "<Direct value={value}>{(v) => <b>{v}</b>}</Direct>")), /^SS2070 [^`]*`<Direct>` is given `children`, a function that the build calls with `value`[\s\S]*`Moving` > `Direct`\.$/);
+  });
+
+  test("is still refused where it reads state of its own component", async () => {
+    const { diagnostics } = await built("built-call-own", shown("let n = $state(value);\n  return <span onClick={() => (n += 1)}>{children ? children(n) : n}</span>;", text));
+    assert.ok(diagnostics.some(({ code }) => code === "SS1131" || code === "SS1900"), String(diagnostics.length));
   });
 });
 
@@ -558,9 +617,56 @@ describe("a first value that nothing assigns", () => {
   });
 });
 
+describe("a value taken into `$state` and changed in place", () => {
+  const changes = ["rows.push(1)", "rows.sort()", "rows[0] = 1", "rows[0]++", "rows[0]! += 1", "delete rows[0]", "rows!.push(1)", "(rows as number[]).push(1)", "rows.length = 0"];
+  const sources: readonly (readonly [string, string])[] = [
+    ["a prop", "function Box({ start }: { start: number[] }) {\n  let rows = $state(start);"],
+    ["the props object", "function Box(props: { start: number[] }) {\n  let rows = $state(props.start);"],
+    ["a context", "function Box(_: { start: number[] }) {\n  const { start } = $use(Ctx);\n  let rows = $state(start);"],
+  ];
+  for (const [name, head] of sources) {
+    test(`is refused where it comes from ${name}`, async () => {
+      for (const change of changes) {
+        for (const place of [`<p onClick={() => { ${change}; }}>{rows.join()}</p>`, ...(change === changes[0] ? [`<p title={rows.join()} onClick={() => { const run = () => { ${change}; }; run(); }}>x</p>`] : [])]) {
+          const { diagnostics } = await built("in-place", `const Ctx = $context<{ start: number[] }>({ start: [] });\n${head}\n  return ${place};\n}\nexport function App() {\n  return <main><Ctx.Provider value={{ start: [1] }}><Box start={[1]} /></Ctx.Provider></main>;\n}\n`);
+          assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1102"], change);
+        }
+      }
+    });
+  }
+});
+
+describe("an error in a component that a page makes live", () => {
+  const ctx = "const Ctx = $context<{ open: boolean; rows: number[] }>({ open: false, rows: [] });\nfunction Around({ open, children }: { open: boolean; children: JSX.Element }) {\n  return <Ctx.Provider value={{ open, rows: open ? [1] : [2] }}><div>{children}</div></Ctx.Provider>;\n}\n";
+  const page = (box: string, use = "<Around open={on}><div><Box /></div></Around>"): string => `${ctx}${box}\nexport function App() {\n  let on = $state(false);\n  return <main onClick={() => (on = !on)}>${use}</main>;\n}\n`;
+  const messages = async (name: string, source: string): Promise<string[]> => (await built(name, source)).diagnostics.map(({ code, message, fix }) => `${code} ${message} | ${fix}`);
+
+  test("names the page where only a context brings the state", async () => {
+    const chain = /because of `<Ctx\.Provider value=\{…\}>` in src\/app\.tsx:\d+:\d+, which takes state from `<Around open=\{…\}>` in src\/app\.tsx/;
+    for (const [name, box] of [
+      ["fragment", "function Box() {\n  const { open } = $use(Ctx);\n  return <><b>{open ? 1 : 2}</b><i /></>;\n}"],
+      ["row", "function Box() {\n  const { rows } = $use(Ctx);\n  const more = { title: \"x\" };\n  return <ul>{rows.map((row) => <li {...more}>{row}</li>)}</ul>;\n}"],
+    ] as const) {
+      const found = await messages(`origin-${name}`, page(box));
+      assert.ok(found.length > 0);
+      for (const text of found) assert.match(text, chain);
+    }
+  });
+
+  test("says which use may have no value, and advises only what works there", async () => {
+    const constant = "function Box({ on }: { on: boolean }) {\n  let first = $state(on);\n  const text = String(first);\n  return <b title={text}>{on ? 1 : 2}</b>;\n}";
+    assert.match((await messages("late-side", page(constant, "{on && <Box on={on} />}")))[0] ?? "", /^SS1105 .*`<Box on=\{…\}>` in src\/app\.tsx:\d+:\d+, which stands in a branch that may be hidden/s);
+    const row = constant.replaceAll("on: boolean", "on: number").replace("{on ? 1 : 2}", "{on}");
+    const list = page(row, "x").replace("  let on = $state(false);", "  let on = $state(false);\n  let items = $state([1]);").replace(">x</main>", "><i onClick={() => (items = [...items, 2])}>+</i><ul>{items.map((item) => <Box key={item} on={item} />)}</ul></main>");
+    assert.match((await messages("late-row", list))[0] ?? "", /^SS1105 .*which stands in a row that the browser makes/s);
+    const statement = (await messages("late-statement", page("function Box({ on }: { on: boolean }) {\n  if (on) throw new Error();\n  return <b>{on ? 1 : 2}</b>;\n}", "{on && <Box on={on} />}")))[0] ?? "";
+    assert.match(statement, /^SS1104/);
+    assert.doesNotMatch(statement, /\$state\(/);
+  });
+});
+
 describe("a constant that follows a prop", () => {
   const field = (constant: string, body: string): string => `let count = 0;\nconst next = () => "id-" + count++;\nfunction Field({ id, other = "" }: { id?: string; other?: string }) {\n  ${constant}\n  return ${body};\n}\nexport function App() {\n  let id = $state<string>();\n  return <main onClick={() => (id = "given")}><Field id={id} other="x" /></main>;\n}\n`;
-  const script = (name: string): string => readdirSync(`${repoRoot}/.tmp/composition-${name}/dist/_stato`).filter((file) => file.endsWith(".js")).map((file) => readFileSync(`${repoRoot}/.tmp/composition-${name}/dist/_stato/${file}`, "utf8")).join("\n");
   const calls = async (name: string, source: string): Promise<number> => {
     const result = await built(name, source);
     assert.deepEqual(result.diagnostics, []);
@@ -573,12 +679,12 @@ describe("a constant that follows a prop", () => {
 
   test("and once for a handler and the markup", async () => {
     assert.equal(await calls("constant-handler", field("const own = id ?? next();", "<b title={own} onClick={() => console.log(own)}>a</b>")), 1);
-    assert.match(script("constant-handler"), /\w+\|\|=\[/);
+    assert.match(script("constant-handler"), /Object\.is\(\w+,\w+=\w+\)&&\w+\|\|\(\w+=\[/);
   });
 
   test("is written in place where it calls nothing", async () => {
     await built("constant-plain", field("const own = id ?? other;", "<label for={own}>a<input id={own} /></label>"));
-    assert.doesNotMatch(script("constant-plain"), /\|\|=\[/);
+    assert.doesNotMatch(script("constant-plain"), /\|\|\(\w+=\[/);
   });
 });
 
@@ -758,5 +864,59 @@ describe("the parts of a library in the rows of a list held in state", () => {
       emitter.close();
       removeSite("composition-ends");
     }
+  });
+});
+
+describe("a value of the build in a part that is shown later", () => {
+  const source = (leaf: string, use: string, more = ""): string =>
+    `const Menu = $context<{ open: boolean; text?: string }>({ open: false });\n${more}function Leaf({ given }: { given?: boolean }) {\n  const menu = $use(Menu);\n  ${leaf}\n}\nexport function App() {\n  let open = $state(false);\n  let ids = $state([1]);\n  return <Menu.Provider value={{ open }}><section><button type="button" onClick={() => { open = !open; ids = [...ids, ids.length + 1]; }}>x</button>${use}</section></Menu.Provider>;\n}\n`;
+  const kept = "let first = $state(menu.open);\n  return <p title={String(menu.open)}>{String(first)}</p>;";
+  const late: readonly (readonly [string, string])[] = [
+    ["a hidden branch", source(kept, "{open && <div><Leaf /></div>}")],
+    ["a row that the browser makes", source(kept, "<ul>{ids.map((id) => <li key={id}><Leaf /></li>)}</ul>")],
+    ["a branch that hands the field on as a prop", source("let first = $state(given);\n  return <p title={String(given)}>{String(first)}</p>;", "{open && <div><Mid /></div>}", "function Mid() {\n  const menu = $use(Menu);\n  return <div><Leaf given={menu.open} /></div>;\n}\n")],
+  ];
+  for (const [name, text] of late.slice(0, 2)) {
+    test(`a first value of a context field is refused in ${name}`, async () => {
+      const { diagnostics } = await built(`late-first-${name.replaceAll(" ", "-")}`, text);
+      assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1900"]);
+      assert.match(diagnostics[0]?.message ?? "", /^A first value of `first` that reads the field `open`, in a component that may stand in a branch or a row that is shown later, is not supported\./);
+      assert.match(diagnostics[0]?.fix ?? "", /`const first = \$derived\(menu\.open\);`[\s\S]*`<div hidden=\{!open\}>`/);
+    });
+  }
+
+  test("so is that of a prop which a component in the branch gives the field", async () => {
+    const [, text] = late[2] as readonly [string, string];
+    const { diagnostics } = await built("late-first-prop", text);
+    assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1900"]);
+  });
+
+  for (const [name, use] of [["is hidden by an attribute", "<div hidden={!open}><Leaf /></div>"], ["is always there", "<Leaf />"]] as const) {
+    test(`it is the value of the build where the part ${name}`, async () => {
+      const site = `late-first-${name.replaceAll(" ", "-")}`;
+      assert.deepEqual((await built(site, source(kept, use))).diagnostics, []);
+      assert.match(htmlOf(site), /<p title="false"[^>]*>false<\/p>/);
+    });
+  }
+});
+
+describe("a function in a context that follows", () => {
+  const leaf = (read: string): string => `const Ctx = $context<{ look?: string; textOf: (n: number) => string }>({ textOf: () => "none" });\nfunction Leaf() {\n  const { look, textOf } = $use(Ctx);\n  let n = $state(0);\n  return <button type="button" title={look} onClick={() => (n += 1)}>{${read}}</button>;\n}\nexport function App() {\n  let look = $state("a");\n  return <section onClick={() => (look += "b")}><Ctx.Provider value={{ look, textOf: (n) => look + n }}><Leaf /></Ctx.Provider><Leaf /></section>;\n}\n`;
+
+  test("where nothing around a use follows, SS2020 names the provider that does", async () => {
+    const { diagnostics } = await built("field-still", leaf("textOf(n)"));
+    assert.deepEqual(diagnostics.map(({ code }) => code), ["SS2020"]);
+    assert.match(diagnostics[0]?.message ?? "", /^The field `textOf` of `Ctx` holds a function in this use of `<Leaf>`, which is not JSON\.\nNothing around this use follows state, but another provider does, on this page or another: `<Ctx\.Provider value=\{…\}>` in src\/app\.tsx:9:\d+\./);
+  });
+
+  test("beside a prop that follows, where the function comes from the build too, SS2020 names the provider", async () => {
+    const source = leaf("textOf(1)").replace("function Leaf() {", "function Leaf({ n }: { n: number }) {").replace("  let n = $state(0);\n", "").replace(" onClick={() => (n += 1)}", " tabindex={n}").replaceAll("<Leaf />", "<Leaf n={look.length} />");
+    assert.deepEqual((await built("field-beside", source)).diagnostics.map(({ code }) => code), ["SS2020"]);
+  });
+
+  test("a component that reads it and has no script of its own is one of the build there", async () => {
+    const { diagnostics } = await built("field-passive", leaf("textOf(1)").replace("  let n = $state(0);\n", "").replace(" onClick={() => (n += 1)}", ""));
+    assert.deepEqual(diagnostics, []);
+    assert.match(htmlOf("field-passive"), /<button type="button">none<\/button>/);
   });
 });

@@ -246,10 +246,11 @@ async function driveHeld(on: Page): Promise<void> {
   await expect(results.locator("kbd")).toHaveText("Ada+Alan7");
 
   const late = on.locator(".late");
-  await late.locator(".flip-lazy").click();
-  await expect(late.locator("em")).toHaveCount(0);
+  await expect(late.locator("em")).toHaveCount(1);
   await on.setViewportSize({ width: 2100, height: 900 });
   await expect(late).toHaveAttribute("data-enhanced", "");
+  await late.locator(".flip-lazy").click();
+  await expect(late.locator("em")).toHaveCount(0);
   await late.locator(".more").click();
   await late.locator(".flip-lazy").click();
   await expect(late.locator("em")).toHaveText("2");

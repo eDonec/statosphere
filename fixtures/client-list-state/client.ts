@@ -9,7 +9,7 @@ export function $Money($root) {
   const $e0 = $root.querySelector("[data-r=knsq0]");
   $receive($root, ([cents]) => {
     $e0.setAttribute("value", String(cents));
-    $e0.textContent = money(cents);
+    ($e0.childNodes[1] || !$e0.textContent ? $e0 : $e0.lastChild).textContent = money(cents);
   });
 }
 

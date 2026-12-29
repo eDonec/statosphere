@@ -51,7 +51,7 @@ export function $Value($root) {
   const share = $consume($root, "jxhakv");
   const [, $y0] = share.$;
   const $flush = () => {
-    $root.textContent = share.percent;
+    ($root.childNodes[1] ? $root : $root.lastChild || $root).textContent = share.percent;
   };
   $y0.add($flush);
   $flush();

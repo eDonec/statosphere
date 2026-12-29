@@ -4,7 +4,7 @@ const month = (first: number, chosen: number): Day[] => Array.from({ length: 4 }
 export function $Cell($root) {
   $receive($root, ([day]) => {
     $root.className = day.on ? "on" : "";
-    $root.textContent = day.text;
+    ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = day.text;
   });
   $root.addEventListener("click", ($ev) => {
     $root.$given?.onPick?.($ev);
@@ -18,6 +18,9 @@ export function $Calendar($root) {
   let $busy;
   let $c_days;
   const $d_days = () => ($c_days ||= [month(first, chosen)])[0];
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $e0 = $root.querySelectorAll("[data-o=kzdx0]");
   const $e1 = $root.querySelectorAll("[data-o=kzdx1]");
   const $e2 = $root.querySelectorAll("[data-r=kzdx2]");
@@ -32,7 +35,7 @@ export function $Calendar($root) {
       const { text, on } = day;
       if (!!(on) !== $on4) ($on4 = !$on4) ? $t4.replaceWith($e4) : $e4.replaceWith($t4);
       if ($on4) {
-        $e4.textContent = text;
+        $text($e4, text);
       }
     };
   });
@@ -66,7 +69,7 @@ export function $Calendar($root) {
             const day = $d_days($dirty & 3 && ($c_days = 0))[i + 2]!;
             const { text, on } = day;
             $el.setAttribute("title", `${label} ${text}`);
-            $el.textContent = text;
+            $text($el, text);
           });
         }
         if ($mask & 3) $k4.forEach(($run) => $run());
@@ -139,7 +142,7 @@ export function $People($root) {
       $e2.forEach(($el) => {
         const [$p2_0, $p2_1] = JSON.parse($el.dataset.v);
         const same = $p2_0 === team;
-        $el.hidden = !same;
+        $el.toggleAttribute("hidden", !!(!same));
       });
     }
     if ($mask & 3) {
@@ -147,7 +150,7 @@ export function $People($root) {
         const [$p2_0, $p2_1] = JSON.parse($el.dataset.v);
         const same = $p2_0 === team;
         const mark = same ? "*" : `${$p2_1 === chosen}`;
-        $el.textContent = mark;
+        ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = mark;
       });
     }
   };

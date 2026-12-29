@@ -66,7 +66,7 @@ const discardingGlobals: ReadonlySet<string> = new Set([
   "PerformanceObserver",
 ]);
 
-const logical: ReadonlySet<SyntaxKind> = new Set([
+export const logical: ReadonlySet<SyntaxKind> = new Set([
   SyntaxKind.AmpersandAmpersandToken,
   SyntaxKind.BarBarToken,
   SyntaxKind.QuestionQuestionToken,

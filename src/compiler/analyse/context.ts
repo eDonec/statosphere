@@ -9,6 +9,7 @@ import {
   isPropertyAccessExpression,
   isSourceFile,
   isSpreadElement,
+  isVariableDeclaration,
   type JsxTagged,
   jsxAttributeName,
   jsxTagName,
@@ -16,6 +17,7 @@ import {
   providedContext,
   runeOf,
   walk,
+  holderOf,
 } from "../ts/nodes.ts";
 import { contextId } from "./ids.ts";
 import { guarded, rangeOf, refuse, reportForm, type Work } from "./index.ts";
@@ -56,7 +58,8 @@ function readDeclaration(work: Work, call: CallExpression): void {
 }
 
 function checkUse(work: Work, call: CallExpression): void {
-  const declaration = declarationOf(call);
+  const parent = holderOf(call);
+  const declaration = isVariableDeclaration(parent) ? parent : undefined;
   const placed = declaration !== undefined && keyword(declaration) === "const" && work.components.some((component) => atTopLevel(component, declaration));
   const [context, second] = call.arguments;
   const named = context !== undefined && isIdentifier(context) ? context.text : "Name";
@@ -66,7 +69,7 @@ function checkUse(work: Work, call: CallExpression): void {
       work,
       call,
       "A call of `$use` that is not the whole initialiser of a `const` at the top level of a component",
-      "A component reads a context once, before its JSX, so the read cannot be in a condition, in another function or in a longer expression.",
+      "A component reads a context once, before its JSX, so the read cannot be in a condition, in another function or in a longer expression than `$use(Name).field`.",
       `Write \`const value = $use(${named});\` as a statement of the component body, and read \`value\` where the call stood.`,
     );
   }

@@ -68,6 +68,13 @@ function Props() {
 }
 
 const Inside = () => <section class="inside"><Root.Provider value={{ picked: "CA", textOf: (one) => one.name + "!" }}><ToldInside value={all[1] as Country} /></Root.Provider></section>;
+const Lent = () => (
+  <section class="lent">
+    <List picked="CA" textOf={nameOf}><Row value={all[1] as Country} /></List>
+    <List picked="CA" textOf={(one) => one.name + "?"}><ToldInside value={all[1] as Country} /></List>
+    <Direct value={all[0] as Country} textOf={nameOf} />
+  </section>
+);
 const Outside = () => <section class="outside"><Root.Provider value={{ picked: "CA" }}><ToldInside value={all[1] as Country} /></Root.Provider></section>;
 
 export default function Home() {
@@ -78,6 +85,7 @@ export default function Home() {
       <Props />
       <Told value={all[1] as Country} textOf={(one) => one.name} />
       <Inside />
+      <Lent />
       <Outside />
       <Still value={all[0] as Country} textOf={(one) => one.name} />
     </main>
@@ -102,12 +110,17 @@ export const shapes: readonly { name: string; setup: string; body: string; befor
   { name: "a function made from a prop", before: 'function Made({ value, label }: { value: Country; label?: (one: Country) => string }) { const text = (one: Country) => (label ? label(one) : one.code); return <Root.Provider value={{ picked: "", textOf: text }}><Row value={value} /></Root.Provider>; }', setup: one, body: `${next}<Made value={one} label={nameOf} /><Made value={one} />`, texts: ["United States", "US"], later: ["Canada", "CA"] },
   { name: "a derived constant", before: 'function Titled({ value, label }: { value: Country; label: (one: Country) => string }) { const text = $derived(label(value)); return <p class="direct" title={text}>{text}</p>; }', setup: one, body: `${next}<Titled value={one} label={nameOf} />`, texts: ["United States"], later: ["Canada"] },
   { name: "a plain constant", before: 'function Plain({ value, label }: { value: Country; label: (one: Country) => string }) { const text = label(value); return <p class="direct">{text}</p>; }', setup: one, body: `${next}<Plain value={one} label={nameOf} />`, texts: ["United States"], later: ["Canada"] },
+  { name: "a name that reads state", setup: `${one} let mark = $state("-"); const said = (it: Country) => mark + it.name; const twice = (it: Country) => said(it) + mark;`, body: `<button type="button" onClick={() => { one = all[1] as Country; mark += "!"; }}>NAME</button><Direct value={one} textOf={said} /><Direct value={one} textOf={twice} />`, texts: ["-United States", "-United States-"], later: ["-!Canada", "-!Canada-!"] },
+  { name: "a value of a call", before: "const madeBy = (end: number) => (it: Country) => it.name + end;", setup: one, body: `${next}<Direct value={one} textOf={madeBy(1)} /><Through one={one} write={madeBy(2)} />`, texts: ["United States1", "United States2"], later: ["Canada1", "Canada2"] },
+  { name: "two providers of one context", before: 'const Loud = ({ children }: { children: Children }) => <section><Root.Provider value={{ picked: "", textOf: (it) => it.name + "!" }}>{children}</Root.Provider></section>;\nconst Low = ({ children }: { children: Children }) => <section><Root.Provider value={{ picked: "", textOf: (it) => it.name + "." }}>{children}</Root.Provider></section>;', setup: one, body: `${next}<Loud><Row value={one} /></Loud><Low><Row value={one} /></Low>`, texts: ["United States!", "United States."], later: ["Canada!", "Canada."] },
+  { name: "a function for a text and a script", before: 'function Pressing({ value, label }: { value: Country; label: (one: Country) => string }) { let said = $state(""); return <section><button type="button" onClick={() => (said = label(value))}>{said}</button><Same value={value} textOf={label} /></section>; }\nconst Same = ({ value, textOf }: { value: Country; textOf: (one: Country) => string }) => <p class="direct">{textOf(value)}</p>;', setup: one, body: `${next}<Same value={one} textOf={madeBy(3)} /><Pressing value={one} label={nameOf} />`, texts: ["United States3", "United States"], later: ["Canada3", "Canada"] },
   { name: "a filter", before: 'function Kept({ items, keep, name }: { items: Country[]; keep: (one: Country) => boolean; name: string }) { let least = $state(0); return <div><button type="button" onClick={() => (least += 7)}>{name}</button><ul>{items.filter((one) => keep(one) && one.name.length > least).map((one) => <li key={one.code} class="direct">{one.name}</li>)}</ul></div>; }', setup: "", body: '<Kept name="NAME" items={[...all, { code: "FR", name: "France" }]} keep={(one) => one.code !== "CA"} />', texts: ["United States", "France"], later: ["United States"] },
   { name: "a choice of its own", before: 'function Chosen({ value, label }: { value: Country; label?: (one: Country) => string }) { return <p class="direct">{(label ?? nameOf)(value)}</p>; }', setup: one, body: `${next}<Chosen value={one} label={(it) => it.code} /><Chosen value={one} />`, texts: ["US", "United States"], later: ["CA", "Canada"] },
 ];
 
 export const shapesPage = `
-import { type Country, Direct, Root, Row } from "../parts";
+import type { Children } from "statosphere";
+import { type Country, Direct, Root, Row, Through } from "../parts";
 const all: Country[] = [{ code: "US", name: "United States" }, { code: "CA", name: "Canada" }];
 const nameOf = (one: Country) => one.name;
 ${shapes.map(({ before = "", setup, body, name }, index) => `${before}\nfunction Shape${index}() { ${setup} return <div class="shape">${body.replace("NAME", name)}</div>; }`).join("\n")}

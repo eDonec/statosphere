@@ -892,18 +892,19 @@ function workOf(file: string, pageModule = false): Work {
     input: inputOf(file, pageModule),
     tags: [],
     fetched: undefined,
-    derive: new Set(), needs: new Map(),
+    derive: new Set(),
+    callable: new Set(), needs: new Map(),
     components: [],
     shared: new Map(),
     functions: new Set(), untold: [],
+    loose: [],
     refAttributes: [],
     diagnostics: [],
     form: 0,
     hidden: new Set(),
     failed: noFailures(),
     keyless: [],
-    onlyClient: new Set(),
-    module: { clientImports: [], clientReads: [], clientScope: [], clientExports: [], clientOnlyImports: [], contexts: [], stores: [], types: [] },
+    module: { clientImports: [], clientReads: [], clientScope: [], clientExports: [], leftOut: [], clientOnlyImports: [], contexts: [], stores: [], types: [] },
   };
 }
 

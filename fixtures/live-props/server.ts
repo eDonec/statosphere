@@ -1,9 +1,9 @@
-import { $a, $b, $c, $d, $h, $island, $k, $t, $v, type RenderContext } from "statosphere/render";
+import { $a, $b, $c, $d, $h, $island, $k, $late, $t, $v, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 export function Badge({ count, label }: { count: number; label: string }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   return (
-    $h("<span class=\"badge\"", $a("hidden", count === 0), $a("aria-label", label), $own === undefined ? "" : $c($ctx, "wgdd", $file, [], [], $load), $own ?? "", ">", $t(count), "</span>")
+    $h("<span class=\"badge\"", $a("hidden", count === 0), $a("aria-label", label), $own === undefined ? $late($ctx, "wgdd", $load, $own) : $c($ctx, "wgdd", $file, [], [], $load), $own ?? "", ">", $t(count), "</span>")
   );
 }
 
