@@ -12,7 +12,7 @@ export function Notes(props: JSX.IntrinsicElements["textarea"], $ctx: RenderCont
   return $h("<textarea", $w("textarea", { ...props }, $ctx, $file, 287, "8:20", { root: $own !== undefined }, $own === undefined ? "" : $c($ctx, "pdof", $file, [props.value ?? null], [291], $load), $own ?? ""), "</textarea>");
 }
 
-export function Choice({ children, ...props }: JSX.IntrinsicElements["select"], $ctx: RenderContext, $load?: string, $own?: string, $data = $island("auto")) {
+export function Choice({ children, ...props }: JSX.IntrinsicElements["select"], $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   return (
     $h("<p", $own === undefined ? "" : $c($ctx, "pcnu", $file, [props.value ?? null], [424], $load, $data), $own ?? "", ">", $d($data, "<select", $w("select", { ...props }, $ctx, $file, 420, "14:15", { children: $h($t(children)) }, $own === undefined ? "" : " data-r=\"pcnu0\""), "</select>"), "</p>")

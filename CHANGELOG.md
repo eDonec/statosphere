@@ -19,6 +19,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - What a visitor types, ticks or chooses before the script starts, or what the browser puts back after a visit elsewhere, is kept where a control is bound to a prop, an expression, a context or the item of a row. Its `onInput` or `onChange` runs once with the control as `currentTarget`. Until now only a control bound to a state variable of its own component kept it.
 - The page of a list in state is smaller where its rows hold components with a script or a list of their own. The data of a row is in the list alone, and a list in a row has its template once. A page of 1000 rows went from 661 KB to 335 KB, and one with a list in each row from 962 KB to 591 KB.
 - The error for a component that writes what a row gives it nowhere, or more than once, names the component and the prop, with line and column. So does the one for a component whose rows hold itself.
+- A component may return one whose event handler reads a prop and whose children stand before other elements: `<Watch name="a"><Chip onPress={…} /></Watch>`, where `Watch` writes `<form onChange={() => save(name)}>{children}<hr /></form>`. The build stopped with "Cannot create property 'write' on string".
 
 ## 0.7.0 (2026-12-29)
 

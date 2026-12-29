@@ -5,7 +5,7 @@ function Item({ text }: { text: string }, $ctx: RenderContext) {
   return $h("<b>", $t(text), "</b>");
 }
 
-export function List({ items, label }: { items: string[]; label: string }, $ctx: RenderContext, $load?: string, $own?: string, $data = $island("auto")) {
+export function List({ items, label }: { items: string[]; label: string }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   return (
     $h("<ul", $a("aria-label", label), $own === undefined ? "" : $c($ctx, "fysw", $file, [items], [94], $load, $data), $own ?? "", ">", $d($data, $rows($ctx, $file, 194, 349, "fysw0", items, (item) => (
@@ -14,7 +14,7 @@ export function List({ items, label }: { items: string[]; label: string }, $ctx:
   );
 }
 
-export function Marked({ films, year }: { films: { id: number; year: number }[]; year: number }, $ctx: RenderContext, $load?: string, $own?: string, $data = $island("always")) {
+export function Marked({ films, year }: { films: { id: number; year: number }[]; year: number }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("always")) {
   $ctx.used($file);
   return (
     $h("<ol", $own === undefined ? "" : $c($ctx, "dwtc", $file, [year, $pick(films, {"year":true}, true)], [401, 495], $load, $data), $own ?? "", ">", $d($data, $list($ctx, $file, 495, 654, $own === undefined ? undefined : $data, 0, films, films.filter((film) => film.year > year), (film) => (

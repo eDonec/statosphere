@@ -33,7 +33,7 @@ export function Calendar($props: unknown, $ctx: RenderContext, $load?: string) {
   );
 }
 
-export function People({ people }: { people: { id: number; name: string; team: { name: string } }[] }, $ctx: RenderContext, $load?: string, $data = $island("always")) {
+export function People({ people }: { people: { id: number; name: string; team: { name: string } }[] }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("always")) {
   $ctx.used($file);
   let team = "";
   let chosen = 1;

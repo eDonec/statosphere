@@ -25,14 +25,14 @@ export function Counter($props: unknown, $ctx: RenderContext, $load?: string) {
   );
 }
 
-export function Choice({ value, onPick }: { value: string; onPick?: (value: string) => void }, $ctx: RenderContext, $load?: string, $own?: string, $data = $island("auto")) {
+export function Choice({ value, onPick }: { value: string; onPick?: (value: string) => void }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file), $takes({ onPick: onPick }, $file, "31:24");
   return (
     $h("<button type=\"button\"", !$own ? "" : $c($ctx, "pcnu", $file, [value], [758], $load, $data), $own ?? "", ">", $d($data, $t(value)), "</button>")
   );
 }
 
-export function Detail({ id, onOpen }: { id: string; onOpen?: (id: string, open: boolean) => void }, $ctx: RenderContext, $load?: string, $own?: string, $data = $island("auto")) {
+export function Detail({ id, onOpen }: { id: string; onOpen?: (id: string, open: boolean) => void }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file), $takes({ onOpen: onOpen }, $file, "39:24");
   let seen = 0;
   return (

@@ -15,7 +15,7 @@ const PRODUCTS: Product[] = [
   { id: "chair", name: "Chair & \"stool\"", image: "javascript:alert(1)", price: 45.5, sold: true },
 ];
 
-export function ProductList({ products, currency }: { products: Product[]; currency: string }, $ctx: RenderContext, $load?: string, $data = $island("auto")) {
+export function ProductList({ products, currency }: { products: Product[]; currency: string }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   let shown = products;
   let picked = "";
@@ -27,7 +27,7 @@ export function ProductList({ products, currency }: { products: Product[]; curre
   );
 }
 
-export function InStock({ products }: { products: Product[] }, $ctx: RenderContext, $load?: string, $data = $island("auto")) {
+export function InStock({ products }: { products: Product[] }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   let all = products;
   let open = true;

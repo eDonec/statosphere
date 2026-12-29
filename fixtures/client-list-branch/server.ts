@@ -12,7 +12,7 @@ const TASKS: Task[] = [
   { id: "b", name: "Fold", note: null, done: true },
 ];
 
-export function Tasks({ tasks, label }: { tasks: Task[]; label: string }, $ctx: RenderContext, $load?: string, $data = $island("auto")) {
+export function Tasks({ tasks, label }: { tasks: Task[]; label: string }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   let all = tasks;
   let picked = "a";
@@ -23,7 +23,7 @@ export function Tasks({ tasks, label }: { tasks: Task[]; label: string }, $ctx: 
   );
 }
 
-export function Views({ tasks }: { tasks: Task[] }, $ctx: RenderContext, $load?: string, $data = $island("auto")) {
+export function Views({ tasks }: { tasks: Task[] }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   let all = tasks;
   let open = false;
