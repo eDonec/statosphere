@@ -53,11 +53,13 @@ export function setupReexports(build: PluginBuild, { moduleAt }: ReexportOptions
     return resolved.get(key);
   };
 
-  const follow = async (target: string, name: string, seen: ReadonlySet<string>): Promise<Found | undefined> => {
+  // What one search has passed gives nothing the second time, on a circle and on another way to it.
+  const follow = async (target: string, name: string, seen: Set<string>): Promise<Found | undefined> => {
     const address = targets.get(target) as ResolveResult;
     const module = moduleAt(address);
     const at = `${target} ${name}`;
     if (module === undefined || seen.has(at)) return undefined;
+    seen.add(at);
     const { own, names, stars } = exportEdges(module.tree);
     if (own.has(name)) return { target, name, isLeftOut: false };
     const isLeftOut = isVariant(module.model);
@@ -71,7 +73,7 @@ export function setupReexports(build: PluginBuild, { moduleAt }: ReexportOptions
         outside.push(next);
         continue;
       }
-      const found = await follow(next, imported, new Set([...seen, at]));
+      const found = await follow(next, imported, seen);
       if (found !== undefined) return { ...found, isLeftOut: isLeftOut || found.isLeftOut };
     }
     // The names of a package are not read, so one alone is taken to have it, and esbuild reports it when it has not.
@@ -92,7 +94,8 @@ export function setupReexports(build: PluginBuild, { moduleAt }: ReexportOptions
     if (!found.some(({ at }) => at?.isLeftOut)) return undefined;
     const from = (key: string): string => JSON.stringify(`stato:at/${key}`);
     const lines = found.map(({ name, at }) => (at?.isLeftOut ? `export { ${JSON.stringify(at.name)} as ${JSON.stringify(name)} } from ${from(at.target)};` : `export { ${JSON.stringify(name)} } from ${from(target)};`));
-    const path = `reexport/${importer.file}#${args.path}`;
+    // One file has several modules in the browser, the parts for its rows among them, and each imports names of its own.
+    const path = `reexport/${importer.file}#${args.path}#${[...names].sort().join(",")}`;
     written.set(path, [`import ${from(target)};`, ...lines.sort(), ""].join("\n"));
     return { path, namespace: "stato" };
   });

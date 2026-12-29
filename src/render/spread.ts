@@ -25,15 +25,14 @@ export function $without(given: Given | null | undefined, tag: string, names: re
 export function $s(tag: string, given: Given, ctx: RenderContext, file: string, start: number, position: string, own?: Own): string {
   let text = "";
   let cased: Set<string> | undefined;
-  let starts = own?.load === undefined;
+  let behaviour: string | undefined;
   for (const name of Object.keys(given)) {
     const value = given[name];
     if (value === null || value === undefined || name === "children" || name === "key") continue;
     if (value === false && !writesFalse(name)) continue;
     if (value === $given) continue;
     if (name === "use") {
-      starts = true;
-      text += $use(ctx, value, file, start, position, own?.load, own?.root);
+      behaviour = $use(ctx, value, file, start, position, own?.load, own?.root);
       continue;
     }
     if (/^on/i.test(name) && typeof value === "function") refuseFunction(name, file, position);
@@ -46,11 +45,11 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
     }
     text += isUrlAttribute(lower, tag) ? $u(lower, value, ctx, file, start, tag) : $a(name, value);
   }
-  if (!starts) {
+  if (behaviour === undefined && own?.load !== undefined) {
     const at = own?.loadAt ?? start;
     reportOnce(ctx, { code: ss1210.code, severity: ss1210.severity, file, start: at, end: at, message: ss1210.message(tag, "element"), fix: ss1210.fix(tag, "element") });
   }
-  return text;
+  return text + (behaviour ?? "");
 }
 
 interface Own {

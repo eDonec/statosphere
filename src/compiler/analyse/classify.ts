@@ -626,13 +626,28 @@ function runsOf(component: ComponentWork, names: Names): { of(derived: DerivedCo
     for (let outer = id.parent; outer !== component.fn; outer = outer.parent) if (isFunctionLike(outer)) return true;
     return false;
   };
-  const entered = new Set<DerivedConstant | BodyFunction>();
+  const entered = new Map<DerivedConstant | BodyFunction, number>();
+  const known = new Map<DerivedConstant | BodyFunction, Runs>();
+  // The outermost function a circle came back to: what is found inside such a circle holds for this way into it only.
+  let circle = Number.POSITIVE_INFINITY;
   const all = (target: DerivedConstant | BodyFunction): Runs => {
-    if (entered.has(target)) return { flush: 0, outside: false };
-    entered.add(target);
+    const done = known.get(target);
+    if (done !== undefined) return done;
+    const open = entered.get(target);
+    if (open !== undefined) {
+      circle = Math.min(circle, open);
+      return { flush: 0, outside: false };
+    }
+    const depth = entered.size;
+    const around = circle;
+    circle = Number.POSITIVE_INFINITY;
+    entered.set(target, depth);
     const found = (sites.get(target) ?? []).map(runs);
     entered.delete(target);
-    return { flush: Math.min(often, found.reduce((sum, { flush }) => sum + flush, 0)), outside: found.some(({ outside }) => outside) };
+    const result = { flush: Math.min(often, found.reduce((sum, { flush }) => sum + flush, 0)), outside: found.some(({ outside }) => outside) };
+    if (circle >= depth) known.set(target, result);
+    circle = Math.min(around, circle >= depth ? Number.POSITIVE_INFINITY : circle);
+    return result;
   };
   const runs = ({ id, region }: Read): Runs => {
     if (region.kind === "jsx") return { flush: isRepeated(id) ? often : 1, outside: false };
@@ -641,7 +656,12 @@ function runsOf(component: ComponentWork, names: Names): { of(derived: DerivedCo
     const times = region.kind === "derived" && region.derived.kept ? Math.min(1, flush) : flush;
     return { flush: region.nested && times > 0 ? often : times, outside };
   };
-  return { of: all, at: ({ range }) => runs(regions.get(range.start) as Read) };
+  // `setInlined` changes what is kept between two questions.
+  const asked = (answer: () => Runs): Runs => {
+    known.clear();
+    return answer();
+  };
+  return { of: (derived) => asked(() => all(derived)), at: ({ range }) => asked(() => runs(regions.get(range.start) as Read)) };
 }
 
 function hasLoopLocals(component: ComponentWork, marker: number): boolean {

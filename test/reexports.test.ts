@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { build } from "../src/build/index.ts";
+import { setupReexports } from "../src/compiler/reexports.ts";
 import { devFiles } from "./helpers/dev-site.ts";
-import { removeSite, writeSite } from "./helpers/site.ts";
+import { openEmitter } from "./helpers/emit.ts";
+import { removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 
 const names: string[] = [];
 after(() => names.forEach(removeSite));
@@ -42,6 +44,66 @@ describe("client code that imports what a component module re-exports", () => {
       assert.equal(once(code), 1, code);
     });
   }
+
+  test("in a component and in a row that one module gives it", async () => {
+    const { codes, code } = await built("reexport-row", {
+      "src/size.ts": `${size}export const next = (n: number) => 'next of ' + n;\n`,
+      "src/box.tsx": box('export { size, next } from "./size.ts";'),
+      "src/list.tsx":
+        'import { next, size } from "./box.tsx";\nfunction Row({ item }: { item: string }) {\n  return <li>{size(item)}</li>;\n}\nexport function List() {\n  let rows = $state(["a"]);\n  return <div><button type="button" onClick={() => (rows = [...rows, next(rows.length)])}>x</button><ul>{rows.map((row) => <Row key={row} item={row} />)}</ul></div>;\n}\n',
+      "src/pages/index.tsx": 'import { Box } from "../box.tsx";\nimport { List } from "../list.tsx";\nexport default function Page() {\n  return <main><Box id="a" /><List /></main>;\n}\n',
+    });
+    assert.deepEqual(codes, []);
+    assert.equal(once(code), 1, code);
+    assert.equal(code.split("next of ").length - 1, 1, code);
+  });
+
+  const circle = Array.from({ length: 14 }, (_, at) => at);
+  const inCircle = (count: number): Record<string, string> =>
+    Object.fromEntries(
+      circle.slice(0, count).map((at) => {
+        const others = circle.slice(0, count).filter((other) => other !== at).map((other) => `export * from "./m${other}.tsx";`);
+        return [`src/m${at}.tsx`, box([...others, ...(at === 0 ? ['export * from "./size.ts";'] : [])].join("\n")).replace("Box", at === 0 ? "Box" : `M${at}`)];
+      }),
+    );
+  const user = page('import { Box, size } from "../m0.tsx";', 'size("a")');
+
+  test("through modules that all export each other", async () => {
+    const { codes, code } = await built("reexport-circle", { ...inCircle(6), "src/pages/index.tsx": user });
+    assert.deepEqual(codes, []);
+    assert.equal(once(code), 1, code);
+  });
+
+  // esbuild takes ten times as long for each module of such a circle, so more of them are not built.
+  test("passes each module of a circle once", { timeout: 60_000 }, async () => {
+    names.push("reexport-large");
+    const files = { ...inCircle(circle.length), "src/size.ts": size, "src/pages/index.tsx": user };
+    const emitter = openEmitter("reexport-large", files);
+    try {
+      const { model, diagnostics } = emitter.emit("src/pages/index.tsx");
+      assert.deepEqual(diagnostics, []);
+      const root = join(repoRoot, ".tmp", "reexport-large");
+      const resolvers: ((args: unknown) => Promise<{ path: string } | undefined>)[] = [];
+      let asked = 0;
+      const plugin = {
+        onStart() {},
+        onLoad() {},
+        onResolve: (_: unknown, resolver: (typeof resolvers)[number]) => resolvers.push(resolver),
+        resolve: async (specifier: string, { importer }: { importer: string }) => ({ path: join(dirname(importer), specifier), namespace: "file", suffix: "", errors: [] }),
+      };
+      setupReexports(plugin as never, {
+        moduleAt({ path }) {
+          asked += 1;
+          return { file: path, tree: emitter.session.tree(path), model, resolveDir: undefined, pluginData: undefined };
+        },
+      });
+      const found = await resolvers[0]?.({ kind: "import-statement", path: "../m0.tsx", importer: join(root, "src/pages/index.tsx"), namespace: "file" });
+      assert.match(found?.path ?? "", /#Box,size$|#size$/);
+      assert.ok(asked < 500, `${asked} questions`);
+    } finally {
+      emitter.close();
+    }
+  });
 
   test("loads nothing that only the build imports from there", async () => {
     const { codes, code } = await built("reexport-node", {

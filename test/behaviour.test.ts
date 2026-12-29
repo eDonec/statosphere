@@ -184,7 +184,7 @@ describe("a behaviour in a spread", () => {
     const props = 'data-c data-p="{&quot;loop&quot;:true}"';
     assert.equal(
       /<main>(.*)<\/main>/s.exec(html)?.[1],
-      `<div role="menubar" ${props}></div><nav role="menubar" ${props}></nav><p role="menubar" ${props}>x</p><i data-c>x</i><b data-c>x</b><s data-c data-l="idle" id="s">x</s><em data-c data-l="idle" id="em"></em><u>x</u>`,
+      `<div role="menubar" ${props}></div><nav role="menubar" ${props}></nav><p role="menubar" ${props}>x</p><i data-c>x</i><b data-c>x</b><s id="s" data-c data-l="idle">x</s><em id="em" data-c data-l="idle"></em><u>x</u>`,
     );
     assert.match(html, /<link rel="stylesheet"/);
     assert.match(html, /<script type="module">/);
