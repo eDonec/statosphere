@@ -852,6 +852,11 @@ describe("a function in a context that follows", () => {
     assert.match(diagnostics[0]?.message ?? "", /^The field `textOf` of `Ctx` holds a function in this use of `<Leaf>`, which is not JSON\.\nNothing around this use follows state, but another provider does, on this page or another: `<Ctx\.Provider value=\{…\}>` in src\/app\.tsx:9:\d+\./);
   });
 
+  test("beside a prop that follows, where the function comes from the build too, SS2020 names the provider", async () => {
+    const source = leaf("textOf(1)").replace("function Leaf() {", "function Leaf({ n }: { n: number }) {").replace("  let n = $state(0);\n", "").replace(" onClick={() => (n += 1)}", " tabindex={n}").replaceAll("<Leaf />", "<Leaf n={look.length} />");
+    assert.deepEqual((await built("field-beside", source)).diagnostics.map(({ code }) => code), ["SS2020"]);
+  });
+
   test("a component that reads it and has no script of its own is one of the build there", async () => {
     const { diagnostics } = await built("field-passive", leaf("textOf(1)").replace("  let n = $state(0);\n", "").replace(" onClick={() => (n += 1)}", ""));
     assert.deepEqual(diagnostics, []);

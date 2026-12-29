@@ -291,7 +291,7 @@ export function $rests(ctx: RenderContext, context: Context): boolean {
 }
 
 // The script reads a field that is a function, and this instance has no provider to take one from.
-export function $still(ctx: RenderContext, value: unknown, file: string, start: number, context: string, field: string, place: string): unknown {
+export function $plain(ctx: RenderContext, value: unknown, file: string, start: number, context: string, field: string, place: string): unknown {
   if (typeof value !== "function") return value;
   const args = ["a function", "", { component: nameIn(ctx), context, field, place }] as const;
   reportOnce(ctx, { file, start, end: start, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });

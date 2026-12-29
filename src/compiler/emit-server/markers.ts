@@ -168,8 +168,8 @@ function writeResting(out: Splice, helpers: Set<string>, { name, context, fields
   const entryFor = (field: ChannelField): string => {
     const read = picked === undefined ? `${name}?.${field.name}` : field.name;
     if (field.called === undefined) return picked === undefined ? `${field.name}: ${read}` : read;
-    helpers.add("$still");
-    return `${field.name}: $still($ctx, ${read}, $file, ${field.called.start}, ${literal(context)}, ${literal(field.name)}, ${literal(field.called.place)})`;
+    helpers.add("$plain");
+    return `${field.name}: $plain($ctx, ${read}, $file, ${field.called.start}, ${literal(context)}, ${literal(field.name)}, ${literal(field.called.place)})`;
   };
   out.insert(`$rests($ctx, ${context}) ? { ${fields.map(entryFor).join(", ")} } : null`);
 }
