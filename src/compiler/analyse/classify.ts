@@ -646,7 +646,9 @@ export function classify(work: Work, names: Names): void {
       partForm(work, component, names);
     }
     const expressions = new Set<JsxExpression>();
-    for (const { region } of work.input.part === undefined ? reads : []) if (region.kind === "jsx") expressions.add(region.expression);
+    // Whether a handler prop is given is fixed for each use, so a test of one binds nothing.
+    const isFixed = (id: Node, expression: JsxExpression): boolean => names.get(id)?.own?.kind === "given" && jsxPlace(work, expression) !== "component-attribute";
+    for (const { id, region } of work.input.part === undefined ? reads : []) if (region.kind === "jsx" && !isFixed(id, region.expression)) expressions.add(region.expression);
     const rows: ClientListForm[] = [];
     const passes = new Set<JsxTagged>();
     for (const expression of expressions) attempt(() => {

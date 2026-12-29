@@ -133,6 +133,16 @@ describe("a root chosen in the build", () => {
   });
 });
 
+describe("a test of a handler prop", () => {
+  for (const [name, side] of [["and", 'onPick && <button type="button" onClick={() => onPick(value + "!")}>{value}</button>'], ["undefined", 'onPick !== undefined && <button type="button" onClick={() => onPick(value + "!")}>{value}</button>'], ["choice", 'onPick ? <button type="button" onClick={() => onPick(value + "!")}>{value}</button> : <b>{value}</b>']] as const) {
+    test(`is fixed for each use, though its element reads state: ${name}`, async () => {
+      const result = await built(`given-${name}`, `function Pick({ value, onPick }: { value: string; onPick?: (next: string) => void }) {\n  return <div>{${side}}</div>;\n}\nexport function App() {\n  let value = $state("a");\n  return <p><Pick value={value} onPick={(next) => (value = next)} /><Pick value="b" /></p>;\n}\n`);
+      assert.deepEqual(result.diagnostics, []);
+      assert.match(htmlOf(`given-${name}`), name === "choice" ? /<button[^>]*>a<\/button><\/div><div[^>]*><b[^>]*>b<\/b><\/div>/ : /<button[^>]*>a<\/button><\/div><div[^>]*><\/div>/);
+    });
+  }
+});
+
 describe("a build-time context, field by field", () => {
   const parts = `import type { Children } from "statosphere";
 const Bar = $context<{ value: number; label: string }>({ value: 0, label: "none" });

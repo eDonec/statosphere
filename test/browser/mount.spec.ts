@@ -86,6 +86,22 @@ test.describe("what a mount shows", () => {
     expect(await errors(page)).toEqual([]);
   });
 
+  test("the parts of a component without an element follow the value of its parent, before and after an update", async ({ page }) => {
+    await run(page, 'mounts.push(await show("Chooser", { note: "one" }))');
+    const parts = page.locator(".picked");
+    await expect(async () => {
+      await page.locator(".pick").click();
+      await expect(parts.first()).toHaveText(/^a!+$/, { timeout: 200 });
+    }).toPass();
+    await expect(parts.nth(1)).toHaveText("none");
+    await run(page, 'await mounts[0].update({ note: "two" })');
+    await expect(parts).toHaveText(["a", "none"]);
+    await expect(parts.first()).toHaveAttribute("title", "two");
+    await page.locator(".pick").click();
+    await expect(parts).toHaveText(["a!", "none"]);
+    expect(await errors(page)).toEqual([]);
+  });
+
   test("a root and a tag chosen in the build are chosen for each mount, and again by an update", async ({ page }) => {
     await run(page, 'mounts.push(await show("Chosen", {}))');
     await expect(page.locator(".hint")).toHaveCount(0);
