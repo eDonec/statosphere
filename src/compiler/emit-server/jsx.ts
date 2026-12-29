@@ -124,6 +124,7 @@ export interface LiveParts {
   isBinding(expression: Node): boolean;
   // What a `<Slot>` changes in the browser, where the compiler sees none of it on the element.
   unmixed(opening: JsxTagged): readonly string[];
+  withheld(spread: Node): readonly string[];
   // Whether the child is given a function that the build calls with the value: always, or by this test.
   calledAt(expression: Node): true | string | undefined;
   urlsOf(spread: Node): readonly { prop: string; text: string }[];
@@ -826,7 +827,9 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
       const { expression } = attribute;
       const group = groups.get(expression);
       const rename = group?.rename ?? renamings.get(expression);
-      e.out.insert("...");
+      const withheld = [...new Set(e.live?.withheld(attribute) ?? [])];
+      if (withheld.length > 0) e.helpers.add("$without");
+      e.out.insert(withheld.length > 0 ? "...$without(" : "...");
       if (rename !== undefined) {
         e.helpers.add("$as");
         e.out.insert("$as(");
@@ -834,6 +837,7 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
       if (group?.rename?.from !== undefined) e.out.insert(group.name);
       else e.emitNode(expression);
       if (rename !== undefined) e.out.insert(`, ${rename.from === undefined ? "undefined" : literal(rename.from)}, ${literal(rename.to ?? "")})`);
+      if (withheld.length > 0) e.out.insert(`, ${literal(jsxTagName(opening))}, [${withheld.map(literal).join(", ")}], $file, ${positionOf(attribute)})`);
     } else {
       e.out.insert(`${propertyKey(jsxAttributeName(attribute))}: `);
       const { written, functions } = handlerIn(attribute, e.functions);

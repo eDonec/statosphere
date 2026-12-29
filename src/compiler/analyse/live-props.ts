@@ -31,6 +31,7 @@ import {
   isJsxSpreadAttribute,
   isLiteralInitialiser,
   isObjectBindingPattern,
+  isElementAccessExpression,
   isPropertyAccessExpression,
   isShorthandRead,
   isStringLiteral,
@@ -421,7 +422,8 @@ export function resolveProps(work: Work, names: Map<Node, NameInfo>): void {
       while (isWrapper(whole)) whole = whole.parent;
       if (work.input.part === undefined && isJsxSpreadAttribute(whole)) return undefined;
       if (!isPropertyAccessExpression(parent) || parent.expression !== node) {
-        if (!isHeld) return undefined;
+        const read = isElementAccessExpression(parent) && parent.expression === node && isStringLiteral(parent.argumentExpression) ? parent.argumentExpression.text : undefined;
+        if (!isHeld || (read !== undefined && followed?.has(read) !== true)) return undefined;
         const prop = [...component.receives.flatMap(({ prop }) => prop ?? []), ...component.takes.map(({ prop }) => prop)].find((name) => /^[\w$]+$/.test(name));
         refuse(work, node, `A use of \`${base}\` other than \`${base}.name\`${work.input.part === undefined ? ` and \`{...${base}}\` in a component with a live prop or a handler` : " in a component that a client-list row starts"}${passedTo(work, component.fn)}`, "The page follows the props one by one, and a copy of the object would keep the first values.", `Name the props that are needed: \`${base}.${prop ?? "name"}\`, or \`({ ${prop ?? "name"} })\` in the parameter.${work.input.part === undefined ? ` A component that passes on whatever it is given does so in JSX: \`<Part {...${base}} />\`.` : ""}`);
       }
@@ -547,7 +549,7 @@ export function refuseUnknownTag(work: Work, at: Node, opening: JsxTagged, what:
   );
 }
 
-export function passOf(work: Work, component: ComponentWork, opening: JsxTagged, reads: (attribute: JsxAttribute) => boolean): PassSyntax | undefined {
+export function passOf(work: Work, component: ComponentWork, opening: JsxTagged, reads: (attribute: JsxAttribute) => boolean, inRow = false): PassSyntax | undefined {
   const attributes = opening.attributes.properties.filter(isJsxAttribute);
   const fact = factOf(work, opening);
   // No use that passes state gives `<Slot>` a component that does not follow it.
@@ -604,7 +606,11 @@ export function passOf(work: Work, component: ComponentWork, opening: JsxTagged,
     hidden: component.syntax.hiding.has(opening) ? fact.live.indexOf("hidden") : undefined,
     attributes: fact.live.map((name) => {
       const written = attributes.find((attribute) => jsxAttributeName(attribute) === name);
-      if (written !== undefined) checkBefore(work, component, written, spreads);
+      if (written !== undefined) checkBefore(work, component, written, spreads.filter((spread) => {
+        if (inRow || spread.getStart() < written.getStart() || !mayWithhold(component, spread, name)) return true;
+        component.withheld.push({ at: spread.getStart(), name });
+        return false;
+      }));
       const value = written === undefined ? undefined : attributeValue(written);
       if (value !== undefined && !isStringLiteral(value) && fact.runs.some(([prop]) => prop === name)) component.syntax.passed.set(value, `prop \`${name}\` of \`<${tag}>\``);
       return written ?? others.map(({ states }) => states.get(name)).find((state) => state !== undefined) ?? own?.states.get(name);
@@ -648,6 +654,13 @@ export function isPassedOn(names: Names, node: Node): boolean {
   const inner = unwrap(node);
   const own = names.get(isPropertyAccessExpression(inner) ? inner.expression : inner)?.own;
   return own?.kind === "state" && (own.state.origin === "live" || own.state.origin === "context");
+}
+
+// No use gives this name state or a handler in the spread, so the build alone can find it there.
+function mayWithhold(component: ComponentWork, spread: JsxSpreadAttribute, name: string): boolean {
+  const base = propsBase(spread.expression);
+  const held = heldBy(component, spread);
+  return base !== undefined && base.rename?.from === undefined && base.rename?.to === undefined && held !== undefined && !held.states.has(name) && !held.handlers.includes(name);
 }
 
 // A spread of the props wins over what is written before it, and only the build knows what it holds.
