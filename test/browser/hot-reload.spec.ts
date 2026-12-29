@@ -285,7 +285,8 @@ async function openLazy(page: Page): Promise<void> {
   await page.goto("about:blank");
   project.write("src/components/mark.client.ts", markFile);
   project.write("src/pages/lazy.tsx", lazyPage);
-  await expect.poll(async () => (await fetch(`${project.url}lazy/`)).status).toBe(200);
+  const answer = (): Promise<number | string> => fetch(`${project.url}lazy/`, { signal: AbortSignal.timeout(5000) }).then(({ status }) => status, (error: Error) => `no answer: ${error.message}`);
+  await expect.poll(answer, { message: "the dev server answers for the new page", timeout: 20_000 }).toBe(200);
   await page.goto(`${project.url}lazy/`);
   await expect(page.locator("#mark")).toHaveAttribute("title", "one a");
   problems = [];

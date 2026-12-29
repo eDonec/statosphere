@@ -2160,7 +2160,7 @@ This is a tool for editors. Client code of a site may import `statosphere/mount`
 - Updates are pushed over Server-Sent Events at `/_stato/events`. No WebSocket, no extra dependency.
 - The dev server's own paths sit under `base` and `assetsDir`, which is `/_stato/` by default.
 - It compiles every live component, whether or not a page renders it. It does not run the checks that need the whole site: `SS2005`, `SS2010`, and `SS2003` between two dynamic routes.
-- A page asked for by another form of its URL (`/about`, `/about/index.html`) is redirected to its own URL. An unknown path gets the 404 page.
+- A page asked for by another form of its URL (`/about`, `/about/index.html`) is redirected to its own URL. An unknown path gets the 404 page. Before that the dev server compares the files with what it saw last, waits for the rebuild when one differs, and looks the path up once more, so a page can be asked for in the moment it is written. It looks at once, but after a look it waits for as long as that took, and for 50 ms at least: the requests of that time share the next one. Requests for what is there wait for none.
 - The watcher ignores `node_modules`, `outDir`, and names that start with a dot, except `.env` files.
 - The dev client, about 900 lines with its overlay, checks and record, is served at `/_stato/dev.js` and loaded only in dev.
 

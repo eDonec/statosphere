@@ -11,6 +11,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A component that returns another component, `Menu({ label }) => <Group first={label} />`, hands it the first value in a row that the browser makes and in a side that was hidden. `$state(first)` stayed empty there.
 - A list whose callback chooses between two rows follows the state that the second one reads too. Its script stopped with "$e4 is not defined", or the build refused a component there.
 - Where a component in a row of a list, or in a side that is not shown, reads a value that is still to come, the error of the row now has a place and a way out too: `items ?? []`. It said only "Cannot read properties of null".
+- The dev server finds a page that is asked for in the moment it is written. For about 70 ms after the write, and longer on a busy machine, it answered 404.
 
 ## 0.9.0 (2026-12-29)
 
