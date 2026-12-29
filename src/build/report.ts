@@ -1,5 +1,5 @@
 import type { Analysis } from "../compiler/analyse/index.ts";
-import type { ComponentModel, Fields, Range } from "../compiler/analyse/model.ts";
+import type { Capture, ComponentModel, Fields, Range } from "../compiler/analyse/model.ts";
 import type { LiveComponent } from "../compiler/plugin.ts";
 import { type BudgetReport, gzipBytes, type Measured } from "./budgets.ts";
 import { byCodeUnit } from "../router/routes.ts";
@@ -50,13 +50,21 @@ export function fieldsOf(fields: Fields): string {
   return Object.entries(fields).map(([name, inner]) => (inner === true ? name : `${name} { ${fieldsOf(inner)} }`)).join(", ");
 }
 
+const textOf = (source: string, { start, end }: Range): string => source.slice(start, end).replace(/\s*\n\s*/g, " ");
+
+// A context that follows state has no expression: the build writes the fields that are read, where the provider follows nothing.
+export function captureText(source: string, { channels }: ComponentModel, { slot, scope, expression }: Capture): string {
+  const channel = scope === "instance" ? channels.find(({ capture }) => capture === slot) : undefined;
+  return channel === undefined ? textOf(source, expression) : `${channel.name} { ${channel.fields.map(({ name }) => name).join(", ")} }`;
+}
+
 export function capturedFields({ analysis, component }: { analysis: Analysis; component: ComponentModel }): string[] {
-  const textOf = ({ start, end }: Range): string => analysis.source.slice(start, end).replace(/\s*\n\s*/g, " ");
+  const { source } = analysis;
   const captures = [...component.captures].sort((a, b) => (a.element ?? -1) - (b.element ?? -1) || a.slot - b.slot);
   return [
     ...new Set([
-      ...captures.map(({ expression, pick }) => (pick === undefined ? textOf(expression) : `${textOf(expression)} { ${fieldsOf(pick.fields)} }`)),
-      ...component.projections.map(({ source }) => `the rows of ${textOf(source)}`),
+      ...captures.map((capture) => `${captureText(source, component, capture)}${capture.pick === undefined ? "" : ` { ${fieldsOf(capture.pick.fields)} }`}`),
+      ...component.projections.map((projection) => `the rows of ${textOf(source, projection.source)}`),
     ]),
   ];
 }

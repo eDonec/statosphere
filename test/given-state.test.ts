@@ -21,7 +21,8 @@ const refused: readonly (readonly [string, string, string, RegExp])[] = [
   ["an element or nothing", module(both, "<Root>{({ payload }) => payload && <p>{payload}</p>}</Root>"), "SS1900", /A root that `Page\$children` chooses by `payload`/],
   ["a text", module(both, '<Root>{({ payload }) => payload ?? "none"}</Root>'), "SS1001", /A function that `Root` is given as `children` returns no HTML element.*Put one element around/s],
   ["a text from a function with a name", module(both, "<Root>{shown}</Root>", 'const shown = ({ payload }: { payload: string | null }): string | number => { return payload ?? 1; };\n'), "SS1001", /returns no HTML element/],
-  ["state of the page", module(both, "<App />", inPage("<Root>{({ payload }) => <p>{payload ?? n}</p>}</Root>")), "SS1900", /`n` of `App`, read in a function that another component calls,.*Or make a component of the part that needs it/s],
+  ["state of the page", module(both, "<App />", inPage("<Root>{({ payload }) => <p>{payload ?? n}</p>}</Root>")), "SS1900", /`n` of `App`, read in a function that another component calls,.*pass it on in the object: `children\(\{ …, n \}\)`\. Or make a component of the part that needs it/s],
+  ["state of the page in a prop", module(root("{show({ payload })}", "show: (given: { payload: string | null }) => JSX.Element", "show"), "<App />", inPage("<Root show={({ payload }) => <p>{payload ?? n}</p>} />")), "SS1900", /pass it on in the object: `show\(\{ …, \.\.\.rest \}\)`/],
   ["a handler that changes state of the page", module(both, "<App />", inPage("<Root>{({ payload }) => <p onClick={() => (n += 1)}>{payload ?? \"\"}</p>}</Root>")), "SS1900", /`n` of `App`, read in a function that another component calls,/],
   ["an object that is not written out", module(root("{children(given)}", "children: (given: { payload: string | null }) => JSX.Element").replace("  return", "  const given = $derived({ payload });\n  return"), `<Root>${text}</Root>`), "SS1900", /`children\(given\)`, which makes elements from what follows state,.*`\{children\(\{ name: … \}\)\}`/s],
   ["a row of a client list", module(root("{all.map((one) => <i key={one}>{children({ payload: one })}</i>)}", "children: (given: { payload: string | null }) => JSX.Element").replace("  return", "  let all = $state([\"a\"]);\n  $effect(() => { all = [payload ?? \"b\"]; });\n  return"), `<Root>${text}</Root>`), "SS1310", /calls a function that the parent gives/],
@@ -41,8 +42,10 @@ const accepted: readonly (readonly [string, string])[] = [
 
 describe("a function that a component gives its state", () => {
   const plain = module(both, "<Root><i>Plain</i></Root>");
+  const passed = module(root("{children({ payload, n })}", "n: number; children: (given: { payload: string | null; n: number }) => JSX.Element", "n, children"), "<App />", inPage("<Root n={n}>{({ payload, n }) => <p title={payload ?? \"\"}>{n}</p>}</Root>"));
+  const named = module(both, "<App />", inPage("<Root>{shown}</Root>").replace("  return", "  const shown = ({ payload }: { payload: string | null }) => <p>{payload ?? n}</p>;\n  return"));
   const without = module(root("{children}", "children?: Children"), "<Root><i>Plain</i></Root>");
-  const all: readonly (readonly [string, string])[] = [...refused.map(([, source], at) => [`refused-${at}.tsx`, source] as const), ...accepted.map(([, source], at) => [`accepted-${at}.tsx`, source] as const), ["plain.tsx", plain], ["without.tsx", without], ["text.tsx", module("", '<Root textOf={({ n }) => `No ${n}`} />', 'export function Root({ textOf }: { textOf: (given: { n: number }) => string }) {\n  let n = $state(1);\n  return <p onClick={() => (n = 2)}>{textOf({ n })}</p>;\n}\n')]];
+  const all: readonly (readonly [string, string])[] = [...refused.map(([, source], at) => [`refused-${at}.tsx`, source] as const), ...accepted.map(([, source], at) => [`accepted-${at}.tsx`, source] as const), ["plain.tsx", plain], ["passed.tsx", passed], ["named.tsx", named], ["without.tsx", without], ["text.tsx", module("", '<Root textOf={({ n }) => `No ${n}`} />', 'export function Root({ textOf }: { textOf: (given: { n: number }) => string }) {\n  let n = $state(1);\n  return <p onClick={() => (n = 2)}>{textOf({ n })}</p>;\n}\n')]];
   const emitter = openEmitter("given-state-unit", Object.fromEntries(all));
   after(() => {
     emitter.close();
@@ -70,6 +73,17 @@ describe("a function that a component gives its state", () => {
     const code = (file: string): string => emitter.emit(file).client?.code.replaceAll(/data-([a-z])=\w{4}/g, "data-$1=id") ?? "";
     assert.equal(code("plain.tsx"), code("without.tsx"));
     assert.ok((emitter.emit("accepted-0.tsx").client?.code ?? "").replaceAll(/data-([a-z])=\w{4}/g, "data-$1=id").includes(code("plain.tsx").replace(/[\s\S]*export function \$Root\(\$root\) /, "")));
+  });
+
+  test("state of the page reaches the function in the object, as the message says", () => {
+    const { diagnostics, client } = emitter.emit("passed.tsx");
+    assert.deepEqual(diagnostics, []);
+    assert.match(client?.code ?? "", /\$push\(\$e\d, \[n, payload\]\)/);
+  });
+
+  test("a function with a name may be given in several places, so the message names no prop", () => {
+    const { diagnostics } = emitter.emit("named.tsx");
+    assert.match(diagnostics.find(({ code }) => code === "SS1900")?.fix ?? "", /pass it on in the object that it calls the function with\. Or make/);
   });
 
   test("a function that returns a text stays a text", () => {

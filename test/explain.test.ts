@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
+import { build } from "../src/build/index.ts";
 import { explain } from "../src/cli/commands/explain.ts";
 import { main } from "../src/cli/main.ts";
 import { copySite, removeSite, repoRoot, writeSite } from "./helpers/site.ts";
@@ -122,6 +123,20 @@ describe("stato explain", { concurrency: false }, () => {
     const note = await run(root, "Note");
     assert.equal(note.code, 0, note.err);
     assert.equal(part(note.out, "client"), undefined);
+  });
+
+  test("names a context that a provider may leave to the build, with the fields that are read", async () => {
+    const root = site("explain-context", {
+      "src/pages/_layout.tsx": 'import type { LayoutProps } from "statosphere";\nexport default function Layout({ children }: LayoutProps) {\n  return <html lang="en"><head><meta charset="utf-8" /></head><body>{children}</body></html>;\n}\n',
+      "src/pages/index.tsx":
+        'const Unit = $context<{ unit: string; label: string }>();\nfunction Row({ line }: { line: string }) {\n  const box = $use(Unit);\n  let open = $state(false);\n  return <li><button type="button" onClick={() => (open = line !== "")}>{line}</button><b hidden={!open}>{box.unit}</b></li>;\n}\nfunction List() {\n  let kept = $state(["a"]);\n  let unit = $state("kg");\n  return <Unit.Provider value={{ unit, label: "x" }}><ul onClick={() => ((kept = []), (unit = "g"))}>{kept.map((line) => <Row key={line} line={line} />)}</ul></Unit.Provider>;\n}\nexport default function Page() {\n  return <main><List /></main>;\n}\n',
+    });
+    const { code, out, err } = await run(root, "Row");
+    assert.equal(code, 0, err);
+    assert.equal(part(out, "captures"), "0 instance line\n1 instance box { unit }");
+    const { report, diagnostics } = await build({ root });
+    assert.deepEqual(diagnostics, []);
+    assert.deepEqual(report?.pages[0]?.captures.find(({ component }) => component === "Row")?.fields, ["line", "box { unit }"]);
   });
 
   test("names the rows of a projection and the fields captured of its array", async () => {
