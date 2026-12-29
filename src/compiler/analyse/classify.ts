@@ -20,6 +20,7 @@ import {
   isForOfStatement,
   isFunctionDeclaration,
   isFunctionExpression,
+  isHandlerName,
   isIdentifier,
   isJsxAttribute,
   isJsxElementLike,
@@ -81,6 +82,7 @@ import { type ClientListForm, clientListForm, isChain, listForm } from "./lists.
 import { partForm } from "./parts.ts";
 import { isReached } from "./passes.ts";
 import { givenTo, heldBy, isGiven, isState, passOf } from "./live-props.ts";
+import { factOf } from "./load.ts";
 import { loadingMask } from "./resource.ts";
 import { listsIn } from "./rows.ts";
 import { checkBuiltProvider, holdsFunction, isProviderValue, settleProvided } from "./shared.ts";
@@ -802,6 +804,20 @@ function formOf<T>(component: ComponentWork, expression: JsxExpression, read: ()
   return "reported";
 }
 
+export const changesState = (component: ComponentWork, names: Names, body: Node): boolean =>
+  identifiersIn(body).some((id) => names.get(id)?.own?.kind === "state" && assignmentOf(id) !== undefined) || callsMask(maskOf(component, names, body).calls, "assigns") !== 0;
+
+// The function of the component that is given by its name where a push brings it, and what it reads.
+export function pushedName(work: Work, component: ComponentWork, names: Names, attribute: JsxAttribute): { name: string; reads: number } | undefined {
+  const value = attributeValue(attribute);
+  const inner = value === undefined ? undefined : unwrap(value);
+  const own = inner !== undefined && isIdentifier(inner) ? names.get(inner)?.own : undefined;
+  const name = jsxAttributeName(attribute);
+  if (inner === undefined || own?.kind !== "function" || isHandlerName(name) || factOf(work, attribute.parent.parent as JsxTagged)?.live.includes(name) !== true || changesState(component, names, own.fn.fn)) return undefined;
+  const { reads, calls } = maskOf(component, names, own.fn.fn);
+  return { name: inner.getText(), reads: reads | callsMask(calls, "reads") };
+}
+
 export function classify(work: Work, names: Map<Node, NameInfo>): void {
   for (const component of liveComponents(work)) attempt(() => {
     const { syntax } = component;
@@ -866,6 +882,8 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
       const maskIn = (attribute: JsxAttribute): number => {
         const value = attributeValue(attribute);
         const inner = value === undefined ? undefined : unwrap(value);
+        const pushed = pushedName(work, component, names, attribute);
+        if (pushed !== undefined) return pushed.reads;
         return value === undefined || isGiven(work, component, attribute) || (inner !== undefined && names.get(inner)?.own?.kind === "function") ? 0 : readMask(component, names, value);
       };
       const pass = passOf(work, component, opening, (attribute) => maskIn(attribute) !== 0);

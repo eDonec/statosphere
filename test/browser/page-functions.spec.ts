@@ -62,6 +62,9 @@ for (const kind of ["build", "dev"] as const) {
       await expect(page.locator(".told")).toHaveText("Canada");
       await page.locator(".inside button").click();
       await expect(page.locator(".inside button")).toHaveText("Canada!");
+      await page.locator(".lent button").click();
+      await expect(page.locator(".lent button")).toHaveText("Canada?");
+      await expect(page.locator(".lent [role=option], .lent .direct")).toHaveText(["Canada", "United States"]);
       await page.locator(".outside button").click();
       await expect(page.locator(".outside button")).toHaveText("none");
     });

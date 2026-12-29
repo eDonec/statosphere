@@ -233,6 +233,8 @@ export interface Channel {
   followed: string | undefined;
   // Of a consumer of such a context: where the build writes the fields it reads if the provider around it follows nothing.
   capture: number | undefined;
+  // Of such a consumer: whether a field it reads may be a function, which only the provider has.
+  takes?: boolean;
   writes: readonly { range: Range; field: string }[];
   // The names that a pattern takes from the context, where they are read.
   picked: readonly { range: Range; shorthand: boolean; field: string }[] | undefined;

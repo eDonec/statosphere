@@ -191,6 +191,9 @@ function contextOf(e: ServerEmit): string {
   return "$ctx";
 }
 
+// Outside a component there is no page to report to, so the check stops the build itself.
+export const reportsTo = (e: ServerEmit): string => (e.outside === true ? "undefined" : contextOf(e));
+
 export function writePieces(e: ServerEmit, pieces: readonly Piece[]): void {
   merge(pieces).forEach((piece, index) => {
     if (index > 0) e.out.insert(", ");

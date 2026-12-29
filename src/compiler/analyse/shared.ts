@@ -16,6 +16,7 @@ import {
   isCallExpression,
   isConditionalExpression,
   isLiteralInitialiser,
+  isHandlerName,
   isIdentifier,
   isJsxAttribute,
   isJsxElementLike,
@@ -503,6 +504,10 @@ export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
       if (name !== undefined && fact?.kind === "context" && fact.live) readProvider(work, component, names, name, node);
       return undefined;
     }));
+    for (const channel of component.channels.filter(({ kind, followed }) => kind === "context" && followed !== undefined)) {
+      const fact = work.shared.get(channel.context);
+      if (channel.fields.some(({ name, called }) => called !== undefined || isHandlerName(name) || (fact?.kind === "context" && fact.moves?.functions.has(name) === true))) channel.takes = true;
+    }
   }
 }
 

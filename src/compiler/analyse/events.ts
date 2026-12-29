@@ -56,9 +56,9 @@ import {
 import type { Type } from "../ts/queries.ts";
 import ss1131 from "../diagnostics/ss1131.ts";
 import type { Names } from "./captures.ts";
-import { assignmentOf, callsMask, maskOf } from "./classify.ts";
+import { assignmentOf, callsMask, changesState, maskOf, pushedName } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
-import { attempt, type ComponentWork, contains, type HandlerOrigin, type HostElement, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
+import { attempt, type ComponentWork, contains, type HandlerOrigin, type HostElement, isWithin, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
 import { readsFailed } from "./failed.ts";
 import { checkBefore, givenIn, givenTo, heldBy, isGeneric, isGiven, isGotIn, isWrittenIn, refuseUnknownTag } from "./live-props.ts";
 import { factOf } from "./load.ts";
@@ -135,6 +135,7 @@ function refuseOtherNames(work: Work, component: ComponentWork, names: Names): v
     const own = value !== undefined && isIdentifier(value) ? names.get(value)?.own : undefined;
     if (own?.kind === "function" && own.fn.client) {
       const name = jsxAttributeName(node);
+      if (pushedName(work, component, names, node) !== undefined) return undefined;
       reportForm(
         work,
         node,
@@ -181,8 +182,7 @@ function checkFunction(work: Work, component: ComponentWork, names: Names, attri
   const { reads, calls } = maskOf(component, names, body);
   const mask = reads | callsMask(calls, "reads");
   const states = component.states.filter(({ bit }) => (mask & (1 << bit)) !== 0);
-  const assigned = identifiersIn(body).find((id) => names.get(id)?.own?.kind === "state" && assignmentOf(id) !== undefined);
-  if (assigned !== undefined || callsMask(calls, "assigns") !== 0) {
+  if (changesState(component, names, body)) {
     refuse(
       work,
       value,
@@ -193,14 +193,14 @@ function checkFunction(work: Work, component: ComponentWork, names: Names, attri
   }
   const row = identifiersIn(body).find((id) => names.get(id)?.class === "row");
   const read = states[0]?.name ?? row?.text;
-  const name = own?.kind === "function" && states.length > 0 && isIdentifier(inner) ? inner.text : undefined;
+  const by = factOf(work, opening)?.runs.find(([name]) => name === prop)?.[1] ?? tag;
   if (read !== undefined) {
     refuse(
       work,
       value,
       `A function that reads ${row === undefined || states.length > 0 ? "state" : "the item of a row"}, given as \`${prop}\` to \`<${tag}>\`,`,
-      name === undefined ? `\`${tag}\` calls \`${prop}\` in its own script, and would not hear that \`${read}\` has changed.` : `A function given by its name is given once, and \`${tag}\` would not hear that \`${read}\` has changed.`,
-      `${name === undefined ? "Give" : `Write it in place, \`${prop}={(...given) => ${name}(...given)}\`, if \`${tag}\` calls it in no handler and no effect. Or give`} the value beside it, \`${/^[\w$]+$/.test(read) ? read : "value"}={${read}}\`, and let \`${tag}\` hand it to the function as one more argument.`,
+      `The script of \`${by}\` calls \`${prop}\`${by === tag ? "" : `, which \`${tag}\` hands on`}, and would not hear that \`${read}\` has changed.`,
+      `Give the value beside it, \`${/^[\w$]+$/.test(read) ? read : "value"}={${read}}\`, and let \`${by}\` hand it to the function as one more argument.`,
     );
   }
   const load = findJsxAttribute(opening, "load");
@@ -240,7 +240,7 @@ export function unfollowedIn(work: Work): Unfollowed[] {
       }
       const prop = isJsxAttribute(attribute) ? jsxAttributeName(attribute) : "";
       if (!isJsxAttribute(attribute) || !asked.includes(prop)) return [];
-      return functionIn(attributeValue(attribute), work.functions).rest.filter(mayBeFunction).map((node) => ({ node, opening, props: [prop], spread: false }));
+      return functionIn(attributeValue(attribute), work.functions).rest.filter((node) => mayBeFunction(node) && !work.callable.has(node.getStart())).map((node) => ({ node, opening, props: [prop], spread: false }));
     });
   });
 }
@@ -339,6 +339,19 @@ function unfollowedFields(work: Work, opening: JsxTagged, context: Node): Unfoll
   });
 }
 
+// Whether the browser may work the function out itself: the component has nothing to call before a push, and the value is no constant of a component.
+function isFindable(work: Work, { node, opening, props }: Unfollowed): boolean {
+  if (providedContext(opening) !== undefined || props.some((prop) => factOf(work, opening)?.runs.some(([name]) => name === prop) !== false)) return false;
+  return localOf(node) === undefined;
+}
+
+// The declaration in a function that the value takes its name from.
+function localOf(node: Node): Node | undefined {
+  let base = unwrapAll(node);
+  while (isPropertyAccessExpression(base)) base = unwrapAll(base.expression);
+  return isIdentifier(base) ? declarationAround(base) : undefined;
+}
+
 export function refuseUnfollowed(work: Work, types: ReadonlyMap<Node, Type>, found: readonly Unfollowed[]): void {
   const { queries, session, tree } = work.input;
   const isLoose = ({ node, spread }: Unfollowed): boolean => {
@@ -354,6 +367,10 @@ export function refuseUnfollowed(work: Work, types: ReadonlyMap<Node, Type>, fou
     const type = isLoose(use) ? declared[loose.indexOf(node)] : types.get(node);
     const prop = type === undefined ? undefined : spread ? props.find((name) => queries.mayCall(type, name)) : queries.mayCall(type) ? props[0] : undefined;
     if (prop === undefined) continue;
+    if (type !== undefined && !spread && queries.mustCall(type) && isFindable(work, use)) {
+      work.callable.add(node.getStart());
+      continue;
+    }
     const text = tree.text.slice(node.getStart(), node.end);
     const own = ownObject(node, spread);
     const may = props.filter((name) => type !== undefined && (!spread || queries.mayCall(type, name)));
@@ -362,6 +379,8 @@ export function refuseUnfollowed(work: Work, types: ReadonlyMap<Node, Type>, fou
       work.loose = [...work.loose, { range: rangeOf(node), props: may, tag: jsxTagName(opening), spread, base: tree.text.slice(base.getStart(), base.end), own }];
       continue;
     }
+    // What changes the value as the module loads says more than that it is not found.
+    if (work.diagnostics.some((one) => one.code === "SS1134" && one.file === work.input.file && isWithin(rangeOf(node), one))) continue;
     reportAt(work, ss1131, node, spread ? `...${text}` : text, "", prop, undefined, undefined, jsxTagName(opening), "function");
   }
 }

@@ -21,7 +21,7 @@ describe("a function that the browser calls, in every form it is given in", () =
       if (form.rendered && prop === "onText") continue;
       it(`${form.name}, as \`${prop}\`, ${form.refused === undefined ? "builds" : "is refused where it is given"}`, async () => {
         const found = await codesOf(`${prop}-${index}`, filesOf(form, prop));
-        deepEqual([...new Set(found.map(({ code, file }) => `${code} ${file}`))], form.refused === undefined ? [] : [`${form.refused} src/pages/index.tsx`]);
+        deepEqual([...new Set(found.map(({ code, file }) => `${code} ${file}`))], form.refused === undefined ? [] : [`${prop === "textOf" ? (form.pushed ?? form.refused) : form.refused} src/pages/index.tsx`]);
         for (const { code, message, fix } of found) {
           if (code !== "SS1134") match(message, new RegExp(`given to \`<\\w+>\` as \`${prop}\``));
           if (code === "SS1131") match(fix ?? "", new RegExp(`${prop}=\\{\\(value\\) => `));
