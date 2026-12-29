@@ -163,6 +163,8 @@ export interface Provides {
   place: string;
   // What each field comes from; `*` is a value or a spread whose fields are not written out.
   fields: readonly { name: string; from: readonly Origin[] }[];
+  // The value is no object literal, so whether there is one may change too.
+  whole: boolean;
   fixed: readonly string[];
   needs: readonly string[];
 }
@@ -602,7 +604,7 @@ function providesOf(tree: SourceFile, file: string, fn: ComponentFunction, openi
     });
     const constant = moduleConstants(tree).find((found) => found.name === name)?.value;
     const shared = constant === undefined ? undefined : sharedOf(constant);
-    return [{ context: importedAs(tree, name) ?? { local: exportedAs(tree, name) }, live: shared?.kind === "context" && shared.live, place: placeOf(tree, file, opening, "value={…}"), fields, fixed, needs: propsNeeded(fn, opening) }];
+    return [{ context: importedAs(tree, name) ?? { local: exportedAs(tree, name) }, live: shared?.kind === "context" && shared.live, place: placeOf(tree, file, opening, "value={…}"), fields, whole: !isObjectLiteralExpression(value), fixed, needs: propsNeeded(fn, opening) }];
   });
 }
 
@@ -987,9 +989,10 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
       }
     }
   }
-  const isWanted = ({ file, name }: { file: string; name: string }, field: string): boolean => {
+  const isWanted = ({ file, name }: { file: string; name: string }, field: string, whole: boolean): boolean => {
     const fields = wanted.get(keyOf(file, name));
-    return fields !== undefined && (field === "*" || fields.has("*") || fields.has(field));
+    if (fields === undefined || whole) return fields !== undefined;
+    return fields.has("*") || (field === "*" ? fields.size > (fields.has("?") ? 1 : 0) : fields.has(field));
   };
   const provided = [...modules].flatMap(([file, { provides }]) =>
     [...provides].flatMap(([name, found]) => found.flatMap((provider) => {
@@ -1041,7 +1044,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
       if (!context.built || provider.live) continue;
       for (const { name, from } of provider.fields) {
         if (isFollowing(file, provider.context, [name]) || !(follows(key, file, provider.needs, from) || follows(key, file, provider.needs, from, true))) continue;
-        if (!isWanted(context, name)) {
+        if (!isWanted(context, name, provider.whole)) {
           movesOf(context, provider.place).unread.add(name);
           continue;
         }

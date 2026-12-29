@@ -175,7 +175,7 @@ export function usedAsShared(fn: ComponentFunction, candidates: ReadonlySet<stri
   return found;
 }
 
-// The contexts a component gives to `$use`, each with the fields it reads by `name.field` or a pattern. `*` is the whole value. A test of whether there is one reads no field.
+// The contexts a component gives to `$use`, each with the fields it reads by `name.field` or a pattern. `*` is the whole value, and `?` a test of whether there is one.
 export function consumedBy(fn: ComponentFunction): ReadonlyMap<string, ReadonlySet<string>> {
   const found = new Map<string, Set<string>>();
   walk(fn, (node) => {
@@ -185,7 +185,7 @@ export function consumedBy(fn: ComponentFunction): ReadonlyMap<string, ReadonlyS
     found.set(argument.text, fields);
     const name = isVariableDeclaration(node.parent) ? node.parent.name : undefined;
     if (name !== undefined && isIdentifier(name)) {
-      for (const id of identifiersIn(fn)) if (id !== name && id.text === name.text && declarationAround(id) === node.parent) for (const field of fieldRead(id) ?? []) fields.add(field);
+      for (const id of identifiersIn(fn)) if (id !== name && id.text === name.text && declarationAround(id) === node.parent) for (const field of fieldRead(id) ?? ["?"]) fields.add(field);
     } else for (const field of name === undefined ? ["*"] : patternFields(name)) fields.add(field);
     return undefined;
   });
@@ -278,7 +278,7 @@ export const isFollowed = (fact: Own | Fact | undefined): boolean => fact?.kind 
 
 // The place whose value makes a field of a context follow state. The whole value follows where any field does.
 export const fieldPlace = (moves: ContextMoves | undefined, field: string): string | undefined => {
-  if (moves?.followed !== true) return undefined;
+  if (moves?.followed !== true || field === "?") return undefined;
   return moves.fields.get(field) ?? moves.fields.get("*") ?? (field === "*" ? moves.place : undefined);
 };
 

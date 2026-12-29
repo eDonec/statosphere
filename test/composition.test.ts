@@ -143,6 +143,37 @@ describe("a test of a handler prop", () => {
   }
 });
 
+describe("a build-time context that a reader only tests", () => {
+  const source = (value: string): string => `import type { Children } from "statosphere";
+const Ctx = $context<{ id: string } | null>(null);
+function Root({ children }: { children: Children }) {
+  let on = $state(false);
+  return <div onClick={() => (on = !on)}><Ctx.Provider value={${value}}>{children}</Ctx.Provider></div>;
+}
+function Reader() {
+  const c = $use(Ctx);
+  return <span>{c ? "yes" : "no"}</span>;
+}
+export function App() {
+  return <Root><Reader /></Root>;
+}
+`;
+
+  test("refuses a provider whose value may come and go, because it is no object literal", async () => {
+    const { diagnostics } = await built("tested-whole", source('on ? { id: "x" } : null'));
+    assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1400"]);
+  });
+
+  for (const value of ["{ id: String(on) }", "{ ...{ id: String(on) } }", '{ id: "x" }', "null"]) {
+    test(`stays as it is where the provider gives ${value}`, async () => {
+      const id = `tested-${value.length}`;
+      const result = await built(id, source(value));
+      assert.deepEqual(result.diagnostics, []);
+      assert.match(htmlOf(id), value === "null" ? /<span>no<\/span>/ : /<span>yes<\/span>/);
+    });
+  }
+});
+
 describe("a build-time context, field by field", () => {
   const parts = `import type { Children } from "statosphere";
 const Bar = $context<{ value: number; label: string }>({ value: 0, label: "none" });
