@@ -31,6 +31,7 @@ import {
   runeOf,
   type SourceFile,
   headImportNames,
+  openStatements,
   importsTestHelpers,
   unwrapAll,
   walk,
@@ -274,6 +275,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     if (list === undefined) insertions.set(at, [text]);
     else list.push(text);
   };
+  for (const { end } of openStatements(tree)) insert(end, ";");
   const usedBodies = new Set<Node>();
 
   const components: ComponentFunction[] = [];

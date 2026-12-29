@@ -2,7 +2,7 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
-## Unreleased
+## 0.7.0 (2026-12-29)
 
 - A live component may return a context provider: `return <Menu.Provider value={{ open }}>{children}</Menu.Provider>`. It adds no element to the page. Such roots nest, stand beside each other and in a branch. It was `SS1001`.
 - A field of a live provider may be any expression: a prop that follows state, a `$derived`, a handler prop, a function. It is read-only for readers, and an assignment is `SS1900`. It was `SS1400`.
@@ -21,7 +21,11 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A list may stand in the children of a component, `<Card>{items.map(…)}</Card>`, in a prop that holds JSX, and in a branch in either. It was `SS1900`. This holds for a list in state and for one the build renders, also where the component returns another component.
 - Handlers of the same event may stand around and inside each other in a row, with `stopPropagation`. A handler of a row may be `Capture`, a name or a `refresh`.
 - An attribute bound to state may stand before a spread, `<div data-align={align} {...props}>`. The build stops when the object holds the same attribute. A URL, a `value` or a `checked` still goes after the spread.
-- What client code reads may be six levels of arrays and objects deep. It was three, and `SS1131` for messages that hold parts.
+- What client code reads may be nested to any depth, such as `{ booked: [{ dayOfWeek: [0, 6] }] }`. A fourth level was `SS1131`.
+
+## 0.5.1 (2026-12-29)
+
+- Source without semicolons compiles to what it means. Where only a line break ended a statement, code the compiler wrote on the next line could join it: `a = 2` and then `b = 2`, both state, became a call that threw in the browser, with no error in the build. The same happened to a state read, a destructuring write or a derived value at the start of a line, and in the build to the statement before a removed `$effect` or `$client`. Source with semicolons compiles to the same bytes as before.
 
 ## 0.5.0 (2026-12-28)
 

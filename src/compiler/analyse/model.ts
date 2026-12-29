@@ -115,6 +115,8 @@ export interface ComponentModel {
   row: boolean;
   reflects: readonly string[];
   channels: readonly Channel[];
+  // The statements that only a line break separates from the next one.
+  open: readonly Range[];
 }
 
 export interface Core {

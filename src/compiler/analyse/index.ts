@@ -27,6 +27,7 @@ import {
   type ReturnStatement,
   type SourceFile,
   type Statement,
+  openStatements,
   type VariableDeclaration,
   hiding,
   walk,
@@ -504,7 +505,7 @@ function strip(component: ComponentWork): ComponentModel {
   const { fn, syntax: _syntax, facts: _facts, forms: _forms, ...rest } = component;
   const refs = component.refs.map(({ name, all, elements, reads }) => ({ name, all, elements, reads }));
   const resources = component.resources.map(({ name, bit, site, fetcher, reads, calls }) => ({ name, bit, site, fetcher, reads, calls }));
-  return { ...rest, name: formName(component.name, component.form), exportName: component.exportName && formName(component.exportName, component.form), live: component.live && !component.idle, refs, resources, fn: rangeOf(fn) };
+  return { ...rest, name: formName(component.name, component.form), exportName: component.exportName && formName(component.exportName, component.form), live: component.live && !component.idle, refs, resources, fn: rangeOf(fn), open: component.live ? openStatements(fn).map(rangeOf) : [] };
 }
 
 // What is asked for is kept, because the steps after it and the other forms of a component ask for the same nodes.

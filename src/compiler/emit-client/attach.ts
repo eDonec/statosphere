@@ -53,9 +53,19 @@ function derivedRewrites(derived: DerivedConstant, source: string): Rewrite[] {
   });
 }
 
+function openRewrites({ open }: ComponentModel): Rewrite[] {
+  return open.map((range) => ({
+    ...range,
+    write(out, copy) {
+      copy(range);
+      out.insert(";");
+    },
+  }));
+}
+
 function componentRewrites(component: ComponentModel, source: string): Rewrite[] {
   // Of two with the same range the first is the outer one.
-  const rewrites = [...waitRewrites(component), ...runRewrites(component, source), ...awaitRewrites(component), ...flushRewrites(component)];
+  const rewrites = [...openRewrites(component), ...waitRewrites(component), ...runRewrites(component, source), ...awaitRewrites(component), ...flushRewrites(component)];
   for (const capture of component.captures) {
     const local = captureLocal(component, capture, source);
     for (const read of capture.reads) {
