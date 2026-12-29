@@ -89,7 +89,7 @@ import { type Hand, type Held, type HeldValues, giftsOf, handsOf, heldBy, isEmpt
 import { givenBy, type GivenProps, type GivenSpread } from "./gifts.ts";
 import { controlHandlers, controlValues, type Feed, type Gift as ControlGift, type LooseFeed } from "./heard.ts";
 import { links } from "./lists.ts";
-import { keepsInstance, rowRoot } from "./parts.ts";
+import { keepsInstance, wholeRow } from "./parts.ts";
 import { isWholeUse, takesUnnamed } from "./rows.ts";
 import { type Shape, shapesOf } from "./shapes.ts";
 import { declarationsIn, emptyStart, rowsAround, type StoreField } from "./starts.ts";
@@ -980,7 +980,7 @@ function traitsOf(tree: SourceFile): (fn: ComponentFunction) => Traits {
     const { own, built, candidates } = shared;
     const used = usedAsShared(fn, candidates);
     const reads = (names: ReadonlySet<string>): boolean => [...used].some((read) => names.has(aliasedName(tree, read)));
-    return { instance: keepsInstance(fn), plain: rowRoot(fn) !== undefined && !takesUnnamed(fn), ends: runes.has("$effect") || runes.has("$resource") || reads(own), ids: runes.has("$id"), built: reads(built), uses: importsOf(tree, used) };
+    return { instance: keepsInstance(fn), plain: wholeRow(fn) !== undefined && !takesUnnamed(fn), ends: runes.has("$effect") || runes.has("$resource") || reads(own), ids: runes.has("$id"), built: reads(built), uses: importsOf(tree, used) };
   };
 }
 

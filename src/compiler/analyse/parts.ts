@@ -73,12 +73,9 @@ function isRowStatement(statement: Node): boolean {
   });
 }
 
-// What is asked here is asked again from the module of the list, so a form that hides a part of the component must not change the answer.
-const walkWhole = (fn: ComponentFunction, visit: (node: Node) => boolean | undefined): void => hiding(new Set(), () => walk(fn, visit));
-
 function holds(fn: ComponentFunction, matches: (node: Node) => boolean): boolean {
   let found = false;
-  walkWhole(fn, (node) => {
+  walk(fn, (node) => {
     found ||= matches(node);
     return found ? false : undefined;
   });
@@ -95,9 +92,12 @@ export function keepsInstance(fn: ComponentFunction): boolean {
 
 const holdsAttribute = (fn: ComponentFunction, name: RegExp): boolean => holds(fn, (node) => isJsxAttribute(node) && name.test(jsxAttributeName(node)));
 
+// The module of the list and the one of the component both ask, so a form that hides a part of the component must not change the answer.
+export const wholeRow = (fn: ComponentFunction): HostElement | undefined => hiding(new Set(), () => rowRoot(fn));
+
 export function partElement(tree: SourceFile, name: string): HostElement {
   const fn = componentFunctions(tree).get(name === "default" ? "" : name);
-  const found = fn === undefined ? undefined : rowRoot(fn);
+  const found = fn === undefined ? undefined : wholeRow(fn);
   if (found === undefined) throw new Error(`\`${name}\` cannot be written into the row of a client list.`);
   return found;
 }
@@ -128,7 +128,7 @@ export function rowRoot(fn: ComponentFunction): HostElement | undefined {
   const [parameter] = fn.parameters;
   if (parameter !== undefined && isObjectBindingPattern(parameter.name) && parameter.name.elements.some(({ initializer }) => isFilled(initializer))) return undefined;
   let fits = true;
-  walkWhole(fn, (node) => {
+  walk(fn, (node) => {
     fits &&= isFillable(node, root);
     return fits ? undefined : false;
   });
@@ -247,7 +247,7 @@ export const onlyRow = (tag: string): [why: string, fix: string] => [
 // Whether a row holds the component whole for what it is itself. `inner` is a row in the row of another list.
 export function isWholeFact(work: Work, fact: ComponentFact, inner: boolean): boolean {
   const { fn } = declarationOf(work, fact);
-  return fn === undefined || fact.built || rowRoot(fn) === undefined || takesUnnamed(fn) || (inner && (fact.shared || keepsInstance(fn)));
+  return fn === undefined || fact.built || wholeRow(fn) === undefined || takesUnnamed(fn) || (inner && (fact.shared || keepsInstance(fn)));
 }
 
 export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact, isRow: boolean): { part: RowPart; filled: JsxAttribute[] } {
