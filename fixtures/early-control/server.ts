@@ -11,7 +11,7 @@ function Box({ checked, onChange, label }: { checked: boolean; onChange: () => v
 
 function Unheard({ value }: { value: string }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
-  return $h("<input", $a("value", value), !$own ? "" : $c($ctx, "zppu", $file, [value ?? null], [317], $load), $own ?? "", ">");
+  return $h("<input", $a("value", value), $own === undefined ? "" : $c($ctx, "zppu", $file, [value ?? null], [317], $load), $own ?? "", ">");
 }
 
 function Group({ children }: { children: Children }, $ctx: RenderContext, $load?: string) {

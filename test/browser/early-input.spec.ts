@@ -90,7 +90,7 @@ for (const kind of ["build", "dev"] as const) {
       await expect(field(page, "Terms")).toBeChecked();
       await field(page, "Terms").click();
       await expect(said(page)).toHaveText("ab|cd|12|off|c|free|2");
-      await page.getByRole("button").click();
+      await page.locator("form").getByRole("button").click();
       await expect(field(page, "Unheard")).toHaveValue("set");
       await expect(field(page, "Mail")).toHaveValue("m");
     });
@@ -238,6 +238,8 @@ for (const kind of ["build", "dev"] as const) {
       await type(page, "Mail", "cd");
       await field(page, "Terms").click();
       await field(page, "team").click();
+      await type(page, "Row 1", "!");
+      await field(page, "Done 2").click();
       await page.locator("a").click();
       await expect(page.locator("p")).toHaveText("Other");
       await page.goBack();
@@ -247,6 +249,8 @@ for (const kind of ["build", "dev"] as const) {
       if (!restored) return;
       await expect(said(page)).toHaveText(/^ab\|cd\|\|on\|a\|team\|/);
       await expect(field(page, "Mail")).toHaveValue("cd");
+      await expect(page.locator(".list")).toHaveText("one!:false|two:true");
+      await expect(field(page, "Row 1")).toHaveValue("one!");
       await expect(field(page, "team")).toBeChecked();
     });
   });

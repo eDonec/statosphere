@@ -27,16 +27,14 @@ export const meet = (meetings: readonly Meeting[], later?: () => void): boolean 
   const found = meetings.flatMap(([el, bound, ...runs]) => {
     const key = keyOf(bound);
     if (bound == null || isAsGiven(el, key, bound)) return [];
-    if (bound === true && el.type === "radio") {
-      const one = (el.form ?? document).querySelector<Control>(`[type=radio][name=${JSON.stringify(el.name)}]:checked`);
-      if (one) {
-        const others = one.$late;
-        waits = true;
-        one.$late = () => {
-          others?.();
-          later?.();
-        };
-      }
+    const one = bound === true && (el.form ?? document).querySelector<Control>(`[type=radio][name=${JSON.stringify(el.name)}]:checked`);
+    if (one) {
+      const others = one.$late;
+      waits = true;
+      one.$late = () => {
+        others?.();
+        later?.();
+      };
       return [];
     }
     return runs.map((run) => [el, el[key], ...run] as const);
@@ -56,18 +54,18 @@ export const meet = (meetings: readonly Meeting[], later?: () => void): boolean 
 
 // The same for a row, which the first pass of its list writes before its handlers can run.
 export const meetRow = (meetings: () => readonly Meeting[]): void => {
-  const held = meetings().map(([{ checked, value }]) => ({ checked, value }));
-  const run = (): void => {
-    meet(meetings());
-    for (const [el, bound] of meetings()) put(el, bound);
-  };
-  queueMicrotask(() => {
-    meetings().forEach(([el, bound], at) => {
-      put(el, held[at]?.[keyOf(bound)]);
+  const take = (then: (run: () => void) => unknown): void => {
+    const held = meetings().map(([{ checked, value }]) => ({ checked, value }));
+    then(() => {
+      meetings().forEach(([el, bound], at) => {
+        put(el, held[at]?.[keyOf(bound)]);
+      });
+      meet(meetings());
+      for (const [el, bound] of meetings()) put(el, bound);
     });
-    run();
-  });
-  addEventListener("pageshow", run);
+  };
+  take(queueMicrotask);
+  addEventListener("pageshow", () => take(setTimeout));
 };
 
 // Whether what gives an instance its values and handlers has started. `run` is called when it has.
