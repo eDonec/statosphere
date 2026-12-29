@@ -408,3 +408,14 @@ test("a live prop that a handler or a handler passed on reads is kept, not only 
   after(() => kept.close());
   for (const file of Object.keys(files)) assert.match(kept.emit(file, { pageModule: false }).client?.code ?? "", /let id = \$p0;[\s\S]*\bid = \$n0;/, file);
 });
+
+test("in dev, a component that reads its live prop only in a handler calls no flush, since it has none", () => {
+  const user = `export function User() {\n  let id = $state("a");\n  return <div><button onClick={() => (id += "b")}>+</button><Watch id={id} /><b>{id}</b></div>;\n}\n`;
+  const handler = openEmitter("live-props-handler", { "watch.tsx": `export function Watch({ id }: { id: string }) {\n  return <form onChange={() => console.log(id)}><input /></form>;\n}\n${user}` });
+  after(() => handler.close());
+  const code = handler.emit("watch.tsx", { pageModule: false, dev: true }).client?.code ?? "";
+  const [watch = "", parent = ""] = code.split("export function $User");
+  assert.match(watch, /\$receive\(\$root, \(\[\$n0\]\) => \{\n\s+id = \$n0;\n\s+\}\);/);
+  assert.doesNotMatch(watch, /\$flush/);
+  assert.match(parent, /const \$flush = /);
+});

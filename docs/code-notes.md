@@ -119,13 +119,11 @@ Terms are defined in `SPEC.md` section 3.
   Its body holds JSX when a JSX element, self-closing element or fragment appears anywhere in it, nested functions included, so `return ok && <p />`, `const body = <p />; return body;` and `return items.map((item) => <li>{item}</li>)` are all components.
 - `runeOf` in `nodes.ts` names the rune of a call whose callee is a rune identifier or a property of one, so `$ref.all()` is a call of `$ref`.
   It reads syntax only: a local variable named like a rune is still a rune, because runes are compiler keywords (SPEC 3).
-- `$state` has five overloads in `src/types/runes.d.ts`, because TypeScript narrows a `let` to the type of its first value, and the value of a state variable changes. A call must give back the declared type. The order matters:
-  1. No value fits the first. TypeScript gives a call with an error the type of the first overload that takes as many arguments, so `$state<string>(1)` and `$state<string>()` stay a `string` and are reported once.
-  2. The type written on the variable. `T` comes only from there; where nothing is written it is `never`, so no value fits and the next overload is tried. The two type parameters before it keep `$state<T>()` out, so its errors stay short.
-  3. A boolean, which is a union that `false` would narrow.
-  4. A string, a number or a member of an enum. The conditional type keeps `T` from being the return type itself, which makes TypeScript infer the whole enum and not the member.
-  5. All the rest, and every `$state<T>()`.
-  `test/state-types.test.ts` holds the table of forms. A mix of a boolean literal with another value in one conditional, `$state(test ? 1 : false)`, is still narrowed to `number | false`.
+- `$state` has two overloads in `src/types/runes.d.ts`, because TypeScript narrows a `let` to the type of its first value, and the value of a state variable changes. A call must give back the declared type.
+  1. The type written on the variable or in the call. `T` comes only from there; where nothing is written it is `never`, so no value fits and the next overload is tried.
+  2. The type of the value. `NoInfer<T>` as the result keeps `T` from being the return type itself, which makes TypeScript infer `boolean` for `false` and the whole enum for a member. The second type parameter keeps `$state<T>()` out, so its errors name one overload.
+  No overload may stand before these that a value never fits: TypeScript infers a generic call inside, `$state(empty())`, against each overload in turn and keeps what the first one gave.
+  `test/state-types.test.ts` holds the table of forms.
 
 ## Analyse
 
