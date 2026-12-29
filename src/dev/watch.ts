@@ -15,6 +15,8 @@ export interface WatchOptions {
 }
 
 export interface Watcher {
+  // Compares every file with what was seen last, now, and reports what differs before it returns.
+  look(): void;
   close(): void;
 }
 
@@ -76,6 +78,9 @@ export function watchFolders(options: WatchOptions): FolderWatcher {
         watchers.delete(folder);
       }
     },
+    look() {
+      for (const watcher of watchers.values()) watcher.look();
+    },
     close() {
       closed = true;
       for (const watcher of watchers.values()) watcher.close();
@@ -132,7 +137,7 @@ export function watchProject(options: WatchOptions): Watcher {
     }
   };
 
-  const scan = (dir: string, found: (file: string) => void): void => {
+  const scan = (dir: string, found: (file: string, stamp: string) => void): void => {
     if (dir === root) listen(root, false);
     else if (!recursive) listen(dir, false);
     else if (join(dir, "..") === root) listen(dir, true);
@@ -142,7 +147,7 @@ export function watchProject(options: WatchOptions): Watcher {
       const stamp = entry.isDirectory() ? "folder" : stampOf(path);
       if (stamp === "folder") {
         if (!entry.isSymbolicLink()) scan(path, found);
-      } else if (stamp !== undefined) found(path);
+      } else if (stamp !== undefined) found(path, stamp);
     }
   };
 
@@ -184,12 +189,20 @@ export function watchProject(options: WatchOptions): Watcher {
     if (added.length + changed.length + removed.length > 0) options.onChange({ added, changed, removed });
   };
 
-  scan(root, (file) => {
-    const stamp = stampOf(file);
-    if (stamp !== undefined) stamps.set(file, stamp);
-  });
+  scan(root, (file, stamp) => stamps.set(file, stamp));
 
   return {
+    look() {
+      if (closed) return;
+      const gone = new Set(stamps.keys());
+      scan(root, (file, stamp) => {
+        gone.delete(file);
+        if (stamps.get(file) !== stamp) touched.add(file);
+      });
+      for (const file of gone) touched.add(file);
+      clearTimeout(timer);
+      flush();
+    },
     close() {
       closed = true;
       clearTimeout(timer);

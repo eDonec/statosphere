@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { syncBuiltinESMExports } from "node:module";
 import { join, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -312,6 +313,41 @@ describe("the dev server", () => {
     assert.equal((await text(project, "/new/")).status, 200);
     assert.deepEqual(types(await project.after(() => project.remove("src/pages/new.tsx"))), ["reload"]);
     assert.equal((await text(project, "/new/")).status, 404);
+  });
+
+  test("a page asked for in the moment it is written is found, and one that was deleted is not", async () => {
+    const page = (name: string): string => `export default function Page() {\n  return <main>${name}</main>;\n}\n`;
+    const write = (name: string): void => writeFileSync(join(project.root, "src/pages", `${name}.tsx`), page(name));
+    write("early");
+    const early = await text(project, "/early/");
+    assert.deepEqual([early.status, early.body.includes("<main>early</main>")], [200, true]);
+    rmSync(join(project.root, "src/pages/early.tsx"));
+    write("later");
+    assert.deepEqual((await Promise.all(["/later/", "/later/"].map((path) => text(project, path)))).map(({ status }) => status), [200, 200]);
+    assert.equal((await text(project, "/early/")).status, 404);
+    project.edit("src/items.ts", '["one"]', '["one", "two"]');
+    assert.equal((await text(project, "/posts/two.json")).status, 200);
+    await project.after(() => {
+      project.edit("src/items.ts", '["one", "two"]', '["one"]');
+      project.remove("src/pages/later.tsx");
+    });
+    assert.equal((await text(project, "/posts/two.json")).status, 404);
+  });
+
+  test("many requests for nothing at once share a look at the disk", async (t) => {
+    const reads = t.mock.method(fs, "readdirSync");
+    syncBuiltinESMExports();
+    try {
+      assert.equal((await text(project, "/nothing/")).status, 404);
+      const one = reads.mock.callCount();
+      assert.ok(one > 0);
+      const all = await Promise.all(Array.from({ length: 40 }, (_, at) => text(project, `/nothing/${at}/`)));
+      assert.ok(all.every(({ status }) => status === 404));
+      assert.ok(reads.mock.callCount() - one <= one * 20, `${reads.mock.callCount() - one} reads against ${one}`);
+    } finally {
+      reads.mock.restore();
+      syncBuiltinESMExports();
+    }
   });
 
   test("the root layout reloads for its shell and not for its content", async () => {
