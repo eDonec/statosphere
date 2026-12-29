@@ -21,7 +21,7 @@ import { type ClientModule, setupReexports } from "./reexports.ts";
 import { emitServer } from "./emit-server/index.ts";
 import { besideImporter, createPluginModules, folderOf, markWritten, type PluginModules, placeOf } from "./plugin-modules.ts";
 import { Asking, isAskedAgain, type ModuleAddress, type SiteResolve } from "./site-resolve.ts";
-import { type Aliases, createAliases } from "./aliases.ts";
+import { type Aliases, aliasesOf } from "./aliases.ts";
 import { importedFrom, packageNameOf } from "./package-from.ts";
 import { forgetPackages, isOutside, modulePath, onlyTheSiteHas, packageFolderOf, resolveInPackage, resolveSourcePackage, type SourceRoot, sourcePackageOf } from "./source-packages.ts";
 import { withSourceMap } from "./sourcemap.ts";
@@ -370,7 +370,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const pages = new Set(options.pages ?? options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
   const cache = options.cache ?? createModelCache<Compiled>();
   const siblings = options.siblings ?? createSiblingCache(() => true);
-  const aliases = createAliases(root, session);
+  const aliases = aliasesOf(root, session);
   const direct = new Map<string, Promise<(string | undefined)[]>>();
   const facts = new Map<string, { text: string; found: ModuleFacts }>();
   const files = new Map<string, string>();
@@ -825,13 +825,10 @@ const stub = (part: string) => ({ contents: `export const $${part} = () => {};\n
 
 function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const { root, session } = options;
-  const aliases = createAliases(root, session);
+  const aliases = aliasesOf(root, session);
   const byId = new Map(options.components.map((component) => [component.id, component]));
   const emitted = new WeakMap<Analysis, string>();
-  build.onStart(() => {
-    options.siteResolve?.forget();
-    aliases.forget();
-  });
+  build.onStart(() => options.siteResolve?.forget());
   followPaths(build, aliases);
 
   build.onResolve({ filter: /.*/ }, async (args) => {
