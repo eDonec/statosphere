@@ -213,6 +213,20 @@ export function Shell() {
     assert.deepEqual(tags, ['<div class="itself" data-c="" data-l="visible">', '<i data-c="" data-w="">']);
   });
 
+  test("is there for a component that a function among the props makes", async () => {
+    const slots = `import { Today } from "./month";
+type Given = { value: number; onPick?: () => void; render?: (value: number) => JSX.Element };
+export const Slot = ({ value, onPick, render }: Given) => <p id="slot" onClick={() => onPick?.()}>{value}{render?.(value)}</p>;
+export const Either = ({ value, onPick, render }: Given) => <p id="either" onClick={() => onPick?.()}>{render ? render(value) : <i>{value}</i>}</p>;
+export const Each = ({ value, onPick, render }: Given) => <p id="each" onClick={() => onPick?.()}>{render && [value].map(render)}</p>;
+export const Text = ({ value, onPick }: Given) => <p id="text" onClick={() => onPick?.()}>{value.toFixed(1)}</p>;
+export const Page = () => <main><Slot value={1} load="visible" render={() => <Today />} /><Either value={1} load="visible" render={() => <Today />} /><Each value={1} load="visible" render={() => <Today />} /><Text value={1} load="visible" render={() => <Today />} /></main>;
+`;
+    const { html } = await built("nested-load-function", months(), { "src/components/slots.tsx": slots, "src/pages/index.tsx": 'export { Page as default } from "../components/slots";\n' });
+    const tags = [...html.matchAll(/<(?:p|b)\b[^>]*>/g)].map(([tag]) => tag.replace(/data-(c|w)="(-?)[a-z]+"/g, 'data-$1="$2"'));
+    assert.deepEqual(tags, [...["slot", "either", "each"].flatMap((id) => [`<p id="${id}" data-c="-" data-l="visible">`, '<b data-c="" data-w="-">']), '<p id="text">']);
+  });
+
   test("gives the `load` to a behaviour that a spread brings to the element of such a component", async () => {
     const bar = `import mark from "../mark.client";
 type Given = { load?: never; name: string; label: string; onPick?: (e: Event) => void; use?: typeof mark; children?: string };

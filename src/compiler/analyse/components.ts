@@ -2,15 +2,18 @@ import { relative, resolve, sep } from "node:path";
 import ss1001 from "../diagnostics/ss1001.ts";
 import {
   type ComponentFunction,
+  declaredNames,
   exportNameOf,
   functionNameOf,
   isArrowFunction,
   isBlock,
+  isCallExpression,
   isClassLikeDeclaration,
   isComponentFunction,
   isFunctionDeclaration,
   isFunctionExpression,
   isFunctionLikeDeclaration,
+  isIdentifier,
   isJsxAttribute,
   jsxAttributeName,
   isJsxElement,
@@ -254,15 +257,34 @@ export function findHeadless(work: Work): void {
   });
 }
 
-export function renderedNodes(work: Work, component: ComponentWork): Node[] {
+function placedNodes(work: Work, component: ComponentWork): Node[] {
   const found: Node[] = [];
   ownNodes(component.fn, (node) => {
-    if (!isJsxExpression(node) || node.expression === undefined || isLiteralInitialiser(unwrap(node.expression)) || holdsJsx(node.expression)) return undefined;
+    if (!isJsxExpression(node) || node.expression === undefined || isLiteralInitialiser(unwrap(node.expression))) return undefined;
     const { parent } = node;
     if (!isJsxAttribute(parent) || !isHostElement(work.tags, parent.parent.parent as JsxTagged)) found.push(node.expression);
     return undefined;
   });
   return found;
+}
+
+export const renderedNodes = (work: Work, component: ComponentWork): Node[] => placedNodes(work, component).filter((node) => !holdsJsx(node));
+
+// Whether markup may come from a function among the props, whose components belong to the one that calls it.
+function callsGiven(work: Work, component: ComponentWork, rendered: readonly Type[]): boolean {
+  const given = new Set(component.fn.parameters.flatMap(({ name }) => declaredNames(name)).map(({ text }) => text));
+  const calls = (root: Node, isCall: (callee: Node) => boolean): boolean => {
+    let found = false;
+    walk(root, (node) => {
+      found ||= isCallExpression(node) && isCall(unwrap(node.expression));
+      return found ? false : undefined;
+    });
+    return found;
+  };
+  return (
+    renderedNodes(work, component).some((node, index) => calls(node, () => true) && work.input.queries.rendersHtml(rendered[index] as Type)) ||
+    placedNodes(work, component).some((node) => holdsJsx(node) && calls(node, (callee) => isIdentifier(callee) && given.has(callee.text)))
+  );
 }
 
 // The type of the object does not tell: one with more entries than it names is assignable to it.
@@ -287,7 +309,7 @@ export function setNested(work: Work, props: ReadonlyMap<ComponentWork, Type>, r
     });
     const type = props.get(component);
     const given = takesChildren || (type !== undefined && work.input.queries.holdsHtml(type)) || rendered.get(component)?.some((found) => work.input.queries.rendersHtml(found)) === true;
-    component.mayHold = takesUse || others.length > 0 || mayGive(work, component.fn);
+    component.mayHold = takesUse || others.length > 0 || mayGive(work, component.fn) || callsGiven(work, component, rendered.get(component) ?? []);
     component.hosts = given || others.length > 0;
     component.nested = component.deep || given || others.some((opening) => factOf(work, opening)?.leaf !== true) || (others.length > 0 && mayGive(work, component.fn));
   }
