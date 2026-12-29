@@ -211,9 +211,10 @@ export interface Given {
   list: number | undefined;
   prop: string;
   value: Range;
-  // Of an expression, `settled` says that the build knows whether it gives a handler, because no condition in it reads state.
-  // The handler that a given element has of its own, which runs before.
+  // The handler that a given element has of its own, which runs before. With `wins` it is another function, called in place of this one.
   before?: string;
+  wins?: true;
+  // Of an expression, `settled` says that the build knows whether it gives a handler, because no condition in it reads state.
   source: { kind: "function" } | { kind: "refresh"; resource: string } | { kind: "expression"; settled: boolean } | { kind: "given"; prop: string };
 }
 

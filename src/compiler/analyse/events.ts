@@ -405,7 +405,7 @@ export function findGiven(work: Work, names: Names): void {
       const source: Given["source"] = resource !== undefined ? { kind: "refresh", resource: resource.name } : isFunction ? { kind: "function" } : { kind: "expression", settled: isSettled(work, names, attribute, value) };
       if (!isHandlerName(prop)) checkFunction(work, component, names, attribute, value);
       const before = beforeAt(component, opening, prop);
-      add(opening, { element: -1, list: undefined, prop, value: rangeOf(value), source, ...(before !== undefined && { before }) });
+      add(opening, { element: -1, list: undefined, prop, value: rangeOf(value), source, ...(before !== undefined && { before, ...(!isHandlerName(prop) && { wins: true }) }) });
     });
     if (component.takes.length === 0) continue;
     for (const opening of jsxOpenings(component.fn)) {
@@ -420,7 +420,7 @@ export function findGiven(work: Work, names: Names): void {
         const taken = held.filter((prop) => fact?.handlers.includes(prop) === true);
         for (const prop of taken) {
           const before = found?.rename?.from === undefined ? beforeAt(component, opening, prop) : undefined;
-          add(opening, { element: -1, list: undefined, prop, value: rangeOf(spread), source: { kind: "given", prop: sourceName(prop, found?.rename) ?? prop }, ...(before !== undefined && { before }) });
+          add(opening, { element: -1, list: undefined, prop, value: rangeOf(spread), source: { kind: "given", prop: sourceName(prop, found?.rename) ?? prop }, ...(before !== undefined && { before, ...(!isHandlerName(prop) && { wins: true }) }) });
         }
       });
     }
@@ -496,7 +496,7 @@ function spreadHandlers(work: Work, component: ComponentWork): void {
       const isOwn = held.rename?.from !== undefined;
       const besides = isOwn ? opening.attributes.properties.flatMap((other) => (other === spread ? [] : (heldBy(component, other)?.handlers ?? []))) : [];
       for (const prop of held.handlers) {
-        if (besides.includes(prop)) continue;
+        if (besides.includes(prop) || (held.rename !== undefined && !isHandlerName(prop))) continue;
         const same = written.find((attribute) => jsxAttributeName(attribute).toLowerCase() === prop.toLowerCase());
         if (same !== undefined) {
           if (!isOwn) attempt(() => checkBefore(work, component, same, [held.spread]));

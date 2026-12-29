@@ -237,7 +237,8 @@ export function writeGivenTo(out: Splice, component: ComponentModel, source: str
   for (const given of group) {
     const inside = depth + indent;
     const from = given.source;
-    if (given.before !== undefined) {
+    const own = given.before !== undefined && given.wins === true ? `${givenRead(component, given.before)} ?? ` : "";
+    if (given.before !== undefined && own === "") {
       const inner = inside + indent;
       out.insert(`${inside}${propertyName(given.prop)}: ($ev) => {\n${inner}${givenRead(component, given.before)}?.($ev);\n`);
       if (from.kind !== "refresh") writeLoopConstants(out, component, source, given.element, [given.value], inner);
@@ -258,14 +259,16 @@ export function writeGivenTo(out: Splice, component: ComponentModel, source: str
       out.insert(`${inside}},\n`);
       continue;
     }
-    const isGetter = from.kind !== "function" || readsConstant(component, [given.value]);
+    const isGetter = own !== "" || from.kind !== "function" || readsConstant(component, [given.value]);
     out.insert(`${inside}${isGetter ? "get " : ""}${propertyName(given.prop)}${isGetter ? "() {" : ": "}`);
     if (isGetter) {
       writeLoopConstants(out, component, source, given.element, [given.value], " ");
       out.insert(" return ");
     }
+    out.insert(own === "" ? "" : `${own}(`);
     if (from.kind === "given") out.insert(givenRead(component, from.prop));
     else copyCode(out, component, source, given.value);
+    out.insert(own === "" ? "" : ")");
     out.insert(isGetter ? "; },\n" : ",\n");
   }
   out.insert(`${depth}};\n`);
