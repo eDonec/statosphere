@@ -302,7 +302,7 @@ function writeShapeFill(out: Splice, component: ComponentModel, source: string, 
   writeRowState(out, component, list, "$row", depth);
   writeRowMeets(out, component, source, list, "$row", depth);
   writeKept(out, component, source, list, depth);
-  for (const element of component.controls.wakes) if (list.elements.some(({ marker }) => marker === element)) writeRowWake(out, component, element === list.root ? "$row" : lookupName(element), depth);
+  for (const element of component.controls.wakes) if (list.elements.some(({ marker }) => marker === element)) writeRowWake(out, component, element, element === list.root ? "$row" : lookupName(element), depth);
   const kept = new Set(list.keeps ? keptParameters(component, list).map((parameter) => list.parameters.indexOf(parameter)) : []);
   out.insert(`${depth}return (`);
   writeParameters(out, list, gated, kept);

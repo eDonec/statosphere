@@ -1,11 +1,11 @@
 import { sideOf } from "../analyse/branches.ts";
 import type { Binding, ClientList, ComponentModel, ControlRead, Meeting } from "../analyse/model.ts";
-import { listsIn, metLists } from "../analyse/rows.ts";
+import { listsIn, metLists, wokenAlone } from "../analyse/rows.ts";
 import { sendsOf } from "../analyse/shared.ts";
 import { writesUnarrived } from "../analyse/unarrived.ts";
 import type { Splice } from "../splice.ts";
-import { elementOf, indent, keptProps, linkOf, lookupName, readsLoop, writeLoopLocals } from "./attach.ts";
-import { copiesAround, listName, sideTest } from "./branches.ts";
+import { elementOf, indent, keptProps, linkOf, lookupName, markerSelector, readsLoop, writeLoopLocals } from "./attach.ts";
+import { copiesAround, listName, search, sideTest } from "./branches.ts";
 import { metName, writeMet } from "./events.ts";
 import { hasDirty, needsFlush, writeValue } from "./flush.ts";
 import { pulls } from "./shared.ts";
@@ -129,8 +129,8 @@ export function writeRowMeets(out: Splice, component: ComponentModel, source: st
   out.insert(`${depth}}\n`);
 }
 
-export function writeRowWake(out: Splice, component: ComponentModel, el: string, depth: string): void {
-  const wake = `$wake(${el}${importsMeet(component) || takesMeet(component) ? ", $meet" : ""});\n`;
+export function writeRowWake(out: Splice, component: ComponentModel, marker: number, el: string, depth: string): void {
+  const wake = `${wokenAlone(component, marker) ? `${el}.$early || ` : ""}$wake(${el}${importsMeet(component) || takesMeet(component) ? ", $meet" : ""});\n`;
   out.insert(`${depth}${wakesRows(component) ? `if ($rest) $rest.push(${el});\n${depth}else ` : ""}${wake}`);
 }
 
@@ -139,10 +139,12 @@ export const boundName = ({ bindings }: ClientList, binding: Binding): string =>
 export function writeWakes(out: Splice, component: ComponentModel): void {
   const inRows = new Set(listsIn(component).flatMap(({ elements }) => elements.map(({ marker }) => marker)));
   const markers = component.controls.wakes.filter((marker) => !inRows.has(marker));
+  const alone = component.controls.shown.filter((marker) => inRows.has(marker) && wokenAlone(component, marker));
   const rows = wakesRows(component);
-  if (markers.length === 0 && !rows) return;
+  if (markers.length + alone.length === 0 && !rows) return;
   const given = importsMeet(component) || takesMeet(component) ? ", $meet" : "";
   const calls = markers.map((marker) => (marker === -1 ? `$wake($core${given});` : elementOf(component, marker)?.count === "many" ? `${listName(component, marker)}.forEach(($el) => $wake($el${given}));` : `$wake(${listName(component, marker)}${given});`));
+  calls.push(...alone.map((marker) => `${search(component, undefined, markerSelector(component, marker), true)}.forEach(($el) => $wake($el${given}));`));
   if (rows) calls.push(`$rest?.forEach(($el) => $wake($el${given}));`, "$rest = 0;");
   const body = (depth: string): string => calls.map((call) => `${depth}${call}\n`).join("");
   if (!waitsForGiver(component)) {
