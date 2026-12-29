@@ -676,7 +676,7 @@ describe("lazy components and behaviours in dev", () => {
     assert.equal(eager[1].eager, true);
     assert.deepEqual(load, { visibleMargin: "200px", idleTimeout: 50 });
     assert.match(home, /<link rel="stylesheet" href="[^"]*spin[^"]*\.css">/);
-    assert.match(home, /<p data-c="spin_[a-z]{4}" id="spread">z<\/p>/);
+    assert.match(home, /<p id="spread" data-c="spin_[a-z]{4}">z<\/p>/);
   });
 
   test("an edit to a behaviour sends component for its id", async () => {
