@@ -86,7 +86,7 @@ export function $Toolbar($root) {
   const $own = ($el) => $scope($el, "gplk") === $root;
   const $e0 = [...$root.parentNode.querySelectorAll("[data-r=gplk0]")].find($own);
   const $flush = () => {
-    $e0.textContent = count;
+    ($e0.childNodes[1] ? $e0 : $e0.lastChild || $e0).textContent = count;
     if ($out & 1) {
       $out &= -2;
       $y0.forEach(($f) => $f !== $flush && $f());
