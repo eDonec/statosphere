@@ -24,17 +24,52 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 ## 0.9.0 (2026-12-29)
 
-- To change: a site gets errors after the update where a `$context` is given state, by a page or through a component of a library, and a component reads that field in a way the browser cannot follow. It built before, and showed the first value for good. The error names the provider, and each use between it and the state.
-  - If the first value is meant, say so in the provider, and nothing else changes: `let first = $state(open ?? defaultOpen);` and `value={{ open: first }}`.
-  - `SS1400`, a provider whose value is no object literal, or holds a spread that follows state or stands after a field that does: write each field out, also one that may be absent, `value={{ open, memory: kept }}`.
-  - `SS1900` and `SS1001`, a reader that spreads the field on an element, `{...slot.attributes}`, takes the rest in a pattern, tests it in a statement or shows it as markup: read what it needs by name, `title={slot.title}`, and make a text of a value that may be `undefined`, `{slot.label ?? ""}`.
-  - `SS1131`, `SS1105` and `SS1003`, a value given as one name, `value={offer}`: each of its fields then counts as following when one does, a function or JSX in it too. Write the object in place, `value={{ attributes, children }}`, so that only what follows is followed.
-  - `SS1900`, `let first = $state(menu.open)` from a field that follows, in a component that stands in a branch or a row shown later: write `const first = $derived(menu.open);`, or keep the part in the page from the start, `<div hidden={!open}>` in the place of `{open && <div>}`.
+### Breaking: a field of a context that is given state follows it
+
+A field of a `$context` that a page or a component gives from state now follows that state. In 0.8 the reader kept the first value for good, and nothing said so:
+
+```tsx
+function Slider({ value, off = false }: { value: number; off?: boolean }) {
+  return <div><Drawing.Provider value={{ value, off }}><Parts /></Drawing.Provider></div>;
+}
+function Parts() {
+  const { value, ...rest } = $use(Drawing);
+  return <><i>{value}</i><b>{String(rest.off)}</b></>;
+}
+```
+
+With `<Slider value={at} />` and `at` in state, `<i>` stayed at the first number. Now the build stops, because the browser cannot follow `...rest`, nor a component with two root elements. Where the value should follow, read each field by its name and return one element:
+
+```tsx
+function Parts() {
+  const drawing = $use(Drawing);
+  return <p><i>{drawing.value}</i><b>{String(drawing.off)}</b></p>;
+}
+```
+
+Where only the first value is meant, say so in the provider, and `Parts` stays as it was:
+
+```tsx
+let first = $state(value);
+return <div><Drawing.Provider value={{ value: first, off }}><Parts /></Drawing.Provider></div>;
+```
+
+The error names the provider and each use between it and the state. What it can be about:
+
+- `SS1900`, a reader that takes `...rest`, spreads the field on an element, `{...slot.attributes}`, tests it in a statement or shows it as markup: read what it needs by name, `title={slot.title}`, and make a text of a value that may be `undefined`, `{slot.label ?? ""}`.
+- `SS1001`, a reader with two root elements, a fragment or text at its root: put one element around them.
+- `SS1301`, a reader that makes a list from the field without a `key`: `<li key={item.id}>`.
+- `SS1400`, a provider whose value is no object literal, or holds a spread that follows state or stands after a field that does: write each field out, also one that may be absent, `value={{ open, memory: kept }}`.
+- `SS1131`, `SS1105` and `SS1003`, a value given as one name, `value={offer}`: each of its fields then counts as following when one does, a function or JSX in it too. Write the object in place, `value={{ attributes, children }}`, so that only what follows is followed.
+- `SS1900`, `let first = $state(menu.open)` from a field that follows, in a component that stands in a branch or a row shown later: write `const first = $derived(menu.open);`, or keep the part in the page from the start, `<div hidden={!open}>` in the place of `{open && <div>}`.
+
+### Changes
+
 - A live component may return a context provider: `return <Menu.Provider value={{ open }}>{children}</Menu.Provider>`. It adds no element to the page. Such roots nest, stand beside each other and in a branch. It was `SS1001`.
 - A field of a live provider may be any expression: a prop that follows state, a `$derived`, a handler prop, a function. It is read-only for readers, and an assignment is `SS1900`. It was `SS1400`.
 - A field of a `$context` that follows state is followed by its readers. They kept the first value before, with no error. The value is then an object literal, and that field is read as `name.field` or by its plain name in a pattern. A rename, a default or a rest in that pattern, a bare `name`, a statement that reads it and another form of value, which compiled and went stale, are now errors that name the provider and the use. Fields that follow nothing, and their readers, compile as before.
 - A function in a field of a context follows the state it reads, `value={{ textOf: (item) => item.name + n }}`: the components that call it while they write the page write again. Read in handlers alone, it costs nothing. One that reads no state cannot be called by a component that the browser runs (`SS1131`): give what it makes as a field, `value={{ text: show(value) }}`.
-- A field that makes a new object at each read, `value={{ shown: items ?? [] }}` or a choice between two literals, is made once until what it reads changes. A reader with an effect that assigns state would never come to rest otherwise.
+- A field that makes a new object at each read, `value={{ shown: items ?? [] }}`, a choice between two literals or a `$derived` that filters a list, is made once until what it reads changes. A reader with an effect that assigns state would never come to rest otherwise.
 - A text that follows a field of a context keeps its text node, as one that follows a prop does, so a press that changes it keeps its click in Safari.
 - `use={behaviour.with({ first })}` takes a first value, `let first = $state(open)`. It was `SS1900`.
 - A plain `const` that a component makes from a prop follows the state a page passes. It was `SS1105`. `let first = $state(value)` that nothing assigns keeps the first value, also for a constant made from it. Where such a constant calls something, as in `const own = id ?? next()`, all that read it get one value, which is made again only when what it reads has changed. `const own = id ?? $id()` keeps the id of the page; in a `$derived` the call stays `SS1900`.
