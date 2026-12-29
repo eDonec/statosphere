@@ -142,7 +142,8 @@ for (const where of ["build", "dev"] as const) {
     });
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(`${where === "build" ? served.url : project.url}${path}`);
-    await page.waitForLoadState("networkidle").catch(() => {});
+    // Long enough for a script that should not be asked for.
+    await page.waitForTimeout(300);
     return { scripts, errors };
   };
   // Clicks in the task that follows the start, before anything else can run.
