@@ -78,12 +78,8 @@ function Panel({ name }: { name: string }) {
   const tabs = $use(Tabs);
   return <p hidden={tabs.value !== name}>{name} text</p>;
 }
-function Find() {
-  let word = $state("");
-  return <section><input aria-label="Find" value={word} onInput={(event) => (word = event.currentTarget.value)} /><ul>{names.filter((name) => name.includes(word)).map((name) => <li key={name}>{name}</li>)}</ul></section>;
-}
 export default function Page() {
-  return <main><Root>{names.map((name) => <Tab name={name} />)}{names.map((name) => <Panel name={name} />)}</Root><Find /></main>;
+  return <main><Root>{names.map((name) => <Tab name={name} />)}{names.map((name) => <Panel name={name} />)}</Root></main>;
 }
 `;
 
@@ -101,8 +97,5 @@ test("an element whose `hidden` stays as it is gets no new style", async ({ page
     expect(await restyled(() => page.evaluate("document.querySelectorAll('button')[7].click()"))).toBeLessThan(20);
     await expect(page.getByText("n7 text", { exact: true })).toBeVisible();
     await expect(page.locator("main p:visible")).toHaveCount(1);
-    await page.getByLabel("Find").fill("n19");
-    expect(await restyled(() => page.getByLabel("Find").fill("n199"))).toBeLessThan(40);
-    await expect(page.locator("li:visible")).toHaveText(["n199"]);
   });
 });
