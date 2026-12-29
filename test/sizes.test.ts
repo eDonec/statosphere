@@ -213,7 +213,7 @@ describe("the ceiling of SPEC 25.1 on the inline cost of a resource", () => {
   let value = $state(initial);
   let loading = $state(false);
   let error = $state<unknown>(null);
-  return ${shown("value", "loading", "error", "() => (loading = true)")};
+  return ${shown("value", "loading", "error", "() => { loading = true; value = []; error = null; }")};
 }
 `;
   const page = (component: string, file: string): string =>
@@ -232,11 +232,17 @@ describe("the ceiling of SPEC 25.1 on the inline cost of a resource", () => {
     const { diagnostics } = await build({ root });
     assert.deepEqual(diagnostics, []);
     const dist = join(root, "dist");
-    const bytesOf = (path: string, file: string): number => {
+    const chunkOf = (path: string, file: string): string => {
       const url = new RegExp(`/_stato/${file}-[A-Z0-9]{8}\\.js`).exec(readFileSync(join(dist, path), "utf8"))?.[0];
       assert.ok(url !== undefined, `${path} imports the chunk of ${file}`);
-      return componentBytes(dist, url.slice(1)).bytes;
+      return url.slice(1);
     };
+    const bytesOf = (path: string, file: string): number => componentBytes(dist, chunkOf(path, file)).bytes;
+    for (const [path, file] of [["index.html", "one"], ["twin/index.html", "three"]] as const) {
+      const url = chunkOf(path, file);
+      const written = [...readFileSync(join(dist, url), "utf8").matchAll(/\.(ariaBusy|hidden|textContent)=(?!=)/g)].map((match) => match[1]);
+      assert.deepEqual(written.sort(), ["ariaBusy", "hidden", "textContent"], `${url} writes what each of its three states shows`);
+    }
     const [resource, twin] = [bytesOf("index.html", "one"), bytesOf("twin/index.html", "three")];
     assert.ok(resource > twin && resource - twin <= ceilings.resource, `a resource is ${resource - twin} bytes: ${resource} against ${twin}`);
   });

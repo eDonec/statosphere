@@ -1093,7 +1093,7 @@ Terms are defined in `SPEC.md` section 3.
   Enforced by `test/sizes.test.ts`; the measured size is in the failure message, and an empty bundle fails too. Measured in M8B: `reconcile` 1170 bytes in its first round and 1399 in its second, `text` 114; in M5: `safeUrl` 149.
   Exceptions: none.
   Source: SPEC 25.1.
-- The inline code of a resource is at most 350 bytes: a component with one resource less its twin with three state variables and the same bindings, both minified as a build writes them.
+- The inline code of a resource is at most 350 bytes: a component with one resource less its twin with three state variables and the same bindings, both minified as a build writes them. The twin assigns all three, since a state that nothing assigns is no state and its binding leaves the script; the test asserts that both chunks hold the three bindings.
   Why: the code is written in every component that fetches (SPEC 25.1); a miss is a finding for the owner, never an edited number.
   Enforced by `test/sizes.test.ts`, whose two sources are fixed by decision Z3 of M5; the fetcher's text counts. Measured in M5: 242 bytes.
   Exceptions: none.
