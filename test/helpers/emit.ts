@@ -11,7 +11,7 @@ import { type EmitClientResult, emitClient } from "../../src/compiler/emit-clien
 import { emitPart } from "../../src/compiler/emit-client/parts.ts";
 import { type EmitServerResult, emitServer } from "../../src/compiler/emit-server/index.ts";
 import { createQueries } from "../../src/compiler/ts/queries.ts";
-import { runtimeImports } from "../../src/compiler/ts/nodes.ts";
+import { declaredNames, runtimeImports, type SourceFile } from "../../src/compiler/ts/nodes.ts";
 import { openSession, type Session } from "../../src/compiler/ts/session.ts";
 import { freeNames } from "./free-names.ts";
 import { throwRefusal } from "./refusal.ts";
@@ -88,8 +88,13 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
       }),
     );
   const written = new Map<string, string>();
-  const keep = (path: string, code: string): string => {
-    if (code !== "") written.set(`${path} (${written.size})`, code);
+  const own = new Map<string, ReadonlySet<string>>();
+  const keep = (path: string, code: string, tree: SourceFile): string => {
+    const key = `${path} (${written.size})`;
+    if (code !== "") {
+      written.set(key, code);
+      own.set(key, new Set(declaredNames(tree).map(({ text }) => text)));
+    }
     return code;
   };
   return {
@@ -116,7 +121,7 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
       const client = model !== undefined && (model.stores.length > 0 || model.components.some((c) => c.live))
         ? emitClient({ sourceText: tree.text, model })
         : undefined;
-      keep(path, client?.code ?? "");
+      keep(path, client?.code ?? "", tree);
       return { server, client, model, diagnostics: [...analysis.diagnostics, ...server.diagnostics] };
     },
     refuse(path, options) {
@@ -126,7 +131,7 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
       const tree = session.tree(join(root, path));
       const file = path.split("/").at(-1) as string;
       const { model, diagnostics } = analyse({ file, root, srcDir: dirname(join(root, file)), tree, session, queries, pageModule: false, facts: factsOf(join(root, path)), part });
-      return { code: diagnostics.some(({ severity }) => severity === "error") ? "" : keep(`${path}#${part}`, emitPart({ sourceText: tree.text, model }).code), diagnostics };
+      return { code: diagnostics.some(({ severity }) => severity === "error") ? "" : keep(`${path}#${part}`, emitPart({ sourceText: tree.text, model }).code, tree), diagnostics };
     },
     refusePart(path, name) {
       throwRefusal(this.part(path, name).diagnostics, root);
@@ -134,7 +139,7 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
     // Every module a test had emitted is read for names that nothing declares.
     close() {
       session.close();
-      assert.deepEqual(freeNames(written), []);
+      assert.deepEqual(freeNames(written, own), []);
     },
   };
 }

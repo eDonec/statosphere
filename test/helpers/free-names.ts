@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { transformSync } from "esbuild";
 import { repoRoot } from "./site.ts";
 
@@ -20,23 +20,28 @@ export const pageNames: readonly string[] = (
   "removeEventListener requestAnimationFrame requestIdleCallback scheduler screen scrollTo sessionStorage setInterval setTimeout structuredClone trustedTypes visualViewport window"
 ).split(" ");
 
-const missing = /^(?:\S*[\\/])?m(\d+)\.js\(\d+,\d+\): error TS(?:2304|2552|2580|2581|2582|2583|2584|2591|2592|2593|18004): .*?'([^']+)'/gm;
+const missing = /^(?:\S*[\\/])?m(\d+)\.js\(\d+,\d+\): error TS(?:2304|2448|2449|2552|2580|2581|2582|2583|2584|2591|2592|2593|18004): .*?'([^']+)'/gm;
 
-// The names that a module reads or writes and that it neither declares nor imports, as "<module>: <name>".
-export function freeNames(modules: ReadonlyMap<string, string>): string[] {
+// esbuild drops a name of an export list that nothing declares, since it may be a type.
+const exported = (code: string): string => [...code.matchAll(/\bexport\s*\{([^}]*)\}(?!\s*from\b)/g)].flatMap(([, names = ""]) => names.split(",")).flatMap((entry) => /^\s*(?!type\s)([\w$]+)/.exec(entry)?.[1] ?? []).map((name) => `void ${name};`).join("");
+
+// The names that a module reads or writes and that it neither declares nor imports, as "<module>: <name>". `own` has the names its source declares: one of a page among them is lost too.
+export function freeNames(modules: ReadonlyMap<string, string>, own: ReadonlyMap<string, ReadonlySet<string>> = new Map()): string[] {
   if (modules.size === 0) return [];
   const paths = [...modules.keys()];
+  const taken = new Set([...own.values()].flatMap((names) => pageNames.filter((name) => names.has(name))));
   mkdirSync(join(repoRoot, ".tmp"), { recursive: true });
   const folder = mkdtempSync(join(repoRoot, ".tmp", "names-"));
   try {
-    for (const [at, path] of paths.entries()) writeFileSync(join(folder, `m${at}.js`), `${transformSync(modules.get(path) ?? "", { loader: "ts", sourcefile: path, tsconfigRaw: { compilerOptions: { verbatimModuleSyntax: true } } }).code}\nexport {};\n`);
-    writeFileSync(join(folder, "page.d.ts"), `${needed.map((type) => `interface ${type} {}`).join("\n")}\n${neededAliases.map((type) => `type ${type} = any;`).join("\n")}\n${pageNames.map((name) => `declare var ${name}: any;`).join("\n")}\n`);
+    for (const [at, path] of paths.entries()) writeFileSync(join(folder, `m${at}.js`), `${transformSync(modules.get(path) ?? "", { loader: extname(path) === ".js" ? "js" : "ts", sourcefile: path, tsconfigRaw: { compilerOptions: { verbatimModuleSyntax: true } } }).code}\n${exported(modules.get(path) ?? "")}\nexport {};\n`);
+    writeFileSync(join(folder, "page.d.ts"), `${needed.map((type) => `interface ${type} {}`).join("\n")}\n${neededAliases.map((type) => `type ${type} = any;`).join("\n")}\n${pageNames.filter((name) => !taken.has(name)).map((name) => `declare var ${name}: any;`).join("\n")}\n`);
     const compilerOptions = { allowJs: true, checkJs: true, noEmit: true, noLib: true, noResolve: true, strict: false, target: "esnext", module: "esnext", moduleResolution: "bundler", types: [] };
     writeFileSync(join(folder, "tsconfig.json"), JSON.stringify({ compilerOptions, include: ["*"] }));
     const { stdout, stderr } = spawnSync(process.execPath, [join(repoRoot, "node_modules", "typescript", "bin", "tsc"), "-p", folder, "--pretty", "false"], { encoding: "utf8", maxBuffer: 1 << 28 });
     const other = /^(?:error TS\d+|\S*(?:tsconfig\.json|page\.d\.ts)\().*$|^\S+: error TS1\d{3}:.*$/m.exec(stdout)?.[0] ?? stderr;
     if (other !== "") throw new Error(`The names were not read: ${other}`);
-    return [...new Set([...stdout.matchAll(missing)].map(([, at, name]) => `${paths[Number(at)]}: ${name}`))].sort();
+    const lost = [...stdout.matchAll(missing)].map(([, at, name = ""]) => ({ path: paths[Number(at)] ?? "", name }));
+    return [...new Set(lost.filter(({ path, name }) => !taken.has(name) || own.get(path)?.has(name)).map(({ path, name }) => `${path}: ${name}`))].sort();
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
