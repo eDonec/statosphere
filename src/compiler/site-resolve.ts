@@ -27,6 +27,16 @@ export interface ImporterAddress {
   path: string;
   namespace: string;
   resolveDir: string;
+  // What the plugin gave with the text of the importer, which esbuild hands to whoever resolves its imports.
+  pluginData?: unknown;
+}
+
+// Marks an import the compiler asks esbuild about again, and keeps what the site's plugins marked it with, by which they stop asking.
+export class Asking {
+  readonly pluginData: unknown;
+  constructor(pluginData: unknown) {
+    this.pluginData = pluginData;
+  }
 }
 
 export type ScriptLoader = Extract<Loader, "js" | "jsx" | "ts" | "tsx">;
@@ -36,6 +46,7 @@ export interface PluginScript {
   text: string;
   loader: ScriptLoader;
   resolveDir: string | undefined;
+  pluginData?: unknown;
 }
 
 export interface SiteResolve {
@@ -93,7 +104,7 @@ export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
         onResolve(options, callback) {
           build.onResolve(options, async (args) => {
             ask("build", args.importer, args.path);
-            const result = await callback(args);
+            const result = await callback(args.pluginData instanceof Asking ? { ...args, pluginData: args.pluginData.pluginData } : args);
             watch(result);
             return result;
           });
@@ -105,13 +116,16 @@ export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
             const known = loaded.get(callback) ?? new Map<string, Loading>();
             loaded.set(callback, known);
             const key = JSON.stringify([args.namespace, args.path, args.suffix, args.with]);
-            const loading = known.get(key) ?? (async () => callback(args))();
+            const loading = known.get(key) ?? (async () => {
+              const result = await callback(args);
+              watch(result);
+              return result;
+            })();
             known.set(key, loading);
             return loading;
           };
           build.onLoad(options, async (args) => {
             const result = await read(args);
-            watch(result);
             if (change === undefined || result?.contents === undefined || !isScript(result.loader ?? "js")) return result;
             return (await change({ path: args.path, namespace: args.namespace || "file", suffix: args.suffix, pluginData: args.pluginData }, result)) ?? result;
           });
@@ -142,13 +156,13 @@ export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
       round = new Map();
       return anew;
     },
-    async claim(specifier, { path: importer, namespace, resolveDir }) {
+    async claim(specifier, { path: importer, namespace, resolveDir, pluginData }) {
       for (const resolver of watched.flatMap(({ resolvers }) => resolvers)) {
         if (!covers(resolver, specifier, namespace)) continue;
         ask("claim", importer, specifier);
         let result: OnResolveResult | null | undefined;
         try {
-          result = await resolver.callback({ path: specifier, importer, namespace, resolveDir, kind: "import-statement", pluginData: undefined, with: {} });
+          result = await resolver.callback({ path: specifier, importer, namespace, resolveDir, kind: "import-statement", pluginData, with: {} });
         } catch {
           return { found: undefined };
         }
@@ -168,7 +182,7 @@ export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
         const { contents, loader = "js", resolveDir = namespace === "file" ? dirname(path) : undefined } = result;
         if ((result.errors?.length ?? 0) > 0) return undefined;
         if (contents === undefined) continue;
-        return isScript(loader) ? { plugin, text: typeof contents === "string" ? contents : new TextDecoder().decode(contents), loader, resolveDir } : undefined;
+        return isScript(loader) ? { plugin, text: typeof contents === "string" ? contents : new TextDecoder().decode(contents), loader, resolveDir, pluginData: result.pluginData } : undefined;
       }
       return undefined;
     },

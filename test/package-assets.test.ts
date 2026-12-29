@@ -75,6 +75,34 @@ describe("an asset of an installed package", { concurrency: false }, () => {
     assert.match(readFileSync(join(root, "dist/index.html"), "utf8"), /<img src="\/own\.svg"/);
   });
 
+  test("and one behind an alias reach a plugin that asks esbuild again with its own mark", { timeout: 60_000 }, async () => {
+    const again = `{ name: "again", setup(build: import("esbuild").PluginBuild) { build.onResolve({ filter: /.*/ }, async ({ path, pluginData, ...args }) => { if (pluginData?.again) return undefined; const found = await build.resolve(path, { ...args, pluginData: { again: true } }); return found.errors.length > 0 || found.external ? undefined : found; }); } }`;
+    const root = site("package-assets-again", {
+      "stato.config.ts": `export default { site: "https://example.com", esbuildPlugins: [${again}] };\n`,
+      "tsconfig.json": (files["tsconfig.json"] ?? "").replace('"strict":true', '"strict":true,"paths":{"@/*":["./src/*"]}'),
+      "node_modules/buffer/package.json": '{ "name": "buffer", "main": "index.js" }',
+      "node_modules/buffer/index.js": "exports.size = 41;\n",
+      "src/buffer.d.ts": 'declare module "buffer" {\n  export const size: number;\n}\n',
+      "src/logo.svg": "<svg>own</svg>",
+      "src/pages/index.tsx": 'import { size } from "buffer";\nimport flag from "flags/tn.svg";\nimport logo from "@/logo.svg";\nfunction Size() {\n  let n = $state(0);\n  return <b onClick={() => (n = size)}>{n}</b>;\n}\nexport default () => <main><img src={flag} alt="" /><img src={logo} alt="" /><Size /></main>;\n',
+    });
+    const { code, err } = await run(root, "build");
+    assert.equal(code, 0, err);
+    assert.match(readFileSync(join(root, "dist/index.html"), "utf8"), /<img src="\/_stato\/tn-\w+\.svg" alt=""><img src="\/_stato\/logo-\w+\.svg"/);
+  });
+
+  test("is not looked for where only the build of the site knows the alias", async () => {
+    const root = site("package-assets-alias", {
+      "stato.config.ts": 'export default { site: "https://example.com", esbuildPlugins: [{ name: "alias", setup(build: import("esbuild").PluginBuild) { build.initialOptions.alias = { "@pics": build.initialOptions.absWorkingDir + "/src/img" }; } }] };\n',
+      "src/pics.d.ts": 'declare module "@pics/*.svg" {\n  const url: string;\n  export default url;\n}\n',
+      "src/img/logo.svg": "<svg/>",
+      "src/pages/index.tsx": 'import logo from "@pics/logo.svg";\nexport default () => <main><img src={logo} alt="" /></main>;\n',
+    });
+    const { code, err } = await run(root, "build");
+    assert.equal(code, 0, err);
+    assert.match(readFileSync(join(root, "dist/index.html"), "utf8"), /<img src="\/_stato\/logo-\w+\.svg"/);
+  });
+
   test("is served in dev", async () => {
     const root = site("package-assets-dev");
     const dev = createDevSite({ root, cacheDir: join(root, "node_modules", ".cache", "dev"), log: () => undefined });
