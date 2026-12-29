@@ -25,7 +25,6 @@ export interface Queries {
   shape(type: Type): Shape;
   // The shape of what is left of a type without `undefined`.
   givenShape(type: Type): Shape;
-  // Whether a value of it may be `null` or `undefined`, or anything.
   // The type of a property, which may then be asked about like a primed one.
   member(type: Type, name: string): Type | undefined;
   // Whether every value is a string, a number, a boolean, `null` or `undefined`.
