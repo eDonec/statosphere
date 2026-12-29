@@ -1,9 +1,11 @@
 import type { Link, SiteInfo, Usage } from "../build/protocol.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
+import ss1900 from "../compiler/diagnostics/ss1900.ts";
 import ss2020 from "../compiler/diagnostics/ss2020.ts";
 import ss2030 from "../compiler/diagnostics/ss2030.ts";
 import ss2050 from "../compiler/diagnostics/ss2050.ts";
 import ss2070 from "../compiler/diagnostics/ss2070.ts";
+import { rootlessLoad } from "../compiler/rootless-load.ts";
 import { mergeHead } from "./head.ts";
 import { add, Html, type Part } from "./html.ts";
 import { byteLength } from "./tokens.ts";
@@ -22,6 +24,7 @@ export interface HeadEntry {
 interface Names {
   readonly name: string;
   readonly above: Names | undefined;
+  readonly load?: string | undefined;
   // The module of the component, once it runs.
   file?: string;
 }
@@ -266,7 +269,7 @@ export function enter(ctx: RenderContext, name: string, load: string | undefined
   const { page, names, root, provided, scopes, template, waits } = frameOf(ctx);
   const isEager = load === "eager" && outer === undefined;
   if (load !== undefined && load !== "eager") page.late = true;
-  return new Frame(page, { name, above: names }, isEager ? undefined : root, provided, outer, scopes, template, outer === undefined ? undefined : waits, inRow);
+  return new Frame(page, { name, above: names, load }, isEager ? undefined : root, provided, outer, scopes, template, outer === undefined ? undefined : waits, inRow);
 }
 
 function provide(ctx: RenderContext, given: Omit<Provided, "above">): RenderContext {
@@ -374,6 +377,17 @@ function isOpen({ scopes, provided }: Frame, id: string): boolean {
   return found?.outside === false;
 }
 
+// A component that hands its `load` on to the one it returns has the same strategy, so the use is the outermost of those.
+function refuseLoad(names: Names | undefined): never {
+  let use = names;
+  while (use?.above !== undefined && use.above.load === use.load) use = use.above;
+  const tag = use?.name ?? "";
+  const author = use?.above;
+  const what = `The \`load\` attribute on \`<${tag}>\`${author === undefined ? "" : ` in \`<${author.name}>\``}, which ${use === names ? "" : `comes to \`<${names?.name}>\` and `}has no element of its own in this use,`;
+  const args = [what, ...rootlessLoad(tag)] as const;
+  throw new RenderProblem({ file: author?.file ?? names?.file ?? "", start: 0, end: 0, code: ss1900.code, severity: ss1900.severity, message: ss1900.message(...args), fix: ss1900.fix(...args) });
+}
+
 // A component with no element of its own: its template, its children, and where the same scope is open around it, the template that ends it.
 export function $anchor(names: string | undefined, attributes: Html, { html }: Html): Html {
   if (names === undefined) return new Html(html);
@@ -381,7 +395,10 @@ export function $anchor(names: string | undefined, attributes: Html, { html }: H
   return new Html((at, out) => {
     const frame = frameOf(at);
     const { page, names, root, provided, scopes, template } = frame;
-    if (root?.waits === frame.waits) root.isAnchor = true;
+    if (root?.waits === frame.waits) {
+      if (root.load !== undefined) refuseLoad(names);
+      root.isAnchor = true;
+    }
     const again = ids.filter((id) => isOpen(frame, id));
     add(["<template", attributes.html, "></template>"], at, out);
     add(html, new Frame(page, names, root, provided, undefined, { ids, above: scopes }, template), out);
