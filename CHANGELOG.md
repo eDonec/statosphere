@@ -18,6 +18,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A prop or a context field declared `unknown`, or an array of it, may follow state. Each use that passes state is judged by the type of what it passes, and refused there (`SS1131`) when that cannot be written as JSON; a use that passes no state may still give anything. It was `SS1131` in the component, for every use. A type parameter that each use fills, `Gen<T>({ value }: { value: T })`, follows the same rule, and the `SS2020` for a value the page cannot hold stands at the use that gives it.
 - A function field of a live context that no page gives stopped the build with `Expected ";" but found ":"` where the provider is written with the short form `value={{ month, disabled }}`.
 - An optional function that no provider of a context gives is absent in client code. It was `SS1131`.
+- A component that returns another one, with no other client code, is plain HTML in a use that passes it no state and no handler. It had a script on every page as soon as one use, on any page, passed it one, and stopped the build where the returned component gives several elements: "is a live component and returns …, which gives something other than one HTML element".
 
 ## 0.9.0 (2026-12-29)
 

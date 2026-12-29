@@ -234,7 +234,7 @@ export function $q(ctx: RenderContext, id: string, file: string, values: readonl
       const fail = (reason: string): never => {
         throw new Error(`${file}: \`${component}\` is a live component and returns \`<${name}>\`, ${reason}`);
       };
-      if (tag === undefined || top.length > 1 || loose || !closed) return fail("which gives something other than one HTML element. The element is where the instance lives, so write one around it.");
+      if (tag === undefined || top.length > 1 || loose || !closed) return fail("which gives something other than one HTML element. The element is where the instance lives, and what takes a handler or state that a use passes: write one around it, or pass neither in this use.");
       const held = tag.attributes.get("data-c");
       if (held !== undefined && !stateOf(ctx).behaviours.has(held)) return fail("whose element is already the root of another live component. An element is the root of one instance, so write one around it.");
       if ([...inner, outer?.id ?? id].some((own) => ["data-r", "data-t"].some((attribute) => tag.attributes.get(attribute)?.replace(/\.?[0-9]+$/, "") === own))) {
