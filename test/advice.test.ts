@@ -29,6 +29,11 @@ const reads = (type: string, body: string, read: string): string => `export func
 const meter = (value: string, read: string, body = "", attributes = ""): string =>
   `${imports}const Bar = $context<{ value: number; text: string; show: (n: number) => string }>({ value: 0, text: "", show: String });\nfunction Meter({ value, children }: { value: number; children: Children }) {\n  ${body}\n  return <div ${attributes}><Bar.Provider value={${value}}>{children}</Bar.Provider></div>;\n}\nfunction Value() {\n  const bar = $use(Bar);\n  return <b>{${read}}</b>;\n}\nexport function Page() {\n  let n = $state(1);\n  return <section><button type="button" onClick={() => (n += 1)}>x</button><Meter value={n}><Value /></Meter></section>;\n}\n`;
 
+const does = (name: string): string => `function Show({ value, ${name} }: { value: string; ${name}: (value: string) => unknown }) {\n  let n = $state(0);\n  return <button type="button" onClick={() => { n += 1; ${name}(value); }}>Show {n}</button>;\n}\nexport function Page() {\n  return <Show value="a" ${name}={(value) => console.log(value)} />;\n}\n`;
+
+const picks = (pick: string): string =>
+  `${imports}const Bar = $context<{ value: number; pick?: ((n: number) => void) | undefined }>({ value: 0 });\nfunction Meter({ value, onPick, children }: { value: number; onPick?: (n: number) => void; children: Children }) {\n  let last = $state(0);\n  void onPick;\n  return <div title={String(last)} onClick={() => (last += 1)}><Bar.Provider value={{ value, pick: ${pick} }}>{children}</Bar.Provider></div>;\n}\nfunction Value() {\n  const bar = $use(Bar);\n  return <button type="button" onClick={() => bar.pick?.(bar.value)}>{bar.value}</button>;\n}\nexport function Page() {\n  let n = $state(1);\n  return <section><button type="button" onClick={() => (n += 1)}>x</button><Meter value={n} onPick={(next) => (n = next)}><Value /></Meter></section>;\n}\n`;
+
 const chosen = (text: string): string => `export function Page({ label = "a" }: { label?: string }) {\n  let on = $state(false);\n  return <button type="button" onClick={() => (on = !on)}>{${text}}</button>;\n}\n`;
 
 const items = (label: string, read: string): string =>
@@ -88,6 +93,22 @@ const cases: readonly (Advice & { page: string })[] = [
     page: page("<Page />"),
     refused: meter('{ value, show: (n) => n + "%", text: "" }', "bar.show(bar.value)"),
     applied: [meter("{ value, show, text: show(value) }", "bar.text").replace("const Bar", 'const show = (n: number): string => n + "%";\nconst Bar'), meter("{ value, show: (n) => n + unit, text: \"\" }", "bar.show(bar.value)", 'let unit = $state("%");', "onClick={() => (unit += \"%\")}")],
+  },
+  {
+    name: "a function that client code calls for what it does",
+    code: "SS1131",
+    fix: /^Take it as a handler, whose name starts with `on`: `onWrite` in the place of `write`\.$/,
+    page: page("<Page />"),
+    refused: does("write"),
+    applied: [does("onWrite")],
+  },
+  {
+    name: "a function of the provider that a reader calls for what it does",
+    code: "SS1131",
+    fix: /^Give a handler prop there, where `<Bar\.Provider>` stands, `value=\{\{ pick: onPick \}\}`, or let the function read or assign state of that component\. A reader in the browser can call no other function of the provider\.$/,
+    page: page("<Page />"),
+    refused: picks("(n) => { console.log(n); }"),
+    applied: [picks("onPick"), picks("(n) => { last = n; }"), picks("(n) => { console.log(n + last); }")],
   },
   {
     name: "a condition whose text may be nothing",

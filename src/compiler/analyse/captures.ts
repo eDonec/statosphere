@@ -13,7 +13,10 @@ import {
   type FunctionExpression,
   type Identifier,
   identifiersIn,
+  isArrowFunction,
   isAwaitExpression,
+  isExpressionStatement,
+  isJsxExpression,
   isBinaryExpression,
   isElementAccessExpression,
   isExportSpecifier,
@@ -1037,6 +1040,15 @@ function contextBehind(node: Node): string | undefined {
   return given !== undefined && runeOf(given) === "$use" && isCallExpression(given) ? given.arguments[0]?.getText() : undefined;
 }
 
+// Whether it is called for what it does, so that nothing takes what it returns.
+function isCalledAsStep(node: Node): boolean {
+  if (!isCallee(node)) return false;
+  let call = node.parent;
+  while (!isCallExpression(call)) call = call.parent;
+  const { parent } = call;
+  return isExpressionStatement(parent) || (isArrowFunction(parent) && isJsxExpression(parent.parent));
+}
+
 export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, except: ReadonlySet<Node>): void {
   const { queries, session, tree } = work.input;
   for (const component of liveComponents(work)) {
@@ -1072,7 +1084,7 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
         }
         else {
           const { path = "", type: inner = undefined, kind = undefined } = queries.obstacle(type, true) ?? {};
-          reportAt(work, ss1131, found, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner), kind, contextBehind(found));
+          reportAt(work, ss1131, found, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner), kind, contextBehind(found), isCalledAsStep(found));
         }
       }
     }
