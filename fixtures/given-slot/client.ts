@@ -10,10 +10,10 @@ export function $Toggle($root) {
     const $mask = $dirty;
     $dirty = 0;
     if ($mask & 10) {
-      { const $u = [$l_class_render, on ? "on" : "off"].filter(Boolean).join(" "); ($u ?? false) === false ? $root.removeAttribute("class") : $root.className = $u === true ? "" : $u; }
+      $root.className = [$l_class_render, on ? "on" : "off"].filter(Boolean).join(" ");
     }
     if ($mask & 12) {
-      { const $u = [(($i) => { { const $u = on ? "red" : "blue"; ($u ?? false) === false ? $i.style.removeProperty("color") : $i.style.setProperty("color", $u); } return $i.style.cssText; })(new Image()), $l_style_render].filter(Boolean).join(";"); ($u ?? false) === false ? $root.removeAttribute("style") : $root.style.cssText = $u; }
+      $root.style.cssText = [(($i) => { { const $u = on ? "red" : "blue"; ($u ?? false) === false ? $i.style.removeProperty("color") : $i.style.setProperty("color", $u); } return $i.style.cssText; })(new Image()), $l_style_render].filter(Boolean).join(";");
     }
     if ($mask & 9) {
       $root.ariaPressed = (($l_aria_pressed_render ?? (on))) ?? null;
@@ -95,10 +95,10 @@ export function $Toggle$$1($root) {
     const $mask = $dirty;
     $dirty = 0;
     if ($mask & 10) {
-      { const $u = [$l_class_render, on ? "on" : "off"].filter(Boolean).join(" "); ($u ?? false) === false ? $root.removeAttribute("class") : $root.className = $u === true ? "" : $u; }
+      $root.className = [$l_class_render, on ? "on" : "off"].filter(Boolean).join(" ");
     }
     if ($mask & 12) {
-      { const $u = [(($i) => { { const $u = on ? "red" : "blue"; ($u ?? false) === false ? $i.style.removeProperty("color") : $i.style.setProperty("color", $u); } return $i.style.cssText; })(new Image()), $l_style_render].filter(Boolean).join(";"); ($u ?? false) === false ? $root.removeAttribute("style") : $root.style.cssText = $u; }
+      $root.style.cssText = [(($i) => { { const $u = on ? "red" : "blue"; ($u ?? false) === false ? $i.style.removeProperty("color") : $i.style.setProperty("color", $u); } return $i.style.cssText; })(new Image()), $l_style_render].filter(Boolean).join(";");
     }
     if ($mask & 9) {
       $root.ariaPressed = (($l_aria_pressed_render ?? (on))) ?? null;

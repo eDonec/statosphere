@@ -466,7 +466,9 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   // The forms of a root that holds a tag chosen in the build, by where that root starts.
   const picked = new Map<number, ComponentModel[]>();
   for (const component of models) if (component.picks.length > 0) picked.set(component.root.start, [...(picked.get(component.root.start) ?? []), component]);
-  const bare = models.filter((component) => component.form === 0 && (formsAt.get(component.fn.start) ?? []).some(isOwned)).flatMap((component) => component.bare);
+  const first = models.filter((component) => component.form === 0 && (formsAt.get(component.fn.start) ?? []).some(isOwned));
+  const bare = first.flatMap((component) => component.bare);
+  const unseen = first.flatMap((component) => component.unseen);
   // The forms that no use comes to with something that follows state, where another form has such a use.
   const lost = models.filter((component) => !models.some((other) => other.root.start === component.root.start && isOwned(other)) && (formsAt.get(component.fn.start) ?? []).some(isOwned)).map(({ root }) => root);
   const calls = models.flatMap(({ built }) => built);
@@ -712,14 +714,18 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
 
   const tagText = (node: Node): string => (/^[a-z]/.test(node.getText()) ? literal(node.getText()) : node.getText());
 
-  // The tag of an element that a component adds to, with what that element has where it is a default.
-  const writeTag = (node: Node, attributes: readonly Node[]): void => {
-    if (attributes.length === 0) {
+  // The tag of an element that a component adds to, with what that element has where it is a default. An element is no function and no text where its type is asked for.
+  const writeTag = (node: Node, { whole, attributes, given }: { whole: Node; attributes: readonly Node[]; given?: true }): void => {
+    if (attributes.length === 0 && given !== true && /^[a-z]/.test(node.getText())) {
       out.insert(tagText(node), node.getStart());
       return;
     }
     e.helpers.add("$spare");
-    out.insert(`$spare(${tagText(node)}, {`);
+    const written = jsxOpenings(whole)[0]?.attributes.properties.filter(isJsxAttribute) ?? [];
+    const links = written.flatMap((attribute) => (["href", "src"].includes(jsxAttributeName(attribute)) ? [`${jsxAttributeName(attribute)}: ${attribute.getStart()}`] : []));
+    const places = links.length === 0 ? "" : `, { file: $file, at: { ${links.join(", ")} } }`;
+    out.insert(`$spare(${tagText(node)}${attributes.length > 0 ? ", {" : places === "" ? ")" : `, {}${places})`}`);
+    if (attributes.length === 0) return;
     attributes.forEach((attribute, index) => {
       out.insert(index === 0 ? " " : ", ");
       if (isJsxAttribute(attribute)) {
@@ -733,7 +739,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
         emitNode((attribute as unknown as { expression: Node }).expression);
       }
     });
-    out.insert(" })");
+    out.insert(` }${places})`);
   };
 
   // A tag that is chosen in the build, as an expression.
@@ -748,7 +754,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
 
   const rewriteOf = (node: Node): (() => void) | undefined => {
     const given = elementTags.get(node);
-    if (given !== undefined) return () => writeTag(node, given.attributes);
+    if (given !== undefined) return () => writeTag(node, given);
     if (!checked.has(node) && lost.some((root) => isAt(node, root))) {
       return () => {
         checked.add(node);
@@ -791,6 +797,16 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
         if (!isDeclared) out.insert(isInside(node) ? "(($outer: RenderContext) => $named(" : "$named(");
         emitNode(node);
         out.insert(isDeclared ? ` $named(${node.name?.text}, ${key});` : isInside(node) ? `, ${key}))($ctx)` : `, ${key})`);
+      });
+      if (run !== undefined) return run;
+    }
+    const never = unseen.find(({ range }) => isAt(node, range));
+    if (never !== undefined) {
+      const run = once(node, () => {
+        e.helpers.add("$which");
+        out.insert(`(${never.tags.map((tag) => `$which(${pickText(node, tag)}, [""], $file, ${positionOf(node)}), `).join("")}`);
+        emitNode(node);
+        out.insert(")");
       });
       if (run !== undefined) return run;
     }

@@ -47,7 +47,7 @@ import { type ComponentSyntax, type ComponentWork, contains, type HostElement, l
 import { isFailedTag, isInFailedCall } from "./failed.ts";
 import { factOf, mayGive } from "./load.ts";
 import { givenTo } from "./live-props.ts";
-import { formsOf, rootedLeaves, propsNeeded } from "./forms.ts";
+import { formsOf, isUnseen, rootedLeaves, propsNeeded } from "./forms.ts";
 import type { ComponentFact } from "./facts.ts";
 import type { Place } from "./places.ts";
 import { reflectedBy, usesShared } from "./shared.ts";
@@ -145,7 +145,8 @@ function chooseForm(work: Work, component: ComponentWork): void {
   }
   const leaves = rootLeaves(fn);
   const rooted = rootedLeaves(work.input.tree, leaves);
-  const forms = formsOf(rooted, work.input.tags?.get(functionNameOf(fn) ?? "default"));
+  const values = work.input.tags?.get(functionNameOf(fn) ?? "default");
+  const forms = formsOf(rooted, values);
   component.forms = Math.max(1, forms.length);
   component.form = Math.min(work.form, component.forms - 1);
   const form = forms[component.form];
@@ -156,6 +157,7 @@ function chooseForm(work: Work, component: ComponentWork): void {
   for (const { leaf } of rooted) if (leaf !== form.leaf) work.hidden.add(leaf.node);
   work.needs.set(fn, propsNeeded(fn, form.leaf.node));
   if (component.chosen) component.bare = leaves.filter(({ element }) => element === undefined).map(({ node, guard }) => ({ range: rangeOf(node), guard, empty: isReturnStatement(node) }));
+  if (component.chosen) component.unseen = rooted.filter(({ tags, leaf }) => leaf !== form.leaf && isUnseen(tags, values)).map(({ leaf, tags }) => ({ range: rangeOf(leaf.node), tags: tags.filter((tag) => isUnseen([tag], values)) }));
   const facts = new Map<string, ComponentFact>();
   for (const { tag, value } of form.picks) {
     if ("fact" in value) facts.set(tag, value.fact);
@@ -320,6 +322,7 @@ export function findComponents(work: Work): void {
       chosen: false,
       idle: false,
       bare: [],
+      unseen: [],
       place: part === undefined ? placeOf(work, node) : undefined,
       ends: false,
       starts: [],

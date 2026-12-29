@@ -116,19 +116,4 @@ export function Toggle({ as: Tag = Button, children }: { as?: typeof Button | "a
 
 Write the value where it is given, `as={Card}` or `as="a"`: the compiler looks for it in the source. A function works too: `return render({ ...rest, "aria-pressed": on, children })`, given as `render={(props) => <a {...props} />}`.
 
-## Add to an element that the user gives
-
-```tsx
-import { type Children, Slot } from "statosphere";
-
-type Given = { render?: JSX.Element; children?: Children } & Omit<JSX.IntrinsicElements["button"], "children">;
-
-export function Toggle({ render, children, ...rest }: Given) {
-  let on = $state(false);
-  return <Slot of={render ?? <button type="button" />} {...rest} aria-pressed={on} onClick={(event) => { rest.onClick?.(event); on = !on; }}>{children}</Slot>;
-}
-
-export const Bold = () => <Toggle render={<a href="#bold" class="link" />}>Bold</Toggle>;
-```
-
-`<Slot>` adds to the given element. Classes and styles are joined, both handlers run, the element's first, and its other attributes win. `...rest` brings what it has.
+To add attributes, state and handlers to an element that the user gives, `render={<a href="/x" />}`, see `stato guide slot`.

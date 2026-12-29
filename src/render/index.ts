@@ -7,7 +7,7 @@ export { $given, $gives, $keep, $kept, $takes } from "./handlers.ts";
 export { $head } from "./head.ts";
 export { $apart, $at, $bare, $e, $h, $held, $j, $k, $lost, $m, $n, $named, $nl, $passes, $r, $t, $which, $y, Html, type Part, write } from "./html.ts";
 export { $list, $row, $rows } from "./list.ts";
-export { $as, $slot, $spare } from "./slot.ts";
+export { $as, $mine, $slot, $spare } from "./slot.ts";
 export { $s, $w, $without } from "./spread.ts";
 export { $reflects, $store } from "./store.ts";
 export { $c, $d, $from, $island, $l, $maybe, $pick, $q, $v, serialise } from "./serialize.ts";

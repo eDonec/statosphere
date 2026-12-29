@@ -55,6 +55,10 @@ export interface Held {
   sure: boolean;
   // The components and elements stand for a prop that is not given, as a default or behind `??`.
   spare: boolean;
+  // It is what an element is given as, which is an object where the component asks for its type.
+  element?: true;
+  // It is called, so none of those is an element.
+  called?: true;
 }
 
 // A prop of a component that is given something a tag can hold. The component is named by a tag, which may hold it too.
@@ -80,7 +84,7 @@ export function isHeldTag(tree: SourceFile, opening: JsxTagged): boolean {
   return propAt(tagName) !== undefined;
 }
 
-export function heldBy(tree: SourceFile, given: Node): Held {
+export function heldBy(tree: SourceFile, given: Node, called = false): Held {
   const components = new Map<string, Named>();
   const elements = new Set<string>();
   const props = new Set<string>();
@@ -109,6 +113,7 @@ export function heldBy(tree: SourceFile, given: Node): Held {
     const node = unwrapAll(from);
     if (seen.has(node)) return;
     seen.add(node);
+    if (called && elementTags.has(node)) return;
     const given = elementTags.has(node) ? node.getText() : undefined;
     if (given !== undefined && elementName.test(given)) {
       elements.add(given);
@@ -159,7 +164,7 @@ export function heldBy(tree: SourceFile, given: Node): Held {
     }
   };
   visit(given);
-  return { components: [...components.values()], elements: [...elements], props: [...props], sure, spare: props.size === 1 && isSpare(given, initialOf) };
+  return { components: [...components.values()], elements: [...elements], props: [...props], sure, spare: props.size === 1 && isSpare(given, initialOf), ...(elementTags.has(unwrapAll(given)) && { element: true as const }), ...(called && { called: true as const }) };
 }
 
 // Whether the text of a tag is a prop with a default: `as: Tag = Button`, or `as ?? Button`.
@@ -264,11 +269,15 @@ export interface Form<Leaf, Value> {
   picks: readonly { tag: string; value: Value }[];
 }
 
+// No use of the component gives one of the tags a value, so the build refuses the result where it is returned all the same.
+export const isUnseen = (tags: readonly string[], values: HeldValues<object> | undefined): boolean => tags.some((tag) => values?.tags.get(tag)?.length === 0);
+
 // Each element a component may return, once for every value of the tags in it that are chosen in the build.
 // A tag that only ever holds names of elements needs no form for each: one element is written with the name it has.
 // Of several such tags, only the values that some use of the component gives together make a form.
 export function formsOf<Leaf, Value extends object>(leaves: readonly { leaf: Leaf; tags: readonly string[] }[], values: HeldValues<Value> | undefined): Form<Leaf, Value>[] {
-  return leaves.flatMap(({ leaf, tags }): Form<Leaf, Value>[] => {
+  const reached = leaves.filter(({ tags }) => !isUnseen(tags, values));
+  return (reached.length === 0 ? leaves : reached).flatMap(({ leaf, tags }): Form<Leaf, Value>[] => {
     const chosen = tags.filter((tag) => values?.tags.get(tag)?.some((value) => !("element" in value)) === true);
     const valuesOf = (tag: string): readonly Value[] => values?.tags.get(tag) ?? [];
     const [only] = chosen;

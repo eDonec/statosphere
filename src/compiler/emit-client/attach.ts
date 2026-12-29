@@ -451,7 +451,7 @@ export function coreImports(components: readonly ComponentModel[], file: string)
 
 function writeCores(out: Splice, component: ComponentModel, file: string): void {
   const forms = coreForms(component, file);
-  const calls = takesTurns(component) ? [`$turn($root, [${forms.map(({ local }) => local).join(", ")}], $core)`] : forms.map(({ local }) => `${local}($root, $core)`);
+  const calls = takesTurns(component) ? [`$turn($root, [${forms.map(({ local }) => local).join(", ")}], $core, "${component.id}")`] : forms.map(({ local }) => `${local}($root, $core)`);
   if (calls.length === 0) return;
   if (calls.length === 1) out.insert(`${indent}${component.removable ? "const $end = " : ""}${calls[0]};\n`);
   else if (component.removable) out.insert(`${indent}const $ends = [${calls.join(", ")}];\n${indent}const $end = () => $ends.forEach(($each) => $each?.());\n`);

@@ -242,7 +242,7 @@ export const passesDown = (component: ComponentModel): boolean => component.give
 const readsLater = ({ handlers, gives }: ComponentModel): boolean => handlers.some(({ source }) => source.kind !== "given") || gives.some(({ source }) => source.kind === "expression");
 
 export function receivesInPlace(component: ComponentModel): boolean {
-  return component.passive && component.channels.length === 0 && !readsLater(component) && component.conditionals.every(({ each }) => each === "one") && component.lists.length + component.projections.length === 0 && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0);
+  return component.passive && component.channels.length === 0 && !readsLater(component) && component.conditionals.every(({ each }) => each === "one") && component.lists.length + component.projections.length === 0 && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0) && component.receives.every(({ spare }) => spare !== true);
 }
 
 // JSON has no `undefined`, which the default of a prop needs.
@@ -281,10 +281,11 @@ export function writeReceive(out: Splice, component: ComponentModel, source: str
   const two = indent.repeat(2);
   const last = receives.reduce((found, { state }, slot) => (state === undefined ? found : slot), 0);
   out.insert(`${indent}$receive(${linkOf(component)}, ([`);
-  receives.slice(0, last + 1).forEach(({ state, fallback }, slot) => {
+  receives.slice(0, last + 1).forEach(({ state, fallback, spare }, slot) => {
     if (slot > 0) out.insert(", ");
     if (state === undefined) return;
     out.insert(inPlace ? localOf(state) : `$n${slot}`);
+    if (spare === true) out.insert(` = ${localOf(state)}`);
     if (fallback === undefined) return;
     out.insert(" = ");
     out.copy(fallback.start, fallback.end);

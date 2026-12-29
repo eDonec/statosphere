@@ -109,8 +109,8 @@ export function holdBindings(work: Work, component: ComponentWork): Node[] {
         );
       }
       for (const [prop, state] of held.states) {
-        // What the element in the element has of its own is no attribute of this one.
-        if (own !== undefined && isOwnName(prop)) continue;
+        // What a given element has of its own is no attribute of another one.
+        if (isOwnName(prop)) continue;
         const others = isOwn ? properties.map((other) => (other === spread ? undefined : heldBy(component, other)?.states.get(prop))).find((found) => found !== undefined) : undefined;
         const same = properties.filter(isJsxAttribute).find((attribute) => jsxAttributeName(attribute).toLowerCase() === prop.toLowerCase());
         if (others !== undefined && same === undefined) continue;

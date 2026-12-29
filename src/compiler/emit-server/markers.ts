@@ -239,6 +239,7 @@ function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel,
       writeCapture(out, helpers, source, capture);
       return;
     }
+    if (held?.text.startsWith("$mine(") === true) helpers.add("$mine");
     const isHeld = held !== undefined && source.slice(capture.expression.start, capture.expression.end) !== held.text;
     const absent = capture.absent === true && !capture.optional ? " ?? null" : "";
     const sent = component.late ? component.receives.findIndex((received) => received.state === state) : -1;
