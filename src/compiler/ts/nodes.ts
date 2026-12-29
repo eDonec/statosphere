@@ -616,16 +616,10 @@ export function handlerIn(attribute: JsxAttribute, imported: ReadonlySet<string>
   return isHandlerProp(jsxAttributeName(attribute)) ? functionIn(attributeValue(attribute), imported, handlerAt) : { written: false, props: [], functions: [], unknown: [], isValue: false, rest: [] };
 }
 
-const constants = new WeakMap<SourceFile, ReadonlyMap<string, Node>>();
-
-function constantsOf(tree: SourceFile): ReadonlyMap<string, Node> {
-  const known = constants.get(tree);
-  if (known !== undefined) return known;
+const constantsOf = keeping((tree: SourceFile): ReadonlyMap<string, Node> => {
   const functions = tree.statements.flatMap((statement): [string, Node][] => (isFunctionDeclaration(statement) && statement.name !== undefined ? [[statement.name.text, statement]] : []));
-  const found = new Map([...functions, ...moduleConstants(tree).flatMap(({ name, declaration, value }): [string, Node][] => ((declaration.parent.flags & NodeFlags.Const) !== 0 ? [[name, unfrozen(value)]] : []))]);
-  constants.set(tree, found);
-  return found;
-}
+  return new Map([...functions, ...moduleConstants(tree).flatMap(({ name, declaration, value }): [string, Node][] => ((declaration.parent.flags & NodeFlags.Const) !== 0 ? [[name, unfrozen(value)]] : []))]);
+});
 
 function unfrozen(value: Node): Node {
   const node = unwrapAll(value);

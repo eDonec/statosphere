@@ -179,6 +179,15 @@ export function Wrap({ value, textOf }: { value: Country; textOf: (one: Country)
     deepEqual(beside.result.diagnostics, []);
   });
 
+  it("is refused as the only child of a component whose build alone calls it, under a name as in place", async () => {
+    const more = `type TextOf = (value: string) => string; const upper: TextOf = (value) => value.toUpperCase(); const fmt = { low: upper };
+function Show({ value, children }: { value: string; children: TextOf }) { return <b>{children(value)}</b>; }`;
+    for (const [at, child] of ["(value) => value + 1", "upper", "fmt.low"].entries()) {
+      const { result } = await built(`child-${at}`, only(`<button type="button" onClick={() => (text += "a")}>x</button><Show value={text}>{${child}}</Show>`, 'let text = $state("a");', more));
+      deepEqual(result.diagnostics.map(({ code }) => code), ["SS2070"], child);
+    }
+  });
+
   it("is refused where it changes state, in place or by its name", async () => {
     const change = '(it: Country) => { mark += "!"; return it.name; }';
     for (const [name, given, setup] of [["in-place", change, both], ["named", "said", `${both}const said = ${change};`]] as const) {
