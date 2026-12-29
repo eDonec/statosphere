@@ -2,6 +2,24 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## 0.7.0 (2026-12-29)
+
+- A component may pass on a value that depends on whether it was given a handler, `const chosen = $derived(onPick ? value : own)` and `<Part text={chosen} />`. It was refused as state that arrives "by a way the compiler does not follow".
+- A `$derived` that a flush reads three times or more, or in a row or a callback, is computed once for that flush, and not at all in a flush that changed nothing it reads. A grid of 42 days with six bindings each computed its days 252 times for a click. An expression with no call in it, and one read twice outside rows, are still computed where they are read. A value that is kept must not be changed in place, `shown.reverse()`: later readers would see it. Write `shown.toReversed()`.
+- `use` may come in a spread on an element, `{...props}` or `{...{ use: bar.with({ loop: true }) }}`, so a component may hand its behaviour to an element that its caller renders. The build stopped with "It is read by the compiler".
+- An element may start a live component and a behaviour: `use` on the root of a live component, or a live component that returns the element of a behaviour. The component starts first and each keeps its own `load`. It was `SS1410`, which is retired, so a page that passed state or a handler to a part of a library with a `use` could not be built. `data-u` and names that start with `data-l-` are reserved for the compiler with it: a site that writes one by hand gets `SS1012`.
+- Client code may import a function that a module with a live component re-exports: `export { size } from "./size"`, renamed, or through `export *`. The build stopped with "No matching export".
+- `load="idle"` starts at the latest after `load.idleTimeout`, 2 seconds unless the config says otherwise. A busy browser could put it off for ever.
+- `load` may stand on an element whose `use` comes in a spread: `<nav {...props} load="visible" />`. Where no `use` arrives it is `SS1210` in the build.
+- JSX with an address, a spread, a `use` or `$id()` as the default of a parameter, `({ link = <a href="/">Home</a> })`, is `SS1900` with the line and the fix. The build failed with "Cannot access '$ctx' before initialization".
+- In dev, a page whose connection to the server ended reported `"undefined" is not valid JSON`, for example a frame that went to another page.
+- `$id()` as the default of a parameter, `({ id = $id() })`, is `SS1900` with the line and the fix. `stato check` accepted it and the build failed.
+- The callback of a `.map()` that the build renders may name a value that reads state before its `return`, `const day = days[i]!;`. It was refused.
+- The script of an attribute whose value may be `undefined` or `null`, such as `data-on={rows[i].on || undefined}`, computes the value once. It computed it up to four times.
+- A picture, font or other file of an installed package can be imported: `import sans from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2"`. The build stopped with "Unknown file extension".
+- A component is compiled the same whether a page imports it or a module that a plugin of `esbuildPlugins` writes, such as a map of examples. A handler or a value from state given to a component behind such a module was `SS1900` in a build and in dev, and accepted by `stato check`. In dev, a change to a file in the plugin's `watchFiles` or `watchDirs` writes the module again.
+- A module that a plugin writes may hold JSX and runes, for example an `onLoad` that makes a component of each `.mdx` file. It stopped with "React is not defined" or "$state is not defined". An error in one names the module and the plugin and shows the line the plugin wrote.
+
 ## 0.6.0 (2026-12-29)
 
 - A row of a list held in state may hold what a component holds elsewhere: components with children, spreads and handlers, components in components, conditions, `$ref`, `$id` and `$client`, and a row may be such a component. `SS1311` is retired.

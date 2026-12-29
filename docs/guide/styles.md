@@ -78,6 +78,7 @@ export function Progress() {
 ## Images, fonts and other files
 
 - `import poster from "./poster.jpg"` gives the address of the file, with a hash in its name. Use it in `<img src={poster} alt="…" width="640" height="360" />` or in client code.
+- A file of an installed package works the same: `import sans from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2"`.
 - From CSS, write `url("./font.woff2")`.
 - A file whose name must stay, such as `robots.txt` or `favicon.svg`, goes in `public/` and is addressed as `/favicon.svg`.
 - An SVG may also be written as JSX, with its own attribute names: `viewBox`, `stroke-width`.

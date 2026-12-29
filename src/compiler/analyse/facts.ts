@@ -268,12 +268,23 @@ function finder({ factsOf, fileOf, followedOf, placeOf }: Links): (from: string,
     }
     if (name === "default") return undefined;
     const origins = new Map<string, Located>();
-    for (const specifier of facts.stars) {
-      const target = fileOf(specifier, from);
-      const found = target === undefined ? undefined : locate(target, name, new Set(seen));
-      if (found !== undefined) origins.set(keyOf(found), found);
-    }
+    gather(from, facts.stars, name, new Set(seen), origins);
     return origins.size === 1 ? [...origins.values()][0] : undefined;
+  };
+  // Each module is passed once: what a second way to it leads to has been gathered on the first.
+  const gather = (from: string, stars: readonly string[], name: string, seen: Set<string>, origins: Map<string, Located>): void => {
+    for (const specifier of stars) {
+      const target = fileOf(specifier, from);
+      if (target === undefined) continue;
+      const { own, names, stars: inner } = factsOf(target);
+      if (own.has(name) || names.some(({ exported }) => exported === name)) {
+        const found = locate(target, name, new Set(seen));
+        if (found !== undefined) origins.set(keyOf(found), found);
+      } else if (!seen.has(keyOf({ from: target, name }))) {
+        seen.add(keyOf({ from: target, name }));
+        gather(target, inner, name, seen, origins);
+      }
+    }
   };
   const mayGive = (from: string, own: Gives, seen = new Set<string>()): boolean =>
     own.gives ||

@@ -920,7 +920,7 @@ describe("the page entry, preloads and script bytes", () => {
   );
   const blocks = {
     visible: /^Q\("\[data-l\^=v\]",r=>new IntersectionObserver\(.*rootMargin:"200px"[^;]*;$/,
-    idle: /^Q\("\[data-l\^=id\]",.*requestIdleCallback.*setTimeout\(f,2000\)[^;]*;$/,
+    idle: /^Q\("\[data-l\^=id\]",.*requestIdleCallback.*setTimeout\(f,2000\)[^;]*,\{timeout:2000\}\)\);$/,
     interact: /^Q\("\[data-l\^=in\]",.*"pointerenter","focusin","touchstart".*;$/,
     media: /^Q\("\[data-l\^=m\]",.*matchMedia\(r\.dataset\.l\.slice\(6\)\).*;$/,
   };
@@ -967,6 +967,21 @@ describe("the page entry, preloads and script bytes", () => {
       assert.equal(pageEntry(uses, chunks, load, { branches: false }), plain);
       assert.ok(!plain.includes("MutationObserver"));
       assert.ok(watching.endsWith("new MutationObserver(G).observe(document,{childList:true,subtree:true});G()"), watching);
+    }
+  });
+
+  test("pageEntry has another form only on a page where a behaviour is on the root of a component", () => {
+    const names = ["eager", "visible", "idle", "interact", "media"];
+    for (const uses of [names, ["eager"], ["idle"], ["visible", "media"]]) {
+      const components = uses.map((name, index) => ({ id: `aaa${index}`, load: name }));
+      for (const branches of [true, false]) {
+        const entry = pageEntry(components, chunks, load, { branches, shared: true }) ?? "";
+        transformSync(entry, { format: "esm" });
+        assert.ok(entry.includes("[data-u]"), entry);
+        const marks = { visible: "IntersectionObserver", idle: "requestIdleCallback", interact: "pointerenter", media: "matchMedia" };
+        for (const [name, mark] of Object.entries(marks)) assert.equal(entry.includes(mark), uses.includes(name), `${mark} in ${uses.join()}`);
+        assert.equal(pageEntry(components, chunks, load, { branches, shared: false }), pageEntry(components, chunks, load, { branches }));
+      }
     }
   });
 

@@ -31,7 +31,6 @@ import ss1151 from "./ss1151.ts";
 import ss1200 from "./ss1200.ts";
 import ss1210 from "./ss1210.ts";
 import ss1400 from "./ss1400.ts";
-import ss1410 from "./ss1410.ts";
 import ss1300 from "./ss1300.ts";
 import ss1301 from "./ss1301.ts";
 import ss1310 from "./ss1310.ts";
@@ -69,6 +68,8 @@ export interface Diagnostic {
   end: number;
   message: string;
   fix?: string;
+  // Where a plugin of the site wrote the module: its name, and the text the offsets are of.
+  written?: { plugin: string; source: string };
 }
 
 export interface DiagnosticDefinition<Args extends readonly unknown[] = readonly unknown[]> {
@@ -111,7 +112,6 @@ const all: readonly DiagnosticDefinition[] = [
   ss1200,
   ss1210,
   ss1400,
-  ss1410,
   ss1300,
   ss1301,
   ss1310,
@@ -167,7 +167,8 @@ export function location(sourceText: string, file: string, offset: number): stri
   return `${file}:${line}:${column}`;
 }
 
-export function format(diagnostic: Diagnostic, sourceText: string): string {
+export function format(diagnostic: Diagnostic, fileText: string): string {
+  const sourceText = diagnostic.written?.source ?? fileText;
   const start = Math.min(Math.max(diagnostic.start, 0), sourceText.length);
   const line = lineAt(sourceText, start);
   const column = start - line.start + 1;

@@ -37,7 +37,7 @@ import {
 import { writeRowBranch } from "./branches.ts";
 import { headTargets } from "./head.ts";
 import { emitJsx, guardOf, emitTop, type LiveParts, literal, type Piece, positionOf, propertyKey, type ServerEmit, type SideState } from "./jsx.ts";
-import { markerParts, ownTest, rootPart, writeOuter } from "./markers.ts";
+import { markerParts, ownTest, rootPart, rootTest, writeOuter } from "./markers.ts";
 
 export interface EmitServerInput {
   file: string;
@@ -187,6 +187,10 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       return markerParts(out, helpers, component, element, source).slice(0, 1);
     },
     passive: (node: Node) => ownerAt(node)?.passive === true,
+    rootOf(opening: JsxTagged) {
+      const root = roots.get(opening.getStart());
+      return root === undefined ? undefined : rootTest(root);
+    },
     island: (opening: JsxTagged) => !["never", "late"].includes(roots.get(opening.getStart())?.island ?? "never"),
     provided(node: Node): readonly string[] {
       const root = roots.get(node.getStart());
@@ -269,6 +273,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   });
   const headNames = headImportNames(tree);
   const diagnostics: Diagnostic[] = [];
+  const inParameter = new Set<Node>();
   const { inTests, outside, outermost } = jsxOutsideComponents(tree, file, new Set(components), diagnostics);
   const notesOutside = input.library === true || (components.length > 0 && imports.length > 0);
   const liveStarts = new Map(input.model?.components.filter((component) => component.live).map((component) => [component.fn.start, component]));
@@ -304,6 +309,26 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     } else {
       insert(first.getStart(), "(");
       insert(first.end, `, ${context})`);
+    }
+    if (first !== undefined) {
+      walk(first, (node) => {
+        if (runeOf(node) === "$id") {
+          diagnostics.push(
+            refusalOf(
+              file,
+              rangeOf(node),
+              "A call of `$id()` in the parameter of a component",
+              "The id comes from the render of the page, which the component is given after its props.",
+              "Take the prop under another name and give it the id in the body: `({ id: given })`, and `const id = given ?? $id();` as the first statement.",
+            ),
+          );
+        }
+        if (isJsxElementLike(node)) {
+          inParameter.add(node);
+          return false;
+        }
+        return isFunctionLikeDeclaration(node) ? false : undefined;
+      });
     }
     const body = fn.body;
     if (body === undefined) continue;
@@ -369,8 +394,24 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     if (waits) out.insert(" : undefined");
   };
 
+  const emitInParameter = (node: Parameters<typeof emitTop>[1]): void => {
+    e.readsContext = false;
+    emitTop(e, node, false);
+    if (!e.readsContext) return;
+    diagnostics.push(
+      refusalOf(
+        file,
+        rangeOf(node),
+        "JSX in the parameter of a component, with an address, a spread, a `use` or `$id()` in it,",
+        "That needs the render of the page, which the component is given after its props.",
+        "Take the prop under another name and give it the JSX in the body: `({ link: given })`, and `const link = given ?? <a href=\"/\">Home</a>;` as the first statement. A component may stay there: `({ link = <Home /> })`.",
+      ),
+    );
+  };
+
   const plain = (node: Node): (() => void) | undefined => {
     if (isJsxElementLike(node)) {
+      if (inParameter.has(node)) return () => emitInParameter(node);
       if (!inTests.has(node)) return () => emitTop(e, node, outside.has(node), notesOutside && outermost.has(node));
       return () => {
         e.helpers.add("$j");
@@ -380,7 +421,12 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       };
     }
     const rune = runeOf(node);
-    if (rune === "$id") return () => out.insert("$ctx.id()");
+    if (rune === "$id") {
+      return () => {
+        e.readsContext = true;
+        out.insert("$ctx.id()");
+      };
+    }
     if ((rune === "$state" || rune === "$derived") && isCallExpression(node) && isIdentifier(node.expression)) {
       const argument = node.arguments[0];
       if (argument !== undefined && rune === "$derived" && isLateDerived(argument)) {

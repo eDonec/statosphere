@@ -53,8 +53,8 @@ function typeErrors(session: Session, root: string): Found[] {
 }
 
 function compilerError(root: string, diagnostic: Diagnostic): Found {
-  const { code, severity, file, start, end, message, fix = null } = diagnostic;
-  const source = sourceOf(root, file);
+  const { code, severity, file, start, end, message, fix = null, written } = diagnostic;
+  const source = written?.source ?? sourceOf(root, file);
   return { text: format(diagnostic, source), problems: [{ code, severity, file, ...rangeOf(source, start, end), message, fix, guide: guideCommand(code), docs: docsLink(code) }] };
 }
 

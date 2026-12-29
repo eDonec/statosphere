@@ -651,7 +651,7 @@ describe("lazy components and behaviours in dev", () => {
     "src/components/spin.client.ts": 'import "./spin.css";\nexport default (root: HTMLElement) => {\n  root.title = "one";\n};\n',
     "src/components/spin.css": ".spin { color: red; }\n",
     "src/pages/index.tsx":
-      'import { Toggle } from "../components/index.ts";\nimport spin from "../components/spin.client.ts";\nexport default function Home() {\n  return <main><Toggle load="visible" /><p use={spin} class="spin">x</p><p use={spin} load="idle">y</p></main>;\n}\n',
+      'import { Toggle } from "../components/index.ts";\nimport spin from "../components/spin.client.ts";\nexport default function Home() {\n  return <main><Toggle load="visible" /><p use={spin} class="spin">x</p><p use={spin} load="idle">y</p><p {...{ use: spin, id: "spread" }}>z</p></main>;\n}\n',
   };
   before(async () => {
     project = await openDev(writeSite("dev-lazy", lazyFiles));
@@ -676,6 +676,7 @@ describe("lazy components and behaviours in dev", () => {
     assert.equal(eager[1].eager, true);
     assert.deepEqual(load, { visibleMargin: "200px", idleTimeout: 50 });
     assert.match(home, /<link rel="stylesheet" href="[^"]*spin[^"]*\.css">/);
+    assert.match(home, /<p id="spread" data-c="spin_[a-z]{4}">z<\/p>/);
   });
 
   test("an edit to a behaviour sends component for its id", async () => {

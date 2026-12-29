@@ -13,6 +13,7 @@ export interface Patcher<Instance extends Running> {
   readonly holes: Map<string, HTMLElement>;
   liveOf(node: Node): Node;
   runningOf(root: Element): Instance | undefined;
+  besideOf(root: Element): Instance | undefined;
   pair(from: Node, to: Node): void;
   patch(from: Node, to: Node): void;
   replace(from: Node, to: Node, resumed?: ReadonlyMap<Node, Instance | undefined>): void;
@@ -60,6 +61,8 @@ export function createPatcher<Instance extends Running>({ roots, holds: holdsLiv
   let again = new Map<Node | undefined, Instance | undefined>();
 
   const runningOf = (root: Element): Instance | undefined => roots.running.get(pairs.get(root) as Element);
+
+  const besideOf = (root: Element): Instance | undefined => roots.beside.get(pairs.get(root) as Element);
 
   const liveOf = (node: Node): Node => {
     const live = pairs.get(node);
@@ -219,6 +222,7 @@ export function createPatcher<Instance extends Running>({ roots, holds: holdsLiv
     holes,
     liveOf,
     runningOf,
+    besideOf,
     pair,
     replace(from, to, resumed) {
       starting(from);

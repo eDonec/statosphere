@@ -16,28 +16,55 @@ const strategies: readonly { name: string; code(load: LoadConfig): string }[] = 
   {
     name: "visible",
     code: ({ visibleMargin }) =>
-      `Q("[data-l^=v]",r=>new IntersectionObserver((s,o)=>s.some(e=>e.isIntersecting)&&(o.disconnect(),F(r)),{rootMargin:${scriptString(visibleMargin)}}).observe(r));`,
+      `Q("[data-l^=v]",r=>new IntersectionObserver((s,o)=>s.some(e=>e.isIntersecting)&&F(r,o.disconnect()),{rootMargin:${scriptString(visibleMargin)}}).observe(r));`,
   },
   {
     name: "idle",
-    code: ({ idleTimeout }) => `Q("[data-l^=id]",r=>(self.requestIdleCallback||(f=>setTimeout(f,${idleTimeout})))(()=>F(r)));`,
+    code: ({ idleTimeout }) => `Q("[data-l^=id]",r=>(self.requestIdleCallback||(f=>setTimeout(f,${idleTimeout})))(()=>F(r),{timeout:${idleTimeout}}));`,
   },
   {
     name: "interact",
     code: () =>
-      'Q("[data-l^=in]",r=>{let n;["pointerenter","focusin","touchstart"].map(t=>r.addEventListener(t,()=>n||(n=F(r)),{once:true}))});',
+      'Q("[data-l^=in]",r=>(n=>["pointerenter","focusin","touchstart"].map(t=>r.addEventListener(t,()=>n=n||F(r),{once:1})))());',
   },
   {
     name: "media",
-    code: () => 'Q("[data-l^=m]",r=>{const q=matchMedia(r.dataset.l.slice(6));(q.onchange=()=>q.matches&&(q.onchange=null,F(r)))()});',
+    code: () => 'Q("[data-l^=m]",r=>(q=>(q.onchange=()=>q.matches&&F(r,q.onchange=0))())(matchMedia(r.dataset.l.slice(6))));',
   },
 ];
+
+// A page where a behaviour is on the root of a component. `u` tells the behaviour of a root from its component, P holds the starts of components that are still fetched, and X the roots whose two parts share one trigger, since the browser does not say which of two would come first.
+function sharedEntry(
+  loads: ReadonlySet<string>,
+  { visibleMargin, idleTimeout }: LoadConfig,
+  { branches, isStatic, isFetched }: { branches: boolean; isStatic: boolean; isFetched: boolean },
+): string {
+  const waits: string[] = [];
+  if (loads.has("visible")) {
+    waits.push(`l=="visible"?new IntersectionObserver((s,o)=>s.some(e=>e.isIntersecting)&&(o.disconnect(),g()),{rootMargin:${scriptString(visibleMargin)}}).observe(r):`);
+  }
+  if (loads.has("idle")) waits.push(`l=="idle"?(self.requestIdleCallback||(f=>setTimeout(f,${idleTimeout})))(g,{timeout:${idleTimeout}}):`);
+  if (loads.has("interact")) waits.push('l=="interact"?["pointerenter","focusin","touchstart"].map(t=>r.addEventListener(t,g,{once:true})):');
+  if (loads.has("media")) waits.push("l?(q=>(q.onchange=()=>q.matches&&(q.onchange=null,g()))())(matchMedia(l.slice(6))):");
+  const imported = "(await import(L[i])).default";
+  const later = isStatic ? `M[i]||${imported}` : imported;
+  return [
+    "P=new WeakMap,X=new WeakSet,",
+    branches ? "S=[new WeakSet,new WeakSet]," : "",
+    `A=(f,r,u)=>{${branches ? "if(!r.isConnected)return X.delete(r),S[u].delete(r);" : ""}const d=r.dataset,p=d.p,s=v=>v==null?delete d.p:d.p=v;try{u&&s(r.getAttribute("data-p-"+d.u));f(r);u||(d.enhanced="")}catch(e){reportError(e)}u&&s(p)},`,
+    `F=(r,u)=>{const i=u?r.dataset.u:r.dataset.c,w=u&&P.get(r);${isStatic ? "if(M[i]&&!w)return A(M[i],r,u);" : ""}const p=(async()=>{try{const f=${isFetched ? later : "M[i]"};await w;A(f,r,u)}catch(e){reportError(e)}})();u||P.set(r,p)},`,
+    `W=(r,u)=>{let n;const c=r.getAttribute("data-l"),b=r.getAttribute("data-l-"+r.dataset.u),l=u?b:c,t=!u&&l&&b==c,g=()=>n||(n=1,F(r,u),t&&F(r,1));if(u&&X.has(r))return;t&&X.add(r);${waits.join("")}g()},`,
+    `G=()=>[0,1].map(u=>document.querySelectorAll(u?"[data-u]":"[data-c]").forEach(r=>${branches ? "r.isConnected&&!S[u].has(r)&&(S[u].add(r),W(r,u))" : "W(r,u)"}));`,
+    branches ? "new MutationObserver(G).observe(document,{childList:true,subtree:true});" : "",
+    "G()",
+  ].join("");
+}
 
 export function pageEntry(
   components: readonly { id: string; load: string }[],
   chunks: ReadonlyMap<string, string>,
   load: LoadConfig,
-  { whole = false, branches = false }: { whole?: boolean; branches?: boolean } = {},
+  { whole = false, branches = false, shared = false }: { whole?: boolean; branches?: boolean; shared?: boolean } = {},
 ): string | undefined {
   if (components.length === 0) return undefined;
   const chunkOf = (id: string): string => {
@@ -54,13 +81,17 @@ export function pageEntry(
   const map = `M={${named.map((id, index) => `${id}:${importName(index)}`).join(",")}}`;
   // A root in a side that is not shown stands in a template, so these pages look again when their elements change.
   const watch = "new MutationObserver(G).observe(document,{childList:true,subtree:true});G()";
+  const urls = lazy.filter((id) => !named.includes(id)).map((id) => `${id}:${chunkOf(id)}`);
+  if (shared) {
+    const maps = `${named.length === 0 ? "" : `${map},`}${urls.length === 0 ? "" : `L={${urls.join(",")}},`}`;
+    return `${imports}const ${maps}${sharedEntry(new Set(components.map((component) => component.load)), load, { branches, isStatic: named.length > 0, isFetched: urls.length > 0 })}`;
+  }
   if (branches && lazy.length === 0) {
     return `${imports}const ${map},S=new WeakSet,G=()=>{for(const r of document.querySelectorAll("[data-c]"))if(r.isConnected&&!S.has(r)){S.add(r);try{M[r.dataset.c](r);r.dataset.enhanced=""}catch(e){reportError(e)}}};${watch}`;
   }
   if (lazy.length === 0) {
     return `${imports}const ${map};for(const r of document.querySelectorAll("[data-c]"))try{M[r.dataset.c](r);r.dataset.enhanced=""}catch(e){reportError(e)}`;
   }
-  const urls = lazy.filter((id) => !named.includes(id)).map((id) => `${id}:${chunkOf(id)}`);
   const imported = "(await import(L[r.dataset.c])).default";
   const fetched = urls.length === 0 ? "M[r.dataset.c]" : urls.length === lazy.length ? imported : `M[r.dataset.c]||${imported}`;
   return [

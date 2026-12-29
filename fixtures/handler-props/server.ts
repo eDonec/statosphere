@@ -13,7 +13,7 @@ interface ButtonProps {
 export function Button({ class: name = "", children, ...rest }: ButtonProps, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   return (
-    $h("<button", $s("button", { class: ["button", name], type: "button", ...rest }, $ctx, $file, 348, "13:52"), $own === undefined ? "" : $c($ctx, "dzeh", $file, [], [], $load), $own ?? "", ">", $t(children), "</button>")
+    $h("<button", $s("button", { class: ["button", name], type: "button", ...rest }, $ctx, $file, 348, "13:52", { root: $own !== undefined }), $own === undefined ? "" : $c($ctx, "dzeh", $file, [], [], $load), $own ?? "", ">", $t(children), "</button>")
   );
 }
 

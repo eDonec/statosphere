@@ -34,6 +34,7 @@ const narrowed: readonly (readonly [string, string, object | undefined])[] = [
   ["a derived projection and its length", list("shown", "const shown = $derived(rows.filter((r) => r.name === q));", "<b>{shown.length}</b>"), { name: true }],
 ];
 
+const inline = (body: string): string => list("rows").replace(/return .*;/, () => `return <div onClick={() => (n += 1)}>${body}</div>;`);
 const texts: readonly (readonly [string, string, readonly string[], readonly string[]])[] = [
   ["a projection whose rows can lose focus makes the flush reentrant", list("rows.slice(n)").replace("<li ", "<li onBlur={() => (n += 1)} "), ["$busy = 1;"], []],
   ["a projection looks its data up in the island", list("rows.slice(n)"), [ 'querySelectorAll("[data-d]")].at(-1).textContent'], ["dataset.p", "$busy"]],
@@ -50,9 +51,10 @@ const texts: readonly (readonly [string, string, readonly string[], readonly str
   ["a control that is only written has its own bit beside an effect", control(`${input}<input type="checkbox" checked={s === "a"} /><b onClick={() => (n += 1)}>{n}</b>`, "$effect(() => { document.title = s; });"), ["$dirty |= 8;", "$dirty = $live = 4;"], []],
   ["a number is written only when it differs", control('<input type="number" value={n} onInput={(e) => (n = +e.currentTarget.value)} />'), ["n !== (n = +$e0.value)", "Object.is(+$e0.value, n) ||"], []],
   ["a row that is a component is found by the marker on its element", itemRow(), ["$root.querySelectorAll(\"[data-r=", "$el.hidden = !"], []],
+  ["a constant in the callback of a loop", inline("{rows.map((r) => { const k = n + r.id; return <b title={String(k)}>{r.name}</b>; })}"), ["const $p0_0 = +$el.dataset.v;\n      const k = n + $p0_0;"], ["$d_"]],
+  ["a constant of a loop that no client code reads is not written", inline("{rows.map((r) => { const k = n + r.id; return <b title={String(n)}>x</b>; })}"), [], ["const k"]],
 ];
 
-const inline = (body: string): string => list("rows").replace(/return .*;/, () => `return <div onClick={() => (n += 1)}>${body}</div>;`);
 const none = "is not supported";
 const keyless = list("rows.slice(n)").replace(" key={row.id}", "");
 const reported: (readonly [string, string, readonly string[]])[] = [
@@ -86,6 +88,10 @@ const refused: readonly (readonly [string, string, RegExp])[] = [
   ["the whole array read beside a source the build cuts", list("rows.filter((r) => r.id > 1).filter((r) => rows.indexOf(r) >= n)"), /whole of `rows`/],
   ["an item by its number beside a source the build cuts", list("rows.filter((r) => r.id > 1).filter((r) => rows[n] !== r)"), /whole of `rows`/],
   ["a `$derived` source with no state that is read elsewhere", list("some.slice(n)", "const some = $derived(rows.filter((r) => r.id > 1));", "<b>{some.length - n}</b>"), /plain `const`/],
+  ["a constant of an outer loop, made from its index, in an inner one", inline("{rows.map((o, at) => { const k = n + at; return <ul>{rows.map((r) => <li>{k}</li>)}</ul>; })}"), /outer loop's callback/],
+  ["a `let` that reads state in the callback of a list", inline("{rows.map((r) => { let k = n + r.id; return <b>{k}</b>; })}"), /reads state and holds JSX/],
+  ["a function that reads state in the callback of a list", inline("{rows.map((r) => { const k = () => n + r.id; return <b>{k()}</b>; })}"), /reads state and holds JSX/],
+  ["a constant beside the row of a client list", inline("<ul>{[n].map((r) => { const k = r + n; return <li key={r}>{k}</li>; })}</ul>").replace("[n].map", "some.map").replace("  return", "  const some = $derived([n]);\n  return"), /beside the `return`/],
   ["`value` on a file input", control('<input type="file" value={s} onClick={() => (s = "a")} />'), /file input/],
 ];
 
