@@ -161,6 +161,7 @@ export {
   isExportSpecifier,
   isLabeledStatement,
   isNewExpression,
+  isNonNullExpression,
   isPropertyDeclaration,
   isTryStatement,
   isVoidExpression,

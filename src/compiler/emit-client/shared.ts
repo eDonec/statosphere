@@ -15,6 +15,9 @@ export const hasStarted = (list: ClientList): boolean => partsOf(list).some(({ s
 
 export const holdsInstances = ({ lists }: ComponentModel): boolean => lists.some(hasInstances);
 
+// Outside every provider a context may have no value, `Channel.absent`.
+export const fieldRead = ({ channels }: ComponentModel, { name }: StateVariable): string => (channels.some((channel) => channel.absent && name.startsWith(`${channel.name}.`)) ? name.replace(".", "?.") : name);
+
 const isShared = ({ origin }: StateVariable): boolean => origin === "store" || origin === "context";
 
 const providedFields = ({ channels }: ComponentModel): ChannelField[] => channels.flatMap(({ kind, fields }) => (kind === "provider" ? [...fields] : []));
@@ -79,13 +82,14 @@ export function sharedLocals(component: ComponentModel): string[] {
 export function writeChannels(out: Splice, component: ComponentModel): void {
   const told = heard(component);
   component.channels.forEach((channel, at) => {
-    const { kind, name, id, writes, capture } = channel;
+    const { kind, name, id, writes, capture, absent } = channel;
     if (kind === "provider") return;
-    if (kind === "context") out.insert(`${indent}const ${name} = ${capture === undefined ? "" : `$p${capture} ?? `}$consume(${component.row ? "$at" : "$root"}, "${id}");\n`);
+    const mayMiss = absent && capture !== undefined;
+    if (kind === "context") out.insert(`${indent}const ${name} = ${mayMiss ? "(" : ""}${capture === undefined ? "" : `$p${capture} ?? `}$consume(${component.row ? "$at" : "$root"}, "${id}")${mayMiss ? ") || undefined" : ""};\n`);
     const readers = told.includes(channel) || writes.length > 0;
     if (!readers) return;
     if (capture !== undefined) {
-      out.insert(`${indent}const $y${at} = ${name}.$?.[1] ?? new Set();\n`);
+      out.insert(`${indent}const $y${at} = ${name}${mayMiss ? "?." : "."}$?.[1] ?? new Set();\n`);
       return;
     }
     out.insert(`${indent}const [${writes.length > 0 ? `$x${at}` : ""}, $y${at}] = ${name}.$;\n`);
@@ -154,7 +158,7 @@ function marksOf(component: ComponentModel, bit: number): string {
 }
 
 export function writeSeen(out: Splice, component: ComponentModel, depth: string): void {
-  for (const { bit, name } of sharedReads(component)) out.insert(`${depth}Object.is($z${bit}, $z${bit} = ${name}) || (${marksOf(component, bit)});\n`);
+  for (const state of sharedReads(component)) out.insert(`${depth}Object.is($z${state.bit}, $z${state.bit} = ${fieldRead(component, state)}) || (${marksOf(component, state.bit)});\n`);
 }
 
 // With no mask to compare for, every pass tells the readers of what is computed from another context or a store.
@@ -172,7 +176,7 @@ export function writePull(out: Splice, component: ComponentModel): void {
 
 export function writeMoved(out: Splice, component: ComponentModel): void {
   if (!pulls(component)) return;
-  const seen = sharedReads(component).map(({ bit, name }) => `Object.is($z${bit}, $z${bit} = ${name}) || (${marksOf(component, bit)})`);
+  const seen = sharedReads(component).map((state) => `Object.is($z${state.bit}, $z${state.bit} = ${fieldRead(component, state)}) || (${marksOf(component, state.bit)})`);
   out.insert(`${indent}const $pull = () => [${seen.join(", ")}].some(($n) => $n !== true);\n`);
 }
 

@@ -13,6 +13,8 @@ import {
   isBindingElement,
   isBinaryExpression,
   isCallExpression,
+  isElementAccessExpression,
+  isNonNullExpression,
   isCalling,
   isConditionalExpression,
   isLiteralInitialiser,
@@ -115,8 +117,18 @@ function providedBy(work: Work, opening: JsxTagged): string | undefined {
   return name !== undefined && isIdentifier(name) && work.shared.get(name.text)?.kind === "context" ? name.text : undefined;
 }
 
+// `box?.size.width`, whose rest is skipped where there is no `box`.
+const goesOn = (node: Node): boolean => {
+  if (!isPropertyAccessExpression(node) || node.questionDotToken === undefined) return false;
+  let at: Node = node;
+  while (isNonNullExpression(at.parent)) at = at.parent;
+  const { parent } = at;
+  return (isPropertyAccessExpression(parent) || isElementAccessExpression(parent) || isCallExpression(parent)) && parent.expression === at && parent.questionDotToken === undefined;
+};
+
 function fieldState(component: ComponentWork, channel: ChannelWork, field: string, at: Node, place?: string): StateVariable {
   const known = channel.fields.find(({ name }) => name === field);
+  if (channel.kind === "context" && goesOn(at)) channel.absent = true;
   const isHandler = isJsxExpression(at.parent) && isJsxAttribute(at.parent.parent) && /^on[A-Z]/.test(jsxAttributeName(at.parent.parent));
   const called = place !== undefined && (isCallee(at) || isHandler) ? { start: at.getStart(), place } : undefined;
   if (known?.state !== undefined) {
@@ -141,7 +153,7 @@ function fieldState(component: ComponentWork, channel: ChannelWork, field: strin
 function channelOf(component: ComponentWork, kind: ChannelWork["kind"], name: string, id: string | undefined, context = name, followed?: string): ChannelWork {
   const known = component.channels.find((channel) => channel.kind === kind && channel.name === name);
   if (known !== undefined) return known;
-  const channel: ChannelWork = { kind, name, id, around: false, fields: [], writes: [], context, followed, capture: undefined, literal: undefined, unnamed: [], picked: undefined };
+  const channel: ChannelWork = { kind, name, id, around: false, fields: [], writes: [], context, followed, capture: undefined, absent: false, literal: undefined, unnamed: [], picked: undefined };
   component.channels.push(channel);
   return channel;
 }

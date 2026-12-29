@@ -213,6 +213,8 @@ export interface Channel {
   followed: string | undefined;
   // Of a consumer of such a context: where the build writes the fields it reads if the provider around it follows nothing.
   capture: number | undefined;
+  // A read goes on behind `?.`, as in `box?.size.width`, so where no value is the script needs none either.
+  absent: boolean;
   writes: readonly { range: Range; field: string }[];
   // The names that a pattern takes from the context, where they are read.
   picked: readonly Picked[] | undefined;

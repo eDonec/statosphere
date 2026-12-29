@@ -9,7 +9,7 @@ import { copiesAround, copiesIn, sharedLoop, sideTest, writeConditionalBlock } f
 import { hasControls } from "./controls.ts";
 import { effectMask, hasEffectsInFlush, isReentrant, writeEffects } from "./effects.ts";
 import { keptStates } from "./resource.ts";
-import { holdsInstances, keepsSends, liveReads, pulls, sends, sharedReads, writeSeen, writeSends, writeTold } from "./shared.ts";
+import { fieldRead, holdsInstances, keepsSends, liveReads, pulls, sends, sharedReads, writeSeen, writeSends, writeTold } from "./shared.ts";
 import { keptText, writeClientList, writeProjection } from "./lists.ts";
 
 const valueSlot = "\u0000";
@@ -115,7 +115,7 @@ function groups(component: ComponentModel, indices: readonly number[]): Binding[
 }
 
 export function writeFreeze(out: Splice, component: ComponentModel, depth: string, received: readonly StateVariable[] = []): void {
-  const held = [...keptStates(component), ...received].map(({ origin, local, name }) => (origin === "store" || origin === "context" ? name : (local ?? name)));
+  const held = [...keptStates(component), ...received].map((state) => (state.origin === "store" || state.origin === "context" ? fieldRead(component, state) : (state.local ?? state.name)));
   if (held.length > 0) out.insert(`${depth}$freeze([${held.join(", ")}]);\n`);
 }
 
