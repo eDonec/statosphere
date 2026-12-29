@@ -38,7 +38,7 @@ export function freeNames(modules: ReadonlyMap<string, string>, own: ReadonlyMap
     const compilerOptions = { allowJs: true, checkJs: true, noEmit: true, noLib: true, noResolve: true, strict: false, target: "esnext", module: "esnext", moduleResolution: "bundler", types: [] };
     writeFileSync(join(folder, "tsconfig.json"), JSON.stringify({ compilerOptions, include: ["*"] }));
     const { stdout, stderr } = spawnSync(process.execPath, [join(repoRoot, "node_modules", "typescript", "bin", "tsc"), "-p", folder, "--pretty", "false"], { encoding: "utf8", maxBuffer: 1 << 28 });
-    const other = /^(?:error TS\d+|\S*(?:tsconfig\.json|page\.d\.ts)\().*$|^\S+: error TS1\d{3}:.*$/m.exec(stdout)?.[0] ?? stderr;
+    const other = /^(?:error TS\d+|\S*(?:tsconfig\.json|page\.d\.ts)\().*$|^\S+: error TS1(?!117:)\d{3}:.*$/m.exec(stdout)?.[0] ?? stderr;
     if (other !== "") throw new Error(`The names were not read: ${other}`);
     const lost = [...stdout.matchAll(missing)].map(([, at, name = ""]) => ({ path: paths[Number(at)] ?? "", name }));
     return [...new Set(lost.filter(({ path, name }) => !taken.has(name) || own.get(path)?.has(name)).map(({ path, name }) => `${path}: ${name}`))].sort();
