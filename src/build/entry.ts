@@ -20,7 +20,7 @@ const strategies: readonly { name: string; code(load: LoadConfig): string }[] = 
   },
   {
     name: "idle",
-    code: ({ idleTimeout }) => `Q("[data-l^=id]",r=>(self.requestIdleCallback||(f=>setTimeout(f,${idleTimeout})))(()=>F(r)));`,
+    code: ({ idleTimeout }) => `Q("[data-l^=id]",r=>(self.requestIdleCallback||(f=>setTimeout(f,${idleTimeout})))(()=>F(r),{timeout:${idleTimeout}}));`,
   },
   {
     name: "interact",
@@ -43,7 +43,7 @@ function sharedEntry(
   if (loads.has("visible")) {
     waits.push(`l=="visible"?new IntersectionObserver((s,o)=>s.some(e=>e.isIntersecting)&&(o.disconnect(),g()),{rootMargin:${scriptString(visibleMargin)}}).observe(r):`);
   }
-  if (loads.has("idle")) waits.push(`l=="idle"?(self.requestIdleCallback||(f=>setTimeout(f,${idleTimeout})))(g):`);
+  if (loads.has("idle")) waits.push(`l=="idle"?(self.requestIdleCallback||(f=>setTimeout(f,${idleTimeout})))(g,{timeout:${idleTimeout}}):`);
   if (loads.has("interact")) waits.push('l=="interact"?["pointerenter","focusin","touchstart"].map(t=>r.addEventListener(t,g,{once:true})):');
   if (loads.has("media")) waits.push("l?(q=>(q.onchange=()=>q.matches&&(q.onchange=null,g()))())(matchMedia(l.slice(6))):");
   const imported = "(await import(L[i])).default";

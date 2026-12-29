@@ -76,7 +76,7 @@ export function Player({ src }: { src: string }) {
 | --- | --- |
 | none | With the page |
 | `load="visible"` | When it comes near the screen |
-| `load="idle"` | When the browser has nothing to do |
+| `load="idle"` | When the browser has nothing to do, after 2 seconds at the latest |
 | `load="interact"` | On the first hover, focus or touch. That first event is not replayed, so where a quick first tap must count take `visible` and write no script for it |
 | `load={{ media: "(min-width: 60rem)" }}` | When the query matches |
 
@@ -116,7 +116,7 @@ export default function Home() {
 
 - `use={fn}` or `use={fn.with(props)}` goes on an HTML element. The props are plain data.
 - To start a widget that others wrote, call it and return what stops it: `export default (canvas: HTMLCanvasElement, props: { zoom: number }) => startMap(canvas, props);`. The element may also have handlers for the events of the widget.
-- `use` may also come in a spread, `<nav {...props} />` with `use` in `props`, so a component can hand its behaviour to an element that its caller renders. The last `use` wins. `load` is written on an element with a `use` of its own, not in the spread.
+- `use` may also come in a spread, `<nav {...props} />` with `use` in `props`, so a component can hand its behaviour to an element that its caller renders. The last `use` wins. `load` is written on the element, not in the spread, and holds for the `use` that arrives. Where none does, it is `SS1210`.
 - The element may also be the root of a live component. The component starts first, so the behaviour sees what it wrote. Each has its own `load`: the one of the component on its tag, the one of the behaviour beside `use`.
 - A stylesheet that the behaviour imports is linked on the pages that use it.
 - `data-enhanced` is on an element once its script has started, for CSS and tests. Where a component and a behaviour share the element, it tells of the component.

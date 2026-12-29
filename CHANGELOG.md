@@ -9,6 +9,9 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - `use` may come in a spread on an element, `{...props}` or `{...{ use: bar.with({ loop: true }) }}`, so a component may hand its behaviour to an element that its caller renders. The build stopped with "It is read by the compiler".
 - An element may start a live component and a behaviour: `use` on the root of a live component, or a live component that returns the element of a behaviour. The component starts first and each keeps its own `load`. It was `SS1410`, which is retired, so a page that passed state or a handler to a part of a library with a `use` could not be built.
 - Client code may import a function that a module with a live component re-exports: `export { size } from "./size"`, renamed, or through `export *`. The build stopped with "No matching export".
+- `load="idle"` starts at the latest after `load.idleTimeout`, 2 seconds unless the config says otherwise. A busy browser could put it off for ever.
+- `load` may stand on an element whose `use` comes in a spread: `<nav {...props} load="visible" />`. Where no `use` arrives it is `SS1210` in the build.
+- JSX with an address, a spread or a `use` as the default of a parameter, `({ link = <a href="/">Home</a> })`, is `SS1900` with the line and the fix. The build failed with "Cannot access '$ctx' before initialization".
 - `$id()` as the default of a parameter, `({ id = $id() })`, is `SS1900` with the line and the fix. `stato check` accepted it and the build failed.
 - The callback of a `.map()` that the build renders may name a value that reads state before its `return`, `const day = days[i]!;`. It was refused.
 - The script of an attribute whose value may be `undefined` or `null`, such as `data-on={rows[i].on || undefined}`, computes the value once. It computed it up to four times.

@@ -15,7 +15,7 @@ State, derived values, conditions, form controls and props that follow state.
 - State, derived values, props, locals of the component, imports and browser globals.
 - A prop or local that client code reads is written into the page as JSON. It must be a string, number, boolean, `null`, array or plain object, of any depth. A `Date`, `Map` or function is `SS1131`: pass a string or a number.
 - For `film.title` only `title` is written. A value that is read whole, given to a function, or an array read by number (`films[index]`) is written with every field it has at run time, also those its type leaves out: `Omit<User, "password">` removes nothing. Never let a secret reach such a value; build an object of the fields you need.
-- `$id()` gives an id that is unique in the page, for `for` and `aria-controls`. Write it in the body, not as the default of a parameter: `const id = given ?? $id();`.
+- `$id()` gives an id that is unique in the page, for `for` and `aria-controls`. Write it in the body, not as the default of a parameter: `const id = given ?? $id();`. JSX with an `href`, a `src`, a spread or a `use` in it is written there too: `const link = given ?? <a href="/">Home</a>;`.
 
 ## Conditions
 

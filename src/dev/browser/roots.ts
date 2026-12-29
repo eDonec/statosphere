@@ -177,7 +177,7 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
       observer.observe(root);
       signal.addEventListener("abort", () => observer.disconnect());
     } else if (load === "idle") {
-      if ("requestIdleCallback" in window) window.requestIdleCallback(begin);
+      if ("requestIdleCallback" in window) window.requestIdleCallback(begin, { timeout: strategies().idleTimeout });
       else (window as Window).setTimeout(begin, strategies().idleTimeout);
     } else if (load === "interact") {
       for (const type of ["pointerenter", "focusin", "touchstart"]) root.addEventListener(type, begin, { signal });

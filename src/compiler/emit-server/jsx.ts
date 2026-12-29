@@ -65,6 +65,7 @@ export interface ServerEmit {
   treeOf(file: string): SourceFile;
   side: SideState;
   outside?: boolean;
+  readsContext?: boolean;
   emitNode(node: Node): void;
   // The functions of the browser that the build writes as `$given`.
   givenFor: Set<Node>;
@@ -157,7 +158,11 @@ function fedText(e: ServerEmit, opening: JsxTagged): string | undefined {
   return guards.length === 0 ? undefined : guards.join(" && ");
 }
 
-const contextOf = (e: ServerEmit): string => (e.outside === true ? "$at" : "$ctx");
+function contextOf(e: ServerEmit): string {
+  if (e.outside === true) return "$at";
+  e.readsContext = true;
+  return "$ctx";
+}
 
 export function writePieces(e: ServerEmit, pieces: readonly Piece[]): void {
   merge(pieces).forEach((piece, index) => {
@@ -533,6 +538,7 @@ function useEntries(e: ServerEmit, opening: JsxTagged): (() => void)[] {
     entries.push(() => {
       e.out.insert("load: ");
       writeLoad(e, load);
+      e.out.insert(`, loadAt: ${load.getStart()}`);
     });
   }
   return entries;

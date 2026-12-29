@@ -9,6 +9,7 @@ import {
   isComponentFunction,
   isHostTag,
   isIdentifier,
+  isJsxSpreadAttribute,
   type JsxTagged,
   rootTagOf,
   jsxOpenings,
@@ -81,7 +82,7 @@ export function checkLoad(work: Work): void {
     const use = findJsxAttribute(opening, "use");
     const tag = jsxTagName(opening);
     if (isHostElement(work.tags, opening)) {
-      if (load !== undefined && use === undefined) reportAt(work, ss1210, load, tag, "element");
+      if (load !== undefined && use === undefined && !opening.attributes.properties.some(isJsxSpreadAttribute)) reportAt(work, ss1210, load, tag, "element");
       continue;
     }
     if (isFailedTag(work, opening)) continue;

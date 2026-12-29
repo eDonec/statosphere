@@ -266,6 +266,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   });
   const headNames = headImportNames(tree);
   const diagnostics: Diagnostic[] = [];
+  const inParameter = new Set<Node>();
   const { inTests, outside, outermost } = jsxOutsideComponents(tree, file, new Set(components), diagnostics);
   const notesOutside = input.library === true || (components.length > 0 && imports.length > 0);
   const liveStarts = new Map(input.model?.components.filter((component) => component.live).map((component) => [component.fn.start, component]));
@@ -314,6 +315,10 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
               "Take the prop under another name and give it the id in the body: `({ id: given })`, and `const id = given ?? $id();` as the first statement.",
             ),
           );
+        }
+        if (isJsxElementLike(node)) {
+          inParameter.add(node);
+          return false;
         }
         return isFunctionLikeDeclaration(node) ? false : undefined;
       });
@@ -382,8 +387,24 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     if (waits) out.insert(" : undefined");
   };
 
+  const emitInParameter = (node: Parameters<typeof emitTop>[1]): void => {
+    e.readsContext = false;
+    emitTop(e, node, false);
+    if (!e.readsContext) return;
+    diagnostics.push(
+      refusalOf(
+        file,
+        rangeOf(node),
+        "JSX in the parameter of a component, with an address, a spread or a `use` in it,",
+        "Such an attribute needs the render of the page, which the component is given after its props.",
+        "Take the prop under another name and give it the JSX in the body: `({ link: given })`, and `const link = given ?? <a href=\"/\">Home</a>;` as the first statement. A component may stay there: `({ link = <Home /> })`.",
+      ),
+    );
+  };
+
   const plain = (node: Node): (() => void) | undefined => {
     if (isJsxElementLike(node)) {
+      if (inParameter.has(node)) return () => emitInParameter(node);
       if (!inTests.has(node)) return () => emitTop(e, node, outside.has(node), notesOutside && outermost.has(node));
       return () => {
         e.helpers.add("$j");

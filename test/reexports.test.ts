@@ -77,6 +77,12 @@ export default { site: "https://example.com", esbuildPlugins: [own] };\n`,
   });
 });
 
+test("JSX in the parameter of a component is refused only where an element needs the page", async () => {
+  const source = (jsx: string): string => `function Star() {\n  return <i>*</i>;\n}\nfunction Box({ icon = ${jsx} }: { icon?: unknown }) {\n  return <div>{typeof icon === "function" ? icon() : icon}</div>;\n}\nexport default function Page() {\n  return <main><Star /><Box /></main>;\n}\n`;
+  for (const jsx of ['<a href="/">x</a>', '<img src="/a.png" alt="" />', 'true ? <p><a href="/">x</a></p> : null', '<b {...{ id: "x" }} />']) assert.deepEqual((await built("jsx-default", { "src/pages/index.tsx": source(jsx) })).codes, ["SS1900 src/pages/index.tsx"], jsx);
+  for (const jsx of ["<b>x</b>", "<Star />", "true ? <p><Star /></p> : null", '() => <a href="/">x</a>']) assert.deepEqual((await built("jsx-default", { "src/pages/index.tsx": source(jsx) })).codes, [], jsx);
+});
+
 test("`$id()` in the parameter of a component is refused, and in a function of it is not", async () => {
   const source = (id: string): string => `function Box({ id = ${id} }: { id?: unknown }) {\n  return <div>{typeof id}</div>;\n}\nexport default function Page() {\n  return <main><Box /></main>;\n}\n`;
   assert.deepEqual((await built("id-default", { "src/pages/index.tsx": source("$id()") })).codes, ["SS1900 src/pages/index.tsx"]);

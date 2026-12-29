@@ -1,7 +1,8 @@
 import { isUrlAttribute, newlineEaters, rawTextElements, spreadProblem, voidElements, writesFalse } from "../compiler/html-tables.ts";
+import ss1210 from "../compiler/diagnostics/ss1210.ts";
 import { $a, $u } from "./attributes.ts";
 import { $use } from "./behaviour.ts";
-import type { RenderContext } from "./context.ts";
+import { type RenderContext, reportOnce } from "./context.ts";
 import { $select, $textarea } from "./controls.ts";
 import { $given, refuseFunction } from "./handlers.ts";
 import { $nl, $t, join, type Part } from "./html.ts";
@@ -16,12 +17,14 @@ function refuse(tag: string, name: string, reason: string, file: string, positio
 export function $s(tag: string, given: Given, ctx: RenderContext, file: string, start: number, position: string, own?: Own): string {
   let text = "";
   let cased: Set<string> | undefined;
+  let starts = own?.load === undefined;
   for (const name of Object.keys(given)) {
     const value = given[name];
     if (value === null || value === undefined || name === "children" || name === "key") continue;
     if (value === false && !writesFalse(name)) continue;
     if (value === $given) continue;
     if (name === "use") {
+      starts = true;
       text += $use(ctx, value, file, start, position, own?.load, own?.root);
       continue;
     }
@@ -35,6 +38,10 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
     }
     text += isUrlAttribute(lower, tag) ? $u(lower, value, ctx, file, start, tag) : $a(name, value);
   }
+  if (!starts) {
+    const at = own?.loadAt ?? start;
+    reportOnce(ctx, { code: ss1210.code, severity: ss1210.severity, file, start: at, end: at, message: ss1210.message(tag, "element"), fix: ss1210.fix(tag, "element") });
+  }
   return text;
 }
 
@@ -45,6 +52,7 @@ interface Own {
   // Whether the element is the root of a live component, and the strategy written beside the spread.
   root?: boolean;
   load?: string | undefined;
+  loadAt?: number;
 }
 
 function contentOf(tag: string, children: Part, own: Own | undefined): Part {

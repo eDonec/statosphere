@@ -72,7 +72,7 @@ test.afterAll(async () => {
   removeSite(site);
 });
 
-async function open(page: Page, idle: "held" | "missing" | "native"): Promise<void> {
+async function open(page: Page, idle: "held" | "missing" | "native" | "busy"): Promise<void> {
   fetched = [];
   problems = [];
   page.on("request", (request) => fetched.push(new URL(request.url()).pathname));
@@ -81,6 +81,7 @@ async function open(page: Page, idle: "held" | "missing" | "native"): Promise<vo
     held: "globalThis.held = []; globalThis.requestIdleCallback = (run) => globalThis.held.push(run);",
     missing: "globalThis.requestIdleCallback = undefined;",
     native: "",
+    busy: "globalThis.requestIdleCallback = (run, options) => options?.timeout > 0 && setTimeout(run, options.timeout);",
   };
   await page.addInitScript(scripts[idle]);
   await page.goto(server.url);
@@ -137,6 +138,11 @@ test("an idle root attaches in the idle callback", async ({ page }) => {
 
 test("an idle root attaches with the browser's own scheduling", async ({ page }) => {
   await open(page, "native");
+  await works(page, ".idle");
+});
+
+test("an idle root attaches after the timeout in a browser that is never idle", async ({ page }) => {
+  await open(page, "busy");
   await works(page, ".idle");
 });
 

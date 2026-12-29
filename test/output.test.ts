@@ -920,7 +920,7 @@ describe("the page entry, preloads and script bytes", () => {
   );
   const blocks = {
     visible: /^Q\("\[data-l\^=v\]",r=>new IntersectionObserver\(.*rootMargin:"200px"[^;]*;$/,
-    idle: /^Q\("\[data-l\^=id\]",.*requestIdleCallback.*setTimeout\(f,2000\)[^;]*;$/,
+    idle: /^Q\("\[data-l\^=id\]",.*requestIdleCallback.*setTimeout\(f,2000\)[^;]*,\{timeout:2000\}\)\);$/,
     interact: /^Q\("\[data-l\^=in\]",.*"pointerenter","focusin","touchstart".*;$/,
     media: /^Q\("\[data-l\^=m\]",.*matchMedia\(r\.dataset\.l\.slice\(6\)\).*;$/,
   };
