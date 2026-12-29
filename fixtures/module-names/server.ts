@@ -18,7 +18,7 @@ export function Bar($props: unknown, $ctx: RenderContext, $load?: string, $own?:
   );
 }
 
-export function Slides({ titles, album }: { titles: string[]; album: Album }, $ctx: RenderContext, $load?: string, $own?: string, $data = $island("auto")) {
+export function Slides({ titles, album }: { titles: string[]; album: Album }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   let at = 0;
   return (

@@ -16,7 +16,7 @@ What stands in the place of each React habit.
 | `useReducer`, Redux, Zustand | `$store` in a module, or `$context.live` |
 | `useQuery`, fetch in an effect | `$resource`, or `await` in an `async` component for data of the build |
 | `className`, `htmlFor`, `tabIndex` | `class`, `for`, `tabindex` |
-| `style={{ fontSize: 12 }}` | `style={{ "font-size": "12px" }}` |
+| `style={{ fontSize: 12 }}` | `style={{ "font-size": "12px" }}`. Camel case is `SS1900` |
 | `onChange` on a text input | `onInput`. `onChange` is the browser's: it fires when the field is left |
 | `onDoubleClick` | `onDblClick` |
 | `dangerouslySetInnerHTML` | `{raw(html)}` with `raw` from `statosphere`, at build time only |

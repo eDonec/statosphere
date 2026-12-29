@@ -433,6 +433,6 @@ export function setPassive(work: Work): void {
       const { marker } = list;
       list.keeps = list.lists.length > 0 || component.gives.some((given) => given.list === marker) || handlers.some((handler) => handler.list === marker && !handler.delegated);
     }
-    component.passive = component.core === undefined && receives.length + takes.length > 0 && states.every(isLive) && handlers.every(({ source }) => source.kind === "given") && component.syntax.gives.every(({ attribute }) => !handlerIn(attribute, work.functions).written) && [effects, clients, resources, channels].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0) && listsIn(component).every(({ parts }) => parts.every(({ instance, hears }) => !instance && !hears));
+    component.passive = component.core === undefined && receives.length + takes.length > 0 && states.every(isLive) && handlers.every(({ source, idle }) => source.kind === "given" || idle === true) && component.syntax.gives.every(({ attribute }) => !handlerIn(attribute, work.functions).written) && [effects, clients, resources, channels].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0) && listsIn(component).every(({ parts }) => parts.every(({ instance, hears }) => !instance && !hears));
   }
 }

@@ -9,7 +9,7 @@ const month = (first: number, chosen: number): Day[] => Array.from({ length: 4 }
 
 function Cell({ day, onPick }: { day: Day; onPick: () => void }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file), $takes({ onPick: onPick }, $file, "8:15");
-  return $h("<td", $a("class", day.on ? "on" : ""), $own === undefined ? "" : $c($ctx, "zgrj", $file, [], [], $load), $own ?? "", ">", $t(day.text), "</td>");
+  return $h("<td", $a("class", day.on ? "on" : ""), !$own ? "" : $c($ctx, "zgrj", $file, [], [], $load), $own ?? "", ">", $t(day.text), "</td>");
 }
 
 export function Calendar($props: unknown, $ctx: RenderContext, $load?: string) {
@@ -33,7 +33,7 @@ export function Calendar($props: unknown, $ctx: RenderContext, $load?: string) {
   );
 }
 
-export function People({ people }: { people: { id: number; name: string; team: { name: string } }[] }, $ctx: RenderContext, $load?: string, $data = $island("always")) {
+export function People({ people }: { people: { id: number; name: string; team: { name: string } }[] }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("always")) {
   $ctx.used($file);
   let team = "";
   let chosen = 1;

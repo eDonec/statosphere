@@ -116,9 +116,9 @@ export function Basket({ first }: { first: Line[] }) {
 }
 ```
 
-The browser makes all of such a row, so:
+The browser makes these rows, so:
 
-- The item holds data, not JSX (`SS1310`). Write the elements in the row.
+- The item holds data, not JSX (`SS1310`).
 - No `value={state}` alone. Bind the field of the item: `value={line.name}`, with a handler.
 - No `ref` and no spread on an element of the row. Put them in a component.
 

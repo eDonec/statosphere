@@ -40,6 +40,20 @@ const refused: readonly (readonly [string, string, RegExp])[] = [
   ["a class list in a spread", child(rest, "<p {...rest} />", "class={[text]}"), /A spread that holds the live prop `class`, whose type is not a string,/],
 ];
 
+const optional = (handler: string): string => `export function Item({ onPick, id }: { id: string; onPick?: (...given: unknown[]) => void }) {\n  return <p onClick={${handler}}>{id}</p>;\n}\n`;
+const only: readonly (readonly [string, string])[] = [
+  ["a call of it", "() => onPick?.()"],
+  ["a call with what it reads", "(event) => onPick?.(!event.currentTarget.hidden, event, id)"],
+  ["a block with that call alone", "(event) => { onPick?.(event); }"],
+  ["a function that returns it", "function (event) { return onPick?.(event); }"],
+];
+const more: readonly (readonly [string, string])[] = [
+  ["another statement", "(event) => { event.preventDefault(); onPick?.(event); }"],
+  ["a call around it", "() => alert(onPick?.())"],
+  ["a parameter with a default", "(_: unknown, _at = alert(1)) => onPick?.()"],
+  ["a parameter with a pattern", "({ currentTarget }) => onPick?.(currentTarget)"],
+];
+
 const emitter = openEmitter("handler-props-unit", {
   "shared-actions.ts": "export const undo = (): void => alert(1);\nexport function redo(): void {}\nexport const SALE = true;\nexport default function leave(): void {}\n",
   "shared-index.ts": 'export * from "./shared-actions.ts";\n',
@@ -51,6 +65,9 @@ const emitter = openEmitter("handler-props-unit", {
   "imported-or.tsx": `${imports}${press}export const Wrap = ({ onPress }: { onPress?: () => void }) => <p><Press onPress={onPress ?? undo} /></p>;\nexport const Box = () => <div><Wrap /></div>;\nexport const all = [SALE, again, leave];\n`,
   "imported-row.tsx": `${imports}${press}export function Box() {\n  let rows = $state([1]);\n  return <ul onClick={() => (rows = [2])}>{rows.map((row) => <li key={row}><Press onPress={undo} /></li>)}</ul>;\n}\nexport const all = [SALE, again, leave];\n`,
   ...Object.fromEntries(refused.map(([, source], index) => [`refused/${index}.tsx`, source])),
+  ...Object.fromEntries(only.map(([, handler], index) => [`only/${index}.tsx`, optional(handler)])),
+  ...Object.fromEntries(more.map(([, handler], index) => [`more/${index}.tsx`, optional(handler)])),
+  "known.tsx": `export function Box({ onPick }: { onPick?: () => void }) {\n  let n = $state(0);\n  return <div><b onClick={() => { n += 1; onPick?.(); }}>+</b>{onPick !== undefined ? <i>{n}</i> : <u>{n}</u>}{onPick && <s>{n}</s>}</div>;\n}\n`,
   "own.tsx": child(rest, '<p {...rest} title="own" onClick={() => {}} />', "title={text} onClick={() => {}}"),
   "url.tsx": child(rest, "<a {...rest}>x</a>", "href={text}"),
   "unused.tsx": child("props: { onPick?: () => void; n?: number }", "<p>{props.n}</p>", "onPick={() => {}}"),
@@ -231,6 +248,26 @@ describe("a handler given to a component", () => {
   });
 });
 
+describe("a host handler that only calls an optional handler", () => {
+  const passive = (path: string): boolean | undefined => {
+    const { model, diagnostics } = emitter.emit(path, { pageModule: false });
+    assert.deepEqual(diagnostics, []);
+    return model?.components[0]?.passive;
+  };
+  only.forEach(([name], index) => {
+    test(`${name} is nothing where no parent gives it`, () => assert.equal(passive(`only/${index}.tsx`), true));
+  });
+  more.forEach(([name], index) => {
+    test(`${name} keeps the script`, () => assert.equal(passive(`more/${index}.tsx`), false));
+  });
+});
+
+test("a condition that reads a handler alone is one of the build", () => {
+  const { model, diagnostics } = emitter.emit("known.tsx", { pageModule: false });
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(model?.components.map(({ conditionals, bindings }) => [conditionals.length, bindings.length]), [[0, 3]]);
+});
+
 test("the build stops where it calls a handler that a component is given", () => {
   assert.throws(() => $given(), /^Error: The build called a handler that a component is given\./);
 });
@@ -238,4 +275,37 @@ test("the build stops where it calls a handler that a component is given", () =>
 test("the build refuses a function that no component of the browser holds", () => {
   assert.doesNotThrow(() => $takes({ onPick: $given, onClose: undefined }, "a.tsx", "1:2"));
   assert.throws(() => $takes({ onPick: () => {} }, "a.tsx", "1:2"), /^Error: a\.tsx:1:2: The prop `onPick` holds a function the build cannot send to the browser\./);
+});
+
+const given = 'export function List({ items, onPick, tone }: { items: string[]; onPick?: (item: string) => void; tone: string }) {\n  return <ul>{items.map((item) => <li key={item} title={tone}>{onPick !== undefined ? <b>{item}</b> : <i>{item}</i>}</li>)}</ul>;\n}\n';
+const user = (props: string): string => `export function User() {\n  let items = $state<string[]>([]);\n  return <div><button onClick={() => (items = ["a"])}>+</button><List items={items} tone="t" ${props} /></div>;\n}\n`;
+
+describe("a handler that no parent gives, in a row the browser makes", () => {
+  const rows = openEmitter("handler-props-absent", {
+    "named.tsx": given + user(""),
+    "object.tsx": given.replace("{ items, onPick, tone }:", "props:").replace("items.map", "props.items.map").replace("onPick !==", "props.onPick !==").replace("{tone}", "{props.tone}") + user(""),
+    "handed.tsx": `const show = (part: { onPick?: unknown }) => console.log(part);\n${given.replace("<li ", "<li onClick={() => show({ onPick })} ")}${user("")}`,
+    "value.tsx": given.replace("onPick?: (item: string) => void", "onPick?: boolean").replace("onPick !== undefined", "onPick === true") + user("onPick"),
+    "either.tsx": given.replace("(item: string) => void", "string | (() => void)") + user(""),
+    "default.tsx": given.replace("onPick, tone }", "onPick = () => {}, tone }") + user(""),
+  });
+  after(() => rows.close());
+  const emit = (file: string) => rows.emit(file, { pageModule: false });
+
+  test("is absent there as it is in the build, and is not written into the page", () => {
+    for (const file of ["named.tsx", "object.tsx"]) {
+      const { client, server, diagnostics } = emit(file);
+      assert.deepEqual(diagnostics, [], file);
+      assert.match(client?.code ?? "", /\(\$root\.\$given\?\.onPick !== undefined\) \? 0 : 1/);
+      assert.match(client?.code ?? "", /const \[\$p0, (tone|\$p1)\] = JSON\.parse/);
+      assert.match(server.code, /\$takes\(\{ onPick: (props\.)?onPick \}/);
+    }
+  });
+
+  test("keeps its name in an object", () => assert.match(emit("handed.tsx").client?.code ?? "", /show\(\{ onPick: \$root\.\$given\?\.onPick \}\)/));
+
+  test("is told from a value by its type, and refused with a default", () => {
+    assert.doesNotMatch(emit("value.tsx").client?.code ?? "", /\$given/);
+    for (const file of ["either.tsx", "default.tsx"]) assert.deepEqual(emit(file).diagnostics.map(({ code }) => code), ["SS1131"], file);
+  });
 });

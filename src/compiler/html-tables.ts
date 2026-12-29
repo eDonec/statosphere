@@ -56,6 +56,12 @@ export const booleanAttributes: ReadonlySet<string> = new Set([
   "shadowrootserializable",
 ]);
 
+// `hidden` is the one of them that takes a word too.
+export function booleanAttribute(name: string, value: unknown): string {
+  if (name === "hidden" && typeof value === "string" && value.toLowerCase() === "until-found") return ' hidden="until-found"';
+  return value ? ` ${name}` : "";
+}
+
 // SPEC.md section 21, URL attributes, with xlink:href, the SVG form of href; isUrlAttribute adds data on <object>.
 const urlAttributes: ReadonlySet<string> = new Set(["href", "src", "action", "formaction", "poster", "xlink:href"]);
 

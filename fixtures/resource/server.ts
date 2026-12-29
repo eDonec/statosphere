@@ -9,7 +9,7 @@ const read = (response: Response): Promise<Product[]> => response.json() as Prom
 
 const FIRST: Product[] = [{ id: "a", name: "Lamp & shade" }];
 
-export function Products({ initial, category }: { initial: Product[]; category: string }, $ctx: RenderContext, $load?: string, $data = $island("auto")) {
+export function Products({ initial, category }: { initial: Product[]; category: string }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   let asked = 0;
   const products = { value: initial, loading: false, error: undefined, refresh() {} };

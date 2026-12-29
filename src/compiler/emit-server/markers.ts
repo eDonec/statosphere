@@ -61,11 +61,13 @@ export function markerParts(
 }
 
 export function ownTest(component: ComponentModel): string {
+  if (component.passive && component.inRows) return "!$own ? $own : ";
   if (component.passive) return "$own === undefined ? undefined : ";
   return component.inRows ? '$own === "" ? "" : ' : "";
 }
 
-function unmarkedTest(component: ComponentModel): string | undefined {
+export function unmarkedTest(component: ComponentModel): string | undefined {
+  if (component.passive && component.inRows) return "!$own";
   if (component.passive) return "$own === undefined";
   return component.inRows ? '$own === ""' : undefined;
 }
@@ -80,7 +82,7 @@ function unless(out: Splice, test: string, part: Piece): Piece {
 
 // A component that is only given handlers or live props is no root where it is given none.
 export function rootTest(component: ComponentModel): string {
-  return unmarkedTest(component)?.replace("===", "!==") ?? "true";
+  return unmarkedTest(component)?.replace(/^!|===/, (test) => (test === "!" ? "!!" : "!==")) ?? "true";
 }
 
 export function rootPart(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): readonly Piece[] {

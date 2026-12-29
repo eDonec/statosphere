@@ -23,6 +23,10 @@ export function $Bindings($root) {
   const $e18 = $one(18);
   const $e19 = $one(19);
   const $e20 = $one(20);
+  const $e21 = $one(21);
+  const $e22 = $one(22);
+  const $e23 = $one(23);
+  const $e24 = $one(24);
   const $flush = () => {
     $root.setAttribute("data-n", n);
     $e0.hidden = n > 0;
@@ -31,22 +35,26 @@ export function $Bindings($root) {
     $e3.ariaPressed = n > 0;
     $e4.ariaLabel = (n > 0 ? "on" : undefined) ?? null;
     $e5.toggleAttribute("open", n > 0);
-    $e6.toggleAttribute("hidden", !!(n > 0 || null));
+    $e6.hidden = n > 0 || null;
     $e7.className = n > 0 ? "on" : "off";
-    $e8.setAttribute("class", n > 0 ? "on" : "off");
-    $e9.className = ["tab", n > 0 && "on", n > 1 ? "two" : "one"].filter(Boolean).join(" ");
-    $e10.className = [(n > 0) && "on"].filter(Boolean).join(" ");
-    $e11.style.cssText = n > 0 ? "color: red" : "";
-    $e12.style.setProperty("--n", n);
-    { const $u = n > 0 ? "red" : undefined; ($u ?? false) === false ? $e12.style.removeProperty("color") : $e12.style.setProperty("color", $u); }
-    $e13.toggleAttribute("data-on", n > 0);
-    $e14.setAttribute("data-count", n);
-    { const $u = n > 0 ? "y" : null; ($u ?? false) === false ? $e15.removeAttribute("data-maybe") : $e15.setAttribute("data-maybe", $u === true ? "" : $u); }
-    $e16.setAttribute("title", n > 0 ? "a" : "b");
-    $e17.textContent = n;
-    $e18.setAttribute("href", $safeUrl(n > 0 ? "/on/" : "/off/", 0));
-    $e19.setAttribute("src", $safeUrl(n > 0 ? "/on.png" : "/off.png", 1));
-    { const $u = n > 0 ? "/on/" : null; ($u ?? false) === false ? $e20.removeAttribute("href") : $e20.setAttribute("href", $safeUrl($u === true ? "" : `${$u}`, 0)); }
+    { const $u = n > 0 ? "on" : undefined; ($u ?? false) === false ? $e8.removeAttribute("class") : $e8.className = $u === true ? "" : $u; }
+    $e9.setAttribute("class", n > 0 ? "on" : "off");
+    { const $u = n > 0 && "on"; ($u ?? false) === false ? $e10.removeAttribute("class") : $e10.setAttribute("class", $u === true ? "" : $u); }
+    $e11.className = ["tab", n > 0 && "on", n > 1 ? "two" : "one"].filter(Boolean).join(" ");
+    $e12.className = [(n > 0) && "on"].filter(Boolean).join(" ");
+    $e13.style.cssText = n > 0 ? "color: red" : "";
+    { const $u = n > 0 ? "color: red" : undefined; ($u ?? false) === false ? $e14.removeAttribute("style") : $e14.style.cssText = $u; }
+    $e15.hidden = n > 0 && "until-found";
+    $e16.style.setProperty("--n", n);
+    { const $u = n > 0 ? "red" : undefined; ($u ?? false) === false ? $e16.style.removeProperty("color") : $e16.style.setProperty("color", $u); }
+    $e17.toggleAttribute("data-on", n > 0);
+    $e18.setAttribute("data-count", n);
+    { const $u = n > 0 ? "y" : null; ($u ?? false) === false ? $e19.removeAttribute("data-maybe") : $e19.setAttribute("data-maybe", $u === true ? "" : $u); }
+    $e20.setAttribute("title", n > 0 ? "a" : "b");
+    $e21.textContent = n;
+    $e22.setAttribute("href", $safeUrl(n > 0 ? "/on/" : "/off/", 0));
+    $e23.setAttribute("src", $safeUrl(n > 0 ? "/on.png" : "/off.png", 1));
+    { const $u = n > 0 ? "/on/" : null; ($u ?? false) === false ? $e24.removeAttribute("href") : $e24.setAttribute("href", $safeUrl($u === true ? "" : `${$u}`, 0)); }
   };
   $root.addEventListener("click", () => {
     (n += 1);

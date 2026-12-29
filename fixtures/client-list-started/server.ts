@@ -17,7 +17,7 @@ export function Stock(props: { id: string }, $ctx: RenderContext, $load?: string
   return $h("<i", $a("aria-busy", stock.loading), $own === "" ? "" : $c($ctx, "fovf", $file, [props?.id ?? null], [476], $load), ">", $t(stock.value), "</i>");
 }
 
-export function Line({ id }: { id: string }, $ctx: RenderContext, $load?: string, $own?: string, $data = $island("auto")) {
+export function Line({ id }: { id: string }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   const line = cart.lines.find((entry) => entry.id === id)!;
   return (

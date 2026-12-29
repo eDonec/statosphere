@@ -6,12 +6,12 @@ const Choice = $x("Choice", "pcnupa");
 
 function Box({ checked, onChange, label }: { checked: boolean; onChange: () => void; label: string }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file), $takes({ onChange: onChange }, $file, "5:14");
-  return $h("<input type=\"checkbox\"", $a("aria-label", label), $a("checked", checked), $own === undefined ? "" : $c($ctx, "sssa", $file, [checked ?? null], [113], $load), $own ?? "", ">");
+  return $h("<input type=\"checkbox\"", $a("aria-label", label), $a("checked", checked), !$own ? "" : $c($ctx, "sssa", $file, [checked ?? null], [113], $load), $own ?? "", ">");
 }
 
 function Unheard({ value }: { value: string }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
-  return $h("<input", $a("value", value), $own === undefined ? "" : $c($ctx, "zppu", $file, [value ?? null], [317], $load), $own ?? "", ">");
+  return $h("<input", $a("value", value), !$own ? "" : $c($ctx, "zppu", $file, [value ?? null], [317], $load), $own ?? "", ">");
 }
 
 function Group({ children }: { children: Children }, $ctx: RenderContext, $load?: string) {

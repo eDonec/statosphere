@@ -441,6 +441,8 @@ export interface Handler {
   assignsMask: number;
   guarded: boolean;
   passive: boolean;
+  // It does nothing where no parent gives the handler it calls.
+  idle?: true;
   fired: readonly string[] | undefined;
 }
 

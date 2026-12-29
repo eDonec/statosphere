@@ -74,6 +74,7 @@ const emitter = openEmitter("live-props-unit", {
   ...Object.fromEntries(reported.map(([, source], index) => [`reported/${index}/child.tsx`, source])),
   ...Object.fromEntries(reported.map((_, index) => [`reported/${index}/user.tsx`, `import { Child } from "./child.tsx";\n${user()}`])),
   ...wayFiles,
+  "text-type.tsx": child("{ on }: { on: boolean }", "<b>{on}</b>", "on={count > 0}"),
   "order.tsx": child('{ a, "b-c": b, d }: { a: number; "b-c": string; d: number }', "<b title={b}>{a + d}</b>", "b-c={String(count)} a={count} d={1}"),
   "two.tsx": `export function Child({ a, n = Date.now() }: { a: number; n?: number }) {\n  return <b>{a + n}</b>;\n}\n\n${user("a={count}")}${user("n={count} a={1}").replace("User", "Other")}`,
   "own.tsx": 'import { Child as Leaf } from "./chain/leaf.tsx";\nexport const own = $store({ n: 0 });\nexport function Box() {\n  return <div><Leaf n={own.n} /></div>;\n}\n',
@@ -132,6 +133,12 @@ describe("a prop follows what its parent passes", () => {
       assert.equal(parentModule.client?.code.includes("$push("), follows);
     });
   });
+});
+
+test("a text of another type names the prop that it follows, and the parent that passes state", () => {
+  const { diagnostics } = emitter.emit("text-type.tsx", { pageModule: false });
+  assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1900"]);
+  assert.match(diagnostics[0]?.message ?? "", /because it follows `on`, to which `<Child on=\{…\}>` in text-type\.tsx:7:\d+ passes state, and `on` has the type `boolean`\.$/);
 });
 
 describe("the live props of a component", () => {
@@ -193,6 +200,8 @@ const middle = 'export function Middle({ text, busy }: { text?: string; busy?: b
 const throughMiddle = giving("text", "string | undefined", '"a"').replace(/<Field value=\{text\}/, "<Middle text={text}");
 const inRow = (item: string, value: string): string => `export function User() {\n  let rows = $state<{ id: number; text${item}: string }[]>([]);\n  return <div><button onClick={() => (rows = [...rows, { id: rows.length, text: "" }])}>+</button><ul>{rows.map((row) => <li key={row.id}><Field value={${value}} /></li>)}</ul></div>;\n}\n`;
 
+const toned = 'export function Field(props: { value?: string; class?: string; style?: string }) {\n  return <input {...props} />;\n}\n';
+const givingTone = 'export function User() {\n  let text = $state<string>("");\n  let tone = $state<string>();\n  return <p><button onClick={() => { text = "a"; tone = tone ? undefined : "a"; }}>+</button><Field value={text} class={tone} style={tone ? "width:" + tone : undefined} /><Field /></p>;\n}\n';
 const optional: readonly (readonly [string, string, readonly string[]])[] = [
   ["a string", control + giving("text"), []],
   ["a string, held in a spread", spreadField + giving("text"), []],
@@ -206,6 +215,8 @@ const optional: readonly (readonly [string, string, readonly string[]])[] = [
   ["a value that a condition takes away, to a prop with a default", control.replace("{ value,", '{ value = "",') + giving("busy ? text : undefined"), []],
   ["the text of a row", control + inRow("", "row.text"), []],
   ["the text of a row that may have none", control + inRow("?", "row.text"), []],
+  ["a `style` and a `class` that may be undefined, held in a spread", toned + givingTone, []],
+  ["a `style` that may be undefined beside state that may be, held in a spread", toned + givingTone.replace('<string>("")', "<string | undefined>()"), []],
   ["a type no control holds", control.replace("value?: string", "value?: string | number") + giving("text"), ["SS1142"]],
   ["a prop that is an attribute of another element", "export function Field({ value, busy }: { value?: string; busy?: boolean }) {\n  return <button value={value} disabled={busy} />;\n}\n" + giving("busy ? text : undefined"), []],
 ];
@@ -234,6 +245,9 @@ const kept: readonly (readonly [string, string, boolean])[] = [
   ["of a condition", lists('<li key={item}>{item === "a" ? <b>a</b> : <i>b</i>}</li>'), true],
   ["of components with text", lists("<li key={item}><Item text={item} /></li>", "function Item({ text }: { text: string }) {\n  return <b>{text}</b>;\n}\n"), true],
   ["of components with children", lists("<Item key={item}><i>{item}</i></Item>", 'import type { Children } from "statosphere";\nfunction Item({ children }: { children: Children }) {\n  return <li>{children}</li>;\n}\n'), true],
+  ["with a handler that calls the one it may be given", lists("<li key={item} onClick={() => onPick?.(item)}>{item}<b>{item.length}</b></li>"), true],
+  ["with a condition on a handler that no use gives", lists("<li key={item}>{onPick !== undefined ? <b>{item}</b> : <i>{item}</i>}</li>"), true],
+  ["with a condition on a handler that some uses give", lists("<li key={item}>{onPick !== undefined ? <b>{item}</b> : <i>{item}</i>}</li>").replace("items={items}", "items={items} onPick={() => (items = [])}"), true],
   ["with a handler of its own", lists("<li key={item} onClick={() => console.log(item)}>{item}</li>"), false],
   ["of components with a handler", lists("<li key={item}><Item text={item} /></li>", "function Item({ text }: { text: string }) {\n  return <b onClick={() => console.log(1)}>{text}</b>;\n}\n"), false],
   ["of components with state", lists("<li key={item}><Item text={item} /></li>", "function Item({ text }: { text: string }) {\n  let n = $state(0);\n  return <b onClick={() => n++}>{text + n}</b>;\n}\n"), false],
@@ -339,4 +353,15 @@ describe("a static component in a client-list row, in a build", () => {
       removeSite("live-props-base");
     }
   });
+});
+
+test("a live prop that a handler or a handler passed on reads is kept, not only received", () => {
+  const user = (props: string): string => `export function User() {\n  let id = $state("a");\n  return <div><button onClick={() => (id += "b")}>+</button><Item ${props} /></div>;\n}\n`;
+  const files = {
+    "call.tsx": `export function Item({ id, onPick }: { id: string; onPick?: (id: string) => void }) {\n  return <button onClick={() => onPick?.(id)}>{id}</button>;\n}\n${user("id={id} onPick={(value) => console.log(value)}")}`,
+    "passed.tsx": `function Leaf({ onPick }: { onPick?: () => void }) {\n  return <b onClick={onPick}>x</b>;\n}\nexport function Item({ id, onPick }: { id: string; onPick?: () => void }) {\n  return <p title={id}><Leaf onPick={id === "" ? undefined : onPick} /></p>;\n}\n${user("id={id} onPick={() => console.log(1)}")}`,
+  };
+  const kept = openEmitter("live-props-kept", files);
+  after(() => kept.close());
+  for (const file of Object.keys(files)) assert.match(kept.emit(file, { pageModule: false }).client?.code ?? "", /let id = \$p0;[\s\S]*\bid = \$n0;/, file);
 });

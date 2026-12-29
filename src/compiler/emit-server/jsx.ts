@@ -5,6 +5,7 @@ import { type Diagnostic, location } from "../diagnostics/index.ts";
 import ss1010 from "../diagnostics/ss1010.ts";
 import ss1011 from "../diagnostics/ss1011.ts";
 import {
+  booleanAttribute,
   booleanAttributes,
   decodeReferences,
   isUrlAttribute,
@@ -86,7 +87,8 @@ export interface LiveParts {
   isSettled(attribute: JsxAttribute): boolean;
   inRow(opening: JsxTagged): { part: RowPart; mark: readonly Piece[] } | undefined;
   rowMark(opening: JsxTagged): readonly Piece[] | undefined;
-  passive(node: Node): boolean;
+  // The test for a use that has no root, or nothing for a component that always has one.
+  bare(node: Node): string | undefined;
   // Whether a built row leaves the template of this list in it empty.
   borrows(list: ClientList, site: Node): boolean;
   provided(root: Node): readonly string[];
@@ -501,7 +503,7 @@ function rawTextPieces(e: ServerEmit, tag: string, children: readonly Child[], p
 }
 
 function constantAttribute(name: string, value: string | true): string {
-  if (booleanAttributes.has(name)) return value === true || value !== "" ? ` ${name}` : "";
+  if (booleanAttributes.has(name)) return booleanAttribute(name, value);
   if (value === true) return writesFalse(name) ? ` ${name}="true"` : ` ${name}=""`;
   return ` ${name}="${escapeConstant(value, true)}"`;
 }

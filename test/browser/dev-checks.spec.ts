@@ -105,6 +105,33 @@ test("SS4005 names a key that is missing, `null` or `undefined`", async ({ page 
   }
 });
 
+test("SS4001 compares a text of each form, alone and beside elements", async ({ page }, info) => {
+  const site = `checks-texts-${info.project.name}`;
+  let project: DevProject | undefined;
+  try {
+    const source = `export function Texts() {
+  let n = $state(1);
+  const told = $derived(typeof document === "undefined" ? 0 : n);
+  return <div><button onClick={() => (n += 1)}>x</button><p>{told}</p><p>{told ? "browser" : ""}</p><p>{told}<b>first</b></p><p><b>a</b>{told}<b>after</b>{told ? "last" : "build"}</p></div>;
+}
+export default function Page() {
+  return <Texts />;
+}
+`;
+    project = await openDev(writeSite(site, { ...devFiles, "src/pages/index.tsx": source }));
+    const warnings: string[] = [];
+    page.on("console", (message) => {
+      if (/^SS\d/.test(message.text())) warnings.push(message.text().slice(0, 6));
+    });
+    await page.goto(project.url);
+    await expect.poll(() => warnings.length, project.log.join("\n")).toBe(5);
+    expect([...new Set(warnings)]).toEqual(["SS4001"]);
+  } finally {
+    await project?.close();
+    removeSite(site);
+  }
+});
+
 for (const name of folders) {
   const code = name.toUpperCase();
   for (const side of ["trigger", "near-miss"]) {

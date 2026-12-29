@@ -32,7 +32,7 @@ const inShape: Record<Shape, (v: unknown) => boolean> = {
 };
 
 const rows: readonly Row[] = [
-  { name: "hidden", target: { kind: "property", name: "hidden" }, shapes: ["boolean"], tag: "p", html: true, attribute: "hidden", compare: "attribute" },
+  { name: "hidden", target: { kind: "property", name: "hidden" }, shapes: ["boolean", "string", "number", "general"], tag: "p", html: true, attribute: "hidden", compare: "attribute", more: ["until-found", "Until-Found", "other"] },
   { name: "disabled", target: { kind: "property", name: "disabled" }, shapes: ["boolean"], tag: "button", html: true, attribute: "disabled", compare: "attribute" },
   { name: "tabindex", target: { kind: "property", name: "tabIndex" }, shapes: ["number"], tag: "div", html: true, attribute: "tabindex", compare: "attribute" },
   {
@@ -46,9 +46,10 @@ const rows: readonly Row[] = [
   },
   { name: "aria-* in ariaProperties, general", target: { kind: "aria", property: "ariaLabel" }, shapes: ["general"], tag: "div", html: true, attribute: "aria-label", compare: "attribute" },
   { name: "booleanAttributes", target: { kind: "boolean", name: "open" }, shapes: ["boolean"], tag: "details", html: true, attribute: "open", compare: "attribute" },
+  { name: "hidden, SVG", target: { kind: "boolean", name: "hidden" }, shapes: ["boolean", "string", "number", "general"], tag: "circle", html: false, attribute: "hidden", compare: "attribute", more: ["until-found", "Until-Found", "other"] },
   { name: "booleanAttributes, other", target: { kind: "boolean", name: "open" }, shapes: ["general"], tag: "details", html: true, attribute: "open", compare: "attribute" },
-  { name: "class, HTML", target: { kind: "class", form: "string" }, shapes: ["string"], tag: "p", html: true, attribute: "class", compare: "attribute" },
-  { name: "class, SVG", target: { kind: "class", form: "string" }, shapes: ["string"], tag: "circle", html: false, attribute: "class", compare: "attribute" },
+  { name: "class, HTML", target: { kind: "class", form: "string" }, shapes: ["string", "general"], tag: "p", html: true, attribute: "class", compare: "attribute" },
+  { name: "class, SVG", target: { kind: "class", form: "string" }, shapes: ["string", "general"], tag: "circle", html: false, attribute: "class", compare: "attribute" },
   {
     name: "class, array literal",
     target: { kind: "class", form: "literal", entries: [] },
@@ -71,7 +72,7 @@ const rows: readonly Row[] = [
     value: (v) => `[(${v}) && "on"].filter(Boolean).join(" ")`,
     server: (v) => $a("class", { on: v }),
   },
-  { name: "style", target: { kind: "style", form: "string" }, shapes: ["string"], tag: "p", html: true, attribute: "style", compare: "style" },
+  { name: "style", target: { kind: "style", form: "string" }, shapes: ["string", "general"], tag: "p", html: true, attribute: "style", compare: "style" },
   {
     name: "style, object literal",
     target: { kind: "style", form: "literal", property: "width" },

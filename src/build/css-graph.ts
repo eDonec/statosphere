@@ -9,6 +9,7 @@ import {
   statoPlugin,
   toRootPath,
 } from "../compiler/plugin.ts";
+import { withoutMarks } from "../compiler/site-resolve.ts";
 import type { ResolvedConfig } from "../config/define.ts";
 import { byCodeUnit, type Route } from "../router/routes.ts";
 import { rootLayoutOf } from "./server-graph.ts";
@@ -182,7 +183,7 @@ export function createCssGraph(config: ResolvedConfig, root: string): CssGraph {
     ...(config.library === undefined ? { publicPath: publicPath(config.base) } : {}),
     loader: assetLoaders,
     logLevel: "silent" as const,
-    plugins: [statoPlugin({ mode: "css", root: absRoot, entries }), ...config.esbuildPlugins],
+    plugins: [statoPlugin({ mode: "css", root: absRoot, entries }), ...config.esbuildPlugins.map(withoutMarks)],
   });
 
   const outputsOf = (outputs: Record<string, { entryPoint?: string }>): Map<number, string> => {

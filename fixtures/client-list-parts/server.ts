@@ -25,7 +25,7 @@ function Rule($props: unknown, $ctx: RenderContext) {
   return $h("<hr class=\"rule\">");
 }
 
-export function Lines({ first }: { first: Line[] }, $ctx: RenderContext, $load?: string, $data = $island("auto")) {
+export function Lines({ first }: { first: Line[] }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   let lines = first;
   let currency = "EUR";

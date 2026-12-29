@@ -44,6 +44,14 @@ export class Following extends Asking {}
 
 export const isAskedAgain = (pluginData: unknown): boolean => pluginData instanceof Asking && !(pluginData instanceof Following);
 
+export const asAuthored = <Args extends { pluginData?: unknown }>(args: Args): Args => (args.pluginData instanceof Asking ? { ...args, pluginData: args.pluginData.pluginData } : args);
+
+// The plugin, which never sees the marks of the compiler.
+export const withoutMarks = (plugin: Plugin): Plugin => ({
+  ...plugin,
+  setup: (build) => plugin.setup({ ...build, onResolve: (options, callback) => build.onResolve(options, (args) => callback(asAuthored(args))) }),
+});
+
 export type ScriptLoader = Extract<Loader, "js" | "jsx" | "ts" | "tsx">;
 
 export interface PluginScript {
@@ -71,7 +79,7 @@ export interface SiteResolve {
 }
 
 const resolveOptions = ({ initialOptions }: PluginBuild): string =>
-  JSON.stringify([initialOptions.resolveExtensions, initialOptions.preserveSymlinks, initialOptions.external]);
+  JSON.stringify([initialOptions.resolveExtensions, initialOptions.preserveSymlinks, initialOptions.external, initialOptions.alias, initialOptions.tsconfig, initialOptions.tsconfigRaw]);
 
 const addressOf = ({ path = "", namespace, suffix, pluginData }: OnResolveResult): ModuleAddress => ({ path, namespace: namespace || "file", suffix: suffix ?? "", pluginData });
 
@@ -109,7 +117,7 @@ export function createSiteResolve(sitePlugins: readonly Plugin[]): SiteResolve {
         onResolve(options, callback) {
           build.onResolve(options, async (args) => {
             ask("build", args.importer, args.path);
-            const result = await callback(args.pluginData instanceof Asking ? { ...args, pluginData: args.pluginData.pluginData } : args);
+            const result = await callback(asAuthored(args));
             watch(result);
             return result;
           });

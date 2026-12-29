@@ -37,7 +37,7 @@ import {
 import { writeRowBranch } from "./branches.ts";
 import { headTargets } from "./head.ts";
 import { emitJsx, guardOf, emitTop, type LiveParts, literal, type Piece, positionOf, propertyKey, type ServerEmit, type SideState } from "./jsx.ts";
-import { markerParts, maxSent, ownTest, rootPart, rootTest, sentBit, writeOuter } from "./markers.ts";
+import { markerParts, maxSent, ownTest, rootPart, rootTest, sentBit, unmarkedTest, writeOuter } from "./markers.ts";
 
 export interface EmitServerInput {
   file: string;
@@ -186,7 +186,10 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       if (isPassed(component, element.marker)) return undefined;
       return markerParts(out, helpers, component, element, source).slice(0, 1);
     },
-    passive: (node: Node) => ownerAt(node)?.passive === true,
+    bare(node: Node) {
+      const component = ownerAt(node);
+      return component?.passive === true ? unmarkedTest(component) : undefined;
+    },
     rootOf(opening: JsxTagged) {
       const root = roots.get(opening.getStart());
       return root === undefined ? undefined : rootTest(root);
@@ -290,7 +293,11 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const { inTests, outside, outermost } = jsxOutsideComponents(tree, file, new Set(components), diagnostics);
   const notesOutside = input.library === true || (components.length > 0 && imports.length > 0);
   const liveStarts = new Map(input.model?.components.filter((component) => component.live).map((component) => [component.fn.start, component]));
-  const takenOf = (fn: Node): [string, string][] => (isComponentFunction(fn, { pageModule: true }) ? [...handlerProps(fn)] : []);
+  const takenOf = (fn: Node): [string, string][] => {
+    if (!isComponentFunction(fn, { pageModule: true })) return [];
+    const read = (liveStarts.get(fn.getStart())?.takes ?? []).flatMap(({ prop, reads: [first] }): [string, string][] => (first === undefined ? [] : [[prop, source.slice(first.range.start, first.range.end)]]));
+    return [...new Map([...read, ...handlerProps(fn)])].sort(([one], [other]) => (one < other ? -1 : 1));
+  };
   const usedText = (fn: Node): string => {
     const { reflects = [] } = liveStarts.get(fn.getStart()) ?? {};
     const taken = takenOf(fn);
@@ -301,7 +308,9 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   for (const fn of components) {
     const component = liveStarts.get(fn.getStart());
     const island = component?.island;
-    const own = component !== undefined && (component.receives.length + component.takes.length > 0 || component.inRows) ? `, $own?: string${component.late ? ", $got = true" : ""}` : "";
+    // `$k` gives what it has by position, whatever the component asks for, so `$data` stands behind it all.
+    const all = data(island) !== "" || component?.late === true;
+    const own = all || (component !== undefined && (component.receives.length + component.takes.length > 0 || component.inRows)) ? `, $own?: string${all ? ", $got = true" : ""}` : "";
     const context = island === undefined ? "$ctx: RenderContext" : `$ctx: RenderContext, $load?: string${own}${data(island)}`;
     const params = fn.parameters;
     const first = params[0];

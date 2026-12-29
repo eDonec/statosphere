@@ -2,6 +2,7 @@ import { registerHooks } from "node:module";
 import { extname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { MessageChannel, type MessagePort, receiveMessageOnPort, Worker } from "node:worker_threads";
+import { onlyTheSiteHas } from "../compiler/package-from.ts";
 import { isSiteModule } from "../compiler/plugin.ts";
 import type { CompiledModule, CompilerAnswer, CompilerData, CompilerRequest } from "./compiler.ts";
 import { setSite } from "./registry.ts";
@@ -79,8 +80,16 @@ export function register(): void {
         }
       }
       if (parentURL?.startsWith(clientScheme)) return { url: new URL(specifier, parentURL).href, shortCircuit: true };
-      const url = parentURL === undefined ? undefined : modules.get(withoutQuery(parentURL))?.imports.get(specifier);
-      return url === undefined ? next(specifier, context) : { url, shortCircuit: true };
+      const importer = parentURL === undefined ? undefined : withoutQuery(parentURL);
+      const compiled = importer === undefined ? undefined : modules.get(importer);
+      const url = compiled?.imports.get(specifier);
+      if (url !== undefined) return { url, shortCircuit: true };
+      try {
+        return next(specifier, context);
+      } catch (error) {
+        if (compiled === undefined || importer?.startsWith("file:") !== true || !onlyTheSiteHas(specifier, fileURLToPath(importer), process.cwd())) throw error;
+        return next(specifier, { ...context, parentURL: site });
+      }
     },
     load(url, context, next) {
       if (url.startsWith(clientScheme)) {
