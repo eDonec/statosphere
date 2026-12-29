@@ -2,6 +2,10 @@ interface Function {
   with<Props>(this: JSX.Behaviour<Props>, props: NoInfer<Props>): JSX.BehaviourReference;
 }
 
+interface InterestEvent extends Event {
+  readonly source: Element | null;
+}
+
 declare namespace JSX {
   type Value = string | number | boolean | null | undefined;
   type Class = Value | readonly Class[] | { readonly [name: string]: boolean | null | undefined };
@@ -58,6 +62,7 @@ declare namespace JSX {
     onCompositionEnd: CompositionEvent;
     onCompositionStart: CompositionEvent;
     onCompositionUpdate: CompositionEvent;
+    onContentVisibilityAutoStateChange: ContentVisibilityAutoStateChangeEvent;
     onContextLost: Event;
     onContextMenu: PointerEvent;
     onContextRestored: Event;
@@ -84,6 +89,7 @@ declare namespace JSX {
     onFullscreenError: Event;
     onGotPointerCapture: PointerEvent;
     onInput: InputEvent;
+    onInterest: InterestEvent;
     onInvalid: Event;
     onKeyDown: KeyboardEvent;
     onKeyPress: KeyboardEvent;
@@ -92,6 +98,7 @@ declare namespace JSX {
     onLoadStart: Event;
     onLoadedData: Event;
     onLoadedMetadata: Event;
+    onLoseInterest: InterestEvent;
     onLostPointerCapture: PointerEvent;
     onMouseDown: MouseEvent;
     onMouseEnter: MouseEvent;
@@ -118,6 +125,8 @@ declare namespace JSX {
     onReset: Event;
     onScroll: Event;
     onScrollEnd: Event;
+    onScrollSnapChange: Event;
+    onScrollSnapChanging: Event;
     onSecurityPolicyViolation: SecurityPolicyViolationEvent;
     onSeeked: Event;
     onSeeking: Event;
@@ -150,6 +159,11 @@ declare namespace JSX {
     onEnterPictureInPicture: PictureInPictureEvent;
     onLeavePictureInPicture: PictureInPictureEvent;
     onResize: Event;
+  }
+  interface CanvasHandlerEvents extends HandlerEvents {
+    onWebGLContextCreationError: WebGLContextEvent;
+    onWebGLContextLost: WebGLContextEvent;
+    onWebGLContextRestored: WebGLContextEvent;
   }
   interface ARIAMixinAttributes extends Reserved {
     "aria-activedescendant"?: Value;
@@ -223,6 +237,7 @@ declare namespace JSX {
     charset?: Value;
     coords?: Value;
     download?: Value;
+    interestfor?: Value;
     name?: Value;
     ping?: Value;
     referrerpolicy?: Value;
@@ -234,6 +249,7 @@ declare namespace JSX {
     alt?: Value;
     coords?: Value;
     download?: Value;
+    interestfor?: Value;
     nohref?: Value;
     ping?: Value;
     referrerpolicy?: Value;
@@ -265,6 +281,7 @@ declare namespace JSX {
     formmethod?: Value;
     formnovalidate?: Value;
     formtarget?: Value;
+    interestfor?: Value;
     name?: Value;
     popovertarget?: Value;
     type?: Value;
@@ -295,10 +312,18 @@ declare namespace JSX {
     accesskey?: Value;
     autocapitalize?: Value;
     autocorrect?: Value;
+    containertiming?: Value;
+    containertimingignore?: Value;
+    customelementregistry?: Value;
     dir?: Value;
     draggable?: Value;
+    elementtiming?: Value;
+    exportparts?: Value;
+    headingoffset?: Value;
+    headingreset?: Value;
     hidden?: Value;
     inert?: Value;
+    is?: Value;
     itemid?: Value;
     itemprop?: Value;
     itemref?: Value;
@@ -309,6 +334,7 @@ declare namespace JSX {
     spellcheck?: Value;
     title?: Value;
     translate?: Value;
+    virtualkeyboardpolicy?: Value;
     writingsuggestions?: Value;
   }
   interface HTMLEmbedElementAttributes extends HTMLElementAttributes {
@@ -347,6 +373,7 @@ declare namespace JSX {
   }
   interface HTMLHtmlElementAttributes extends HTMLElementAttributes {
     version?: Value;
+    xmlns?: Value;
   }
   interface HTMLHyperlinkElementUtilsAttributes extends Reserved {
     href?: Value;
@@ -356,6 +383,8 @@ declare namespace JSX {
     align?: Value;
     allow?: Value;
     allowfullscreen?: Value;
+    credentialless?: Value;
+    csp?: Value;
     frameborder?: Value;
     height?: Value;
     loading?: Value;
@@ -363,6 +392,7 @@ declare namespace JSX {
     marginheight?: Value;
     marginwidth?: Value;
     name?: Value;
+    privatetoken?: Value;
     referrerpolicy?: Value;
     sandbox?: Value;
     scrolling?: Value;
@@ -395,6 +425,7 @@ declare namespace JSX {
   interface HTMLInputElementAttributes extends HTMLElementAttributes, PopoverTargetAttributes {
     accept?: Value;
     align?: Value;
+    alpha?: Value;
     alt?: Value;
     autocomplete?: Value;
     capture?: Value;
@@ -424,6 +455,7 @@ declare namespace JSX {
     size?: Value;
     src?: Value;
     step?: Value;
+    switch?: Value;
     type?: Value;
     usemap?: Value;
     value?: Value;
@@ -444,6 +476,7 @@ declare namespace JSX {
     as?: Value;
     blocking?: Value;
     charset?: Value;
+    color?: Value;
     crossorigin?: Value;
     disabled?: Value;
     fetchpriority?: Value;
@@ -466,8 +499,10 @@ declare namespace JSX {
   interface HTMLMediaElementAttributes extends HTMLElementAttributes {
     autoplay?: Value;
     controls?: Value;
+    controlslist?: Value;
     crossorigin?: Value;
     disableremoteplayback?: Value;
+    loading?: Value;
     loop?: Value;
     muted?: Value;
     preload?: Value;
@@ -650,11 +685,13 @@ declare namespace JSX {
     valign?: Value;
   }
   interface HTMLTemplateElementAttributes extends HTMLElementAttributes {
+    for?: Value;
     shadowrootclonable?: Value;
     shadowrootcustomelementregistry?: Value;
     shadowrootdelegatesfocus?: Value;
     shadowrootmode?: Value;
     shadowrootserializable?: Value;
+    shadowrootslotassignment?: Value;
   }
   interface HTMLTextAreaElementAttributes extends HTMLElementAttributes {
     autocomplete?: Value;
@@ -721,7 +758,7 @@ declare namespace JSX {
     body: HTMLBodyElementAttributes & Handlers<HTMLBodyElement>;
     br: HTMLBRElementAttributes & Handlers<HTMLBRElement>;
     button: HTMLButtonElementAttributes & Handlers<HTMLButtonElement>;
-    canvas: HTMLCanvasElementAttributes & Handlers<HTMLCanvasElement>;
+    canvas: HTMLCanvasElementAttributes & Handlers<HTMLCanvasElement, CanvasHandlerEvents>;
     caption: HTMLTableCaptionElementAttributes & Handlers<HTMLTableCaptionElement>;
     circle: OpenAttributes & Handlers<SVGCircleElement>;
     cite: HTMLElementAttributes & Handlers<HTMLElement>;

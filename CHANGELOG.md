@@ -34,6 +34,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - `{onPick && <button onClick={() => onPick(value)}>…</button>}`, where `onPick` is a handler prop and the element reads state, compiles. It was `SS1900`, about a text.
 - An error in a component that only a page makes live names every use between, up to the one that holds the state.
 - Client code may read a value that can be `undefined`: an optional prop with no default, `{ open }: { open?: boolean }`, and `$state<string | undefined>(undefined)`, or `$state<string>()` for short. It arrives as `undefined`. It was `SS1131`.
+- The types of JSX know the attributes and events of the current HTML standard that TypeScript does not have yet, such as `interestfor`, `headingoffset`, `loading` on a video, `onInterest`, `onContentVisibilityAutoStateChange` and `onWebGLContextLost`. `guide types` is new: the types of children, of props that go on to an element, and what a value becomes in an attribute.
 
 ## 0.8.0 (2026-12-29)
 

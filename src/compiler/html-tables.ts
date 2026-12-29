@@ -31,10 +31,12 @@ export const booleanAttributes: ReadonlySet<string> = new Set([
   "autoplay",
   "checked",
   "controls",
+  "customelementregistry",
   "default",
   "defer",
   "disabled",
   "formnovalidate",
+  "headingreset",
   "hidden",
   "inert",
   "ismap",
@@ -54,6 +56,7 @@ export const booleanAttributes: ReadonlySet<string> = new Set([
   "shadowrootcustomelementregistry",
   "shadowrootdelegatesfocus",
   "shadowrootserializable",
+  "switch",
 ]);
 
 // `hidden` is the one of them that takes a word too.
@@ -432,6 +435,13 @@ export const nonBubblingEvents: ReadonlySet<string> = new Set([
   "volumechange",
   "waiting",
   "waitingforkey",
+  "interest",
+  "loseinterest",
+  "scrollsnapchange",
+  "scrollsnapchanging",
+  "webglcontextcreationerror",
+  "webglcontextlost",
+  "webglcontextrestored",
 ]);
 
 const imageElements: ReadonlySet<string> = new Set(["img"]);

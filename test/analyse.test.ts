@@ -265,7 +265,7 @@ const escapes: readonly (readonly [string, string, boolean])[] = [
   ["a plain member read of the event", "console.log(e.currentTarget, e.type)", true],
 ];
 
-const unbubbled = [["onCommand", "dialog"], ["onContextLost", "canvas"], ["onContextRestored", "canvas"], ["onCueChange", "track"], ["onEncrypted", "video"], ["onResize", "video"], ["onWaitingForKey", "video"]] as const;
+const unbubbled = [["onCommand", "dialog"], ["onContextLost", "canvas"], ["onContextRestored", "canvas"], ["onCueChange", "track"], ["onEncrypted", "video"], ["onResize", "video"], ["onWaitingForKey", "video"], ["onInterest", "a"], ["onLoseInterest", "a"], ["onScrollSnapChange", "ul"], ["onScrollSnapChanging", "ul"], ["onWebGLContextCreationError", "canvas"], ["onWebGLContextLost", "canvas"], ["onWebGLContextRestored", "canvas"]] as const;
 
 for (const [event, tag] of unbubbled) {
   const element = tag === "track" ? `<video><track ${event}={() => (n += 1)} /></video>` : `<${tag} ${event}={() => (n += 1)}></${tag}>`;

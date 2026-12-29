@@ -19,13 +19,17 @@ import {
   type TypeNode,
 } from "../src/compiler/ts/nodes.ts";
 import { openSession } from "../src/compiler/ts/session.ts";
-import { additions, eventNames, eventTypes, prefixes, removals, renames, types, unheardEvents, videoEvents } from "./jsx-attribute-exceptions.ts";
+import { additions, eventAdditions, eventNames, eventTypes, prefixes, removals, renames, types, unheardEvents, videoEvents } from "./jsx-attribute-exceptions.ts";
 
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 
 const header = [
   "interface Function {",
   "  with<Props>(this: JSX.Behaviour<Props>, props: NoInfer<Props>): JSX.BehaviourReference;",
+  "}",
+  "",
+  "interface InterestEvent extends Event {",
+  "  readonly source: Element | null;",
   "}",
   "",
   "declare namespace JSX {",
@@ -186,16 +190,21 @@ const eventInterfaces = [
   { name: "HandlerEvents", base: undefined, maps: ["ElementEventMap", "GlobalEventHandlersEventMap"] },
   { name: "MediaHandlerEvents", base: "HandlerEvents", maps: ["HTMLMediaElementEventMap"] },
   { name: "VideoHandlerEvents", base: "MediaHandlerEvents", maps: ["HTMLVideoElementEventMap"] },
+  { name: "CanvasHandlerEvents", base: "HandlerEvents", maps: [] },
 ];
 
-const eventsOfTag: Readonly<Record<string, string>> = { audio: "MediaHandlerEvents", video: "VideoHandlerEvents" };
+const eventsOfTag: Readonly<Record<string, string>> = { audio: "MediaHandlerEvents", canvas: "CanvasHandlerEvents", video: "VideoHandlerEvents" };
 
 function generateEvents(lib: DomLib): string[] {
   const names = new Map(eventNames.map((name) => [name.toLowerCase(), name]));
   const found = new Set<string>();
   const members = new Map<string, string[]>(eventInterfaces.map(({ name }) => [name, []]));
   for (const { name, maps } of eventInterfaces) {
-    for (const [event, type] of maps.flatMap((map) => [...eventsOf(lib, map)])) {
+    const added = Object.entries(eventAdditions[name] ?? {});
+    const known = maps.flatMap((map) => [...eventsOf(lib, map)]);
+    const twice = added.find(([event]) => known.some(([other]) => other === event));
+    if (twice !== undefined) throw new Error(`The addition of the event ${twice[0]} repeats lib.dom.d.ts.`);
+    for (const [event, type] of [...known, ...added]) {
       found.add(event);
       if (unheardEvents.includes(event)) continue;
       const written = names.get(event);

@@ -585,6 +585,27 @@ describe("JSX types", () => {
     assert.deepEqual(errors, []);
   });
 
+  test("attributes and events that TypeScript's DOM library does not know yet are known", () => {
+    const errors = typeCheck("jsx-types-recent", {
+      "src/page.tsx": `export const page = () => (
+  <main headingoffset={1} headingreset exportparts="a" containertiming="x" elementtiming="y" virtualkeyboardpolicy="manual" is="my-main">
+    <button interestfor="tip" command="request-close" commandfor="box" popovertarget="tip">x</button>
+    <a href="/" interestfor="tip">x</a>
+    <div id="tip" popover="hint" onInterest={(e) => e.source?.id} onLoseInterest={(e: InterestEvent) => e.source} onContentVisibilityAutoStateChange={(e) => e.skipped} onScrollSnapChange={(e) => e.type} />
+    <dialog id="box" closedby="any" onInterestCapture={(e) => e.currentTarget.returnValue} />
+    <input type="color" alpha colorspace="display-p3" />
+    <input type="checkbox" switch />
+    <video loading="lazy" controlslist="nodownload" src="/a.mp4" />
+    <canvas onWebGLContextLost={(e) => e.statusMessage} />
+    <iframe title="x" credentialless csp="default-src 'self'" />
+    <template for="x" shadowrootslotassignment="manual" />
+  </main>
+);
+`,
+    });
+    assert.deepEqual(errors, []);
+  });
+
   test("a handler's event and its currentTarget have their own types with no annotation", () => {
     const errors = typeCheck("jsx-types-events", {
       "src/custom.d.ts": "declare namespace JSX {\n  interface HandlerEvents {\n    onCartAdd: CustomEvent<{ sku: string }>;\n  }\n}\n",
@@ -641,6 +662,8 @@ export const page = (big: boolean) => {
     ["resize on an element that is no video", "<p onResize={() => {}} />", "TS2322"],
     ["a narrower event that leaves currentTarget out", "<form onChange={(e: Event & { target: HTMLInputElement }) => e.target.value} />", "TS2322"],
     ["a media event on another element", "<p onEncrypted={() => {}} />", "TS2322"],
+    ["an event of a canvas on another element", "<p onWebGLContextLost={() => {}} />", "TS2322"],
+    ["interestfor on an element that takes none", '<p interestfor="x" />', "TS2322"],
     ["a field the event does not have", "<p onClick={(e) => e.key} />", "TS2339"],
     ["the message of an image's error, which is a plain Event", "<img onError={(e) => e.message} />", "TS2339"],
     ["a handler for another event", "<p onClick={(e: KeyboardEvent) => e.key} />", "TS2322"],
