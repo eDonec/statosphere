@@ -374,7 +374,14 @@ test("what a row hides, and a list that a branch hides, catch up with the state 
 
 test("a text that a page translator took apart is still written", async ({ page }) => {
   const marks = page.locator("#marks");
-  await marks.locator("span").first().evaluate("(span) => { const font = document.createElement('font'); font.textContent = 'un'; span.replaceChildren(font); }");
+  await marks.locator("span").evaluateAll((spans) => {
+    for (const [at, span] of spans.entries()) {
+      const font = span.ownerDocument.createElement("font");
+      font.textContent = "un";
+      span.replaceChildren(...(at === 0 ? [font] : ["de", font]));
+    }
+  });
+  await expect(marks.locator("span")).toHaveText(["un", "deun"]);
   await marks.getByRole("button", { name: "Rename" }).click();
   await expect(marks.locator("span")).toHaveText(["one+", "two+"]);
 });
