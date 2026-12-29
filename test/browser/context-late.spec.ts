@@ -25,7 +25,19 @@ const givers: Readonly<Record<string, (reader: string) => string>> = {
   inside: (reader) => `<p><Ctx.Provider value={{ q: v }}><${reader} /></Ctx.Provider></p>`,
   root: (reader) => `<Ctx.Provider value={{ q: v }}><p><${reader} /></p></Ctx.Provider>`,
   worked: (reader) => `<p><Ctx.Provider value={{ q: v.trim() }}><${reader} /></Ctx.Provider></p>`,
+  taken: (reader) => `<p><Ctx.Provider value={{ q: made.in }}><${reader} /></Ctx.Provider></p>`,
+  called: (reader) => `<p><Ctx.Provider value={{ q: made.join("") }}><${reader} /></Ctx.Provider></p>`,
+  stored: (reader) => `<p><Ctx.Provider value={{ q: made.in.join("") }}><${reader} /></Ctx.Provider></p>`,
+  owned: (reader) => `<p><Ctx.Provider value={{ q: made.in[0] ?? "" }}><${reader} /></Ctx.Provider></p>`,
   live: (reader) => `<p><Live.Provider value={{ q: v }}><${reader}Live /></Live.Provider></p>`,
+};
+
+// What a provider makes first, and reads into or calls in its value.
+const bodies: Readonly<Record<string, string>> = {
+  taken: "const made = $derived({ in: v });",
+  called: 'const made = $derived([v, ""]);',
+  stored: "const made = $derived({ in: [bag.text, v] });",
+  owned: "let own = $state(0);\n  $client(() => { own = 1; });\n  const made = $derived({ in: [v, String(own)] });",
 };
 
 const capital = (name: string): string => name[0]?.toUpperCase() + name.slice(1);
@@ -33,13 +45,14 @@ const capital = (name: string): string => name[0]?.toUpperCase() + name.slice(1)
 const isRead = (giver: string, reader: string): boolean => giver !== "live" || !/^const .*\$use|^const \{/.test(readers[reader] ?? "") && reader !== "constant";
 const cases = Object.keys(givers).flatMap((giver) => Object.keys(readers).filter((reader) => isRead(giver, reader)).map((reader) => ({ giver, reader, name: `${capital(giver)}${capital(reader)}` })));
 
-const source = `const Ctx = $context<{ q: string; more?: number }>({ q: "" });
+const source = `export const bag = $store({ text: "" });
+const Ctx = $context<{ q: string; more?: number }>({ q: "" });
 const Live = $context.live<{ q: string }>();
 const Two = $context<{ r: string }>({ r: "" });
 function Word({ of }: { of: string }) { return <i>{of.trim()}</i>; }
 function Deep() { const two = $use(Two); return <i>{two.r.trim()}</i>; }
 ${Object.entries(readers).flatMap(([name, body]) => [`function ${capital(name)}() {\n  const ctx = $use(Ctx);\n  ${body}\n}`, ...(isRead("live", name) ? [`function ${capital(name)}Live() {\n  const ctx = $use(Live);\n  ${body}\n}`] : [])]).join("\n")}
-${cases.map(({ giver, reader, name }) => `function ${name}({ v }: { v: string }) { return ${givers[giver]?.(capital(reader))}; }`).join("\n")}
+${cases.map(({ giver, reader, name }) => `function ${name}({ v }: { v: string }) {\n  ${bodies[giver] ?? ""}\n  return ${givers[giver]?.(capital(reader))};\n}`).join("\n")}
 ${Object.keys(readers).map((name) => `function Here${capital(name)}({ item }: { item: { n: string } | null }) { return <div id="here${capital(name)}">{item && <p><Ctx.Provider value={{ q: item.n }}><${capital(name)} /></Ctx.Provider></p>}</div>; }`).join("\n")}
 export function App() {
   let word = $state("ab");
