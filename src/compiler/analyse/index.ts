@@ -258,6 +258,7 @@ export interface ComponentWork {
   effects: Effect[];
   clients: ClientBody[];
   controls: Controls;
+  first: number;
   flush: FlushPlan;
   receives: Received[];
   takes: TakenWork[];

@@ -1,5 +1,6 @@
 import type { Channel, ClientList, ComponentModel, FlushBlock, RowPart, StateVariable } from "../analyse/model.ts";
 import { sendsOf } from "../analyse/shared.ts";
+import { hasInstances } from "../analyse/unarrived.ts";
 import type { Splice } from "../splice.ts";
 import { copyCode, indent, linkOf, type Rewrite } from "./attach.ts";
 import { keptStates } from "./resource.ts";
@@ -8,9 +9,6 @@ import { effectMask, isReentrant } from "./effects.ts";
 import { hasDirty, needsFlush, writeBlocks } from "./flush.ts";
 
 export const partsOf = (list: ClientList): RowPart[] => [list, ...list.shapes].flatMap(({ parts }) => parts);
-
-// Whether its rows need a first pass at attach.
-export const hasInstances = (list: ClientList): boolean => list.keeps || partsOf(list).some(({ instance }) => instance);
 
 export const hasStarted = (list: ClientList): boolean => partsOf(list).some(({ started }) => started);
 
@@ -135,7 +133,7 @@ export function writeJoin(out: Splice, component: ComponentModel): void {
     if (channel.kind !== "provider" && told.includes(channel)) out.insert(`${indent}$y${at}.add($flush);\n`);
   });
   const rows = component.lists.filter(hasInstances);
-  const marks = rows.length > 0 && hasDirty(component) ? `${indent}$dirty |= ${rows.reduce((all, { mask }) => all | mask, 0)};\n` : "";
+  const marks = rows.length > 0 && hasDirty(component) ? `${indent}$dirty |= ${component.first || rows.reduce((all, { mask }) => all | mask, 0)};\n` : "";
   const later = hasControls(component);
   if (!later) out.insert(marks);
   if (later ? marks === "" && sharedReads(component).length > 0 : sharedReads(component).length > 0 || rows.length > 0) out.insert(`${indent}$flush();\n`);

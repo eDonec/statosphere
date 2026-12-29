@@ -198,6 +198,37 @@ const partSite = (config: string, href: string, name: string): string =>
     "src/pages/index.tsx": 'import { Tags } from "../components/tags.tsx";\nexport default () => <main><Tags /></main>;\n',
   });
 
+describe("what marks props at the start", () => {
+  const props = "{ theme, look }: { theme: string; look: string }";
+  const both = "title={theme + look}";
+  const rows = '{items.map((item) => <p key={item.id} title={look}>{item.parts.map((part) => <b key={part}>{part}</b>)}</p>)}';
+  const items = "let items = $state([{ id: 1, parts: [1] }]);";
+  const outer = 'export function Outer() {\n  let a = $state("");\n  return <div onClick={() => (a += 1)}><Box theme={a} look={a} /></div>;\n}\n';
+  const side = 'export function Outer() {\n  let a = $state("");\n  return <div onClick={() => (a += 1)}>{a !== "none" && <Box theme={a} look={a} />}</div>;\n}\n';
+  const box = (attribute: string, inside: string, before = "", after = outer): string => `export function Box(${props}) {\n  let n = $state(0);\n  ${before}\n  return <div ${attribute}><button onClick={() => { n += look.length; }}>{n}</button>${inside}</div>;\n}\n${after}`;
+  const cases: readonly (readonly [string, string, readonly RegExp[]])[] = [
+    ["the first pass of rows has a bit of its own beside an attribute of a prop with no value", box(both, rows, items), [/let theme = \$root;/, /if \(\$mask & 3\) \{\n\s+\$root\.setAttribute\("title"/, /if \(\$mask & 41\) \$list/, /\$dirty \|= 32;\n {2}\$flush\(\);/]],
+    ["and marks its state and props where there is none", box("title={look}", rows, items), [/if \(\$mask & 9\) \$list/, /\$dirty \|= 9;\n {2}\$flush\(\);/]],
+    ["a control has a bit of its own too", box(both, "<input value={look} />"), [/if \(\$mask & 17\) \{/, /\$sync = \(\) => \{\n {4}\$dirty \|= 16;/]],
+    ["and marks its prop where there is none", box("title={look}", "<input value={look} />"), [/\$sync = \(\) => \{\n {4}\$dirty \|= 1;/]],
+    ["a component in a side starts clean when nothing was waiting", box(both, "", "", side), [/let \$dirty = 1;/, /\n {2}\}\);\n {2}\$dirty = 0;\n/]],
+    ["and keeps its bits where there is none", box("title={look}", "", "", side), [/let \$dirty = 1;/, /^(?![\s\S]*\n {2}\$dirty = 0;)/]],
+  ];
+  const emitter = openEmitter("live-props-start", Object.fromEntries(cases.map(([, source], index) => [`${index}.tsx`, source])));
+  after(() => {
+    emitter.close();
+    removeSite("live-props-start");
+  });
+  for (const [index, [name, , expected]] of cases.entries()) {
+    test(name, () => {
+      const { client, diagnostics } = emitter.emit(`${index}.tsx`, { pageModule: false });
+      assert.deepEqual(diagnostics, []);
+      const code = client?.code.slice(client.code.indexOf("export function $Box"), client.code.indexOf("export function $Outer")) ?? "";
+      for (const pattern of expected) assert.match(code, pattern);
+    });
+  }
+});
+
 describe("how a build finds the parents", () => {
   test("through a script, a dynamic import and a store of the parent's own module", async () => {
     const root = writeSite("live-props-found", {
