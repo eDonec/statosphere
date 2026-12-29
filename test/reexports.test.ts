@@ -127,6 +127,19 @@ describe("client code that imports what a component module re-exports", () => {
     for (const more of ['import { list as given } from "./list.ts";\nexport { given };', 'import { size as given } from "./list.ts";\ngiven.label = "x";\nexport { given };']) assert.deepEqual((await built("reexport-changed", from(more))).codes, []);
   });
 
+  test("says why the browser gets no name that stands for a whole module", async () => {
+    for (const form of ['import * as all from "./size.ts";\nexport { all };', 'import * as own from "./size.ts";\nexport { own as all };', 'export * as all from "./size.ts";']) {
+      const files = { "src/other.tsx": other(form), "src/pages/index.tsx": page('import { Other as Box, all } from "../other.tsx";', 'all.size("a")') };
+      await assert.rejects(built("reexport-whole", files), /`all` is in line \d of src\/other\.tsx.*`all` stands for a whole module\..*Move `all`, with what it needs, to a module that holds no component/s, form);
+      assert.deepEqual((await built("reexport-whole", { ...files, "src/pages/index.tsx": page('import { Other as Box } from "../other.tsx";', '"a"') })).codes, [], form);
+    }
+  });
+
+  test("refuses an import that is changed by its other name and passed on", async () => {
+    const files = { "src/list.ts": "export const list: number[] = [];\n", "src/other.tsx": other('import { list, list as again } from "./list.ts";\nagain.push(1);\nexport { list };'), "src/pages/index.tsx": page('import { Other as Box, list } from "../other.tsx";', "String(list)") };
+    await assert.rejects(built("reexport-again", files), /`list` is changed by `again\.push\(1\);` in line 2/);
+  });
+
   test("gets each import that a module passes on beside one that it changes", async () => {
     for (const [imports, from, changed] of [
       ["{ list, size as given }", "{ list, given }", "list.push(1)"],

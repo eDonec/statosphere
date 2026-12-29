@@ -2,7 +2,7 @@ import { basename } from "node:path";
 import { fieldPlace, isFunctionAt, makesLive, withMoves } from "./facts.ts";
 import type { PropTest } from "./forms.ts";
 import type { Given, Shape } from "./shapes.ts";
-import { type Find, followsState, isFixedTest, isWhole, type LiveUse, type ModulePasses, type SitePasses, type Slot, type Target, type Traits, type Tuck, type Use } from "./passes.ts";
+import { type Find, followsState, isFixedTest, isWhole, type LiveUse, type ModulePasses, type Origin, type SitePasses, type Slot, type Target, type Traits, type Tuck, type Use } from "./passes.ts";
 
 // How the site uses a component: as the root of a live component, or with live props where they may have no value at build.
 export interface Place {
@@ -26,6 +26,8 @@ export interface Place {
   late: boolean;
   // The use that makes it late, and where that stands.
   lateBy: string | undefined;
+  // It reads a context whose provider may be such a one, so the build may render it before the fields have a value.
+  unfed: boolean;
   // Elements it marks may stand in a side of another component, which can be in a template.
   deep: boolean;
   // Its sides may hold such elements.
@@ -259,7 +261,36 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   for (const key of inner) {
     for (const to of roots.get(key) ?? []) inner.add(to);
   }
-  for (const [key, by] of late) for (const { to } of passes.get(key) ?? []) if (!late.has(to)) late.set(to, by);
+  const contextOf = (file: string, target: Target): string | undefined => {
+    if ("local" in target) return keyOf(file, target.local);
+    const fact = "specifier" in target ? find(target.specifier, target.name, file) : undefined;
+    return fact?.kind === "context" ? keyOf(fact.file, fact.name) : undefined;
+  };
+  const readers = new Map<string, string[]>();
+  const fills = new Map<string, string[]>();
+  for (const [file, module] of modules) {
+    for (const [name, { contexts: read, uses }] of module.lives) {
+      const found = [...read.map((context) => keyOf(file, context.name)), ...uses.flatMap((use) => contextOf(file, use) ?? [])];
+      for (const context of found) readers.set(context, [...(readers.get(context) ?? []), keyOf(file, name)]);
+    }
+    for (const [name, found] of module.provides) {
+      const takes = (origin: Origin): boolean => origin.kind === "context" || (origin.kind !== "state" && isMoving(file, name, { when: [origin] }));
+      fills.set(keyOf(file, name), found.filter(({ fields }) => fields.some(({ from }) => from.some(takes))).flatMap(({ context }) => contextOf(file, context) ?? []));
+    }
+  }
+  const unfed = new Map<string, string>();
+  for (const [file, module] of modules) {
+    for (const { context, place } of [...module.provides.values()].flat().filter(({ waits }) => waits)) {
+      for (const to of readers.get(contextOf(file, context) ?? "") ?? []) unfed.set(to, `${place}, which stands in a branch that may be hidden`);
+    }
+  }
+  for (let size = -1; size !== late.size + unfed.size; ) {
+    size = late.size + unfed.size;
+    for (const [key, by] of [...late, ...unfed]) {
+      for (const { to } of passes.get(key) ?? []) if (!late.has(to)) late.set(to, by);
+      for (const context of fills.get(key) ?? []) for (const to of readers.get(context) ?? []) if (!unfed.has(to)) unfed.set(to, by);
+    }
+  }
   const { deep, holds, known, isTucked, tucksPages } = followSlots(modules, targetOf, isMoving);
   const hideable = new Set<string>(tucksPages ? known : []);
   const renders = new Map<string, (string | undefined)[]>();
@@ -329,9 +360,9 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
     }
   }
   const byFile = new Map<string, Map<string, Place>>();
-  for (const key of new Set([...givers, ...written.keys(), ...unused, ...asked.keys(), ...gets.keys(), ...behind.keys(), ...[...calls].filter(([key, props]) => props.size > 0 && late.has(key)).map(([key]) => key), ...inner, ...late.keys(), ...deep, ...holds, ...rootless, ...ends, ...ids, ...controls.keys(), ...[...hideable].filter(isTold)])) {
+  for (const key of new Set([...givers, ...written.keys(), ...unused, ...asked.keys(), ...gets.keys(), ...behind.keys(), ...[...calls].filter(([key, props]) => props.size > 0 && late.has(key)).map(([key]) => key), ...inner, ...late.keys(), ...unfed.keys(), ...deep, ...holds, ...rootless, ...ends, ...ids, ...controls.keys(), ...[...hideable].filter(isTold)])) {
     const [file = "", name = ""] = key.split("\n");
-    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { gives: givers.has(key), written: written.get(key) ?? new Set<number>(), unused: unused.has(key), asked: [...(asked.get(key) ?? [])].sort(), always: [...(always.get(key) ?? [])].sort(), runs: [...(runs.get(key) ?? [])].sort(([one], [other]) => (one < other ? -1 : 1)), gets: gets.get(key) ?? new Set<string>(), inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), lateBy: late.get(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), rootless: rootless.has(key), apart: apart.get(key) ?? [], rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), controls: controls.get(key) ?? new Map(), behind: behind.get(key) ?? new Map(), calls: calls.get(key) ?? new Set() }));
+    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { gives: givers.has(key), written: written.get(key) ?? new Set<number>(), unused: unused.has(key), asked: [...(asked.get(key) ?? [])].sort(), always: [...(always.get(key) ?? [])].sort(), runs: [...(runs.get(key) ?? [])].sort(([one], [other]) => (one < other ? -1 : 1)), gets: gets.get(key) ?? new Set<string>(), inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), lateBy: late.get(key), unfed: unfed.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), rootless: rootless.has(key), apart: apart.get(key) ?? [], rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), controls: controls.get(key) ?? new Map(), behind: behind.get(key) ?? new Map(), calls: calls.get(key) ?? new Set() }));
   }
   return byFile;
 }

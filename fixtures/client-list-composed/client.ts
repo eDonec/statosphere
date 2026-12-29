@@ -23,21 +23,11 @@ export function $Bubble($root, $link = $root) {
 
 export function $Badge($root) {
   const $core = {};
-  let text = $root;
-  let $dirty = 0;
   const $e0 = $root.querySelectorAll("[data-r=wgdd0]");
-  const $flush = () => {
-    const $mask = $dirty;
-    $dirty = 0;
-    if ($mask & 1) {
-      $e0.forEach(($el) => {
-        ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = text;
-      });
-    }
-  };
-  $receive($root, ([$n0]) => {
-    Object.is(text, text = $n0) || ($dirty |= 1);
-    $flush();
+  $receive($root, ([text]) => {
+    $e0.forEach(($el) => {
+      ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = text;
+    });
   });
   $Bubble($root, $core);
 }

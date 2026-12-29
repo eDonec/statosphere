@@ -150,6 +150,8 @@ export interface ComponentModel {
   inner: boolean;
   // The build may render it before its live props have a value.
   late: boolean;
+  // The build may render it before the fields it reads of a context have one.
+  unfed: boolean;
   // Its elements may stand in a side of another component, in a template, so its lookups go into those.
   deep: boolean;
   // Its sides may hold elements of another component, so one that is not shown is kept in its template.
@@ -239,7 +241,7 @@ export interface Channel {
   takes?: boolean;
   writes: readonly { range: Range; field: string }[];
   // The names that a pattern takes from the context, where they are read.
-  picked: readonly { range: Range; shorthand: boolean; field: string }[] | undefined;
+  picked: readonly Picked[] | undefined;
 }
 
 // State that starts from what its control holds at attach, and the mask of the other controls, which are written then.
@@ -341,6 +343,15 @@ export interface StateVariable {
   // Of a live prop that is a function: what is pushed says only that the function may answer otherwise.
   called?: boolean;
   absent?: true;
+}
+
+// A read of `local`, which a pattern takes from `field`, with the text of its default. With no `local` it is the call in `$use(Name).field`.
+export interface Picked {
+  range: Range;
+  shorthand: boolean;
+  field: string;
+  local: string | undefined;
+  fallback: string | undefined;
 }
 
 export interface DerivedConstant {

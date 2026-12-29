@@ -99,3 +99,40 @@ for (const kind of ["build", "dev"] as const) {
     });
   });
 }
+
+const named = `function Named({ id }: { id?: string }) {
+  const own = id ?? $id();
+  return <label for={own}><input id={own} /></label>;
+}
+export function App() {
+  let on = $state(false);
+  let items = $state([{ id: 1 }]);
+  return <div><button id="add" type="button" onClick={() => { items = [...items, { id: items.length + 1 }]; }}>add</button><button id="on" type="button" onClick={() => { on = !on; }}>on</button>{items.map((item) => <Named key={item.id} id={on ? "a" + item.id : undefined} />)}</div>;
+}
+`;
+
+for (const kind of ["build", "dev"] as const) {
+  test(`a constant made of a prop or \`$id()\` gives each new row an id of its own, in a ${kind}`, async ({ page }) => {
+    const site = `row-ids-${kind}-${process.pid}`;
+    const root = writeSite(site, { ...devFiles, "src/components/app.tsx": named, "src/pages/index.tsx": 'import { App } from "../components/app.tsx";\nexport default () => <main><App /></main>;\n' });
+    if (kind === "build") expect((await build({ root })).diagnostics).toEqual([]);
+    const server = kind === "dev" ? await openDev(root) : await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
+    try {
+      await page.goto(server.url);
+      const ids = (): Promise<string[]> => page.locator("label").evaluateAll((labels) => labels.map((label) => `${label.getAttribute("for")} ${label.firstElementChild?.id}`));
+      await page.locator("#add").click();
+      await page.locator("#add").click();
+      const first = await ids();
+      expect(first).toHaveLength(3);
+      expect(new Set(first).size).toBe(3);
+      for (const pair of first) expect(pair).toMatch(/^(\S+) \1$/);
+      await page.locator("#on").click();
+      expect(await ids()).toEqual(["a1 a1", "a2 a2", "a3 a3"]);
+      await page.locator("#on").click();
+      expect(await ids()).toEqual(first);
+    } finally {
+      await server.close();
+      removeSite(site);
+    }
+  });
+}

@@ -12,6 +12,9 @@ function once(value: string, isName: boolean, write: (value: string) => string):
   return isName ? write(value) : `{ const $u = ${value}; ${write("$u")}; }`;
 }
 
+// Written again with the address it has, a frame loads and a video starts from its beginning.
+const loads: ReadonlySet<string> = new Set(["src", "data", "poster"]);
+
 export const mediaFlag = ({ media }: BindingTarget & { kind: "url" }): string => (media ? "1" : "0");
 
 const checkedUrl = (value: string, media: string): string => `${urlCheck}(${value} === true ? "" : \`\${${value}}\`, ${media})`;
@@ -56,7 +59,7 @@ export function bindingStatement(
     case "boolean": {
       const name = JSON.stringify(target.name);
       if (target.name.toLowerCase() === "hidden" && (shape === "string" || shape === "general")) return once(value, isName, (v) => `${v} ? ${element}.setAttribute(${name}, /^until-found$/i.test(${v}) ? "until-found" : "") : ${element}.removeAttribute(${name})`);
-      return shape === "boolean" ? `${element}.toggleAttribute(${name}, ${value})` : `${element}.toggleAttribute(${name}, !!(${value}))`;
+      return `${element}.toggleAttribute(${name}, !!(${value}))`;
     }
     case "class":
       if (target.form === "string" && shape === "general") {
@@ -77,6 +80,8 @@ export function bindingStatement(
     case "url": {
       const name = JSON.stringify(target.name);
       const media = mediaFlag(target);
+      if (loads.has(target.name) && (shape === "string" || shape === "number")) return `{ const $u = ${urlCheck}(${shape === "number" ? `String(${value})` : value}, ${media}); $u === ${element}.getAttribute(${name}) || ${element}.setAttribute(${name}, $u); }`;
+      if (loads.has(target.name)) return `{ let $u = ${value}; ${rowUrlLines(element, name, "$u", media).join(" ")} }`;
       if (shape === "string") return `${element}.setAttribute(${name}, ${urlCheck}(${value}, ${media}))`;
       if (shape === "number") return `${element}.setAttribute(${name}, ${urlCheck}(String(${value}), ${media}))`;
       return absentOrSet(`${element}.removeAttribute(${name})`, (v) => `${element}.setAttribute(${name}, ${checkedUrl(v, media)})`);
@@ -87,7 +92,7 @@ export function bindingStatement(
       if (writesFalse(target.name)) {
         return once(value, isName, (v) => `${v} == null ? ${element}.removeAttribute(${name}) : ${element}.setAttribute(${name}, ${v})`);
       }
-      if (shape === "boolean") return `${element}.toggleAttribute(${name}, ${value})`;
+      if (shape === "boolean") return `${element}.toggleAttribute(${name}, !!(${value}))`;
       return absentOrSet(`${element}.removeAttribute(${name})`, (v) => `${element}.setAttribute(${name}, ${v} === true ? "" : ${v})`);
     }
   }

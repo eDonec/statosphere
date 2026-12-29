@@ -1,4 +1,5 @@
 import { inTemplate, nameIn, type RenderContext, stateOf, templateOf } from "./context.ts";
+import { guarded, hiddenError } from "./hidden.ts";
 import { add, escapeAttribute, type Html, join, later, map, type Part } from "./html.ts";
 import { checkCount, checkKeys, type ListPlace } from "./keys.ts";
 import { type Scan, scan } from "./scan.ts";
@@ -65,8 +66,11 @@ export function $list<T>(
 type Given = readonly [marker: string, where: string];
 
 function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[], once: readonly Given[], ids: boolean, position: string): Part {
-  const part = join(skeleton.map(({ html }) => html));
   const place = `${file}:${start}`;
+  const unmade = (error: unknown): never => {
+    throw hiddenError(error, `${position === "" ? "" : `${file}:${position}: `}A row without an item`, "The build renders one such row for each list, which the browser copies for a new item, so what a component or a context in it reads must allow `null`, as in `items ?? []` or `user?.name`.");
+  };
+  const part = guarded(() => join(skeleton.map(({ html }) => html)), unmade);
   const fail = (what: string, fix: string): never => {
     throw new Error(`${file}:${position}: The list of \`<${nameIn(ctx)}>\` ${what} ${fix}`);
   };

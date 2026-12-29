@@ -20,7 +20,7 @@ import {
   isArrowFunction,
   isCallExpression,
   isExportAssignment,
-  isFunctionDeclaration,
+  isFunctionDeclaration as isFunctionStatement,
   isFunctionExpression,
   isIdentifier,
   isJsxAttribute as isTsJsxAttribute,
@@ -172,7 +172,6 @@ export {
   isPropertyDeclaration,
   isTryStatement,
   isVoidExpression,
-  isFunctionDeclaration,
   isFunctionExpression,
   isObjectBindingPattern,
   isObjectLiteralExpression,
@@ -246,9 +245,12 @@ export function hiding<T>(nodes: ReadonlySet<Node>, run: () => T): T {
   }
 }
 
+// A signature of an overloaded function has no body, and is a type like any other.
+export const isSignature = (node: Node): boolean => isFunctionStatement(node) && node.body === undefined;
+
 export function walk(root: Node, visit: (node: Node) => boolean | undefined): void {
   const step = (node: Node): undefined => {
-    if (hidden.has(node)) return undefined;
+    if (hidden.has(node) || isSignature(node)) return undefined;
     if (visit(node) !== false) node.forEachChild(step);
     return undefined;
   };
@@ -308,6 +310,24 @@ export function wrapped(node: Node): Node {
   let outer = node;
   while (isWrapper(outer.parent)) outer = outer.parent;
   return outer;
+}
+
+// `$use(Name)` as a `const` may hold it: whole, or followed by names of fields, of which `field` is the first.
+export function usedOf(value: Node | undefined): { call: CallExpression; field: string | undefined } | undefined {
+  let field: string | undefined;
+  let node = value === undefined ? undefined : unwrapAll(value);
+  while (node !== undefined && isPropertyAccessExpression(node)) {
+    field = node.name.text;
+    node = unwrapAll(node.expression);
+  }
+  return node !== undefined && isCallExpression(node) && runeOf(node) === "$use" ? { call: node, field } : undefined;
+}
+
+// What holds a call of `$use` and the fields read from it.
+export function holderOf(call: Node): Node {
+  let outer = wrapped(call);
+  while (isPropertyAccessExpression(outer.parent) && outer.parent.expression === outer) outer = wrapped(outer.parent);
+  return outer.parent;
 }
 
 export function entryOf(entry: Node): { name: Node; value: Node } | undefined {
@@ -482,6 +502,9 @@ export function exportedFunctions(tree: SourceFile): ReadonlySet<string> {
     return declaresFunction(found, new Set()) ? [name] : [];
   }));
 }
+
+export const isFunctionDeclaration = (node: Node): node is FunctionDeclaration => isFunctionStatement(node) && !isSignature(node);
+
 
 // The handlers an `on*` attribute of a component may give: functions written in the component or the module, imports that `imported` names as functions, and props of its own. `unknown` holds the other names of the module. Beside a value, what a prop holds is told by what the parents pass.
 export function handlerIn(attribute: JsxAttribute, imported: ReadonlySet<string> | undefined): HandlerSource {
@@ -818,7 +841,7 @@ const placed = new WeakMap<SourceFile, ReadonlyMap<Node, string>>();
 const named = new WeakMap<SourceFile, ReadonlyMap<Node, string>>();
 
 // Where a function that makes JSX is written: the attribute, the property or the name that holds it.
-function holderOf(fn: ComponentFunction): string | undefined {
+function holderNameOf(fn: ComponentFunction): string | undefined {
   if (isFunctionDeclaration(fn)) return fn.name?.text;
   let node: Node = fn;
   for (let { parent } = node; isWrapper(parent) || (isConditionalExpression(parent) && parent.condition !== node) || isBinaryExpression(parent); parent = node.parent) node = parent;
@@ -840,7 +863,7 @@ export function placedFunctions(tree: SourceFile): ReadonlyMap<Node, string> {
   const isTag = (name: string): boolean => jsxOpenings(tree).some((opening) => jsxTagName(opening) === name);
   hiding(new Set(), () => walk(tree, (node) => {
     if (!(isFunctionDeclaration(node) || isArrowFunction(node) || isFunctionExpression(node)) || node.parameters.length > 1) return undefined;
-    const holder = holderOf(node);
+    const holder = holderNameOf(node);
     if (holder === undefined || isDefaultExport(node) || !containsJsx(node)) return undefined;
     let outer: Node | undefined = node.parent;
     while (outer !== undefined && !((isFunctionDeclaration(outer) || isArrowFunction(outer) || isFunctionExpression(outer)) && isNamedAsComponent(outer))) outer = outer.parent;
@@ -929,6 +952,17 @@ export type JsxTagged = JsxOpeningElement | JsxSelfClosingElement;
 
 export function jsxTagName(opening: JsxTagged): string {
   return opening.tagName.getText();
+}
+
+// Whether a value reads what the condition of a side around it tests, so that it may have none while that side is hidden.
+export function waitsForSide(value: Node): boolean {
+  const read = new Set(identifiersIn(value).map(({ text }) => text));
+  for (let node: Node = value; node.parent !== undefined && !isComponentFunction(node, { pageModule: true }); node = node.parent) {
+    const { parent } = node;
+    const test = isConditionalExpression(parent) && parent.condition !== node ? parent.condition : isBinaryExpression(parent) && parent.right === node && parent.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken ? parent.left : undefined;
+    if (test !== undefined && identifiersIn(test).some(({ text }) => read.has(text))) return true;
+  }
+  return false;
 }
 
 export function providedContext(opening: JsxTagged): Node | undefined {
@@ -1049,16 +1083,17 @@ export interface ModuleExports {
 function exportedValue(statement: Statement): boolean {
   if (isExportAssignment(statement)) return !statement.isExportEquals;
   if (!isVariableStatement(statement) && !isFunctionDeclaration(statement) && !isClassDeclaration(statement)) return false;
-  if (isFunctionDeclaration(statement) && statement.body === undefined) return false;
   const kinds = (statement.modifiers ?? []).map((modifier) => modifier.kind);
   return kinds.includes(SyntaxKind.ExportKeyword) && !kinds.includes(SyntaxKind.DeclareKeyword);
 }
+
+export const isCalling = (node: Node): boolean => isCallExpression(node) || isNewExpression(node) || isTaggedTemplateExpression(node);
 
 export function callsAtLoad(statement: Node): boolean {
   let found = false;
   walk(statement, (node) => {
     if (found || isFunctionLikeDeclaration(node)) return false;
-    if (isCallExpression(node) || isNewExpression(node) || isTaggedTemplateExpression(node) || isDecorator(node)) found = true;
+    if (isCalling(node) || isDecorator(node)) found = true;
     return undefined;
   });
   return found;
@@ -1207,10 +1242,10 @@ export function exportedComponents(tree: SourceFile): Map<string, ComponentFunct
 }
 
 // `export * as name from "…"`: what it holds is not followed.
-export function namespaceExports(tree: SourceFile): string[] {
+export function namespaceExports(tree: SourceFile): { name: string; node: Statement }[] {
   return tree.statements.flatMap((statement) => {
     const clause = isExportDeclaration(statement) && !statement.isTypeOnly ? statement.exportClause : undefined;
-    return clause === undefined || isNamedExports(clause) ? [] : [clause.name.text];
+    return clause === undefined || isNamedExports(clause) ? [] : [{ name: clause.name.text, node: statement }];
   });
 }
 
@@ -1238,7 +1273,7 @@ export function exportEdges(tree: SourceFile): ExportEdges {
       }
     }
   }
-  const own = new Set(namespaceExports(tree));
+  const own = new Set(namespaceExports(tree).map(({ name }) => name));
   const imports = valueImports(tree);
   for (const [exported, target] of ownExports(tree)) {
     const from = typeof target === "string" ? imports.find(({ local }) => local === aliasedName(tree, target)) : undefined;
@@ -1303,7 +1338,23 @@ export function valueImports(tree: SourceFile): NamedImport[] {
   return found;
 }
 
-export function moduleConstants(tree: SourceFile): { name: string; declaration: VariableDeclaration; value: Node }[] {
+interface ModuleConstant {
+  name: string;
+  declaration: VariableDeclaration;
+  value: Node;
+}
+
+// Both are asked for each name of a module, and a tree never changes.
+const readConstantsOf = new WeakMap<SourceFile, readonly ModuleConstant[]>();
+const constOf = new WeakMap<SourceFile, ReadonlyMap<string, Node>>();
+
+export function moduleConstants(tree: SourceFile): readonly ModuleConstant[] {
+  const known = readConstantsOf.get(tree) ?? readConstants(tree);
+  readConstantsOf.set(tree, known);
+  return known;
+}
+
+function readConstants(tree: SourceFile): ModuleConstant[] {
   return tree.statements.filter(isVariableStatement).flatMap((statement) =>
     statement.declarationList.declarations.flatMap((declaration) =>
       isIdentifier(declaration.name) && declaration.initializer !== undefined ? [{ name: declaration.name.text, declaration, value: unwrapAll(declaration.initializer) }] : [],
@@ -1313,7 +1364,8 @@ export function moduleConstants(tree: SourceFile): { name: string; declaration: 
 
 export function aliasedName(tree: SourceFile, name: string): string {
   const seen = new Set<string>();
-  const constants = new Map(moduleConstants(tree).filter(({ declaration }) => (declaration.parent.flags & NodeFlags.Const) !== 0).map((constant) => [constant.name, constant.value]));
+  const constants = constOf.get(tree) ?? new Map(moduleConstants(tree).filter(({ declaration }) => (declaration.parent.flags & NodeFlags.Const) !== 0).map((constant) => [constant.name, constant.value]));
+  constOf.set(tree, constants);
   for (let found = name; ; ) {
     const value = constants.get(found);
     if (value === undefined || !isIdentifier(value) || seen.has(found)) return found;

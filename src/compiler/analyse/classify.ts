@@ -644,7 +644,8 @@ const computing: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.CallExpression, S
 export function computes(node: Node): boolean {
   let found = false;
   walk(node, (inner) => {
-    if (runeOf(inner) === "$id") return false;
+    const rune = runeOf(inner);
+    if (rune === "$id" || rune === "$use") return false;
     found ||= computing.has(inner.kind) || isFunctionLike(inner);
     return found ? false : undefined;
   });
@@ -839,7 +840,7 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
       const clientList = jsxPlace(work, expression) === "child" ? formOf(component, expression, () => clientListForm(work, component, names, expression)) : undefined;
       if (clientList === "reported") return;
       if (clientList !== undefined) {
-        rows.push(clientList.form);
+        rows.push(...clientList.bindings.flatMap(({ clientList: form }) => form ?? []));
         component.lists.push(clientList.form.model);
         syntax.bindings.push(...clientList.bindings);
         return;

@@ -10,7 +10,7 @@ export function $Tabs($root) {
     });
     $e1.forEach(($el) => {
       const i = +$el.dataset.i;
-      $el.hidden = selected !== i;
+      $el.toggleAttribute("hidden", !!(selected !== i));
     });
   };
   $root.addEventListener("click", ($ev) => {

@@ -175,9 +175,14 @@ export function $apart(tags: Readonly<Record<string, unknown>>, file: string, po
   throw new Error(`${file}:${position}: ${held.join(" and ")}, and the compiler has seen no use that gives them together. Client code of the component around these tags reaches them, so each use has to name the values where it gives them.`);
 }
 
+// Stands for a mark in a component that is the root of another, which passes it something.
+export const passing = "  ";
+
+export const $passes = (outer: Outer): Outer => ({ ...outer, passes: true });
+
 // A parent reaches the element that carries its mark, and this one has nothing that takes what the parent passes.
 export function $lost(own: string | undefined, file: string, position: string): void {
-  if (own?.includes(" data-o=") === true) throw new Error(`${file}:${position}: a component around this one passes it state or a handler, and the compiler has seen no use with that which comes to this \`return\`. Give the props that lead here by their names where the component is used, not in an object.`);
+  if (own === passing || own?.includes(" data-o=") === true) throw new Error(`${file}:${position}: a component around this one passes it state or a handler, and the compiler has seen no use with that which comes to this \`return\`. Give the props that lead here by their names where the component is used, not in an object. In a library that use has to be in the library itself.`);
 }
 
 type Component = (props: object, ctx: RenderContext, load?: string, own?: string, fed?: boolean | number) => unknown;
@@ -201,7 +206,7 @@ export function $k(tag: unknown, props: object, load?: string, own?: string | Ou
     const ctx = enter(at, tag.name, load, outer, own === "");
     const all = stateOf(at).late ? given(props, at) : props;
     // A component with nothing live in this usage tells by `own` that a parent needs it, so the space stands for one.
-    const made = (tag as Component)(all, ctx, start, typeof own === "object" ? " " : own, (mayStartAlone(ctx) ? undefined : sent) ?? (fed && true));
+    const made = (tag as Component)(all, ctx, start, typeof own === "object" ? (own.passes === true ? passing : " ") : own, (mayStartAlone(ctx) ? undefined : sent) ?? (fed && true));
     const written = (value: unknown): Part => (lentOf(ctx) === undefined ? $t(value) : map($t(value), (html) => settleLent(ctx, html)));
     const part = made instanceof Promise ? later(made, written) : written(made);
     const isPlace = start !== undefined && own === undefined;

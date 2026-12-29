@@ -2,7 +2,7 @@ import ss3020 from "../compiler/diagnostics/ss3020.ts";
 import ss2020 from "../compiler/diagnostics/ss2020.ts";
 import { innerCaptures, ownLoad } from "../compiler/html-tables.ts";
 import { nameIn, type Outer, outerOf, ownRoot, ownWaits, type RenderContext, reportOnce, settlePlace, stateOf, takePlace, waitsOf } from "./context.ts";
-import { escapeAttribute, join, map, type Part } from "./html.ts";
+import { escapeAttribute, join, map, passing, type Part } from "./html.ts";
 import { scan } from "./scan.ts";
 import { byteLength, inert } from "./tokens.ts";
 
@@ -251,7 +251,7 @@ export function $q(ctx: RenderContext, id: string, file: string, values: readonl
       const fail = (reason: string): never => {
         throw new Error(`${file}: \`${component}\` is a live component and returns \`<${name}>\`, ${reason}`);
       };
-      if (tag === undefined || top.length > 1 || loose || !closed) return fail("which gives something other than one HTML element. The element is where the instance lives, so write one around it.");
+      if (tag === undefined || top.length > 1 || loose || !closed) return fail("which gives something other than one HTML element. The element is where the instance lives, and what takes a handler or state that a use passes: write one around it, or pass neither in this use.");
       const held = tag.attributes.get("data-c");
       if (held !== undefined && !stateOf(ctx).behaviours.has(held)) return fail("whose element is already the root of another live component. An element is the root of one instance, so write one around it.");
       if ([...inner, outer?.id ?? id].some((own) => ["data-r", "data-t"].some((attribute) => tag.attributes.get(attribute)?.replace(/\.?[0-9]+$/, "") === own))) {
@@ -263,7 +263,7 @@ export function $q(ctx: RenderContext, id: string, file: string, values: readonl
       // What the component on this root reads is known by now, and with it what the root waits for.
       const attributes = innermost ?? rootAttributes(ctx, id, ready, load, file, at);
       const late = data === undefined || json === undefined ? "" : captured(ctx, outer === undefined ? "data-p" : innerCaptures(id), id, withPlaces(json, data), file, at);
-      return `${held === undefined ? opening : shareRoot(ctx, opening, held, tag.attributes)}${attributes}${late}${shared}${provides === "" ? "" : ` data-x="${provides}"`}${own}${html.slice(tag.end)}`;
+      return `${held === undefined ? opening : shareRoot(ctx, opening, held, tag.attributes)}${attributes}${late}${shared}${provides === "" ? "" : ` data-x="${provides}"`}${own === passing ? " " : own}${html.slice(tag.end)}`;
     },
   };
 }

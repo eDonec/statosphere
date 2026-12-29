@@ -29,6 +29,11 @@ const reads = (type: string, body: string, read: string): string => `export func
 const meter = (value: string, read: string, body = "", attributes = ""): string =>
   `${imports}const Bar = $context<{ value: number; text: string; show: (n: number) => string }>({ value: 0, text: "", show: String });\nfunction Meter({ value, children }: { value: number; children: Children }) {\n  ${body}\n  return <div ${attributes}><Bar.Provider value={${value}}>{children}</Bar.Provider></div>;\n}\nfunction Value() {\n  const bar = $use(Bar);\n  return <b>{${read}}</b>;\n}\nexport function Page() {\n  let n = $state(1);\n  return <section><button type="button" onClick={() => (n += 1)}>x</button><Meter value={n}><Value /></Meter></section>;\n}\n`;
 
+const does = (name: string): string => `function Show({ value, ${name} }: { value: string; ${name}: (value: string) => unknown }) {\n  let n = $state(0);\n  return <button type="button" onClick={() => { n += 1; ${name}(value); }}>Show {n}</button>;\n}\nexport function Page() {\n  return <Show value="a" ${name}={(value) => console.log(value)} />;\n}\n`;
+
+const picks = (pick: string): string =>
+  `${imports}const Bar = $context<{ value: number; pick?: ((n: number) => void) | undefined }>({ value: 0 });\nfunction Meter({ value, onPick, children }: { value: number; onPick?: (n: number) => void; children: Children }) {\n  let last = $state(0);\n  void onPick;\n  return <div title={String(last)} onClick={() => (last += 1)}><Bar.Provider value={{ value, pick: ${pick} }}>{children}</Bar.Provider></div>;\n}\nfunction Value() {\n  const bar = $use(Bar);\n  return <button type="button" onClick={() => bar.pick?.(bar.value)}>{bar.value}</button>;\n}\nexport function Page() {\n  let n = $state(1);\n  return <section><button type="button" onClick={() => (n += 1)}>x</button><Meter value={n} onPick={(next) => (n = next)}><Value /></Meter></section>;\n}\n`;
+
 const chosen = (text: string): string => `export function Page({ label = "a" }: { label?: string }) {\n  let on = $state(false);\n  return <button type="button" onClick={() => (on = !on)}>{${text}}</button>;\n}\n`;
 
 const items = (label: string, read: string): string =>
@@ -99,6 +104,14 @@ const cases: readonly (Advice & { page: string })[] = [
     applied: [chosen('(on ? label : undefined) ?? ""')],
   },
   {
+    name: "a number that may be nothing",
+    code: "SS1900",
+    fix: /, `\{String\(\(on \? 1 : undefined\) \?\? ""\)\}` where that is a number,/,
+    page: page("<Page />"),
+    refused: chosen("on ? 1 : undefined"),
+    applied: [chosen('String((on ? 1 : undefined) ?? "")')],
+  },
+  {
     name: "a value of an unknown type",
     code: "SS1131",
     fix: /^Say what `value\.a` is with a type that JSON can hold, such as `string` or `string \| null`, in the place of `unknown`\.$/,
@@ -136,5 +149,9 @@ describe("the fix of an error is one that builds", () => {
       assert.match(found?.fix ?? "", fix);
       for (const [way, source] of applied.entries()) assert.deepEqual(await compile(`${index}-${way}`, source, page), [], `way ${way + 1}`);
     });
+  });
+  test("needs none where client code calls a function of another component", async () => {
+    const taken = meter('{ value, show: (n) => n + "%", text: "" }', "show(value)").replace("const bar =", "const { show, value } =");
+    for (const [index, source] of [taken, does("write"), picks("(n) => { console.log(n); }")].entries()) assert.deepEqual(await compile(`none-${index}`, source, page("<Page />")), [], source);
   });
 });

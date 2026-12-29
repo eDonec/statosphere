@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
 import { devPolicy } from "../build/csp.ts";
@@ -34,6 +35,7 @@ export interface DevServer {
 }
 
 const entriesKept = 200;
+const lookGapMs = 50;
 const maxReportBytes = 16384;
 const noStore = { "Cache-Control": "no-store" };
 const html = { ...noStore, "Content-Type": "text/html; charset=utf-8" };
@@ -107,6 +109,21 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
     if (pages.size > entriesKept) pages.delete(Math.min(...pages.keys()));
   };
 
+  // A request waits for a look that starts after it came, since one that runs may be past the file it asks for.
+  let nextLook: Promise<void> | undefined;
+  let lookAgain: Promise<unknown> = Promise.resolve();
+  const look = (): Promise<void> => {
+    nextLook ??= lookAgain.then(() => {
+      nextLook = undefined;
+      const from = performance.now();
+      const looked = watcher.look();
+      const rest = (): Promise<void> => delay(Math.max(lookGapMs, performance.now() - from), undefined, { ref: false });
+      lookAgain = looked.then(rest, rest);
+      return looked;
+    });
+    return nextLook;
+  };
+
   const handle = async (req: IncomingMessage, res: ServerResponse, port: number): Promise<void> => {
     if (!hostAllowed(req.headers.host, host, port)) return plain(req, res, 403, "Forbidden");
     await opened;
@@ -173,20 +190,6 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
       send(req, res, status, Buffer.from(messagePage(title, text, nojs ? undefined : `${prefix}entry.js?t=${next}`)), headers);
     };
     if (build === undefined) return message(500, "The site does not build", current.errors());
-    let target = findTarget(build, path);
-    for (let { routes } = build; target?.kind === "file"; ) {
-      const { route, params } = target;
-      const result = await current.file(route, params);
-      if (result?.ok === false) return message(500, `${path} does not render`, result.errors);
-      if (result !== undefined) return send(req, res, 200, Buffer.from(result.body), { ...noStore, "Content-Type": mimeType(route.pattern).type });
-      routes = routes.filter((other) => other !== route);
-      target = findTarget({ config: build.config, routes }, path);
-    }
-    if (target?.kind === "redirect") {
-      res.writeHead(302, { ...noStore, Location: target.url });
-      res.end();
-      return;
-    }
     const page = async (route: Route, params: Readonly<Record<string, string>>, status: number, canonical?: string): Promise<boolean> => {
       const next = reserve();
       const wants = { explain: url.searchParams.has("explain"), ...(nojs ? {} : { entry: `${prefix}entry.js?t=${next}` }) };
@@ -205,7 +208,37 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
       send(req, res, status, Buffer.from(result.page), headers);
       return true;
     };
-    if (target?.kind === "page" && (await page(target.route, target.params, 200, target.url))) return;
+    const answers = async ({ config, routes: all }: GoodBuild): Promise<boolean> => {
+      let target = findTarget({ config, routes: all }, path);
+      for (let routes = all; target?.kind === "file"; ) {
+        const { route, params } = target;
+        const result = await current.file(route, params);
+        if (result?.ok === false) {
+          message(500, `${path} does not render`, result.errors);
+          return true;
+        }
+        if (result !== undefined) {
+          send(req, res, 200, Buffer.from(result.body), { ...noStore, "Content-Type": mimeType(route.pattern).type });
+          return true;
+        }
+        routes = routes.filter((other) => other !== route);
+        target = findTarget({ config, routes }, path);
+      }
+      if (target?.kind === "redirect") {
+        res.writeHead(302, { ...noStore, Location: target.url });
+        res.end();
+        return true;
+      }
+      return target?.kind === "page" && (await page(target.route, target.params, 200, target.url));
+    };
+    const seen = current.version();
+    if (await answers(build)) return;
+    await look();
+    await current.settled();
+    if (current.version() !== seen) {
+      build = current.build() ?? build;
+      if (await answers(build)) return;
+    }
     const notFound = build.routes.find((route) => route.kind === "notFound");
     if (notFound !== undefined && (await page(notFound, {}, 404))) return;
     message(404, `No page at ${path}`, []);

@@ -23,6 +23,8 @@ import {
   isEnumDeclaration,
   exportsOf,
   declarationIn,
+  namespaceExports,
+  namespaceImports,
   ranExports,
   isCallExpression,
   isIdentifier,
@@ -867,6 +869,8 @@ function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[], c
 
 const changedBy = ({ text, line }: Change): string => (text.includes("`") ? `is changed in line ${line} as the module loads` : `is changed by \`${text}\` in line ${line} as the module loads`);
 
+const wholeModule: Reason = { reason: "stands for a whole module", movable: true };
+
 function markExport(work: Work, names: Names, marked: Set<Statement>, statement: Statement, changes: Changes): Reason | undefined {
   if (marked.has(statement)) return undefined;
   const trial = new Set<Statement>();
@@ -886,6 +890,7 @@ function reachExports(work: Work, names: Names, marked: Set<Statement>, changes:
     const own = changeWithin(changes, declarationIn(declaration, name) ?? declaration);
     return own && { reason: changedBy(own), movable: true, changed: true };
   };
+  const whole = new Set(namespaceImports(tree).map(({ local }) => local));
   for (const statement of exports.declarations) {
     const reason = markExport(work, names, marked, statement, changes);
     for (const { name, local } of exportsOf(statement)) {
@@ -899,12 +904,15 @@ function reachExports(work: Work, names: Names, marked: Set<Statement>, changes:
       if (declaration === undefined) return false;
       const reason = markExport(work, names, marked, declaration, changes);
       const found = changeIn(declaration, local) ?? reason;
-      if (found !== undefined && (!isImportDeclaration(declaration) || found.changed)) leave(isExportSpecifier(node) ? node.name.text : local, declaration, found);
+      const exported = isExportSpecifier(node) ? node.name.text : local;
+      if (found !== undefined && (!isImportDeclaration(declaration) || found.changed)) leave(exported, declaration, found);
+      else if (whole.has(local)) leave(exported, declaration, wholeModule);
       return reason === undefined;
     });
     if (kept.length === specifiers.length) marked.add(statement);
     else if (kept.length > 0) work.module.clientExports.push(kept.map(({ node }) => rangeOf(node)));
   }
+  for (const { name, node } of namespaceExports(tree)) leave(name, node, wholeModule);
   for (const { name, node } of ranExports(tree)) leave(name, node, { reason: isEnumDeclaration(node) ? "is an `enum`" : "is a `namespace`", movable: true });
 }
 
@@ -1095,7 +1103,7 @@ function valueBehind(node: Node): Node | undefined {
   const inner = unwrap(node);
   const id = isPropertyAccessExpression(inner) ? inner.expression : inner;
   const declaration = isIdentifier(id) ? declarationAround(id) : undefined;
-  return declaration !== undefined && isVariableDeclaration(declaration) && declaration.initializer !== undefined ? unwrap(declaration.initializer) : undefined;
+  return declaration !== undefined && isVariableDeclaration(declaration) && declaration.initializer !== undefined ? unwrapAll(declaration.initializer) : undefined;
 }
 
 function contextBehind(node: Node): string | undefined {

@@ -31,7 +31,9 @@ import {
   runeOf,
   SyntaxKind,
   unwrap,
+  unwrapAll,
   type VariableDeclaration,
+  usedOf,
 } from "../ts/nodes.ts";
 import { assignmentOf } from "./classify.ts";
 import { isFunctionLike } from "./components.ts";
@@ -42,7 +44,7 @@ const isProp = (id: Identifier): boolean => {
   const found = declarationAround(id);
   if (found === undefined) return false;
   if (isParameterDeclaration(found)) return isComponentFunction(found.parent, { pageModule: true });
-  return isVariableDeclaration(found) && found.initializer !== undefined && runeOf(unwrap(found.initializer)) === "$use";
+  return isVariableDeclaration(found) && found.initializer !== undefined && runeOf(unwrapAll(found.initializer)) === "$use";
 };
 
 function readsOf(declaration: VariableDeclaration): Identifier[] {
@@ -71,7 +73,7 @@ export function readsSource(node: Node, test: (id: Identifier, source: Node) => 
   return identifiersIn(node).some((id) => {
     const found = declarationAround(id);
     if (found === undefined || seen.has(found)) return false;
-    if (isVariableDeclaration(found) && found.initializer !== undefined && runeOf(unwrap(found.initializer)) === "$use") return test(id, found);
+    if (isVariableDeclaration(found) && usedOf(found.initializer) !== undefined) return test(id, found);
     if (isVariableDeclaration(found)) return found.initializer !== undefined && readsSource(found.initializer, test, new Set([...seen, found]));
     return isParameterDeclaration(found) && isComponentFunction(found.parent, { pageModule: true }) && test(id, found);
   });

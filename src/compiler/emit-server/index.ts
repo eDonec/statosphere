@@ -45,12 +45,13 @@ import {
   importsTestHelpers,
   unwrap,
   unwrapAll,
+  waitsForSide,
   walk,
 } from "../ts/nodes.ts";
 import { writeRowBranch } from "./branches.ts";
 import { headTargets } from "./head.ts";
 import { emitJsx, guardOf, emitTop, type LiveParts, literal, type Piece, positionOf, propertyKey, reportsTo, type ServerEmit, type SideState } from "./jsx.ts";
-import { idName, isOwned, markerParts, maxSent, ownTest, parametersOf, rootPart, rootTest, sentBit, stillParameter, stillTest, writeOuter } from "./markers.ts";
+import { fedParameter, idName, isOwned, markerParts, maxSent, ownTest, parametersOf, rootPart, rootTest, sentBit, stillParameter, stillTest, writeOuter } from "./markers.ts";
 
 export interface EmitServerInput {
   file: string;
@@ -73,6 +74,13 @@ export interface EmitServerResult {
 }
 
 // The state that has no value yet where the build renders the component before its live props have one.
+// Whether what a value reads has arrived where the build renders it: `$got` for the live props, `$fed` for the fields of contexts.
+function arrivedTest(component: ComponentModel, mask: number): string | undefined {
+  const fields = component.states.reduce((all, { origin, bit }) => (origin === "context" ? all | (1 << bit) : all), 0);
+  const tests = [...(component.late && (mask & lateMask(component)) !== 0 ? ["$got"] : []), ...(component.unfed && (mask & fields) !== 0 ? ["$fed"] : [])];
+  return tests.length === 0 ? undefined : tests.join(" && ");
+}
+
 const lateMask = ({ receives, starts }: ComponentModel): number => [...receives.map(({ state }) => state), ...starts].reduce((all, state) => (state === undefined ? all : all | (1 << state.bit)), 0);
 
 const data = (island: string | undefined): string => (island === undefined || island === "never" ? "" : `, $data = $island(${literal(island === "late" ? "always" : island)})`);
@@ -160,6 +168,10 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
     return live.findLast(({ root }) => root.start <= at && at < root.end);
   };
   const ownerOf = (node: Node): ComponentModel => ownerAt(node) as ComponentModel;
+  const given = live.flatMap((component) => component.channels.flatMap(({ kind, fields }) => (kind === "provider" ? fields : [])).flatMap(({ value, mask }) => (value === undefined ? [] : [{ component, value, mask }])));
+  // A plain constant that follows a field is worked out by the build without a rune around it.
+  const plainly = live.filter(({ unfed }) => unfed).flatMap((component) => component.derived.map(({ expression, mask }) => ({ component, value: expression, mask })));
+  const fieldAt = (node: Node) => given.find(({ value }) => isAt(node, value)) ?? (isVariableDeclaration(node.parent) ? plainly.find(({ value }) => isAt(node, value)) : undefined);
   return {
     after(opening: JsxTagged): readonly Piece[] {
       const at = opening.getStart();
@@ -175,7 +187,10 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
     },
     core(opening: JsxTagged) {
       const root = roots.get(isJsxOpeningElement(opening) ? opening.parent.getStart() : opening.getStart());
-      return root?.core === undefined ? undefined : () => writeOuter(out, helpers, root, source);
+      if (root?.core === undefined) return undefined;
+      // The component that is the root has no marker of its own.
+      const passes = root.core.forms > 1 && isPassed(root, -1);
+      return () => writeOuter(out, helpers, root, source, passes);
     },
     anchor(node: Node) {
       const root = roots.get(node.getStart());
@@ -277,15 +292,24 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
         ...elementsOf(ownerOf(side)).filter(({ opening }) => side.getStart() <= opening.start && opening.start < side.end).map(({ marker }) => marker),
         ...listsIn(ownerOf(side)).filter(({ site }) => side.getStart() <= site.start && site.start < side.end).map(({ marker }) => marker),
       ),
-    late(node: Node): boolean {
+    late(node: Node): string | undefined {
+      const field = fieldAt(node);
+      if (field !== undefined) return arrivedTest(field.component, field.mask);
       const component = ownerAt(node);
-      if (component?.late !== true) return false;
-      const reads = lateMask(component);
+      if (component === undefined) return undefined;
       const found = [
         ...component.bindings.map(({ expression, mask }) => ({ range: expression, mask })),
         ...[...component.conditionals, ...component.projections, ...component.lists].map(({ site, mask }) => ({ range: site, mask })),
       ];
-      return found.some(({ range, mask }) => (mask & reads) !== 0 && isAt(node, range));
+      return arrivedTest(component, found.filter(({ range }) => isAt(node, range)).reduce((all, { mask }) => all | mask, 0));
+    },
+    isField: (node: Node) => fieldAt(node) !== undefined,
+    unfilled(opening: JsxTagged): string | undefined {
+      const context = providedContext(opening)?.getText();
+      // A provider may stand around the root as well as inside it.
+      const component = live.find(({ fn }) => isWithin(fn, rangeOf(opening)));
+      const fields = component?.channels.find(({ kind, name }) => kind === "provider" && name === context)?.fields ?? [];
+      return component && arrivedTest(component, fields.reduce((all, { mask }) => all | mask, 0));
     },
     holds: (node: Node) => ownerAt(node)?.holds === true,
     // Only a value that a flush delivers can wait for one.
@@ -293,10 +317,10 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
       const at = opening.getStart();
       const component = live.find(({ fed }) => fed.includes(at));
       if (component === undefined) return undefined;
-      const marker = elementsOf(component).find(({ opening }) => opening.start === at)?.marker;
+      const marker = elementsOf(component).find(({ opening }) => opening.start === at)?.marker ?? (component.core !== undefined && component.root.start === at ? -1 : undefined);
       const passed = [component, ...listsIn(component)].flatMap((list) => list.bindings).filter(({ element, target }) => target.kind === "pass" && element === marker);
       if (passed.length === 0) return undefined;
-      return component.late && passed.some(({ mask }) => (mask & lateMask(component)) !== 0) ? "late" : "known";
+      return arrivedTest(component, passed.reduce((all, { mask }) => all | mask, 0)) ?? "known";
     },
     markerOf: (marker: number, side: Node) => markerOf(ownerOf(side), marker),
     isMarked: (marker: number, side: Node) => listsIn(ownerOf(side)).some((list) => list.elements.some((element) => element.marker === marker && isFoundByMarker(ownerOf(side), list, marker))),
@@ -355,11 +379,14 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const isInside = (fn: Node): boolean => !isFunctionDeclaration(fn) && components.some(({ body }) => body !== undefined && body !== (fn as ComponentFunction).body && body.getStart() <= fn.getStart() && fn.end <= body.end);
   const placed = new Map([...placedFunctions(tree)].filter(([, name]) => input.named?.includes(name)));
   let resting = false;
+  let feeding = false;
   for (const fn of components) {
     const forms = formsAt.get(fn.getStart()) ?? [];
     const still = stillParameter(forms);
     if (still !== "") resting = true;
-    const written = forms.length === 0 ? "$ctx: RenderContext" : parametersOf(forms, `${data(forms.find(({ island }) => island !== "never")?.island)}${still}`);
+    const fed = fedParameter(forms);
+    if (fed !== "") feeding = true;
+    const written = forms.length === 0 ? "$ctx: RenderContext" : parametersOf(forms, `${data(forms.find(({ island }) => island !== "never")?.island)}${still}${fed}`);
     const context = isPlacedFunction(fn) && isInside(fn) ? written.replace("$ctx: RenderContext", "$ctx: RenderContext = $outer") : written;
     const params = fn.parameters;
     const first = params[0];
@@ -467,6 +494,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   };
   if (models.some((component) => component.live && component.core === undefined)) e.helpers.add("$c");
   if (resting) e.helpers.add("$rests");
+  if (feeding) e.helpers.add("$fills");
   if (components.some((fn) => takenOf(fn).length > 0)) e.helpers.add("$takes");
   if (input.model?.components.some(({ reflects }) => reflects.length > 0)) e.helpers.add("$reflects");
   if (input.model?.components.some(({ island }) => island !== "never")) e.helpers.add("$island");
@@ -486,8 +514,11 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const lateDerived = (argument: Node): string | undefined => {
     for (const component of input.model?.components ?? []) {
       const found = component.derived.find(({ expression }) => isAt(argument, expression));
-      const late = (found?.mask ?? 0) & lateMask(component);
-      if (!component.live || !component.late || late === 0) continue;
+      const mask = found?.mask ?? 0;
+      const test = component.live ? arrivedTest(component, mask) : undefined;
+      if (test === undefined) continue;
+      if (test !== "$got") return test;
+      const late = mask & lateMask(component);
       const tests = [...new Set(component.built.filter(({ mask }) => (late & ~mask) === 0).map(({ test }) => test))];
       return tests.length === 0 ? "$got" : `($got || ${tests.join(" || ")})`;
     }
@@ -597,19 +628,21 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   };
 
   const bindingInBranch = (node: Node): (() => void) | undefined => {
-    if (live?.isBinding(node) !== true) return undefined;
+    if (live?.isBinding(node) !== true && live?.isField(node) !== true) return undefined;
     const isItemless = readsItem(node);
     const called = isItemless ? undefined : live.calledAt(node);
     if (called === true) return undefined;
     const wanted = called === undefined ? "" : ` || ${called}`;
-    const guard = guardOf(e, node);
-    if (e.side !== "off" && guard === undefined) return undefined;
+    const isSettled = live.isField(node) && !waitsForSide(node);
+    const guard = isSettled ? live.late(node) : guardOf(e, node);
+    if ((isSettled || e.side !== "off") && guard === undefined) return undefined;
     const label = isShorthandPropertyAssignment(node) ? `${node.name.getText()}: ` : "";
-    if (e.side === "off" && wanted === "") return () => out.insert(`${label}null`);
+    const isOff = e.side === "off" && !isSettled;
+    if (isOff && wanted === "") return () => out.insert(`${label}null`);
     return () => {
-      out.insert(`${label}${e.side === "off" ? "false" : guard}${wanted} ? `);
+      out.insert(`${label}${isOff ? "false" : guard}${wanted} ? `);
       emitPlain(node);
-      out.insert(" : null");
+      out.insert(isVariableDeclaration(node.parent) && !isIdentifier(node.parent.name) ? " : {}" : " : null");
     };
   };
 

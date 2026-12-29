@@ -309,8 +309,9 @@ function Progress({ value, children }: { value: number; children?: Children }) {
   });
 
   for (const [name, reader, code, first] of [
-    ["another name", "const { value: now } = $use(Bar);\n  return <i>{now}</i>;", "SS1900", "`value: now` in a pattern on `$use(Bar)`, where `value` follows state"],
-    ["a default", "const { value = 4 } = $use(Bar);\n  return <i>{value}</i>;", "SS1900", "`value = 4` in a pattern on `$use(Bar)`, where `value` follows state"],
+    ["a default that is no literal", "const { value = Math.max(1, 2) } = $use(Bar);\n  return <i>{value}</i>;", "SS1900", "`value = Math.max(1, 2)` in a pattern on `$use(Bar)`, where `value` follows state"],
+    ["a field that is taken twice with a default", "const { value: a = 4, value: b = 5 } = $use(Bar);\n  return <i>{a}{b}</i>;", "SS1900", "`value: b = 5` in a pattern on `$use(Bar)`, where `value` follows state"],
+    ["a pattern inside the pattern", "const { value: { length } } = $use(Bar) as unknown as { value: string };\n  return <i>{length}</i>;", "SS1900", "`value: { length }` in a pattern on `$use(Bar)`, where `value` follows state"],
     ["a rest", "const { label, ...rest } = $use(Bar);\n  return <i title={label}>{rest.value}</i>;", "SS1900", "`...rest` in a pattern on `$use(Bar)`, where a field follows state"],
     ["the whole value", "const bar = $use(Bar);\n  return <i>{Object.keys(bar).length}</i>;", "SS1900", "A use of the context `bar` other than `bar.field`"],
     ["a statement", 'const { value } = $use(Bar);\n  if (value > 1) console.log("big");\n  return <i>{value}</i>;', "SS1104", "This statement reads state `Bar.value`"],

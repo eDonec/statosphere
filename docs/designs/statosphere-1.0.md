@@ -2030,6 +2030,7 @@ the place where they are written.
 | `src/compiler/analyse/resource.ts`     | M5 | `$resource`: its three state variables, its dependencies and its options                                |
 | `src/compiler/analyse/live-props.ts`   | M6 | The live props of a component, the state a parent passes to them (`SS1141`) and the handlers it takes, by name, as `props.name` or in a rest |
 | `src/compiler/analyse/changed.ts`      | M15 | The names that a bare top-level statement changes, which the browser would have with an older value (SPEC.md 8.8) |
+| `src/compiler/analyse/given.ts`        | M15 | The names whose value another name may stand for at a place in the code, for `changed.ts`                |
 | `src/compiler/analyse/unarrived.ts`    | M15 | Whether a flush at the start would write a live prop that has no value yet, and the bit that keeps it from it |
 | `src/compiler/analyse/passes.ts`       | M6 | Which props of which components receive state or a handler, over all the modules the pages reach, from syntax alone |
 | `src/compiler/analyse/shapes.ts`       | M14 | What each component gives back, from its text: one element, its children, or something else |
@@ -2040,6 +2041,7 @@ the place where they are written.
 | `src/compiler/analyse/parts.ts`        | M6 | A component as part of a client-list row, or as the row of a list: the model of its row variant, whether it keeps an instance, and what a row refuses in it |
 | `src/compiler/analyse/stores.ts`       | M6 | `$store` declarations and their options, the `key` rule (`SS1420`)                                      |
 | `src/compiler/analyse/forms.ts`        | after M15 | The forms of a component that chooses its root in the build, and the values a tag can hold |
+| `src/compiler/analyse/gifts.ts`        | after M15 | What a use of a component gives by its text, spreads included |
 | `src/compiler/analyse/shared.ts`       | M6 | The fields of stores and live contexts a component reads and assigns, as state variables, and its channels |
 
 #### 6. `src/compiler/emit-server/` and `src/compiler/emit-client/`

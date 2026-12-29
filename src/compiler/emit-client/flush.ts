@@ -75,8 +75,14 @@ function isName(component: ComponentModel, source: string, { expression, held }:
   return held !== undefined || (/^[\w$]+$/.test(source.slice(expression.start, expression.end)) && !component.derived.some(({ reads }) => reads.some(({ range }) => isWithin(expression, range))));
 }
 
+// Chromium gives an element a new style when `hidden` is set to what it is, so where one change writes it on many, it is toggled.
+function hiddenOfMany(component: ComponentModel, { element, target, shape, mask }: Binding): boolean {
+  if (target.kind !== "property" || target.name !== "hidden" || shape !== "boolean") return false;
+  return elementOf(component, element)?.count === "many" || component.states.some(({ origin, bit }) => origin === "context" && (mask & (1 << bit)) !== 0);
+}
+
 export function writeStatement(out: Splice, component: ComponentModel, source: string, binding: Binding, el: string, depth: string, html = isHtml(component, binding)): void {
-  const statement = keptText(component, binding, el, valueSlot) ?? bindingStatement(binding.target, binding.shape, html, el, valueSlot, isName(component, source, binding));
+  const statement = keptText(component, binding, el, valueSlot) ?? (hiddenOfMany(component, binding) ? `${el}.toggleAttribute("hidden", !!(${valueSlot}))` : bindingStatement(binding.target, binding.shape, html, el, valueSlot, isName(component, source, binding)));
   const parts = statement.split(valueSlot);
   const { unless } = binding;
   const written = unless === undefined ? undefined : component.captures.find((capture) => capture.written !== undefined && capture.expression.start === unless.start);

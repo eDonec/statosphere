@@ -189,6 +189,7 @@ export interface GivenSyntax {
 export interface ProvidedSyntax {
   // Whether each read gives the same value while nothing changes.
   kept?: boolean;
+  called?: boolean;
   value: Node;
   field: FieldWork;
 }
@@ -259,7 +260,9 @@ export interface ComponentSyntax {
   direct: Set<Handler>;
   consumers: Map<number, string>;
   // Of `consumers`, the names that a pattern takes.
-  picked: Set<number>;
+  // Each `$use(Name).field…` that follows, with the field.
+  fieldUses: Map<Node, string>;
+  picked: Map<number, { field: string; fallback: string | undefined }>;
   failed: Set<Node>;
 }
 
@@ -309,6 +312,7 @@ export interface ComponentWork {
   link: boolean;
   inner: boolean;
   late: boolean;
+  unfed: boolean;
   deep: boolean;
   holds: boolean;
   hideable: boolean;

@@ -58,6 +58,8 @@ import {
   valueImports,
   walk,
   wrapped,
+  holderOf,
+  usedOf,
 } from "../ts/nodes.ts";
 import { isLiveNode } from "./first.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
@@ -217,9 +219,12 @@ export function consumedBy(fn: ComponentFunction): ReadonlyMap<string, ReadonlyS
     if (argument === undefined || !isIdentifier(argument)) return undefined;
     const fields = found.get(argument.text) ?? new Set<string>();
     found.set(argument.text, fields);
-    const name = isVariableDeclaration(node.parent) ? node.parent.name : undefined;
-    if (name !== undefined && isIdentifier(name)) {
-      for (const id of identifiersIn(fn)) if (id !== name && id.text === name.text && declarationAround(id) === node.parent) for (const field of fieldRead(id) ?? ["?"]) fields.add(field);
+    const holder = holderOf(node);
+    const name = isVariableDeclaration(holder) ? holder.name : undefined;
+    const field = isVariableDeclaration(holder) ? usedOf(holder.initializer)?.field : undefined;
+    if (field !== undefined) fields.add(field);
+    else if (name !== undefined && isIdentifier(name)) {
+      for (const id of identifiersIn(fn)) if (id !== name && id.text === name.text && declarationAround(id) === holder) for (const field of fieldRead(id) ?? ["?"]) fields.add(field);
     } else for (const field of name === undefined ? ["*"] : patternFields(name)) fields.add(field);
     return undefined;
   });
@@ -232,15 +237,17 @@ export function writtenBy(fn: ComponentFunction): ReadonlyMap<string, ReadonlySe
   walk(fn, (node) => {
     const [argument] = runeOf(node) === "$use" && isCallExpression(node) ? node.arguments : [];
     if (argument === undefined || !isIdentifier(argument)) return undefined;
-    const name = isVariableDeclaration(node.parent) ? node.parent.name : undefined;
+    const holder = holderOf(node);
+    const name = isVariableDeclaration(holder) ? holder.name : undefined;
     const fields = found.get(argument.text) ?? new Set<string>();
     found.set(argument.text, fields);
-    if (name === undefined) {
-      fields.add("*");
+    const field = isVariableDeclaration(holder) ? usedOf(holder.initializer)?.field : undefined;
+    if (name === undefined || field !== undefined) {
+      fields.add(field ?? "*");
       return undefined;
     }
     for (const id of identifiersIn(fn)) {
-      if (id.parent === name || id === name || (isBindingElement(id.parent) && id.parent.name === id) || declarationAround(id) !== node.parent || !isWritten(fn, id)) continue;
+      if (id.parent === name || id === name || (isBindingElement(id.parent) && id.parent.name === id) || declarationAround(id) !== holder || !isWritten(fn, id)) continue;
       const elements = isObjectBindingPattern(name) ? name.elements.filter((element) => element.name !== undefined && isIdentifier(element.name) && element.name.text === id.text) : undefined;
       for (const field of elements?.map(patternField) ?? fieldRead(id) ?? []) fields.add(field);
     }
@@ -411,7 +418,7 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
   const functions = exportedFunctions(tree);
   const makers = new Set(placedFunctions(tree).values());
   const members = exportedMembers(tree);
-  for (const name of namespaceExports(tree)) facts.set(name, { kind: "giving", callable: false, gives: true, from: [] });
+  for (const { name } of namespaceExports(tree)) facts.set(name, { kind: "giving", callable: false, gives: true, from: [] });
   for (const [name, target] of ownExports(tree)) {
     const found = typeof target === "string" ? sharedAs(target) : undefined;
     if (found !== undefined) facts.set(name, found);

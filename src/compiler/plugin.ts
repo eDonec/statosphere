@@ -359,23 +359,29 @@ interface Site {
   doubted: SitePasses["doubted"];
 }
 
-function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
+// What the builds of one server plugin share: the build of a site finds its modules in the first and has them all as entries in the second.
+function serverState({ root, session, siteResolve, cache }: ServerPluginOptions) {
+  return {
+    cache: cache ?? createModelCache<Compiled>(),
+    facts: new Map<string, { text: string; named: string; found: ModuleFacts }>(),
+    named: new Map<string, readonly string[]>(),
+    passes: new Map<string, { text: string; named: string; found: ModulePasses; targets: readonly Target[] }>(),
+    written: createPluginModules(root, session, siteResolve),
+  };
+}
+
+function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, facts, named, passes, written }: ReturnType<typeof serverState>): void {
   const { root, srcDir, record, session, queries } = options;
   const pages = new Set(options.pages ?? options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
-  const cache = options.cache ?? createModelCache<Compiled>();
   const siblings = options.siblings ?? createSiblingCache(() => true);
   const aliases = aliasesOf(root, session);
   const direct = new Map<string, Promise<(string | undefined)[]>>();
-  const facts = new Map<string, { text: string; named: string; found: ModuleFacts }>();
-  const named = new Map<string, readonly string[]>();
   const namesIn = (path: string): string => (named.get(path) ?? []).join();
   const files = new Map<string, string>();
-  const passes = new Map<string, { text: string; named: string; found: ModulePasses; targets: readonly Target[] }>();
   const resolved = new Map<string, Promise<string | undefined>>();
   const packages = new Map<string, Promise<string | undefined>>();
   const external = new Map<string, Promise<boolean>>();
   let followed: Promise<Site> | undefined;
-  const written = createPluginModules(root, session, options.siteResolve);
 
   const isOurs = (path: string): boolean => written.get(path) !== undefined || (!written.isVirtual(path) && isSiteModule(path));
 
@@ -523,7 +529,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       const reached = new Set([file, ...imports]);
       const placed = [...places].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { gives, written, unused, asked, always, runs, gets, inner, linked, late, deep, holds, hideable, rootless, apart, rowed, ends, ids, controls, behind, calls }]) => [component, gives, unused, asked, always, runs, [...gets].sort(), [...written].sort((a, b) => a - b), inner, linked, late, deep, holds, hideable, rootless, apart, rowed, ends, ids, [...behind].sort(([a], [b]) => (a < b ? -1 : 1)), [...calls].sort(), ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { gives, written, unused, asked, always, runs, gets, inner, linked, late, unfed, deep, holds, hideable, rootless, apart, rowed, ends, ids, controls, behind, calls }]) => [component, gives, unused, asked, always, runs, [...gets].sort(), [...written].sort((a, b) => a - b), inner, linked, late, unfed, deep, holds, hideable, rootless, apart, rowed, ends, ids, [...behind].sort(([a], [b]) => (a < b ? -1 : 1)), [...calls].sort(), ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])] : [];
       });
       const found = [...live].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
@@ -1072,10 +1078,11 @@ function setupCss(build: PluginBuild, options: CssPluginOptions): void {
 }
 
 export function statoPlugin(options: PluginOptions): Plugin {
+  const state = options.mode === "server" ? serverState(options) : undefined;
   return {
     name: "statosphere",
     setup(build) {
-      if (options.mode === "server") setupServer(build, options);
+      if (options.mode === "server") setupServer(build, options, state ?? serverState(options));
       else if (options.mode === "client") setupClient(build, options);
       else setupCss(build, options);
     },

@@ -522,3 +522,40 @@ for (const kind of kinds) {
     });
   });
 }
+
+const handedPage = `import type { Children } from "statosphere";
+const Ctx = $context.live<{ value: string }>();
+function Reader() { const ctx = $use(Ctx); return <i>{ctx.value}</i>; }
+function Own({ first }: { first: string }) { let value = $state(first); return <div><button type="button" onClick={() => (value += "!")}>more</button><i>{value}</i></div>; }
+function Group({ first, children }: { first: string; children: Children }) { let value = $state(first); return <div><button type="button" onClick={() => (value += "!")}>more</button><Ctx.Provider value={{ value }}>{children}</Ctx.Provider></div>; }
+function Handed({ label }: { label: string }) { return <Own first={label} />; }
+function Twice({ label }: { label: string }) { return <Handed label={label} />; }
+function Provided({ label }: { label: string }) { return <Group first={label}><Reader /></Group>; }
+function List() {
+  let items = $state([{ id: 1, label: "a" }]);
+  let shown = $state(false);
+  let label = $state("p");
+  return (
+    <section>
+      <button type="button" id="go" onClick={() => { items = [{ id: 2, label: "n" }, ...items]; label = "q"; shown = true; }}>go</button>
+      ${["Handed", "Twice", "Provided"].map((name) => `<ul id="rows-${name}">{items.map((item) => <li key={item.id}><${name} label={item.label} /></li>)}</ul><div id="plain-${name}"><${name} label={label} /></div><div id="side-${name}">{shown && <${name} label={label} />}</div>`).join("\n      ")}
+    </section>
+  );
+}
+export default () => <main><List /></main>;
+`;
+
+for (const kind of kinds) {
+  test(`a component that returns another hands it the first value of a new row and of a side, in a ${kind}`, async ({ page }) => {
+    await onSite("handed-first-values", kind, page, handedPage, async () => {
+      await page.locator("#go").click();
+      for (const name of ["Handed", "Twice", "Provided"]) {
+        await expect(page.locator(`#rows-${name} i`), name).toHaveText(["n", "a"]);
+        await expect(page.locator(`#plain-${name} i`), name).toHaveText("p");
+        await expect(page.locator(`#side-${name} i`), name).toHaveText("q");
+        await page.locator(`#rows-${name} button`).first().click();
+        await expect(page.locator(`#rows-${name} i`), name).toHaveText(["n!", "a"]);
+      }
+    });
+  });
+}
