@@ -13,6 +13,7 @@ import {
   isAwaitExpression,
   isBlock,
   isCallExpression,
+  isCalledAtOnce,
   isComponentFunction,
   isExpressionStatement,
   isFunctionLikeDeclaration,
@@ -151,6 +152,10 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       if (root !== undefined) return rootPart(out, helpers, root, source);
       const found = marked.get(at);
       return found === undefined ? [] : markerParts(out, helpers, found[0], found[1], source);
+    },
+    mayBePlace(opening: JsxTagged): boolean {
+      const root = roots.get(opening.getStart());
+      return root?.passive === true && root.mayHold;
     },
     core(opening: JsxTagged) {
       const root = roots.get(isJsxOpeningElement(opening) ? opening.parent.getStart() : opening.getStart());
@@ -349,7 +354,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
           inParameter.add(node);
           return false;
         }
-        return isFunctionLikeDeclaration(node) ? false : undefined;
+        return isFunctionLikeDeclaration(node) && !isCalledAtOnce(node) ? false : undefined;
       });
     }
     const body = fn.body;

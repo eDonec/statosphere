@@ -16,3 +16,6 @@ const safeInUrl = /[^A-Za-z0-9/._~-]/gu;
 
 export const urlOfFile = (path: string): string =>
   path.replace(safeInUrl, (character) => [...utf8.encode(character)].map((byte) => `%${byte.toString(16).toUpperCase().padStart(2, "0")}`).join(""));
+
+// Whether an id is that of a place: a component that has a `load` and nothing to start, so no chunk either.
+export const isPlace = (id: string): boolean => id.startsWith("-");

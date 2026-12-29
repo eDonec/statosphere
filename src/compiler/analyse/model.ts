@@ -67,6 +67,8 @@ export interface ComponentModel {
   removable: boolean;
   nested: boolean;
   hosts: boolean;
+  // Whether something inside may have a script of its own.
+  mayHold: boolean;
   root: Range;
   rootHtml: boolean;
   states: readonly StateVariable[];

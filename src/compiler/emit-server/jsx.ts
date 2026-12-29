@@ -77,6 +77,8 @@ export type Piece = string | (() => void);
 
 export interface LiveParts {
   after(opening: JsxTagged): readonly Piece[];
+  // Whether what `after` gives may write the place of a `load`, which a behaviour in a spread takes over.
+  mayBePlace(opening: JsxTagged): boolean;
   // Writes the attributes of the live component that returns this tag as its root.
   core(opening: JsxTagged): (() => void) | undefined;
   skipsHandlers(opening: JsxTagged): boolean;
@@ -380,6 +382,8 @@ function contentPieces(
   const isSpreadValue = spread !== undefined && valueElements.has(tag) && !isOverSpread;
   const takesChildren = spread !== undefined && (children.length === 0 || isSpreadValue);
   const written: Piece[] = takesChildren ? [] : pieces;
+  const after = e.live?.after(opening) ?? [];
+  const isBefore = spread !== undefined && !takesChildren && !(use !== undefined && own.includes(use)) && e.live?.mayBePlace(opening) === true;
   if (spread !== undefined) {
     const given = properties.slice(0, properties.length - own.length).filter((property) => !isJsxAttribute(property) || property === use || isWritten(property));
     const urls = given.flatMap((property) => (isJsxSpreadAttribute(property) ? (e.live?.urlsOf(property.expression) ?? []) : []));
@@ -390,6 +394,7 @@ function contentPieces(
       e.out.insert(`$url(${literal(prop.toLowerCase())}, ${text}, ${literal(tag)})`);
     });
     for (const attribute of own) if (isWritten(attribute)) attributePieces(e, attribute, tag, later);
+    if (isBefore) later.push(...after);
     if (later.length > 0) uses.push(() => writeLater(e, later));
     if (takesChildren) {
       written.push(writeGiven, () => {
@@ -411,7 +416,7 @@ function contentPieces(
     }
   }
   if (spread === undefined) for (const attribute of own) if (isWritten(attribute)) attributePieces(e, attribute, tag, written);
-  written.push(...(e.live?.after(opening) ?? []));
+  if (!isBefore) written.push(...after);
   if (use !== undefined && (spread === undefined || own.includes(use))) written.push(() => writeUse(e, opening, use));
   if (takesChildren) {
     pieces.push(() => {
@@ -735,7 +740,7 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
   if (fed !== undefined) {
     const given = own !== undefined || core !== undefined ? 2 : load !== undefined ? 1 : 0;
     e.out.insert(`${", undefined".repeat(2 - given)}, ${fed}`);
-    if (sent !== 0) e.out.insert(`, $load ? undefined : ${sent}`);
+    if (sent !== 0) e.out.insert(`, ${sent}`);
   }
   e.out.insert(")");
 }

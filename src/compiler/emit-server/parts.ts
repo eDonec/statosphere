@@ -11,6 +11,7 @@ function isStyle(node: Node): boolean {
 
 const nothing: LiveParts = {
   after: () => [],
+  mayBePlace: () => false,
   core: () => undefined,
   skipsHandlers: () => true,
   rootOf: () => undefined,

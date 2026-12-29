@@ -84,7 +84,7 @@ function markerProblems(html: string): string[] {
   const all = elements(html);
   for (const element of all) {
     const has = (name: string): boolean => element.attributes.has(name);
-    for (const name of ["data-b", "data-p", "data-l", "data-u", "data-enhanced"]) {
+    for (const name of ["data-b", "data-p", "data-l", "data-w", "data-u", "data-enhanced"]) {
       if (has(name) && !has("data-c")) problems.push(`<${element.tag} ${name}> without data-c`);
     }
     const inner = [...(element.attributes.get("data-b") ?? "").split(" "), element.attributes.get("data-u") ?? ""];
@@ -101,7 +101,7 @@ function markerProblems(html: string): string[] {
       if (root?.has("data-c") !== true || root.has("data-p")) problems.push(`<${element.tag} data-d> is not the only data of the root it is a child of`);
     }
     const load = element.attributes.get("data-l");
-    if (load !== undefined && !/^(visible|idle|interact|media:.*\S.*)$/s.test(load)) problems.push(`<${element.tag} data-l="${load}"> is no load strategy`);
+    if (load !== undefined && !/^(visible|idle|interact|interact:.+|media:.*\S.*)$/s.test(load)) problems.push(`<${element.tag} data-l="${load}"> is no load strategy`);
     if (has("data-h")) problems.push(`<${element.tag} data-h> is a hole, which only a mount has`);
     if (has("data-k") && !isListRow(all, element)) problems.push(`<${element.tag} data-k> is not a row before its template`);
     if (has("data-t") && element.tag !== "template") problems.push(`<${element.tag} data-t> is not a template`);
@@ -411,6 +411,8 @@ describe("the output of examples/site", () => {
     ]);
     for (const value of ["visible", "idle", "interact", "media:(width &gt; 40rem)"]) assert.deepEqual(markerProblems(`<p data-c="abcd" data-l="${value}">p</p>`), []);
     assert.deepEqual(markerProblems('<p data-l="idle">p</p>'), ["<p data-l> without data-c"]);
+    assert.deepEqual(markerProblems('<p data-w="abcd">p</p>'), ["<p data-w> without data-c"]);
+    assert.deepEqual(markerProblems('<p data-c="abcd" data-l="interact:id">p</p>'), []);
     for (const value of ["", "eager", "media:", "media: ", "visible idle", "Idle"]) {
       assert.deepEqual(markerProblems(`<p data-c="abcd" data-l="${value}">p</p>`), [`<p data-l="${value}"> is no load strategy`]);
     }
@@ -464,7 +466,7 @@ describe("the output of examples/site", () => {
     }
     assert.deepEqual(misplacedShared('<i data-c="p" data-x="k l"><b data-c="q" data-o="p1">x</b></i>'), []);
     assert.deepEqual(misplacedShared('<b data-c="q" data-o="p1">x</b>'), ["<b data-o> names no root around it"]);
-    assert.deepEqual(["data-x", "data-o", "data-c", "data-b", "data-d", "data-p", "data-l", "data-u", "data-r", "data-t", "data-i", "data-v", "data-k", "data-h", "data-enhanced"].sort(), [...compilerAttributes].sort());
+    assert.deepEqual(["data-x", "data-o", "data-c", "data-b", "data-d", "data-p", "data-l", "data-w", "data-u", "data-r", "data-t", "data-i", "data-v", "data-k", "data-h", "data-enhanced"].sort(), [...compilerAttributes].sort());
   });
 });
 

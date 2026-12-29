@@ -2,7 +2,7 @@ import type { LibraryManifest } from "../build/library-manifest.ts";
 import { createPatcher, holesIn, Lost } from "../dev/browser/patch.ts";
 import { createRoots } from "../dev/browser/roots.ts";
 import { addressOf, checkLibrary, type LibraryComponentFunction, type RenderedComponent, renderComponent } from "../library/render.ts";
-import { headToken, urlOfFile } from "../render/tokens.ts";
+import { headToken, isPlace, urlOfFile } from "../render/tokens.ts";
 import { chunksIn } from "./window.ts";
 
 export type Holes = ReadonlyMap<string, HTMLElement>;
@@ -67,11 +67,12 @@ export async function mount<Props extends object>(
   const roots = createRoots({
     view: () => (document.defaultView ?? window) as Window & typeof globalThis,
     strategies: () => library.load,
-    isReady: chunks.isReady,
-    fetch: chunks.fetch,
+    isReady: (id) => isPlace(id) || chunks.isReady(id),
+    fetch: async (id) => (isPlace(id) ? undefined : chunks.fetch(id)),
     within: () => element,
     holds: (root) => element.contains(root) && !isInHole(element, root),
     start(root, id) {
+      if (isPlace(id)) root.setAttribute("data-enhanced", "");
       const stop = chunks.start(id, root);
       if (stop === undefined) return undefined;
       return {
