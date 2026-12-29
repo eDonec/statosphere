@@ -144,6 +144,16 @@ export function Side({ textOf }: Given) {
 }
 export function Handed(props: Given) { return <section class="handed"><Rows textOf={props.textOf} /></section>; }
 export function Spread(props: Given) { return <Side {...props} />; }
+export function Helped({ textOf }: Given) {
+  const label = () => textOf(6);
+  return <i class="helped" title={label()}>{label()}</i>;
+}
+export function Lines(props: Given) {
+  let lines = $state([1]);
+  let on = $state(false);
+  const label = () => props.textOf(7);
+  return <div class="lines"><button type="button" onClick={() => { lines = [...lines, lines.length + 1]; on = true; }}>More</button><input aria-label="label" value={label()} /><dl>{lines.map((line) => <dt key={line} title={label()}>{line}</dt>)}</dl>{on ? <em>{label()}</em> : null}</div>;
+}
 export function Beside({ textOf }: Given) {
   let said = $state("");
   return <div class="beside"><button type="button" onClick={() => (said = textOf(5))}>Say</button><q>{said}</q><Said textOf={textOf} /></div>;
@@ -155,9 +165,10 @@ export function Listed({ textOf }: Given) {
 }
 `;
 export const earlyPage = `
-import { Beside, Control, Handed, Listed, Rows, Side, Spread } from "../early";
+import { Beside, Control, Handed, Helped, Lines, Listed, Rows, Side, Spread } from "../early";
 export default function Page() {
   let mark = $state("a");
-  return <main><button type="button" onClick={() => (mark += "b")}>Mark</button><Control textOf={(n) => mark + n} /><Rows textOf={(n) => mark + n} /><Side textOf={(n) => mark + n} /><Handed textOf={(n) => mark + n} /><section class="spread"><Spread textOf={(n) => mark + n} /></section><Listed textOf={(n) => mark + n} /><Beside textOf={(n) => mark + n} /></main>;
+  let helped = $state([1]);
+  return <main><button type="button" onClick={() => (mark += "b")}>Mark</button><button type="button" onClick={() => (helped = [...helped, 2])}>Help</button><Helped textOf={(n) => mark + n} />{helped.map((one) => <Helped key={one} textOf={(n) => mark + one + n} />)}<Lines textOf={(n) => mark + n} /><Control textOf={(n) => mark + n} /><Rows textOf={(n) => mark + n} /><Side textOf={(n) => mark + n} /><Handed textOf={(n) => mark + n} /><section class="spread"><Spread textOf={(n) => mark + n} /></section><Listed textOf={(n) => mark + n} /><Beside textOf={(n) => mark + n} /></main>;
 }
 `;

@@ -80,6 +80,24 @@ for (const kind of ["build", "dev"] as const) {
       for (const place of ["main > .side", ".spread"]) await expect(page.locator(`${place} b`)).toHaveAttribute("title", "ab3");
     });
 
+    test("through a function of the component, in a text, a row, a control and a side", async ({ page }) => {
+      await page.goto(new URL("/early/", server?.url ?? dev?.url).href);
+      const holds = async (mark: string, helped: string[], lines: string[]): Promise<void> => {
+        await expect(page.locator(".helped")).toHaveText(helped);
+        expect(await page.locator(".helped").evaluateAll((all) => all.map((one) => one.title))).toEqual(helped);
+        await expect(page.getByLabel("label")).toHaveValue(`${mark}7`);
+        expect(await page.locator(".lines dt").evaluateAll((all) => all.map((one) => one.title))).toEqual(lines);
+      };
+      await holds("a", ["a6", "a16"], ["a7"]);
+      await press(page, "Help");
+      await press(page, "More");
+      await holds("a", ["a6", "a16", "a26"], ["a7", "a7"]);
+      await expect(page.locator(".lines em")).toHaveText("a7");
+      await press(page, "Mark");
+      await holds("ab", ["ab6", "ab16", "ab26"], ["ab7", "ab7"]);
+      await expect(page.locator(".lines em")).toHaveText("ab7");
+    });
+
     test("in a handler", async ({ page }) => {
       await page.locator(".told").click();
       await expect(page.locator(".told")).toHaveText("Canada");
