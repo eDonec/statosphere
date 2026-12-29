@@ -113,7 +113,7 @@ export function $same(element: Element | null, component: string, binding: numbe
     }
     write(copy);
   } catch (error) {
-    if (error instanceof ReferenceError && error.message.includes("$")) reportError(error);
+    if (error instanceof ReferenceError && /\$text\b/.test(error.message)) reportError(error);
     return;
   }
   const differ = (before: string, after: string): void => {
