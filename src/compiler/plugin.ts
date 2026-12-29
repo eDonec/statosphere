@@ -26,7 +26,7 @@ import { importedFrom, packageNameOf } from "./package-from.ts";
 import { forgetPackages, isOutside, modulePath, onlyTheSiteHas, packageFolderOf, resolveInPackage, resolveSourcePackage, type SourceRoot, sourcePackageOf } from "./source-packages.ts";
 import { withSourceMap } from "./sourcemap.ts";
 import type { CopiedRange } from "./splice.ts";
-import { allImports, holdsComponent, importSpecifierAt, importStatementOf, isAssignable, runtimeImports, topLevelNames } from "./ts/nodes.ts";
+import { allImports, holdsComponent, importSpecifierAt, importStatementOf, isAssignable, runtimeImports, type SourceFile, topLevelNames } from "./ts/nodes.ts";
 import type { Queries } from "./ts/queries.ts";
 import type { Session } from "./ts/session.ts";
 
@@ -363,9 +363,9 @@ interface Site {
 function serverState({ root, session, siteResolve, cache }: ServerPluginOptions) {
   return {
     cache: cache ?? createModelCache<Compiled>(),
-    facts: new Map<string, { text: string; named: string; found: ModuleFacts }>(),
+    facts: new Map<string, { text: string; tree: SourceFile; named: string; found: ModuleFacts }>(),
     named: new Map<string, readonly string[]>(),
-    passes: new Map<string, { text: string; named: string; found: ModulePasses; targets: readonly Target[] }>(),
+    passes: new Map<string, { text: string; tree: SourceFile; named: string; found: ModulePasses; targets: readonly Target[] }>(),
     written: createPluginModules(root, session, siteResolve),
   };
 }
@@ -388,9 +388,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
   const factsOf = (path: string): ModuleFacts => {
     const tree = session.tree(path);
     const known = facts.get(path);
-    if (known?.text === tree.text && known.named === namesIn(path)) return known.found;
+    if (known?.text === tree.text && known.tree === tree && known.named === namesIn(path)) return known.found;
     const found = moduleFacts(tree);
-    facts.set(path, { text: tree.text, named: namesIn(path), found });
+    facts.set(path, { text: tree.text, tree, named: namesIn(path), found });
     return found;
   };
 
@@ -400,7 +400,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
   const passesOf = async (path: string, isRead: (file: string) => boolean) => {
     const tree = session.tree(path);
     const known = passes.get(path);
-    if (known?.text === tree.text && known.named === namesIn(path)) return known;
+    if (known?.text === tree.text && known.tree === tree && known.named === namesIn(path)) return known;
     const found = modulePasses(tree, toRootPath(root, path));
     const targets = await Promise.all(found.imports.map((specifier) => (cssFilter.test(specifier) ? undefined : resolveFile(specifier, path))));
     const kept = found.imports.flatMap((specifier, index): Target[] => {
@@ -409,7 +409,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       const asked = (written.isVirtual(file) || !isSiteModule(file)) && !assetFilter.test(file) && !isForeign(file) && written.mayRead(file);
       return asked || isRead(file) ? [{ specifier, file, asked }] : [];
     });
-    const read = { text: tree.text, named: namesIn(path), found, targets: kept };
+    const read = { text: tree.text, tree, named: namesIn(path), found, targets: kept };
     passes.set(path, read);
     return read;
   };

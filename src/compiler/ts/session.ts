@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { type Expression, isShorthandPropertyAssignment, type Node, ScriptKind, type SourceFile, type SyntaxKind } from "typescript/ast";
 import { createFileSystemLayer } from "typescript/fs";
 import { API, type Project, type Signature, SignatureKind, type Snapshot, type Type, type TypeReference } from "typescript/sync";
-import { callOf, shorthandOf, showCalls } from "./calls.ts";
+import { callOf, callsInside, shorthandOf, showCalls } from "./calls.ts";
 import { nameFunctions } from "./nodes.ts";
 import { type ConfigStamps, stampOf, stampsOf } from "./configs.ts";
 import { isSignature } from "./nodes.ts";
@@ -109,6 +109,23 @@ function nodeKey(node: Node): string {
   return `${node.kind}:${node.pos}:${node.end}`;
 }
 
+const indexes = new WeakMap<SourceFile, ReadonlyMap<string, Node>>();
+
+function nodesOf(tree: SourceFile): ReadonlyMap<string, Node> {
+  const known = indexes.get(tree);
+  if (known !== undefined) return known;
+  const byKey = new Map<string, Node>();
+  const index = (node: Node): undefined => {
+    const key = nodeKey(node);
+    if (!byKey.has(key)) byKey.set(key, node);
+    node.forEachChild(index);
+    return undefined;
+  };
+  index(tree);
+  indexes.set(tree, byKey);
+  return byKey;
+}
+
 const starterConfig = `{
   "compilerOptions": {
     "jsx": "preserve",
@@ -130,6 +147,7 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
   let closed = false;
   const functions = new Map<string, readonly string[]>();
   const treeGeneration = new WeakMap<SourceFile, number>();
+  const shown = new Map<string, { own: SourceFile; tree: SourceFile; answers: readonly boolean[]; generation: number }>();
   const provided = new Map<string, Provided>();
   const included = new Map<string, { name: string; text: string }>();
   const dropped = new Set<string>();
@@ -247,20 +265,32 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
     return (api.batch(...calls.map((call) => checker.getTypeAtLocation.gen(call))) as readonly Type[]).map(isHtml);
   };
 
+  // What such a call makes may change with another module, so the tree is a copy, made again when it does, and the project's own stays as it is.
+  const shownBy = (current: Open, file: string, own: SourceFile): SourceFile => {
+    const known = shown.get(file);
+    if (known?.own === own && known.generation === generation) return known.tree;
+    const answers = makesJsx(current, callsInside(own));
+    if (known?.tree.text === own.text && known.answers.every((answer, index) => answer === answers[index])) {
+      Object.assign(known, { own, generation });
+      return known.tree;
+    }
+    const loader = /\.[cm]?(jsx?|tsx?)$/.exec(file)?.[1] as keyof typeof scriptKinds;
+    // The API hands back one tree for one name and text, so the copy has a name of its own there.
+    const { sourceFile: copy } = current.api.createSourceFile(`${own.fileName}.${answers.map(Number).join("")}`, own.text, { scriptKind: scriptKinds[loader] });
+    Object.defineProperty(copy, "fileName", { value: own.fileName, configurable: true });
+    const tree = showCalls(copy, answers);
+    treeGeneration.set(tree, -1);
+    shown.set(file, { own, tree, answers, generation });
+    return tree;
+  };
+
   const currentNodes = (current: Open, given: readonly Node[], file: string): readonly Node[] => {
     const nodes = given.map(callOf);
     const owner = nodes[0]?.getSourceFile();
     if (owner === undefined || (treeGeneration.get(owner) ?? generation) === generation) return nodes;
-    const byKey = new Map<string, Node>();
     const tree = sourceFile(current, file);
     treeGeneration.set(tree, generation);
-    const index = (node: Node): undefined => {
-      const key = nodeKey(node);
-      if (!byKey.has(key)) byKey.set(key, node);
-      node.forEachChild(index);
-      return undefined;
-    };
-    index(tree);
+    const byKey = nodesOf(tree);
     return nodes.map((node) => {
       const found = byKey.get(nodeKey(node));
       if (found === undefined) throw new Error(`${file} changed after its nodes were fetched; ask for its tree again.`);
@@ -291,8 +321,9 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
         return tree;
       }
       return run([file], (current) => {
-        const tree = showCalls(sourceFile(current, name ?? file), (calls) => makesJsx(current, calls));
-        treeGeneration.set(tree, generation);
+        const own = sourceFile(current, name ?? file);
+        const tree = callsInside(own).length === 0 ? showCalls(own) : shownBy(current, file, own);
+        if (tree === own) treeGeneration.set(tree, generation);
         nameFunctions(tree, functions.get(file) ?? []);
         return tree;
       });

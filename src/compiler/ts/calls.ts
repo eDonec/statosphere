@@ -32,6 +32,8 @@ import { calledTags, declarationAround, isHostTag, isJsxElementLike, isNamedAsCo
 
 const shorthands = new WeakMap<Node, Node>();
 const seen = new WeakSet<SourceFile>();
+const inside = new WeakMap<SourceFile, readonly CallExpression[]>();
+const callsWithObject = /[\w)]\s*\(\s*\{/;
 
 // The entry that a name was written as, where the tree now shows it as the value of an attribute.
 export const shorthandOf = (node: Node): Node | undefined => shorthands.get(node);
@@ -145,27 +147,37 @@ function leaves(given: Node): Node[] {
 }
 
 // `return render({ … })`, where `render` comes from a prop, is `return <Render … />` for every stage: an object that names the attributes of the element the function makes.
-export function showCalls(tree: SourceFile, makesJsx: (children: readonly Node[]) => readonly boolean[] = (children) => children.map(() => false)): SourceFile {
+// A call that is a child of an element is one only where its type is JSX: `answers` says so for each of `callsInside`.
+export function showCalls(tree: SourceFile, answers: readonly boolean[] = []): SourceFile {
   if (seen.has(tree)) return tree;
   seen.add(tree);
-  showGiven(tree, makesJsx);
+  showGiven(tree, answers);
   showChildren(tree);
   return tree;
 }
 
-function showGiven(tree: SourceFile, makesJsx: (children: readonly Node[]) => readonly boolean[]): void {
-  if (!/[\w)]\s*\(\s*\{/.test(tree.text)) return;
+export function callsInside(tree: SourceFile): readonly CallExpression[] {
+  const known = inside.get(tree);
+  if (known !== undefined) return known;
   const found: Node[] = [];
-  const inside: Node[] = [];
+  if (callsWithObject.test(tree.text)) walk(tree, (node) => {
+    if (isJsxExpression(node) && node.expression !== undefined && isJsxElement(node.parent)) found.push(...leaves(node.expression));
+    return undefined;
+  });
+  const calls = found.filter(givesObject);
+  inside.set(tree, calls);
+  return calls;
+}
+
+function showGiven(tree: SourceFile, answers: readonly boolean[]): void {
+  if (!callsWithObject.test(tree.text)) return;
+  const found: Node[] = [];
   walk(tree, (node) => {
-    if (isJsxExpression(node) && node.expression !== undefined && isJsxElement(node.parent)) inside.push(...leaves(node.expression));
     if (isReturnStatement(node) && node.expression !== undefined) found.push(...leaves(node.expression));
     else if (isArrowFunction(node) && node.body !== undefined && !isBlock(node.body)) found.push(...leaves(node.body));
     return undefined;
   });
-  const children = inside.filter(givesObject);
-  const answers = children.length === 0 ? [] : makesJsx(children);
-  for (const call of [...found.filter(givesObject), ...children.filter((_, index) => answers[index])]) {
+  for (const call of [...found.filter(givesObject), ...callsInside(tree).filter((_, index) => answers[index])]) {
     const element = elementOf(call, call.arguments[0] as ObjectLiteralExpression);
     if (element === undefined) continue;
     calls.set(element, call);

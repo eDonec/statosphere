@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { build } from "../src/build/index.ts";
+import { openDev } from "./helpers/dev.ts";
 import { devFiles } from "./helpers/dev-site.ts";
 import { openEmitter } from "./helpers/emit.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
@@ -81,6 +82,30 @@ describe("a function that a component gives its state", () => {
       assert.deepEqual((await build({ root: folder })).diagnostics, []);
       assert.match(readFileSync(join(folder, "dist/index.html"), "utf8"), /<main><div>A<\/div><div><i>1<\/i><b>A<\/b><\/div><div>plain<\/div><\/main>/);
     } finally {
+      removeSite(site);
+    }
+  });
+
+  test("in dev, a component follows the type of its function where only the module of the type changes", async () => {
+    const site = "given-state-dev";
+    const asText = 'export type Fill = (given: { payload: string }) => string;\nexport const fill: Fill = ({ payload }) => `No ${payload}`;\n';
+    const asJsx = 'export type Fill = (given: { payload: string }) => JSX.Element;\nexport const fill: Fill = ({ payload }) => <b>{payload}</b>;\n';
+    const folder = writeSite(site, {
+      ...devFiles,
+      "src/fill.tsx": asText,
+      "src/root.tsx": 'import type { Fill } from "./fill.tsx";\nexport function Root({ of }: { of: Fill }) {\n  let payload = $state("one");\n  return <div onClick={() => (payload = "two")}>{of({ payload })}</div>;\n}\n',
+      "src/pages/index.tsx": 'import { Root } from "../root.tsx";\nimport { fill } from "../fill.tsx";\nexport default () => <main><Root of={fill} /></main>;\n',
+    });
+    const project = await openDev(folder);
+    const main = async (): Promise<string> => (await (await fetch(project.url)).text()).match(/<main[\s\S]*?<\/main>/)?.[0] ?? project.log.join("\n");
+    try {
+      assert.match(await main(), /<div[^>]*>No one<\/div>/);
+      for (const [text, shows] of [[asJsx, /<b data-c="\w+" data-o="[\w.]+">one<\/b>/], [asText, /<div[^>]*>No one<\/div>/], [asJsx, /<b data-c="\w+" data-o="[\w.]+">one<\/b>/]] as const) {
+        await project.after(() => project.write("src/fill.tsx", text));
+        assert.match(await main(), shows, project.log.join("\n"));
+      }
+    } finally {
+      await project.close();
       removeSite(site);
     }
   });
