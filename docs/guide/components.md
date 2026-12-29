@@ -113,21 +113,21 @@ export function Toggle({ as: Tag = Button, children }: { as?: typeof Button | "a
 }
 ```
 
-Write the value where it is given, `as={Card}` or `as="a"`: the compiler looks for it in the source.
+Write the value where it is given, `as={Card}` or `as="a"`: the compiler looks for it in the source. A function works too: `return render({ ...rest, "aria-pressed": on, children })`, given as `render={(props) => <a {...props} />}`.
 
-## Let the user choose the element
+## Add to an element that the user gives
 
 ```tsx
-import type { Children } from "statosphere";
+import { type Children, Slot } from "statosphere";
 
-type Given = { children?: Children; "aria-pressed"?: boolean; onClick?: () => void };
+type Given = { render?: JSX.Element; children?: Children } & Omit<JSX.IntrinsicElements["button"], "children">;
 
-const Button = ({ children, ...rest }: Given) => <button {...rest}>{children}</button>;
-
-export function Toggle({ as: Tag = Button, children }: { as?: typeof Button | "a"; children?: Children }) {
+export function Toggle({ render, children, ...rest }: Given) {
   let on = $state(false);
-  return <Tag aria-pressed={on} onClick={() => (on = !on)}>{children}</Tag>;
+  return <Slot of={render ?? <button type="button" />} {...rest} aria-pressed={on} onClick={() => (on = !on)}>{children}</Slot>;
 }
+
+export const Bold = () => <Toggle render={<a href="#bold" class="link" />}>Bold</Toggle>;
 ```
 
-Write the value where it is given, `as={Card}` or `as="a"`: the compiler looks for it in the source. A function works too: `return render({ ...rest, "aria-pressed": on, children })`, given as `render={(props) => <a {...props} />}`.
+`<Slot>` writes the given element with what it has itself. Classes and styles are joined and both handlers run, the one of the element first; any other attribute of the element wins. Take `...rest` and hand it on, also in a component that passes `render` to another: what the element has comes with it.

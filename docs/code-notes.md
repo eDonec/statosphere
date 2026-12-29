@@ -329,6 +329,12 @@ Terms are defined in `SPEC.md` section 3.
   The marks belong to the tree, so `findFollowed` in `plugin.ts` clears them, follows the site, marks and follows again until nothing is added, and the caches of facts and passes have the marks in their key. `siteIn` in `test/helpers/emit.ts` does the same.
 - A live placed function stands inside another live component, so what looks for "the component around a node" takes the last that contains it, not the first.
   In the server module it is wrapped in `$outer`, because its own `$ctx` hides that of the component around it, which it needs when the caller gives none.
+- `<Slot of={render}>` is made into the element `<render … {...given}>` by `showSlots` in `ts/elements.ts`, as soon as a module is parsed. The last spread stands for what the given element has of its own: `Renaming` says that its names end in `.render`, and `groups` that it belongs to the props of the component. A name with a dot is therefore never one of the author's, and `plain` drops it from an ordinary spread.
+  `showGiven` does the other side: `render={<Button size="sm" />}` becomes `render={Button} size.render="sm"`. Which uses it applies to is a fact of the site (`givenPlaces` in `passes.ts`), so it is made and undone in the tree with each answer. `forgetUses` clears the answers at the start of `findFollowed`, because the server and the client build have a plugin each and share one session.
+  Nodes made there are in `madeNodes`: TypeScript knows none of them, so nobody may ask for their types.
+- Two components that give `render` to each other could make `x.render.render…` without end. `lengthLimit` in `passes.ts` allows as many parts as the site can nest.
+- `Follow.tags` keeps, for a live name, the components that stand in the tags of the uses that pass it. Without it, state in the button of one trigger would follow into the elements that every other use gives to the same trigger.
+- `again` in the model marks a component that may stand on one element more than once, with another component in its tag each time. "Its id is on the element" then does not tell which instance is meant, and calling every form would never end. `$turn` in `src/client/turn.ts` runs the form whose id is the next on the element, from the outside in, and each such form gives its id when it is called with no root.
 - `$which` in `src/render/html.ts` tells the form at render, by the name `$named` gave a component where it is declared. An anonymous default export has none, so it cannot be a value of such a tag.
 
 ## Emit

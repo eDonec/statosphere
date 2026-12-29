@@ -1986,6 +1986,7 @@ the place where they are written.
 | `src/compiler/ts/queries.ts`        | M1 | Type questions the rules need: members of a literal union, fields of a type, whether a type is serialisable, whether it is `any`, `unknown` or an error type |
 | `src/compiler/ts/nodes.ts`          | M0 | Syntax helpers: walk a tree, recognise JSX forms, rune calls and component functions                         |
 | `src/compiler/ts/calls.ts`          | after M15 | Reads `return render({ … })` as the element `<render …>`, in the tree itself |
+| `src/compiler/ts/elements.ts`       | after M15 | Reads `<Slot of={render}>` and an element given to it as one element with the attributes of both, in the tree itself |
 | `src/compiler/html-tables.ts`       | M0 | Hand-kept lists the emitters and render helpers share: void elements (SPEC.md 7.4), boolean attributes (7.3), URL attributes (21), the media elements whose `src` admits `data:image/` and `blob:` (`img`, `video`, `audio`, `source`, `track`; 21), the React attribute names of `SS1010` with the HTML name of each (`className`, `htmlFor`, `tabIndex`, `readOnly`, `maxLength`, `minLength`, `autoFocus`, `autoComplete`, `autoPlay`, `playsInline`, `colSpan`, `rowSpan`, `srcSet`, `srcDoc`, `crossOrigin`, `httpEquiv`, `acceptCharset`, `charSet`, `encType`, `noValidate`, `formAction`, `spellCheck`, `contentEditable`, `inputMode`, `enterKeyHint`, `useMap`, `dateTime`, `allowFullScreen`, `referrerPolicy`, `hrefLang`), from M1 the non-bubbling events (9.2), the reflected properties and ARIA properties of the binding statements (8.4) and the compiler's own attributes (7.5), and from M3 the already-fired and passive events (9.2). Each list names the HTML specification section it was copied from |
 | `src/compiler/splice.ts`            | M0 | Builds output text by copying source ranges and inserting generated text, recording each copied range        |
 | `src/compiler/sourcemap.ts`         | M2 | Turns the recorded ranges into a source map; from M7 also for server variants (SPEC.md 16.7)                                                                  |
@@ -2126,6 +2127,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/render/context.ts`    | M0 | The render context: context values, the id counter, the usage record, the parent marker; `createContext` and `finish`, which resolves the id and head tokens |
 | `src/render/tokens.ts`     | M10 | The tokens that stand for the head and for the address of an asset until a page is finished |
 | `src/render/head.ts`       | M0 | The `Head` export, `$head`, and the replace-by-identity rule (SPEC.md 6.4), applied in document order when the page is finished |
+| `src/render/slot.ts`       | after M15 | The `Slot` export, and `$slot`, which joins the attributes of a given element with those of `<Slot>` |
 | `src/render/raw.ts`        | M0 | `raw()`                                                                                                   |
 | `src/render/keys.ts`       | M4 | Called by the list code emit-server writes: checks row keys are unique and valid (`SS2040`) and warns over 2000 rows (`SS3030`) |
 | `src/render/list.ts` | M4 | `$list`, which writes the rows of a projection in projected order and the rest with `hidden`, and gives the island the place of each row, and `$row`, a row with its key. Kept apart from `keys.ts`, which holds the key checks only. From M5 also `$rows`, which writes the rows of a client list with `data-k` and then the row template |
@@ -2210,6 +2212,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/client/reconcile.ts`  | M5 | Keyed list update: reuse, clone, remove, the fewest moves; since M8B it keeps its rows between passes and holds `text`, which writes the text of a row |
 | `src/client/safe-url.ts`   | M0 | The URL allow-list. Uses no DOM and no Node API, so `src/render/attributes.ts` imports it at build time and the browser helpers import it from M5 |
 | `src/client/props.ts`      | M6 | `push` and `receive` for live props, with one `WeakMap`                                          |
+| `src/client/turn.ts`       | after M15 | Which form of a component runs next, where one element holds the component more than once |
 | `src/client/deep.ts`       | M14 | The lookup of a component whose elements may stand in a hidden side of another: it enters templates |
 | `src/client/pause.ts`      | M14 | Runs the cleanups and the effects of a component when a branch hides and shows it |
 | `src/client/context.ts`    | M6 | Provider registry and consumer lookup for live contexts, with one `WeakMap`                      |

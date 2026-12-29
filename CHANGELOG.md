@@ -19,6 +19,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A function field of a live context that no page gives stopped the build with `Expected ";" but found ":"` where the provider is written with the short form `value={{ month, disabled }}`.
 - An optional function that no provider of a context gives is absent in client code. It was `SS1131`.
 - A component that returns another one, with no other client code, is plain HTML in a use that passes it no state and no handler. It had a script on every page as soon as one use, on any page, passed it one, and stopped the build where the returned component gives several elements: "is a live component and returns …, which gives something other than one HTML element".
+- `<Slot of={render ?? <button type="button" />} {...rest}>`, from `statosphere`, writes an element that the user of a component gives, `render={<Button variant="outline" />}` or `render={<a href="/x" />}`, and adds attributes, state and handlers to it. Classes and styles are joined, both handlers run, and any other attribute of the element wins. State and handlers in the given element work too, in rows as well. A page where all is fixed holds the element alone, with no script.
 
 ## 0.9.0 (2026-12-29)
 
