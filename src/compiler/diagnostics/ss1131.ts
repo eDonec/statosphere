@@ -11,11 +11,11 @@ const ss1131 = {
   message: (chain: string, type: string, path: string, inner: string | undefined, _kind: "function" | "open" | undefined, _context?: string, _isStep?: boolean) =>
     `Client code reads \`${chain}\`, whose type \`${type}\` cannot be written into the page as JSON.${inside(chain, path, inner)}\nCaptured values are serialised into the HTML and parsed back in the browser.`,
   fix: (chain: string, _type: string, path: string, inner: string | undefined, kind: "function" | "open" | undefined, context?: string, isStep = false) => {
-    const handler = (name: string): string => `on${name.slice(0, 1).toUpperCase()}${name.slice(1)}`;
+    const handler = (name: string): string => (/^on[A-Z]/.test(name) ? name : `on${name.slice(0, 1).toUpperCase()}${name.slice(1)}`);
     if (kind === "function" && context !== undefined) {
       const parts = `${chain}${path}`.split(".");
       const [field = "", from] = [parts.at(-1), parts.length > 1 ? `${parts[0]}.` : ""];
-      if (isStep) return `Give a handler prop there, where \`<${context}.Provider>\` stands, \`value={{ ${field}: ${handler(field)} }}\`, or let the function read or assign state of that component. A reader in the browser can call no other function of the provider.`;
+      if (isStep) return `Give a handler prop there, where \`<${context}.Provider>\` stands, \`value={{ ${field === handler(field) ? field : `${field}: ${handler(field)}`} }}\`, or let the function read or assign state of that component. A reader in the browser can call no other function of the provider.`;
       return `Give what it makes as a field of its own, where \`<${context}.Provider>\` stands, \`value={{ text: ${field}(…) }}\`, and read \`${from}text\` here. A reader in the browser can call a function of the provider only where that function reads state.`;
     }
     if (inner === undefined) return `Pass less: leave \`${chain}${path}\` out, or give it a type of its own that ends, such as \`Pick<…>\` of what is shown.`;

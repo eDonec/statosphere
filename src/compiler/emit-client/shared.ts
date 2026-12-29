@@ -94,7 +94,7 @@ export const storesValues = (component: ComponentModel): boolean => component.ch
 
 // A value that is made again only when a state it reads has changed, also for a read between a change and its flush.
 export function writeKeyed(out: Splice, component: ComponentModel, name: string, mask: number, from: number, write: () => void): void {
-  const sources = component.states.filter(({ bit }) => (mask & (1 << bit)) !== 0).map(({ name: read, local, origin }, at) => ({ key: `$k${at}_${name}`, read: origin === "context" ? read.replace(".", "?.") : (local ?? read) }));
+  const sources = component.states.filter(({ bit }) => (mask & (1 << bit)) !== 0).map(({ name: read, local, origin }, at) => ({ key: `$k${at}_${name}`, read: origin === "context" ? read.replace(".", "?.") : origin === "live" ? (local ?? read) : read }));
   out.insert(`${indent}let ${[`$c_${name}`, ...sources.map(({ key }) => key)].join(", ")};\n`, from);
   const same = sources.length === 0 ? "" : `(${sources.map(({ key, read }) => `Object.is(${key}, ${key} = ${read})`).join(" & ")}) && `;
   out.insert(`${indent}const $d_${name} = () => (${same}$c_${name} || ($c_${name} = [`);

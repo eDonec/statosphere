@@ -34,6 +34,9 @@ const does = (name: string): string => `function Show({ value, ${name} }: { valu
 const picks = (pick: string): string =>
   `${imports}const Bar = $context<{ value: number; pick?: ((n: number) => void) | undefined }>({ value: 0 });\nfunction Meter({ value, onPick, children }: { value: number; onPick?: (n: number) => void; children: Children }) {\n  let last = $state(0);\n  void onPick;\n  return <div title={String(last)} onClick={() => (last += 1)}><Bar.Provider value={{ value, pick: ${pick} }}>{children}</Bar.Provider></div>;\n}\nfunction Value() {\n  const bar = $use(Bar);\n  return <button type="button" onClick={() => bar.pick?.(bar.value)}>{bar.value}</button>;\n}\nexport function Page() {\n  let n = $state(1);\n  return <section><button type="button" onClick={() => (n += 1)}>x</button><Meter value={n} onPick={(next) => (n = next)}><Value /></Meter></section>;\n}\n`;
 
+const pattern = (text: string): string => text.replace("const bar = $use(Bar);", "const { pick, value } = $use(Bar);").replace("bar.pick?.(bar.value)}>{bar.value}", "pick?.(value)}>{value}");
+const named = (text: string): string => text.replace("pick?: ((n", "onPick?: ((n").replace("pick: ", "onPick: ").replace("bar.pick", "bar.onPick");
+
 const chosen = (text: string): string => `export function Page({ label = "a" }: { label?: string }) {\n  let on = $state(false);\n  return <button type="button" onClick={() => (on = !on)}>{${text}}</button>;\n}\n`;
 
 const items = (label: string, read: string): string =>
@@ -117,6 +120,22 @@ const cases: readonly (Advice & { page: string })[] = [
     page: page("<Page />"),
     refused: picks("(n) => { console.log(n); }"),
     applied: [picks("onPick"), picks("(n) => { last = n; }"), picks("(n) => { console.log(n + last); }")],
+  },
+  {
+    name: "a function of the provider that a reader takes by a pattern and calls for what it does",
+    code: "SS1131",
+    fix: /^Give a handler prop there, where `<Bar\.Provider>` stands, `value=\{\{ pick: onPick \}\}`, or/,
+    page: page("<Page />"),
+    refused: pattern(picks("(n) => { console.log(n); }")),
+    applied: [pattern(picks("onPick"))],
+  },
+  {
+    name: "a function of the provider whose name starts with on",
+    code: "SS1131",
+    fix: /^Give a handler prop there, where `<Bar\.Provider>` stands, `value=\{\{ onPick \}\}`, or/,
+    page: page("<Page />"),
+    refused: named(picks("(n) => { console.log(n); }")),
+    applied: [named(picks("onPick"))],
   },
   {
     name: "a condition whose text may be nothing",
