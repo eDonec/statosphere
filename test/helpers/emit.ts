@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { type Facts, findFact, type Links, linkFacts, moduleFacts, handedIn, tagValues } from "../../src/compiler/analyse/facts.ts";
 import { analyse } from "../../src/compiler/analyse/index.ts";
 import { type Followed, followPasses, heldIn, modulePasses, type SitePasses } from "../../src/compiler/analyse/passes.ts";
@@ -67,7 +67,21 @@ export function siteIn(session: Session, root: string, files: readonly string[])
     const file = fileOf(specifier, importer);
     return file === undefined ? undefined : findFact(file, name, links);
   };
-  const found = followPasses(modules, find);
+  let found = followPasses(modules, find);
+  const named = new Map<string, readonly string[]>();
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const [path, module] of modules) {
+      const given = handedIn(path, found.tags).filter((name) => module.placed.includes(name));
+      const known = named.get(path) ?? [];
+      if (given.every((name) => known.includes(name))) continue;
+      named.set(path, [...new Set([...known, ...given])].sort());
+      session.name(path, named.get(path) as readonly string[]);
+      modules.set(path, modulePasses(session.tree(path), relative(root, path).replaceAll("\\", "/")));
+      changed = true;
+    }
+    if (changed) found = followPasses(modules, find);
+  }
   return { ...found, places: followPlaces(modules, find, found) };
 }
 

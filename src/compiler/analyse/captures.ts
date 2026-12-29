@@ -24,6 +24,7 @@ import {
   isObjectBindingPattern,
   isLiteralInitialiser,
   handlerIn,
+  isPlacedFunction,
   isPropertyAccessExpression,
   isJsxElementLike,
   isJsxSpreadAttribute,
@@ -139,7 +140,7 @@ function classOf(work: Work, node: Node, site: DeclarationSite | undefined): { c
     return { class: site.file.toLowerCase().includes("/@types/node/") ? "node" : "global", own: undefined };
   }
   const start = site.start;
-  const component = liveComponents(work).find((c) => c.fn.getStart() <= start && start < c.fn.end);
+  const component = liveComponents(work).findLast((c) => c.fn.getStart() <= start && start < c.fn.end);
   const within = (fn: Node): boolean => fn.getStart() <= start && start < fn.end;
   if (component !== undefined && contains(component.fn, node)) {
     const own = component.syntax.own.get(start);
@@ -148,6 +149,9 @@ function classOf(work: Work, node: Node, site: DeclarationSite | undefined): { c
     if (owner === undefined) return { class: "instance", own: undefined };
     return { class: isLoopCallback(component, owner) ? "iteration" : "local", own: undefined };
   }
+  const inner = liveComponents(work).findLast(({ fn }) => contains(fn, node));
+  // What the component around a function given to a tag holds is a value of the build for it.
+  if (inner !== undefined && isPlacedFunction(inner.fn) && functionAncestors(inner.fn, undefined).some(within) && !within(inner.fn)) return { class: "instance", own: undefined };
   if (functionAncestors(node, undefined).some(within)) return { class: "local", own: undefined };
   if (importKinds.has(site.kind)) {
     const statement = topStatementAt(work, start);
@@ -169,6 +173,32 @@ export function resolveNames(
     names.set(node, { ...classOf(work, node, site), declaration: site });
   });
   return names;
+}
+
+// A function that a tag is given has a script of its own, so nothing that changes in the component around it reaches it.
+export function checkPlaced(work: Work, names: Names): void {
+  const placed = work.components.filter(({ fn }) => isPlacedFunction(fn));
+  if (placed.length === 0) return;
+  const owners = liveComponents(work);
+  const refused = new Set<string>();
+  for (const [node, { declaration }] of names) {
+    const start = declaration?.start;
+    const inner = start === undefined ? undefined : placed.findLast(({ fn }) => contains(fn, node));
+    if (start === undefined || inner === undefined || (inner.fn.getStart() <= start && start < inner.fn.end)) continue;
+    const owner = owners.findLast(({ fn }) => contains(fn, inner.fn) && fn.getStart() <= start && start < fn.end);
+    const own = owner?.syntax.own.get(start);
+    const key = `${inner.name}\n${start}`;
+    if (owner === undefined || own === undefined || own.kind === "failed" || refused.has(key)) continue;
+    refused.add(key);
+    const name = node.getText();
+    reportForm(
+      work,
+      node,
+      `\`${name}\` of \`${owner.name}\`, read in a function that makes the root of another component,`,
+      "The function is a component of its own with its own script, which sees what the build knows there and nothing that changes in the browser.",
+      `Give \`${name}\` to the component that calls the function, as an attribute, and let that component pass it on in the object: \`render({ …, ...rest })\`.`,
+    );
+  }
 }
 
 // A read of one field, by its path. A computed key ends the path, and its type names the fields.
@@ -246,6 +276,7 @@ function declaredAt(component: ComponentWork, start: number, module?: Work): Dec
     return undefined;
   };
   ownNodes(component.fn, visit);
+  if (found === undefined && isPlacedFunction(component.fn)) for (const outer of functionAncestors(component.fn, undefined)) walk(outer, visit);
   const statement = found === undefined && module !== undefined ? topStatementAt(module, start) : undefined;
   if (statement !== undefined) walk(statement, (node) => (isFunctionLike(node) ? false : visit(node)));
   if (found?.initializer === undefined) return undefined;

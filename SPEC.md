@@ -553,6 +553,26 @@ A tag that is a name in the component, and not a component itself, may hold a co
 - Everything the outer component writes on the tag reaches the component it holds by the rules of [8.12](#812-live-props) and [9.1](#91-handlers), as if the tag had been that component's name. A component that takes its props in `...rest` and spreads them on its element therefore gets attributes that follow and handlers that work.
 - A value that comes another way, such as one a program gives to a component of a library or one computed by a function, is a build error at render that names the tag, the value and the values the compiler knows. It has no `SS` code. A component is known by the name it is declared with, so one that has none, `export default () => …`, cannot be given.
 
+#### A function that gives the root
+
+```tsx
+type Render = (props: JSX.IntrinsicElements["button"]) => JSX.Element;
+
+export function Trigger({ render, children }: { render: Render; children?: Children }) {
+  const menu = $use(Menu);
+  return render({ "aria-expanded": menu.open, onClick: () => (menu.open = !menu.open), children });
+}
+
+<Trigger render={(props) => <Button variant="outline" {...props} />}>Open</Trigger>
+```
+
+A component may return the result of a call of a prop, `return render({ … })`. It means what `<Render …>` would, for a tag `Render` that holds the prop, and follows the rules [above](#a-tag-given-by-the-user-of-a-component).
+
+- The call has one argument, an object literal. An entry is an attribute, a spread is a spread, and `children` after the last spread is what stands between the tags. The function may be the prop itself, one with a default, or a choice such as `(render ?? plain)({ … })`. A call in another form, or inside a fragment, is a value of the build, and its result has no instance ([above](#a-root-chosen-in-the-build)).
+- What is given may be a component, or a function that returns JSX: written in place, held in a `const` or declared under a lower-case name, in this module or in one it is imported from. Such a function is a component when some use in the site gives it to such a call or tag, with the forms, the id and the script of one. A function in place is named after the component it is written in and the attribute, `Page$render`, and a second one of that name is `Page$render$2`, so that its id depends on that component alone. Given to nothing that is live, it stays a function and costs nothing.
+- It may read what the build knows around it, such as the props of the component it is written in, which it then captures ([8.8](#88-captures)). State of that component, a derived constant and a function that reads either is refused (`SS1900`): the function has a script of its own, which nothing there reaches. A row of a client list may write one too, that reads nothing around it but names of the module: what it would read of the row or the component is `SS1310`, because the browser makes that row and has one copy of what the function makes.
+- A component whose tag or call no use in the site gives a value is built all the same, so a library may hold one that its own pages do not use. A value that reaches it at render is the build error of a tag.
+
 **Tags held in a variable.** A JSX tag may be a name whose value is a host element's name:
 
 ```tsx
@@ -3096,6 +3116,7 @@ The owner asked for Milestone 15 on 2026-12-28, after a trial of the programming
 
 Decided on 2026-12-29, for the same library:
 
+- **A function that gives the root.** `render={(props) => <Button {...props} />}` is the main form of the `render` prop of Base UI, on which the library stands, and what it is called with follows state. It is read as the tag it stands for, so there is one set of rules, and nothing is sent that a tag would not send. The other way, HTML that the browser makes from the function, would need a second compiler of JSX in the browser. The function sees no state of the component around it, because it is started like any component, from the page ([7.1](#a-function-that-gives-the-root)).
 - **`undefined` in a capture.** `open?: boolean` is how every controlled part of such a library is typed, and `null` in its place would differ from the build, where a default and a test for `undefined` see `undefined`. An array around the value costs a few bytes, and only where the type asks for it. Leaving items out at the end of the list of captures would cost less there, but it says nothing about one in the middle ([8.8](#88-captures)).
 
 Decided on 2026-12-28, for a port of shadcn/ui, whose owner had authorised extending the framework. Its chat could not be written: a row took one component, with no children, no handler and no list.

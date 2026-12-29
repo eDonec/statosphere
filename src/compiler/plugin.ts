@@ -363,9 +363,11 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const siblings = options.siblings ?? createSiblingCache(() => true);
   const aliases = createAliases(root, session);
   const direct = new Map<string, Promise<(string | undefined)[]>>();
-  const facts = new Map<string, { text: string; found: ModuleFacts }>();
+  const facts = new Map<string, { text: string; named: string; found: ModuleFacts }>();
+  const named = new Map<string, readonly string[]>();
+  const namesIn = (path: string): string => (named.get(path) ?? []).join();
   const files = new Map<string, string>();
-  const passes = new Map<string, { text: string; found: ModulePasses; targets: readonly Target[] }>();
+  const passes = new Map<string, { text: string; named: string; found: ModulePasses; targets: readonly Target[] }>();
   const resolved = new Map<string, Promise<string | undefined>>();
   const packages = new Map<string, Promise<string | undefined>>();
   const external = new Map<string, Promise<boolean>>();
@@ -377,9 +379,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const factsOf = (path: string): ModuleFacts => {
     const tree = session.tree(path);
     const known = facts.get(path);
-    if (known?.text === tree.text) return known.found;
+    if (known?.text === tree.text && known.named === namesIn(path)) return known.found;
     const found = moduleFacts(tree);
-    facts.set(path, { text: tree.text, found });
+    facts.set(path, { text: tree.text, named: namesIn(path), found });
     return found;
   };
 
@@ -389,7 +391,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const passesOf = async (path: string, isRead: (file: string) => boolean) => {
     const tree = session.tree(path);
     const known = passes.get(path);
-    if (known?.text === tree.text) return known;
+    if (known?.text === tree.text && known.named === namesIn(path)) return known;
     const found = modulePasses(tree, toRootPath(root, path));
     const targets = await Promise.all(found.imports.map((specifier) => (cssFilter.test(specifier) ? undefined : resolveFile(specifier, path))));
     const kept = found.imports.flatMap((specifier, index): Target[] => {
@@ -398,13 +400,15 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       const asked = (written.isVirtual(file) || !isSiteModule(file)) && !assetFilter.test(file) && !isForeign(file) && written.mayRead(file);
       return asked || isRead(file) ? [{ specifier, file, asked }] : [];
     });
-    const read = { text: tree.text, found, targets: kept };
+    const read = { text: tree.text, named: namesIn(path), found, targets: kept };
     passes.set(path, read);
     return read;
   };
 
   const findFollowed = async (): Promise<Site> => {
     const modules = new Map<string, ModulePasses>();
+    for (const path of named.keys()) session.name(path, []);
+    named.clear();
     const asked = new Map<string, Promise<boolean>>();
     const isWritten = (path: string): Promise<boolean> => {
       const found = asked.get(path) ?? written.read(path).then((read) => {
@@ -460,7 +464,24 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       const file = fileOf(specifier, importer);
       return file === undefined ? undefined : findFact(file, name, links);
     };
-    const found = followPasses(modules, find);
+    const name = (path: string, functions: readonly string[]): void => {
+      named.set(path, functions);
+      session.name(path, functions);
+    };
+    // A function that a tag is given is a component too, and what it passes on may name others.
+    let found = followPasses(modules, find);
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const path of modules.keys()) {
+        const given = handedIn(path, found.tags).filter((name) => modules.get(path)?.placed.includes(name));
+        const known = named.get(path) ?? [];
+        if (given.every((name) => known.includes(name))) continue;
+        name(path, [...new Set([...known, ...given])].sort());
+        modules.set(path, (await passesOf(path, isRead)).found);
+        changed = true;
+      }
+      if (changed) found = followPasses(modules, find);
+    }
     return { ...found, places: followPlaces(modules, find, found) };
   };
 
@@ -491,8 +512,8 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const site = await followed;
     const { live, places, contexts, tags } = site;
     const values = tagValues(path, site, linksTo(site));
-    const named = handedIn(path, tags);
-    const given = values === undefined && named.length === 0 ? "" : JSON.stringify([named, [...(values ?? [])].map(([component, held]) => [component, [...held.tags], held.together.map((given) => [...given])])]);
+    const handed = handedIn(path, tags);
+    const given = values === undefined && handed.length === 0 ? "" : JSON.stringify([handed, [...(values ?? [])].map(([component, held]) => [component, [...held.tags], held.together.map((given) => [...given])])]);
     const own = live.get(path);
     const used = places.get(path);
     const followedBy = (imports: readonly string[]): string => {
@@ -540,7 +561,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       pageModule,
       rootLayout,
       library: options.library === true,
-      named,
+      named: handed,
       treeOf: (other) => noting.tree(resolve(root, other)),
     });
     const clientOnly = new Set(analysis.model.clientOnlyImports.flatMap((range) => importSpecifierAt(tree, range.start) ?? []));

@@ -153,8 +153,9 @@ export function $bare(own: string | undefined, value: unknown, kind?: "element" 
 const named = new WeakMap<object, string>();
 
 // Gives a component the name that a tag which may hold it knows it by.
-export function $named(component: object, key: string): void {
+export function $named<T extends object>(component: T, key: string): T {
   named.set(component, key);
+  return component;
 }
 
 // The place in `keys` of what a tag holds: a component by its name, or the name of an element.
@@ -164,7 +165,7 @@ export function $which(tag: unknown, keys: readonly string[], file: string, posi
   if (found !== -1) return found;
   const nameOf = (known: string): string => (known.includes("#") ? `\`${known.split("#")[1]}\`` : JSON.stringify(known));
   const given = typeof tag === "function" ? `a component that no page or component of the site gives it by name${tag.name === "" ? "" : `, \`${tag.name}\``}` : typeof tag === "string" ? JSON.stringify(tag) : String(tag);
-  throw new Error(`${file}:${position}: This tag holds ${given}. Client code of the component around it reaches the tag, so the compiler has to see each value where it is given. It has seen ${keys.map(nameOf).join(", ")}.`);
+  throw new Error(`${file}:${position}: This tag holds ${given}. Client code of the component around it reaches the tag, so the compiler has to see each value where it is given. ${keys.some((known) => known !== "") ? `It has seen ${keys.map(nameOf).join(", ")}.` : "No page or component of the site gives it one that it can see."}`);
 }
 
 // Two tags of one component hold values that the compiler has seen, and never in one use.

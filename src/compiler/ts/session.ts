@@ -3,6 +3,8 @@ import { dirname, resolve } from "node:path";
 import { type Expression, isShorthandPropertyAssignment, type Node, ScriptKind, type SourceFile, type SyntaxKind } from "typescript/ast";
 import { createFileSystemLayer } from "typescript/fs";
 import { API, type Project, SignatureKind, type Snapshot, type Type, type TypeReference } from "typescript/sync";
+import { shorthandOf, showCalls } from "./calls.ts";
+import { nameFunctions } from "./nodes.ts";
 
 export interface DeclarationSite {
   file: string;
@@ -50,6 +52,8 @@ export interface Session {
   generation(): number;
   diagnostics(): readonly CompilerDiagnostic[];
   syntaxErrors(file: string): readonly CompilerDiagnostic[];
+  // Which functions of a file are components, beside those with the name of one.
+  name(file: string, functions: readonly string[]): void;
   changed(files: readonly string[], moved?: readonly string[]): void;
   // Gives the text of a module that no file holds, or takes it back; says whether that is new. Such a module has a tree, and types once it is included.
   provide(file: string, module: { text: string; loader: keyof typeof scriptKinds } | undefined): boolean;
@@ -88,6 +92,8 @@ function isProcessExit(error: unknown): boolean {
 
 type Found = ReturnType<Project["checker"]["getShorthandAssignmentValueSymbol"]>;
 
+const shorthandAt = (node: Node): Node | undefined => shorthandOf(node) ?? (isShorthandPropertyAssignment(node.parent) && node.parent.name === node ? node.parent : undefined);
+
 function nodeKey(node: Node): string {
   return `${node.kind}:${node.pos}:${node.end}`;
 }
@@ -111,6 +117,7 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
   let state: Open | undefined;
   let generation = 0;
   let closed = false;
+  const functions = new Map<string, readonly string[]>();
   const treeGeneration = new WeakMap<SourceFile, number>();
   const provided = new Map<string, Provided>();
   const included = new Map<string, { name: string; text: string }>();
@@ -248,10 +255,15 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
     tree(file) {
       const module = provided.get(file);
       const name = nameOf(file);
-      if (module !== undefined && name === undefined) return providedTree(file, module);
+      if (module !== undefined && name === undefined) {
+        const tree = showCalls(providedTree(file, module));
+        nameFunctions(tree, functions.get(file) ?? []);
+        return tree;
+      }
       return run([file], (current) => {
-        const tree = sourceFile(current, name ?? file);
+        const tree = showCalls(sourceFile(current, name ?? file));
         treeGeneration.set(tree, generation);
+        nameFunctions(tree, functions.get(file) ?? []);
         return tree;
       });
     },
@@ -281,11 +293,11 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
         const checker = current.project.checker;
         const asked = currentNodes(current, nodes, file);
         const shorthands = asked.flatMap((node, index) =>
-          isShorthandPropertyAssignment(node.parent) && node.parent.name === node ? [index] : [],
+          shorthandAt(node) === undefined ? [] : [index],
         );
         const [located, ...values] = current.api.batch(
           checker.getSymbolAtLocation.gen(asked),
-          ...shorthands.map((index) => checker.getShorthandAssignmentValueSymbol.gen((asked[index] as Node).parent)),
+          ...shorthands.map((index) => checker.getShorthandAssignmentValueSymbol.gen(shorthandAt(asked[index] as Node) as Node)),
         ) as [Found[], ...Found[]];
         const symbols = [...located];
         shorthands.forEach((index, at) => {
@@ -346,6 +358,10 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
     },
     syntaxErrors(file) {
       return run([file], (current) => current.project.program.getSyntacticDiagnostics(nameOf(file) ?? file).map(plain));
+    },
+    name(file, names) {
+      if (names.length === 0) functions.delete(file);
+      else functions.set(file, names);
     },
     changed(files, moved = []) {
       if (files.length + moved.length === 0) return;

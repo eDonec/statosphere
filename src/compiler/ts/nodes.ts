@@ -388,15 +388,16 @@ const keyOfElement = ({ propertyName, name }: BindingElement): string | undefine
 };
 
 // The object a name stands for that holds props: all of them, or with a rest element all but `except`.
-export function propsBase(node: Node): { name: string; except: readonly string[] } | undefined {
+export function propsBase(given: Node): { name: string; except: readonly string[]; of: Node } | undefined {
+  const node = unwrapAll(given);
   if (!isIdentifier(node)) return undefined;
   const parameter = propsParameter(node);
   if (parameter === undefined) return undefined;
-  if (isIdentifier(parameter.name)) return { name: node.text, except: [] };
+  if (isIdentifier(parameter.name)) return { name: node.text, except: [], of: parameter.parent };
   if (!isObjectBindingPattern(parameter.name)) return undefined;
   const rest = parameter.name.elements.find(({ dotDotDotToken }) => dotDotDotToken !== undefined);
   if (rest?.name === undefined || !isIdentifier(rest.name) || rest.name.text !== node.text) return undefined;
-  return { name: node.text, except: parameter.name.elements.flatMap((element) => (element === rest ? [] : (keyOfElement(element) ?? []))) };
+  return { name: node.text, except: parameter.name.elements.flatMap((element) => (element === rest ? [] : (keyOfElement(element) ?? []))), of: parameter.parent };
 }
 
 export function propAt(given: Node | undefined): string | undefined {
@@ -548,8 +549,10 @@ export function isComponentFunction(node: Node, options?: { pageModule?: boolean
   return (named || pageDefault) && containsJsx(node);
 }
 
+export const isNamedAsComponent = (node: ComponentFunction): boolean => hasComponentName(node) || isDefaultExport(node);
+
 function hasComponentName(node: ComponentFunction): boolean {
-  return /^[A-Z]/.test(functionNameOf(node) ?? "");
+  return isPlacedFunction(node) || /^[A-Z]/.test(functionNameOf(node) ?? "");
 }
 
 // One that is called or passed on where it is written has a caller that knows nothing of components.
@@ -559,7 +562,60 @@ function isHandedBack(fn: FunctionExpression): boolean {
   return isReturnStatement(node.parent) || (isArrowFunction(node.parent) && node.parent.body === node);
 }
 
+const placed = new WeakMap<SourceFile, ReadonlyMap<Node, string>>();
+const named = new WeakMap<SourceFile, ReadonlyMap<Node, string>>();
+
+// Where a function that makes JSX is written: the attribute, the property or the name that holds it.
+function holderOf(fn: ComponentFunction): string | undefined {
+  if (isFunctionDeclaration(fn)) return fn.name?.text;
+  let node: Node = fn;
+  for (let { parent } = node; isWrapper(parent) || (isConditionalExpression(parent) && parent.condition !== node) || isBinaryExpression(parent); parent = node.parent) node = parent;
+  const { parent } = node;
+  if (isVariableDeclaration(parent) || isBindingElement(parent) || isPropertyAssignment(parent)) return parent.name !== undefined && (isIdentifier(parent.name) || isStringLiteral(parent.name)) ? parent.name.text : undefined;
+  if (!isJsxExpression(parent)) return undefined;
+  if (isJsxElement(parent.parent)) return isHostTag(parent.parent.openingElement) ? undefined : "children";
+  if (!isTsJsxAttribute(parent.parent) || isHostTag(parent.parent.parent.parent as JsxTagged)) return undefined;
+  const name = jsxAttributeName(parent.parent);
+  return isHandlerName(name) ? undefined : name;
+}
+
+// The functions of a module that are no component by their name and make JSX from one object, each with the name it has as one. A tag of a component may be given it.
+export function placedFunctions(tree: SourceFile): ReadonlyMap<Node, string> {
+  const known = placed.get(tree);
+  if (known !== undefined) return known;
+  const found = new Map<Node, string>();
+  const taken = new Set<string>();
+  const isTag = (name: string): boolean => jsxOpenings(tree).some((opening) => jsxTagName(opening) === name);
+  hiding(new Set(), () => walk(tree, (node) => {
+    if (!(isFunctionDeclaration(node) || isArrowFunction(node) || isFunctionExpression(node)) || node.parameters.length > 1) return undefined;
+    const holder = holderOf(node);
+    if (holder === undefined || isDefaultExport(node) || !containsJsx(node)) return undefined;
+    let outer: Node | undefined = node.parent;
+    while (outer !== undefined && !((isFunctionDeclaration(outer) || isArrowFunction(outer) || isFunctionExpression(outer)) && isNamedAsComponent(outer))) outer = outer.parent;
+    if (hasComponentName(node) && (outer === undefined || isTag(holder))) return undefined;
+    const isTop = node.parent === tree || (isVariableDeclaration(node.parent) && node.parent.parent.parent.parent === tree);
+    const base = isTop ? holder : `${outer === undefined ? "Module" : (functionNameOf(outer as ComponentFunction) ?? "Page")}$${holder.replaceAll(/[^\w$]/g, "_")}`;
+    let name = base;
+    for (let count = 2; taken.has(name); count += 1) name = `${base}$${count}`;
+    taken.add(name);
+    found.set(node, name);
+    return undefined;
+  }));
+  placed.set(tree, found);
+  return found;
+}
+
+// Makes components of the functions with these names, for every stage that reads the tree.
+export function nameFunctions(tree: SourceFile, names: readonly string[]): void {
+  if (names.length === 0) named.delete(tree);
+  else named.set(tree, new Map([...placedFunctions(tree)].filter(([, name]) => names.includes(name))));
+}
+
+export const isPlacedFunction = (fn: Node): boolean => named.get(fn.getSourceFile())?.has(fn) === true;
+
 export function functionNameOf(fn: ComponentFunction): string | undefined {
+  const given = named.get(fn.getSourceFile())?.get(fn);
+  if (given !== undefined) return given;
   const name = isFunctionDeclaration(fn) ? fn.name : isVariableDeclaration(fn.parent) ? fn.parent.name : isFunctionExpression(fn) && isHandedBack(fn) ? fn.name : undefined;
   return name !== undefined && isIdentifier(name) ? name.text : undefined;
 }
@@ -654,8 +710,12 @@ export function isLiveContextCall(call: CallExpression): boolean {
   return isPropertyAccessExpression(call.expression) && call.expression.name.text === "live";
 }
 
+// The openings that `showCalls` made of a call, whose tag is a value however it is written.
+export const calledTags = new WeakSet<Node>();
+
 export function isHostTag(opening: JsxTagged): boolean {
   const tag = opening.tagName;
+  if (calledTags.has(opening)) return false;
   if (isJsxNamespacedName(tag)) return true;
   return isIdentifier(tag) && (/^[a-z]/.test(tag.text) || tag.text.includes("-"));
 }
@@ -841,6 +901,7 @@ export function componentFunctions(tree: SourceFile): Map<string, ComponentFunct
       if (candidate !== undefined && isComponentFunction(candidate)) local.set(functionNameOf(candidate) ?? "", candidate);
     }
   }
+  for (const [fn, name] of named.get(tree) ?? []) local.set(name, fn as ComponentFunction);
   return local;
 }
 

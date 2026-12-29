@@ -1,0 +1,163 @@
+import {
+  isArrowFunction,
+  isFunctionDeclaration,
+  isFunctionExpression,
+  isParameterDeclaration,
+  isPropertyAccessExpression,
+  isBinaryExpression,
+  isBlock,
+  isCallExpression,
+  isConditionalExpression,
+  isFunctionLikeDeclaration,
+  isIdentifier,
+  isObjectLiteralExpression,
+  isParenthesizedExpression,
+  isPropertyAssignment,
+  isReturnStatement,
+  isShorthandPropertyAssignment,
+  isSpreadAssignment,
+  isStringLiteral,
+  isVariableDeclaration,
+  type CallExpression,
+  type Expression,
+  type Node,
+  type ObjectLiteralExpression,
+  type SourceFile,
+  SyntaxKind,
+} from "typescript/ast";
+import { calledTags, declarationAround, isNamedAsComponent, unwrapAll, walk } from "./nodes.ts";
+
+const shorthands = new WeakMap<Node, Node>();
+const seen = new WeakSet<SourceFile>();
+
+// The entry that a name was written as, where the tree now shows it as the value of an attribute.
+export const shorthandOf = (node: Node): Node | undefined => shorthands.get(node);
+
+type Loose = Record<string, unknown>;
+
+const setParent = (node: Node, parent: Node): void => {
+  Object.defineProperty(node, "parent", { value: parent, configurable: true, writable: true });
+};
+
+function make(kind: SyntaxKind, at: Node, fields: Loose, children: readonly Node[]): Node {
+  const node = {
+    kind,
+    pos: at.pos,
+    end: at.end,
+    flags: 0,
+    getStart: () => at.getStart(),
+    getEnd: () => at.end,
+    getText: () => at.getText(),
+    getSourceFile: () => at.getSourceFile(),
+    forEachChild(visit: (child: Node) => unknown): unknown {
+      for (const child of children) {
+        const found = visit(child);
+        if (found) return found;
+      }
+      return undefined;
+    },
+    ...fields,
+  } as unknown as Node;
+  for (const child of children) setParent(child, node);
+  return node;
+}
+
+const braced = (value: Node): Node => make(SyntaxKind.JsxExpression, value, { expression: value }, [value]);
+
+function attributeOf(entry: Node): Node | undefined {
+  if (isSpreadAssignment(entry)) return make(SyntaxKind.JsxSpreadAttribute, entry, { expression: entry.expression }, [entry.expression]);
+  const value = isPropertyAssignment(entry) ? entry.initializer : isShorthandPropertyAssignment(entry) ? entry.name : undefined;
+  const key = isPropertyAssignment(entry) || isShorthandPropertyAssignment(entry) ? entry.name : undefined;
+  if (value === undefined || key === undefined || !(isIdentifier(key) || isStringLiteral(key))) return undefined;
+  if (isShorthandPropertyAssignment(entry)) shorthands.set(value, entry);
+  const { text } = key;
+  const name = make(SyntaxKind.Identifier, key, { text, getText: () => text }, []);
+  const initializer = braced(value);
+  const attribute = make(SyntaxKind.JsxAttribute, entry, { name, initializer }, [initializer]);
+  setParent(name, attribute);
+  return attribute;
+}
+
+function elementOf(call: CallExpression, given: ObjectLiteralExpression): Node | undefined {
+  const entries = given.properties.map((entry) => ({ entry, attribute: attributeOf(entry) }));
+  if (entries.some(({ attribute }) => attribute === undefined)) return undefined;
+  const last = entries.at(-1);
+  const spread = entries.findLastIndex(({ entry }) => isSpreadAssignment(entry));
+  const inside = entries.findLast(({ attribute }, index) => index > spread && (attribute as unknown as { name?: { text: string } }).name?.text === "children");
+  const written = entries.filter((entry) => entry !== inside).map(({ attribute }) => attribute as Node);
+  const attributes = make(SyntaxKind.JsxAttributes, last?.entry ?? given, { properties: written }, written);
+  const tagName = call.expression;
+  if (inside === undefined) return tagged(make(SyntaxKind.JsxSelfClosingElement, call, { tagName, attributes }, [tagName, attributes]));
+  const openingElement = tagged(make(SyntaxKind.JsxOpeningElement, call, { tagName, attributes }, [tagName, attributes]));
+  const child = (inside.attribute as unknown as { initializer: Node }).initializer;
+  return make(SyntaxKind.JsxElement, call, { openingElement, children: [child] }, [openingElement, child]);
+}
+
+function tagged(opening: Node): Node {
+  calledTags.add(opening);
+  return opening;
+}
+
+function replace(old: Node, by: Node): void {
+  const { parent } = old;
+  const fields = parent as unknown as Loose;
+  const field = ["expression", "body", "whenTrue", "whenFalse", "right"].find((name) => fields[name] === old);
+  if (field === undefined) return;
+  const visitAll = parent.forEachChild.bind(parent);
+  Object.defineProperty(parent, field, { value: by, configurable: true });
+  Object.defineProperty(parent, "forEachChild", {
+    configurable: true,
+    value: (visit: (child: Node) => unknown, list?: (children: readonly Node[]) => unknown) => visitAll(((child: Node) => visit(child === old ? by : child)) as never, list as never),
+  });
+  setParent(by, parent);
+}
+
+// Whether a value comes from the props of a component, as far as the names in the text tell.
+function holdsProp(given: Node): boolean {
+  const node = unwrapAll(given);
+  if (isConditionalExpression(node)) return holdsProp(node.whenTrue) || holdsProp(node.whenFalse);
+  if (isBinaryExpression(node)) return holdsProp(node.left) || holdsProp(node.right);
+  const isMember = isPropertyAccessExpression(node);
+  const object = isMember ? node.expression : node;
+  const declaration = isIdentifier(object) ? declarationAround(object) : undefined;
+  if (declaration === undefined) return false;
+  if (isParameterDeclaration(declaration)) return isComponentLike(declaration.parent) && isMember === isIdentifier(declaration.name);
+  return !isMember && isVariableDeclaration(declaration) && isIdentifier(declaration.name) && declaration.initializer !== undefined && holdsProp(declaration.initializer);
+}
+
+const isComponentLike = (fn: Node): boolean => (isFunctionDeclaration(fn) || isArrowFunction(fn) || isFunctionExpression(fn)) && isNamedAsComponent(fn);
+
+function leaves(given: Node): Node[] {
+  const node = isParenthesizedExpression(given) ? undefined : given;
+  if (node === undefined) return leaves((given as unknown as { expression: Expression }).expression);
+  if (isConditionalExpression(node)) return [...leaves(node.whenTrue), ...leaves(node.whenFalse)];
+  return isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken ? leaves(node.right) : [node];
+}
+
+// `return render({ … })`, where `render` comes from a prop, is `return <Render … />` for every stage: an object that names the attributes of the element the function makes.
+export function showCalls(tree: SourceFile): SourceFile {
+  if (seen.has(tree)) return tree;
+  seen.add(tree);
+  if (!/[\w)]\s*\(\s*\{/.test(tree.text)) return tree;
+  const found: Node[] = [];
+  walk(tree, (node) => {
+    if (isReturnStatement(node) && node.expression !== undefined) found.push(...leaves(node.expression));
+    else if (isArrowFunction(node) && node.body !== undefined && !isBlock(node.body)) found.push(...leaves(node.body));
+    return undefined;
+  });
+  for (const call of found) {
+    if (!isCallExpression(call) || !(isIdentifier(call.expression) || isPropertyAccessExpression(call.expression)) || call.questionDotToken !== undefined) continue;
+    const [given, second] = call.arguments;
+    if (given === undefined || second !== undefined || !isObjectLiteralExpression(given) || !isRoot(call) || !holdsProp(call.expression)) continue;
+    const element = elementOf(call, given);
+    if (element !== undefined) replace(call, element);
+  }
+  return tree;
+}
+
+// Whether the call is what the component itself returns, and not a function inside it.
+function isRoot(call: Node): boolean {
+  let fn = call.parent;
+  while (!isFunctionLikeDeclaration(fn)) fn = fn.parent;
+  return isComponentLike(fn);
+}

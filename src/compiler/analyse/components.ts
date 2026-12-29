@@ -1,6 +1,7 @@
 import { relative, resolve, sep } from "node:path";
 import ss1001 from "../diagnostics/ss1001.ts";
 import {
+  calledTags,
   type ComponentFunction,
   exportNameOf,
   functionNameOf,
@@ -217,9 +218,16 @@ function setRootless(component: ComponentWork, opening: JsxTagged): void {
 function checkCore(work: Work, component: ComponentWork, opening: JsxTagged): void {
   const fact = factOf(work, opening);
   const tag = jsxTagName(opening);
+  if (fact === undefined && work.input.tags?.get(functionNameOf(component.fn) ?? "default")?.tags.get(tag)?.length === 0) {
+    // No use gives the tag a value, so there is nothing to start: the build says so where it finds one after all.
+    component.live = false;
+    component.root = rangeOf(isJsxSelfClosingElement(opening) ? opening : opening.parent);
+    component.picks.push({ tag, key: "" });
+    return;
+  }
   if (fact === undefined || fact.liveness === "unknown") {
     if (isFailedTag(work, opening)) return;
-    reportAt(work, ss1001, opening, component.name, tag);
+    reportAt(work, ss1001, opening, component.name, tag, calledTags.has(opening));
     work.failed.tags.add(opening.getStart());
     return;
   }

@@ -37,6 +37,7 @@ import {
   moduleConstants,
   type NamedImport,
   namespaceImports,
+  placedFunctions,
   type Node,
   ownExports,
   rootLeaves,
@@ -95,12 +96,17 @@ export interface ContextFact {
 
 export type SharedFact = ContextFact | { kind: "store"; reflects: boolean };
 
-export interface GivingFact {
+// A function that makes JSX, which is a component where a tag is given it.
+interface Making {
+  makes?: { file: string; name: string };
+}
+
+export interface GivingFact extends Making {
   kind: "giving";
   callable: boolean;
 }
 
-export interface FunctionFact {
+export interface FunctionFact extends Making {
   kind: "function";
 }
 
@@ -120,7 +126,7 @@ interface Gives {
 
 type OwnComponent = Omit<ComponentFact, "file" | "live" | "handlers" | "late" | "rootless" | "forms" | "ends" | "ids"> & Gives & { leaves?: readonly (readonly string[])[]; uses: readonly NamedImport[]; handlers: readonly NamedImport[]; consumes: ReadonlyMap<string, readonly string[]>; contexts: readonly ContextRead[] };
 
-type Own = RefusedFact | FunctionFact | OwnComponent | (GivingFact & Gives) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
+type Own = RefusedFact | (Omit<FunctionFact, "makes"> & { makes?: string }) | OwnComponent | (Omit<GivingFact, "makes"> & Gives & { makes?: string }) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
 
 export interface ModuleFacts extends ExportEdges {
   facts: ReadonlyMap<string, Own>;
@@ -327,6 +333,7 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
   const givesOf = givingOf(tree);
   const refused = namesFromReact(tree);
   const functions = exportedFunctions(tree);
+  const makers = new Set(placedFunctions(tree).values());
   for (const name of namespaceExports(tree)) facts.set(name, { kind: "giving", callable: false, gives: true, from: [] });
   for (const [name, target] of ownExports(tree)) {
     const found = typeof target === "string" ? sharedAs(target) : undefined;
@@ -334,8 +341,9 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
     else if (typeof target === "string" && refused.has(target)) facts.set(name, { kind: "refused" });
     else if (typeof target !== "string" || !local.has(target)) {
       const given = givesOf(target, name);
-      if (given.gives || given.from.length > 0) facts.set(name, { kind: "giving", callable: functions.has(name), ...given });
-      else if (functions.has(name)) facts.set(name, { kind: "function" });
+      const makes = typeof target === "string" && makers.has(target) ? { makes: target } : {};
+      if (given.gives || given.from.length > 0) facts.set(name, { kind: "giving", callable: functions.has(name), ...makes, ...given });
+      else if (functions.has(name)) facts.set(name, { kind: "function", ...makes });
     }
   }
   const ownFact = (fn: ComponentFunction): OwnComponent => {
@@ -417,7 +425,11 @@ function finder({ factsOf, fileOf, followedOf, placeOf, movesOf, tagsOf }: Links
     });
   const settle = (from: string, fact: Own | undefined, seen: ReadonlySet<string>): Fact | undefined => {
     if (fact?.kind === "context") return withMoves({ ...fact, file: from }, movesOf?.(from, fact.name));
-    if (fact?.kind === "giving") return mayGive(from, fact) ? { kind: "giving", callable: fact.callable } : fact.callable ? { kind: "function" } : undefined;
+    if (fact?.kind === "giving" || fact?.kind === "function") {
+      const makes = fact.makes === undefined ? {} : { makes: { file: from, name: fact.makes } };
+      if (fact.kind === "function") return { kind: "function", ...makes };
+      return mayGive(from, fact) ? { kind: "giving", callable: fact.callable, ...makes } : fact.callable ? { kind: "function", ...makes } : undefined;
+    }
     if (fact?.kind !== "component") return fact;
     const { kind, uses, name: declared } = fact;
     const place = placeOf?.(from, declared);

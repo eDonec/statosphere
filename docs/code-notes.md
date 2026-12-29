@@ -321,6 +321,13 @@ Terms are defined in `SPEC.md` section 3.
 - `idle` marks a form with nothing live. It is written as in a static component, but its element, or a `<template>` before what is none, carries the marks a parent gives (`$bare`). Without them the parent would search for an element that is not there.
 - `followTogether` in `passes.ts` finds which values of several tags one use gives together. It first collects, for each component, the props that end in such a tag, then walks each use with the values of those props alone, so an unrelated string prop makes no variant. `Held.sure` and `Held.spare` say from the text whether a value can be missing and whether a default stands in for it; when in doubt a use counts both with and without the prop. A component with one such tag needs none of this. `$apart` is the last arm of the test where the forms are fewer than the product.
 - An error in what a held tag is given is told at the tag: `$held` keeps its place with the name for `$tag`.
+- `return render({ … })` is made into the element `<render …>` by `showCalls` in `ts/calls.ts`, in place in the tree, as soon as a module is parsed. Every stage after that sees a tag held in a name.
+  The nodes it makes keep the positions of the source, so splices and errors stand where the author wrote. `calledTags` says that such an opening was a call, which `isHostTag` needs (`render` is lower-case) and some fix texts too.
+  A call it does not convert stays a call: more than one argument, no literal, a method or a computed key.
+- A function that makes JSX and stands in an attribute, a default or a lower-case `const` is a "placed function". `placedFunctions` in `ts/nodes.ts` names each of a module, and `nameFunctions` marks those the site gives to a tag: only then `isComponentFunction` is true for them.
+  The marks belong to the tree, so `findFollowed` in `plugin.ts` clears them, follows the site, marks and follows again until nothing is added, and the caches of facts and passes have the marks in their key. `siteIn` in `test/helpers/emit.ts` does the same.
+- A live placed function stands inside another live component, so what looks for "the component around a node" takes the last that contains it, not the first.
+  In the server module it is wrapped in `$outer`, because its own `$ctx` hides that of the component around it, which it needs when the caller gives none.
 - `$which` in `src/render/html.ts` tells the form at render, by the name `$named` gave a component where it is declared. An anonymous default export has none, so it cannot be a value of such a tag.
 
 ## Emit

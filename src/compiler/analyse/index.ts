@@ -13,6 +13,7 @@ import {
   isFunctionDeclaration,
   isJsxAttribute,
   isParenthesizedExpression,
+  isPlacedFunction,
   isVariableDeclaration,
   type JsxAttribute,
   type JsxElement,
@@ -38,7 +39,7 @@ import type { SourceRoot } from "../source-packages.ts";
 import type { Session } from "../ts/session.ts";
 import { type BranchForm, setConditionals } from "./branches.ts";
 import { checkReserved, checkStyleNames, findBindings, setShapes } from "./bindings.ts";
-import { buildCaptures, type CapturedFields, checkCaptureTypes, findClientJsx, type NameInfo, type Names, reachStores, resolveNames, setIslands } from "./captures.ts";
+import { buildCaptures, type CapturedFields, checkCaptureTypes, checkPlaced, findClientJsx, type NameInfo, type Names, reachStores, resolveNames, setIslands } from "./captures.ts";
 import { candidates, classify, setInlined } from "./classify.ts";
 import { findComponents, findHeadless, renderedNodes, setNested } from "./components.ts";
 import { readContexts } from "./context.ts";
@@ -476,6 +477,7 @@ function refuseOutsideHandlers(work: Work): void {
 }
 
 function isTopLevel(fn: ComponentFunction, tree: SourceFile): boolean {
+  if (isPlacedFunction(fn)) return true;
   if (isFunctionDeclaration(fn)) return fn.parent === tree;
   let parent = fn.parent;
   while (isParenthesizedExpression(parent)) parent = parent.parent;
@@ -681,6 +683,7 @@ function analyseWork(work: Work): Analysis {
   run(() => resolveProps(work, names), () => resolveShared(work, names), checkStateCount);
   // Two states of one component would share a bit, and every mask below would be wrong.
   if (liveComponents(work).some(({ states }) => states.length > 31)) return finish();
+  run(() => checkPlaced(work, names));
   spreadFailure(work, names);
   run(() => checkLiveProps(work, names), () => findClientJsx(work), () => classify(work, names), () => checkSpreads(work, names), () => checkState(work, names));
   run(() => placeRefs(work, (id) => names.get(id)?.declaration));

@@ -113,6 +113,53 @@ describe("a component as the root of a live component", () => {
   });
 });
 
+describe("a function that gives the root", () => {
+  const parts = 'import type { Children } from "statosphere";\ntype Rest = JSX.IntrinsicElements["button"];\ntype Render = (props: Rest) => JSX.Element;\nexport function Trigger({ render, children, ...rest }: { render: Render; children?: Children; title?: string }) {\n  let open = $state(false);\n  return render({ ...rest, "aria-expanded": open, onClick: () => (open = !open), children });\n}\n';
+  const box = (use: string, before = "", more = ""): string => `${parts}${more}export function App({ label = "x" }: { label?: string }) {\n  let busy = $state(false);\n  ${before}\n  return <div>${use}<b onClick={() => (busy = !busy)}>{busy ? 1 : 2}</b></div>;\n}\n`;
+
+  test("a component of a library that no use gives a function is built", async () => {
+    const result = await built("render-unused", box("<i>x</i>"));
+    assert.deepEqual(result.diagnostics, []);
+  });
+
+  test("a function that the compiler did not see is an error of the render, which names those it knows", async () => {
+    await assert.rejects(built("render-spread", box("<Trigger {...made}>x</Trigger><Trigger render={(props) => <button {...props} />}>y</Trigger>", "", "const made = { render: ((n: number) => (props: Rest) => <a {...(props as object)} data-n={n} />)(1) };\n")), /app\.tsx:6:10: This tag holds .* It has seen `App\$render`\./);
+  });
+
+  test("a spread in a default function gives what that function is given, in a row too", async () => {
+    const result = await built("render-row", `${parts.replace("{ render, children", "{ render = (props) => <button {...props} />, children").replace("render: Render", "render?: Render")}export function App() {\n  let rows = $state(["a"]);\n  return <ul onClick={() => (rows = [...rows, "b"])}>{rows.map((row) => <li key={row}><Trigger title={row}>x</Trigger></li>)}</ul>;\n}\n`);
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("render-row"), /<li data-k="a"><button title="a" aria-expanded="false" data-c=/);
+  });
+
+  test("one that is given to nothing live stays a function", async () => {
+    const result = await built("render-still", `${parts}function Still({ render }: { render: Render }) {\n  return render({ title: "t" });\n}\nexport function App() {\n  return <Still render={(props) => <button {...props} />} />;\n}\n`);
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("render-still"), /<main><button title="t"><\/button><\/main>/);
+  });
+
+  test("a function that reads what is known around it sends that to the browser", async () => {
+    const result = await built("render-around", box('<Trigger render={(props) => <button {...props} onFocus={() => alert(up)} />}>x</Trigger>', "const up = label.toUpperCase();"));
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("render-around"), /data-p-[a-z]+="\[&quot;X&quot;\]"/);
+  });
+
+  const refused: readonly (readonly [string, string, RegExp])[] = [
+    ["state of the component around it", box("<Trigger render={(props) => <button {...props} disabled={busy} />}>x</Trigger>"), /SS1900.*`busy` of `App`, read in a function that makes the root of another component/],
+    ["a function that assigns that state", box("<Trigger render={(props) => <button {...props} onFocus={go} />}>x</Trigger>", "const go = () => { busy = true; };"), /SS1900.*`go` of `App`, read in a function/],
+    ["the item of a row of a client list", box("<ul>{rows.map((row) => <li key={row}><Trigger render={(props) => <button {...props} title={row} />}>x</Trigger></li>)}</ul><u onClick={() => (rows = [])} />", 'let rows = $state(["a"]);'), /SS1310.*The function given as `render` in a row of this list reads `row`/],
+    ["a function that a call made", box("<Trigger render={made}>x</Trigger>", "", "const made = ((n: number) => (props: Rest) => <a {...(props as object)} data-n={n} />)(1);\n"), /SS1001.*`Trigger` is a live component and returns what `render` makes, and the compiler cannot find a function/],
+    ["what follows state before a spread", box("<i />", "", "export function Late({ render, ...rest }: { render: Render } & Rest) {\n  let open = $state(false);\n  return render({ \"aria-expanded\": open, onClick: () => (open = !open), ...rest });\n}\nexport const used = <Late render={(props) => <button {...props} />} title=\"t\" />;\n"), /SS1900.*`aria-expanded`, written before a spread/],
+  ];
+  refused.forEach(([name, source, expected], index) => {
+    test(`${name} is refused`, async () => {
+      const result = await built(`render-refused-${index}`, source);
+      const text = result.diagnostics.map(({ code, message, fix }) => `${code} ${message} | ${fix}`).join("\n");
+      assert.match(text, expected);
+    });
+  });
+});
+
 describe("a root chosen in the build", () => {
   const parts = 'import type { Children } from "statosphere";\ntype Part = (props: any) => JSX.Element;\nconst Loud = ({ children, ...rest }: any) => <b {...rest}>{children}</b>;\nconst Calm = ({ children }: any) => <i>{children}</i>;\nfunction Tag({ as: Held = Loud, children, ...rest }: { as?: Part | "a" | "input"; children?: Children; [name: string]: unknown }) {\n  let n = $state(0);\n  return <Held {...rest} title={String(n)} onClick={() => (n += 1)}>{children}</Held>;\n}\nfunction Still({ as, children, ...rest }: { as?: Part | "a" | "input" | "select"; children?: Children; [name: string]: unknown }) {\n  const Held = as ?? Loud;\n  return <Held {...rest}>{children}</Held>;\n}\n';
   const app = (root: string, more = ""): string => `${parts}${more}export function App() {\n  return <p>${root}</p>;\n}\n`;

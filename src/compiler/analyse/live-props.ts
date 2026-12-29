@@ -4,6 +4,7 @@ import ss1131 from "../diagnostics/ss1131.ts";
 import ss1141 from "../diagnostics/ss1141.ts";
 import {
   attributeValue,
+  calledTags,
   type BindingElement,
   type ComponentFunction,
   type Expression,
@@ -23,6 +24,7 @@ import {
   isPropertyAccessExpression,
   isShorthandRead,
   isStringLiteral,
+  isWrapper,
   type JsxAttribute,
   type JsxSpreadAttribute,
   jsxOpenings,
@@ -354,10 +356,12 @@ export function resolveProps(work: Work, names: Map<Node, NameInfo>): void {
       }
       if (base === undefined || info?.declaration?.start !== object.getStart() || node === object.name) return undefined;
       const { parent } = node;
-      if (work.input.part === undefined && isJsxSpreadAttribute(parent)) return undefined;
+      let whole: Node = parent;
+      while (isWrapper(whole)) whole = whole.parent;
+      if (work.input.part === undefined && isJsxSpreadAttribute(whole)) return undefined;
       if (!isPropertyAccessExpression(parent) || parent.expression !== node) {
         if (!isHeld) return undefined;
-        const [prop] = [...component.receives.flatMap(({ prop }) => prop ?? []), ...component.takes.map(({ prop }) => prop)];
+        const prop = [...component.receives.flatMap(({ prop }) => prop ?? []), ...component.takes.map(({ prop }) => prop)].find((name) => /^[\w$]+$/.test(name));
         refuse(work, node, `A use of \`${base}\` other than \`${base}.name\`${work.input.part === undefined ? ` and \`{...${base}}\` in a component with a live prop or a handler` : " in a component that a client-list row starts"}${passedTo(work, component.fn)}`, "The page follows the props one by one, and a copy of the object would keep the first values.", `Name the props that are needed: \`${base}.${prop ?? "name"}\`, or \`({ ${prop ?? "name"} })\` in the parameter.`);
       }
       const taken = component.takes.find(({ prop }) => prop === parent.name.text);
@@ -413,7 +417,7 @@ export interface HeldProps {
 
 export function heldBy(component: ComponentWork, spread: Node): HeldProps | undefined {
   const base = isJsxSpreadAttribute(spread) ? propsBase(spread.expression) : undefined;
-  if (base === undefined || !isJsxSpreadAttribute(spread)) return undefined;
+  if (base === undefined || !isJsxSpreadAttribute(spread) || base.of !== component.fn) return undefined;
   const states = component.receives.flatMap(({ prop, state }) => (prop === undefined || state === undefined || base.except.includes(prop) ? [] : [[prop, state] as const]));
   const handlers = component.takes.map(({ prop }) => prop).filter((prop) => !base.except.includes(prop));
   return { spread, base: base.name, states: new Map(states), handlers };
@@ -513,7 +517,7 @@ export function checkBefore(work: Work, component: ComponentWork, attribute: Jsx
       attribute,
       `\`${jsxAttributeName(attribute)}\`, written before a spread that could replace it${passedTo(work, component.fn, jsxAttributeName(attribute)) || ","}`,
       "Only the build knows whether the object holds a prop of the same name.",
-      `Write it after the spread: \`${later.getText()} ${attribute.getText()}\`.`,
+      `Write it after the spread: \`${later.getText()}${calledTags.has(attribute.parent.parent) ? "," : ""} ${attribute.getText()}\`.`,
     );
   }
 }

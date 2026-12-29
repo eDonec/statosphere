@@ -16,6 +16,9 @@ import {
   isCallExpression,
   isComponentFunction,
   isExpressionStatement,
+  isFunctionDeclaration,
+  isPlacedFunction,
+  placedFunctions,
   isFunctionLikeDeclaration,
   handlerProps,
   isHandlerProp,
@@ -147,7 +150,7 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
   const inRows = live.flatMap((component) => listsIn(component)).flatMap(({ conditionals }) => conditionals);
   const ownerAt = (node: Node): ComponentModel | undefined => {
     const at = node.getStart();
-    return live.find(({ root }) => root.start <= at && at < root.end);
+    return live.findLast(({ root }) => root.start <= at && at < root.end);
   };
   const ownerOf = (node: Node): ComponentModel => ownerAt(node) as ComponentModel;
   return {
@@ -324,12 +327,16 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     const at = isFunctionLikeDeclaration(fn) ? fn.parameters[0] : undefined;
     return `$ctx.used($file)${taken.length === 0 || at === undefined ? "" : `, $takes({ ${takes} }, $file, ${positionOf(at)})`}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
   };
+  // A function written in a component may be called by the build too, which gives it no render context.
+  const isInside = (fn: Node): boolean => !isFunctionDeclaration(fn) && components.some(({ body }) => body !== undefined && body !== (fn as ComponentFunction).body && body.getStart() <= fn.getStart() && fn.end <= body.end);
+  const placed = new Map([...placedFunctions(tree)].filter(([, name]) => input.named?.includes(name)));
   let resting = false;
   for (const fn of components) {
     const forms = formsAt.get(fn.getStart()) ?? [];
     const still = stillParameter(forms);
     if (still !== "") resting = true;
-    const context = forms.length === 0 ? "$ctx: RenderContext" : parametersOf(forms, `${data(forms.find(({ island }) => island !== "never")?.island)}${still}`);
+    const written = forms.length === 0 ? "$ctx: RenderContext" : parametersOf(forms, `${data(forms.find(({ island }) => island !== "never")?.island)}${still}`);
+    const context = isPlacedFunction(fn) && isInside(fn) ? written.replace("$ctx: RenderContext", "$ctx: RenderContext = $outer") : written;
     const params = fn.parameters;
     const first = params[0];
     if (first?.dotDotDotToken !== undefined) {
@@ -415,7 +422,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     stillOf(opening) {
       const name = providedContext(opening);
       if (name === undefined || input.model?.follows.includes(name.getText()) !== true) return undefined;
-      const component = shown.find(({ live, root }) => live && isWithin(root, rangeOf(opening)));
+      const component = shown.findLast(({ live, root }) => live && isWithin(root, rangeOf(opening)));
       const provides = component?.channels.some(({ kind, context }) => kind === "provider" && context === name.getText()) === true;
       return component === undefined || !provides ? "true" : component.passive ? stillTest(component) : undefined;
     },
@@ -619,6 +626,18 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       const run = once(node, () => writeForms(node, forms));
       if (run !== undefined) return run;
     }
+    const name = placed.get(node);
+    if (name !== undefined) {
+      const run = once(node, () => {
+        const isDeclared = isFunctionDeclaration(node);
+        const key = literal(`${file}#${name}`);
+        e.helpers.add("$named");
+        if (!isDeclared) out.insert(isInside(node) ? "(($outer: RenderContext) => $named(" : "$named(");
+        emitNode(node);
+        out.insert(isDeclared ? ` $named(${node.name?.text}, ${key});` : isInside(node) ? `, ${key}))($ctx)` : `, ${key})`);
+      });
+      if (run !== undefined) return run;
+    }
     const nothing = bare.find(({ range }) => isAt(node, range));
     if (nothing !== undefined) {
       const run = once(node, () => {
@@ -675,7 +694,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
 
   emitRange(0, source.length, tree);
   const declared = componentFunctions(tree);
-  for (const name of [...(input.named ?? [])].filter((name) => declared.has(name)).sort()) {
+  for (const name of [...(input.named ?? [])].filter((name) => declared.has(name) && ![...placed.values()].includes(name)).sort()) {
     e.helpers.add("$named");
     out.insert(`\n$named(${name}, ${literal(`${file}#${name}`)});`);
   }

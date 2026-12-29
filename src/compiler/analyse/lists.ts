@@ -9,6 +9,7 @@ import {
   attributeValue,
   type CallExpression,
   type ComponentFunction,
+  declarationAround,
   declaredNames,
   findJsxAttribute,
   type FunctionExpression,
@@ -33,6 +34,7 @@ import {
   isMapCallback,
   isObjectBindingPattern,
   isParameterDeclaration,
+  isPlacedFunction,
   isPropertyAccessExpression,
   isReturnStatement,
   isStringLiteral,
@@ -396,7 +398,14 @@ function checkRowTag(work: Work, names: Names, opening: JsxTagged, fact: Compone
 function checkRowValue(work: Work, value: Node): "reported" | undefined {
   const waits = awaitIn(value);
   if (waits !== undefined) return reportRow(work, waits, { kind: "await" });
-  return holdsJsx(value) ? reportRow(work, value, { kind: "jsx" }) : undefined;
+  if (!holdsJsx(value)) return undefined;
+  const made = unwrapAll(value);
+  if (!isPlacedFunction(made)) return reportRow(work, value, { kind: "jsx" });
+  const read = identifiersIn(made).find((id) => {
+    const declaration = declarationAround(id);
+    return declaration !== undefined && !contains(made, declaration);
+  });
+  return read === undefined ? undefined : reportRow(work, read, { kind: "made", text: read.text, prop: isJsxAttribute(value.parent.parent) ? jsxAttributeName(value.parent.parent) : "children" });
 }
 
 // Why a row takes no such attribute, and what to write.

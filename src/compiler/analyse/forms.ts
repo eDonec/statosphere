@@ -8,6 +8,8 @@ import {
   isBindingElement,
   isConditionalExpression,
   isElementAccessExpression,
+  isFunctionDeclaration,
+  placedFunctions,
   isHostTag,
   isIfStatement,
   isPrefixUnaryExpression,
@@ -100,7 +102,9 @@ export function heldBy(tree: SourceFile, given: Node): Held {
     const node = unwrapAll(from);
     if (seen.has(node)) return;
     seen.add(node);
-    if (isStringLiteral(node)) {
+    const made = placedFunctions(tree).get(node);
+    if (made !== undefined) add({ local: made });
+    else if (isStringLiteral(node)) {
       if (elementName.test(node.text)) elements.add(node.text);
       else sure = false;
     } else if (isConditionalExpression(node)) [node.whenTrue, node.whenFalse].forEach(visit);
@@ -123,10 +127,12 @@ export function heldBy(tree: SourceFile, given: Node): Held {
       const imported = declaration === undefined ? importedAs(tree, node.text) : undefined;
       if (imported !== undefined) add(imported);
       else if (declaration === undefined && componentFunctions(tree).has(node.text)) add({ local: node.text });
+      else if (declaration !== undefined && isFunctionDeclaration(declaration)) visit(declaration);
       else {
         const value = initialOf(node);
-        if (value !== undefined) visit(value);
-        else sure = false;
+        const own = value ?? (declaration === undefined ? tree.statements.find((statement) => isFunctionDeclaration(statement) && statement.name?.text === node.text) : undefined);
+        if (own !== undefined) visit(own);
+          else sure = false;
       }
     } else if (isPropertyAccessExpression(node)) {
       const prop = propAt(node);
@@ -187,7 +193,7 @@ function hasDefault(node: Node): boolean {
   return parameter.initializer !== undefined || parameter.name.elements.some(({ name, initializer }) => initializer !== undefined && name !== undefined && isIdentifier(name) && name.text === (node as { text?: string }).text);
 }
 
-const isEmpty = ({ components, elements, props }: Held): boolean => components.length + elements.length + props.length === 0;
+export const isEmpty = ({ components, elements, props }: Held): boolean => components.length + elements.length + props.length === 0;
 
 export function handsOf(tree: SourceFile, opening: JsxTagged): Hand[] {
   if (isHostTag(opening) || providedContext(opening) !== undefined) return [];
@@ -204,7 +210,8 @@ export function handsOf(tree: SourceFile, opening: JsxTagged): Hand[] {
     const value = isJsxAttribute(attribute) ? attributeValue(attribute) : undefined;
     if (value === undefined || !isJsxAttribute(attribute)) return [];
     const held = heldBy(tree, value);
-    return isEmpty(held) ? [] : [{ to, prop: jsxAttributeName(attribute), held, at: opening.getStart() }];
+    const isNamed = isIdentifier(unwrapAll(value)) || isPropertyAccessExpression(unwrapAll(value));
+    return isEmpty(held) && !isNamed ? [] : [{ to, prop: jsxAttributeName(attribute), held, at: opening.getStart() }];
   });
 }
 

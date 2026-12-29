@@ -3,11 +3,13 @@ import type { DiagnosticDefinition } from "./index.ts";
 const ss1001 = {
   code: "SS1001",
   severity: "error",
-  message: (name: string, tag?: string) =>
-    tag !== undefined
+  message: (name: string, tag?: string, called?: boolean) =>
+    tag !== undefined && called === true
+      ? `\`${name}\` is a live component and returns what \`${tag}\` makes, and the compiler cannot find a function that is given for it.\nThe script of \`${name}\` starts the element that the function makes, so the compiler has to know which function that is.`
+      : tag !== undefined
       ? `\`${name}\` is a live component and returns \`<${tag}>\`, whose component the compiler cannot find.\nThe script of \`${name}\` starts the component it returns, so the compiler has to know which one that is.`
       : `\`${name}\` is a live component and must return one HTML element.\nThe root element is where the instance lives: the compiler writes its id there and the script attaches to it.`,
-  fix: (_name: string, tag?: string) => (tag === undefined ? "Wrap what it returns in one element, for example `<div>…</div>`." : `<div><${tag} … /></div>`),
-} satisfies DiagnosticDefinition<[name: string, tag?: string]>;
+  fix: (name: string, tag?: string, called?: boolean) => (called === true ? `Write the function where the component is used, \`<${name} ${tag}={(props) => <a {...props} />}>\`, or give one by the name it is declared with at the top level of a module of the site.` : tag === undefined ? "Wrap what it returns in one element, for example `<div>…</div>`." : `<div><${tag} … /></div>`),
+} satisfies DiagnosticDefinition<[name: string, tag?: string, called?: boolean]>;
 
 export default ss1001;
