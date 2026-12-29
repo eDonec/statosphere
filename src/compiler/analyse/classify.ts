@@ -836,6 +836,8 @@ function mixOnSlots(work: Work, component: ComponentWork, names: Map<Node, NameI
   }
 }
 
+export const readsRow = (names: Names, node: Node): boolean => identifiersIn(node).some((id) => names.get(id)?.class === "row");
+
 export const changesState = (component: ComponentWork, names: Names, body: Node): boolean =>
   identifiersIn(body).some((id) => names.get(id)?.own?.kind === "state" && assignmentOf(id) !== undefined) || callsMask(maskOf(component, names, body).calls, "assigns") !== 0;
 

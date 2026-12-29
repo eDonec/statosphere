@@ -60,7 +60,7 @@ import {
 import type { Type } from "../ts/queries.ts";
 import { type BranchForm, branchForm, type SideElement, type Test, testOf } from "./branches.ts";
 import { accessedFrom, awaitIn, chainOf, type FieldRead, type Names, reportCaptureAssigned } from "./captures.ts";
-import { assignmentOf, givenMask, holdsJsx, hostOf, readMask } from "./classify.ts";
+import { assignmentOf, changesState, givenMask, holdsJsx, hostOf, readMask, readsRow } from "./classify.ts";
 import { isFunctionLike } from "./components.ts";
 import { attempt, type BindingSyntax, type ComponentWork, contains, type HostElement, leave, type PartWork, rangeOf, refuse, reportAt, reportForm, rootedComponents, type Work } from "./index.ts";
 import { isFailedTag } from "./failed.ts";
@@ -68,7 +68,7 @@ import { innerLoop, isHtml, placeOf } from "./markers.ts";
 import type { ComponentFact } from "./facts.ts";
 import { factOf } from "./load.ts";
 import type { Binding, ClientList, Conditional, DerivedConstant, MarkedElement, RowParameter } from "./model.ts";
-import { heldBy, isGiven, isState, passOf } from "./live-props.ts";
+import { heldBy, isCalled, isGiven, isState, passOf } from "./live-props.ts";
 import { elementOfComponent, isWholeFact, onlyRow, readPart } from "./parts.ts";
 import { isWholeUse } from "./rows.ts";
 import { memberOf } from "./resource.ts";
@@ -476,7 +476,7 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
       else bindings.push({ expression, element, reads: givenMask(work, component, names, attribute), inRow: form, part: model });
     }
   };
-  const isRead = (node: Node): boolean => readMask(component, names, node) !== 0 || identifiersIn(node).some((id) => names.get(id)?.class === "row");
+  const isRead = (node: Node): boolean => readMask(component, names, node) !== 0 || readsRow(names, node);
   const whole = (node: Node, opening: JsxTagged, fact: ComponentFact | undefined): void => {
     const { model } = form;
     const reading = new Set<JsxAttribute>();
@@ -490,7 +490,11 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
       if (name === "key" && node !== form.row) refuse(work, given, `A \`key\` attribute on \`<${jsxTagName(opening)}>\` in a client-list row`, ...onlyRow(jsxTagName(opening)));
       if (buildOnly.has(name)) refuse(work, given, `A \`${name}\` attribute on \`<${jsxTagName(opening)}>\` in a client-list row`, ...whyBuildOnly(name));
       const value = attributeValue(given);
-      if (name === "key" || value === undefined || isStringLiteral(value) || isLiteralInitialiser(unwrap(value)) || isGiven(work, component, given)) continue;
+      if (name === "key" || value === undefined || isStringLiteral(value) || isLiteralInitialiser(unwrap(value))) continue;
+      if (isGiven(work, component, given)) {
+        if (isCalled(work, given) && isRead(value) && !changesState(component, names, value)) reading.add(given);
+        continue;
+      }
       const inner = unwrapAll(value);
       if (isJsxElement(inner) || isJsxSelfClosingElement(inner) || isJsxFragment(inner)) {
         model.places = true;
