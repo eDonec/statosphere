@@ -200,6 +200,26 @@ test("an edit that adds a class and its rule together gives the page both, with 
   expect(await isKept(page)).toBe(true);
 });
 
+test("a connection that breaks reports nothing, and an edit after it still arrives", async ({ page }) => {
+  await page.addInitScript(() => {
+    const scope = globalThis as unknown as { EventSource: new (url: string) => EventTarget; stream: EventTarget };
+    const Native = scope.EventSource;
+    scope.EventSource = class extends Native {
+      constructor(url: string) {
+        super(url);
+        scope.stream = this;
+      }
+    };
+  });
+  await page.reload();
+  await expect(page.locator("#first")).toHaveAttribute("data-enhanced", "");
+  problems = [];
+  await page.evaluate('stream.dispatchEvent(new Event("error"))');
+  project.edit("src/pages/index.tsx", "<h1>Home</h1>", "<h1>Start</h1>");
+  await expect(page.locator("h1")).toHaveText("Start");
+  expect(problems).toEqual([]);
+});
+
 test("state changed in place through an alias throws", async ({ page }) => {
   project.edit("src/components/counter.tsx", "let n = $state(0)", "let list = $state([1]);\n  let n = $state(0)");
   project.edit("src/components/counter.tsx", "(n += 1)", "{ const alias = list; alias.push(2); n += list.length; }");

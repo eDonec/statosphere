@@ -1,9 +1,11 @@
 import { isUrlAttribute, newlineEaters, rawTextElements, spreadProblem, valueElements, voidElements, writesFalse } from "../compiler/html-tables.ts";
+import ss1210 from "../compiler/diagnostics/ss1210.ts";
 import { $a, $u } from "./attributes.ts";
-import type { RenderContext } from "./context.ts";
+import { $use } from "./behaviour.ts";
+import { type RenderContext, reportOnce } from "./context.ts";
 import { $select, $textarea } from "./controls.ts";
 import { $given, refuseFunction } from "./handlers.ts";
-import { $nl, $t, join, type Part } from "./html.ts";
+import { $nl, $t, join, type Part, write } from "./html.ts";
 import { $d, type Island } from "./serialize.ts";
 
 type Given = Readonly<Record<string, unknown>>;
@@ -20,14 +22,19 @@ export function $without(given: Given | null | undefined, tag: string, names: re
   return given;
 }
 
-export function $s(tag: string, given: Given, ctx: RenderContext, file: string, start: number, position: string): string {
+export function $s(tag: string, given: Given, ctx: RenderContext, file: string, start: number, position: string, own?: Own): string {
   let text = "";
   let cased: Set<string> | undefined;
+  let behaviour: string | undefined;
   for (const name of Object.keys(given)) {
     const value = given[name];
     if (value === null || value === undefined || name === "children" || name === "key" || (name === "value" && valueElements.has(tag))) continue;
     if (value === false && !writesFalse(name)) continue;
     if (value === $given) continue;
+    if (name === "use") {
+      behaviour = $use(ctx, value, file, start, position, own?.load, own?.root);
+      continue;
+    }
     if (/^on/i.test(name) && typeof value === "function") refuseFunction(name, file, position);
     const reason = spreadProblem(name);
     if (reason !== undefined) refuse(tag, name, reason, file, position);
@@ -38,13 +45,24 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
     }
     text += isUrlAttribute(lower, tag) ? $u(lower, value, ctx, file, start, tag) : $a(name, value);
   }
-  return text;
+  if (behaviour === undefined && own?.load !== undefined) {
+    const at = own?.loadAt ?? start;
+    reportOnce(ctx, { code: ss1210.code, severity: ss1210.severity, file, start: at, end: at, message: ss1210.message(tag, "element"), fix: ss1210.fix(tag, "element") });
+  }
+  for (const part of [own?.later ?? ""].flat()) text += write(part, ctx);
+  return text + (behaviour ?? "");
 }
 
 interface Own {
   data?: Island;
   value?: unknown;
   before?: string;
+  // Whether the element is the root of a live component, and the strategy written beside the spread.
+  root?: boolean;
+  load?: string | undefined;
+  loadAt?: number;
+  // The attributes written after the spread.
+  later?: string | readonly Part[];
   children?: unknown;
 }
 
@@ -66,5 +84,5 @@ export function $w(tag: string, given: Given, ctx: RenderContext, file: string, 
     refuse(tag, written === undefined ? "children" : "value", "A `<textarea>` takes its text from `value` or from its children, not from both", file, position);
   }
   const inner = contentOf(tag, children, own, value);
-  return join([$s(tag, given, ctx, file, start, position), ...after, ">", own?.data === undefined ? inner : $d(own.data, inner)]);
+  return join([$s(tag, given, ctx, file, start, position, own), ...after, ">", own?.data === undefined ? inner : $d(own.data, inner)]);
 }

@@ -433,7 +433,7 @@ function writeRowBinding(fill: Fill, index: number, depth: string): void {
   out.insert(`${depth}if (${value} !== (${value} = `);
   writeValue(out, component, source, binding);
   if (target.kind !== "url") {
-    const statement = target.kind === "text" ? `$text(${el}, ${value})` : bindingStatement(target, shape, html, el, value);
+    const statement = target.kind === "text" ? `$text(${el}, ${value})` : bindingStatement(target, shape, html, el, value, true);
     out.insert(`)) ${statement}${statement.endsWith("}") ? "" : ";"}\n`);
     return;
   }

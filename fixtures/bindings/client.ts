@@ -38,10 +38,10 @@ export function $Bindings($root) {
     $e10.className = [(n > 0) && "on"].filter(Boolean).join(" ");
     $e11.style.cssText = n > 0 ? "color: red" : "";
     $e12.style.setProperty("--n", n);
-    (n > 0 ? "red" : undefined) == null || (n > 0 ? "red" : undefined) === false ? $e12.style.removeProperty("color") : $e12.style.setProperty("color", n > 0 ? "red" : undefined);
+    { const $u = n > 0 ? "red" : undefined; ($u ?? false) === false ? $e12.style.removeProperty("color") : $e12.style.setProperty("color", $u); }
     $e13.toggleAttribute("data-on", n > 0);
     $e14.setAttribute("data-count", n);
-    (n > 0 ? "y" : null) == null || (n > 0 ? "y" : null) === false ? $e15.removeAttribute("data-maybe") : $e15.setAttribute("data-maybe", (n > 0 ? "y" : null) === true ? "" : n > 0 ? "y" : null);
+    { const $u = n > 0 ? "y" : null; ($u ?? false) === false ? $e15.removeAttribute("data-maybe") : $e15.setAttribute("data-maybe", $u === true ? "" : $u); }
     $e16.setAttribute("title", n > 0 ? "a" : "b");
     $e17.textContent = n;
     $e18.setAttribute("href", $safeUrl(n > 0 ? "/on/" : "/off/", 0));

@@ -13,6 +13,8 @@ export interface ModuleModel {
   tags: readonly TagUse[];
   components: readonly ComponentModel[];
   clientImports: readonly Range[];
+  // The names of those imports that client code reads. The statements hold others.
+  clientReads: readonly string[];
   clientScope: readonly Range[];
   clientExports: readonly (readonly Range[])[];
   clientOnlyImports: readonly Range[];
@@ -56,6 +58,8 @@ export interface ComponentModel {
   rootHtml: boolean;
   states: readonly StateVariable[];
   derived: readonly DerivedConstant[];
+  // The constants of `.map()` callbacks that read state, which each element of the loop computes where it reads them.
+  loopConstants: readonly DerivedConstant[];
   clientFunctions: readonly ClientFunction[];
   elements: readonly MarkedElement[];
   conditionals: readonly Conditional[];
@@ -246,7 +250,12 @@ export interface DerivedConstant {
   expression: Range;
   mask: number;
   inlined: boolean;
+  // The reads of a projection that share the array the first of them computes in a pass.
   shared: readonly DerivedRead[];
+  // Whether its value stays from one read of a flush to the next. Of its reads, `outside` are in code no flush runs and `mixed` in code that a flush and other code run.
+  kept: boolean;
+  outside: readonly DerivedRead[];
+  mixed: readonly DerivedRead[];
   reads: readonly DerivedRead[];
 }
 

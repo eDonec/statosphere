@@ -12,6 +12,8 @@ import {
   statoPlugin,
   toRootPath,
 } from "../compiler/plugin.ts";
+import { markWritten } from "../compiler/plugin-modules.ts";
+import { createSiteResolve, type SiteResolve } from "../compiler/site-resolve.ts";
 import { createQueries } from "../compiler/ts/queries.ts";
 import type { Session } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
@@ -21,6 +23,7 @@ import { byCodeUnit } from "../router/routes.ts";
 export interface ClientBuild {
   codes: ReadonlyMap<string, string>;
   inputs: ReadonlySet<string>;
+  watched: ReturnType<SiteResolve["watched"]>;
   chunks: ReadonlyMap<string, string>;
   frame: string | undefined;
   imports: ReadonlyMap<string, readonly string[]>;
@@ -114,12 +117,12 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
   const assets = new Map<string, Uint8Array>();
   const assetsBySource = new Map<string, string>();
   let models: ReadonlyMap<string, Analysis> = new Map();
-  let current: { key: string; context: ClientContext } | undefined;
+  let current: { key: string; context: ClientContext; siteResolve: SiteResolve } | undefined;
   const dev = options.devUrl !== undefined;
   const mount = options.mount === true;
   const queries = createQueries(options.session);
 
-  const open = (components: readonly LiveComponent[]): Promise<ClientContext> =>
+  const open = (components: readonly LiveComponent[], siteResolve: SiteResolve): Promise<ClientContext> =>
     context({
       absWorkingDir: root,
       entryPoints: [
@@ -151,6 +154,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
           assetsDir: config.assetsDir,
           components,
           models: () => models,
+          siteResolve,
           sourceMaps: options.sourceMaps ?? false,
           ...(options.devUrl === undefined ? {} : { devUrl: options.devUrl }),
           session: options.session,
@@ -163,7 +167,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
           assets,
           assetsBySource,
         }),
-        ...config.esbuildPlugins,
+        ...siteResolve.plugins,
       ],
     });
 
@@ -181,9 +185,11 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
     const key = JSON.stringify(input.components);
     if (current?.key !== key) {
       await close();
-      current = { key, context: await open(input.components) };
+      const siteResolve = createSiteResolve(config.esbuildPlugins);
+      current = { key, context: await open(input.components, siteResolve), siteResolve };
     }
-    const result = await current.context.rebuild();
+    const { context, siteResolve } = current;
+    const result = await context.rebuild();
     const prefix = publicPath(config.base);
     const url = (output: string): string => prefix + output;
     const files = [
@@ -208,13 +214,14 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
     }
     return {
       codes,
+      watched: siteResolve.watched(),
       inputs: new Set(Object.keys(result.metafile.inputs).map((input) => input.replace(/\?part=.*$/, ""))),
       chunks,
       frame,
       imports,
       later,
       files,
-      diagnostics: [...diagnostics].sort((a, b) => byCodeUnit(a.file, b.file) || a.start - b.start || byCodeUnit(a.message, b.message)),
+      diagnostics: markWritten(diagnostics, models).sort((a, b) => byCodeUnit(a.file, b.file) || a.start - b.start || byCodeUnit(a.message, b.message)),
     };
   };
 

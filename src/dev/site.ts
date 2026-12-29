@@ -23,6 +23,7 @@ import ss4005 from "../compiler/diagnostics/ss4005.ts";
 import ss4006 from "../compiler/diagnostics/ss4006.ts";
 import { layoutShell } from "../compiler/emit-server/head.ts";
 import { type Compiled, configErrorSource, createSiblingCache, isSiteModule, isTyped, locatedText, publicPath, type SiblingCache, syntaxErrorSource, toRootPath } from "../compiler/plugin.ts";
+import { markWritten } from "../compiler/plugin-modules.ts";
 import { sourcePackageOf } from "../compiler/source-packages.ts";
 import { openSession, type Session, type SessionOptions } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
@@ -117,6 +118,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
   let good: GoodBuild | undefined;
   let older: ReadonlyMap<string, Uint8Array> = new Map();
   let known: ReadonlySet<string> = new Set();
+  let watched: ServerBuild["watched"] = { files: new Set(), folders: new Set() };
   let errors: readonly ShownError[] = [];
   let version = 0;
   let mapStack: StackMap | undefined;
@@ -237,6 +239,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const server = await current.server.rebuild();
     const learned = current.server.pluginsAskedAnew() || current.server.pluginsRan();
     mapStack = server.mapStack;
+    watched = server.watched;
     known = new Set([...known, ...server.inputs]);
     report(server.diagnostics);
     const stale = server.entryUrl !== good?.server.entryUrl || good.routes !== routes;
@@ -249,6 +252,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     if (client.status === "rejected") throw client.reason;
     if (css.status === "rejected") throw css.reason;
     known = new Set([...server.inputs, ...client.value.inputs, ...css.value.inputs]);
+    watched = { files: new Set([...server.watched.files, ...client.value.watched.files]), folders: new Set([...server.watched.folders, ...client.value.watched.folders]) };
     report(client.value.diagnostics);
     if (stale) await renderer.load(server.entryUrl, siteInfo(current));
     return withFiles({ config, routes, shell: shellOf(current, server.models), server, client: client.value, css: css.value });
@@ -285,7 +289,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const files = all.map((path) => toRootPath(root, path));
     const imported = (file: string): boolean => known.has(file) || opened?.cache.imported(file) === true;
     const ambient = files.some((file) => /\.d\.[cm]?ts$/.test(file) || (isSiteModule(file) && !imported(file)));
-    const inside = files.some(imported);
+    const inside = files.some(imported) || all.some((path) => watched.files.has(path) || (!changed.includes(path) && watched.folders.has(dirname(path))));
     const outside = all.some((path, index) => !imported(files[index] ?? "") && !(isSiteModule(path) && !changed.includes(path)));
     if (added.length + removed.length > 0) opened.siblings.clear();
     else opened.siblings.invalidate(changed);
@@ -397,7 +401,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
           const rendered = await renderer.page(route, params);
           if (rendered === undefined) return undefined;
           const { usage } = rendered;
-          report(usage.diagnostics);
+          report(markWritten(usage.diagnostics, build.server.models));
           const layout = rootLayoutOf(build.config, root, build.routes);
           const finalise = (src?: string): string => {
             const result = finalisePage(rendered.html, usage, {
@@ -479,6 +483,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
         end: range.end,
         message,
         fix,
+        ...(analysis.written === undefined ? {} : { written: { plugin: analysis.written.plugin, source: analysis.source } }),
       };
       const text = format(diagnostic, analysis.source);
       options.log(text);
