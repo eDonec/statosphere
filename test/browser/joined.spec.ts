@@ -190,7 +190,7 @@ for (const kind of ["build", "dev"] as const) {
       const html = readFileSync(join(root, "dist/still/index.html"), "utf8");
       expect(html).not.toContain("<script");
       expect(/<main>(.*)<\/main>/s.exec(html)?.[1]).toBe(
-        '<label>A!<input aria-label="Loud" value="A!" title="A!"></label><ul class="picks"><li>one<b>3</b></li><li>two<b>3</b></li></ul><p class="cell">3<small>day</small><i>n</i></p><p class="cell">4<small>day</small></p><input aria-label="x"><ol class="lines"><li><i>l</i></li></ol>',
+        '<label><span>A!</span><input aria-label="Loud" value="A!" title="A!"></label><ul class="picks"><li><span>one</span><b>3</b></li><li><span>two</span><b>3</b></li></ul><p class="cell"><span>3</span><small>day</small><i>n</i></p><p class="cell"><span>4</span><small>day</small></p><input aria-label="x"><ol class="lines"><li><i>l</i></li></ol>',
       );
     });
   });

@@ -33,7 +33,7 @@ for (const kind of ["build", "dev"] as const) {
           const shown = at < rowed ? values : values.slice(0, 1);
           const cells = section.locator(".cells");
           await expect(cells, name).toHaveCount(shown.length);
-          const html = await cells.evaluateAll((found) => found.map((el) => el.innerHTML.replace(/ data-[\w-]+="[^"]*"|<\/?span[^>]*>/g, "")));
+          const html = await cells.evaluateAll((found) => found.map((el) => el.innerHTML.replace(/ data-[\w-]+="[^"]*"|<\/?span[^>]*>|<template.*?<\/template>/g, "")));
           expect.soft(html, `${name}, step ${step + 1}`).toEqual(shown.map(expected));
         }
       }

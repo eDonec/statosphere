@@ -204,7 +204,7 @@ async function places(on: Page): Promise<void> {
     }
   }
   const lines = on.locator("#lines button");
-  const rows = "#lines li:not(:first-child)";
+  const rows = "#lines li:has(small)";
   expect(await plain(on, rows)).toEqual(["<small>of</small>1", "b<small>of</small>2"]);
   await lines.first().click();
   expect(await plain(on, rows)).toEqual(["c<small>of</small>3", "c<small>of</small>1", "bc<small>of</small>2"]);
