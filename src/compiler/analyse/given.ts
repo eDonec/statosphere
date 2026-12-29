@@ -1,4 +1,5 @@
 import {
+  type CallExpression,
   type Identifier,
   identifiersIn,
   isBinaryExpression,
@@ -18,10 +19,12 @@ import {
   isParameterDeclaration,
   isPropertyAccessExpression,
   isSourceFile,
+  isStringLiteral,
   isVariableDeclaration,
   isWrapper,
   type Node,
   SyntaxKind,
+  unwrap,
   unwrapAll,
   walk,
 } from "../ts/nodes.ts";
@@ -41,6 +44,38 @@ export interface Place {
   id: Identifier;
   root: Node;
   call: Node | undefined;
+}
+
+const listens: ReadonlySet<string> = new Set(["addEventListener", "addListener", "on", "once"]);
+const browserNames: ReadonlySet<string> = new Set(["window", "document"]);
+
+// What a test on `typeof window` says of the browser, or nothing for another test.
+function browserTest(test: Node): boolean | undefined {
+  const node = unwrap(test);
+  if (!isBinaryExpression(node)) return undefined;
+  const { kind } = node.operatorToken;
+  if (kind === SyntaxKind.AmpersandAmpersandToken) return browserTest(node.left) === true || browserTest(node.right) === true ? true : undefined;
+  const same = kind === SyntaxKind.EqualsEqualsEqualsToken || kind === SyntaxKind.EqualsEqualsToken;
+  if (!same && kind !== SyntaxKind.ExclamationEqualsEqualsToken && kind !== SyntaxKind.ExclamationEqualsToken) return undefined;
+  const asked = unwrap(node.left);
+  const name = asked.kind === SyntaxKind.TypeOfExpression ? (asked as Node & { expression: Node }).expression : undefined;
+  return name !== undefined && isIdentifier(name) && browserNames.has(name.text) && isStringLiteral(node.right) && node.right.text === "undefined" ? !same : undefined;
+}
+
+function calledName({ expression }: CallExpression): string | undefined {
+  return isPropertyAccessExpression(expression) ? expression.name.text : isIdentifier(expression) ? expression.text : undefined;
+}
+
+// The build does not come here as the module loads: a branch for the browser, or the callback of a listener.
+export function isPassedOver(node: Node, root: Node): boolean {
+  for (let current = node; current !== root; current = current.parent) {
+    const { parent } = current;
+    if (isIfStatement(parent) && current !== parent.expression && browserTest(parent.expression) === (current === parent.thenStatement)) return true;
+    if (isConditionalExpression(parent) && current !== parent.condition && browserTest(parent.condition) === (current === parent.whenTrue)) return true;
+    if (isBinaryExpression(parent) && current === parent.right && parent.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken && browserTest(parent.left) === true) return true;
+    if (isCallExpression(parent) && isFunctionLikeDeclaration(current) && listens.has(calledName(parent) ?? "")) return true;
+  }
+  return false;
 }
 
 const loops: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.ForStatement, SyntaxKind.ForInStatement, SyntaxKind.ForOfStatement, SyntaxKind.WhileStatement, SyntaxKind.DoStatement]);
@@ -92,12 +127,22 @@ function statementOf(node: Node): Node | undefined {
 
 const isSequence = (node: Node): boolean => isBlock(node) || isSourceFile(node) || isCaseClause(node) || isDefaultClause(node);
 
+// A function declared in a block may be called above the place where it stands, by its name or by another such function.
+function isNamedBefore(fn: Node, block: Node & { statements: readonly Node[] }, end: number): boolean {
+  const declared = block.statements.filter(isFunctionDeclaration);
+  const named = new Set(block.statements.filter((statement) => !isFunctionDeclaration(statement) && statement.getStart() < end));
+  for (const node of named) {
+    const names = new Set([...identifiersIn(node)].map(({ text }) => text));
+    for (const one of declared) if (names.has(one.name?.text ?? "")) named.add(one);
+  }
+  return named.has(fn);
+}
+
 function runsBefore(statement: Node, at: Node): boolean {
   const { parent } = statement;
   if (!isSequence(parent) || !contains(parent, at) || statement.end > at.getStart()) return false;
-  // A function declared beside the statement may be called above it.
-  const declared = around(at, (outer) => outer === parent || isFunctionDeclaration(outer));
-  return declared === parent;
+  const own = around(at, (outer) => outer.parent === parent);
+  return own === undefined || !isFunctionDeclaration(own) || (isBlock(parent) && !isNamedBefore(own, parent, statement.end));
 }
 
 // From where in the text on a value may still be there when the code at `at` runs, if this one surely ends what was given before.
@@ -132,15 +177,19 @@ function reaching(all: readonly Given[], at: Node): { values: Given[]; isWhole: 
   return { values, isWhole: ends.length > 0 };
 }
 
-const eitherSide: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.QuestionQuestionToken, SyntaxKind.BarBarToken]);
+const eitherSide: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.QuestionQuestionToken, SyntaxKind.BarBarToken, SyntaxKind.QuestionQuestionEqualsToken, SyntaxKind.BarBarEqualsToken]);
+const rightSide: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.AmpersandAmpersandToken, SyntaxKind.AmpersandAmpersandEqualsToken, SyntaxKind.CommaToken, SyntaxKind.EqualsToken]);
 
-function basesOf(value: Node): Identifier[] {
+function sidesOf(value: Node): Identifier[] {
   const node = unwrapAll(value);
-  if (isPropertyAccessExpression(node) || isElementAccessExpression(node)) return basesOf(node.expression);
-  if (isConditionalExpression(node)) return [...basesOf(node.whenTrue), ...basesOf(node.whenFalse)];
-  if (isBinaryExpression(node) && eitherSide.has(node.operatorToken.kind)) return [...basesOf(node.left), ...basesOf(node.right)];
+  if (isPropertyAccessExpression(node) || isElementAccessExpression(node)) return sidesOf(node.expression);
+  if (isConditionalExpression(node)) return [...sidesOf(node.whenTrue), ...sidesOf(node.whenFalse)];
+  if (isBinaryExpression(node) && eitherSide.has(node.operatorToken.kind)) return [...sidesOf(node.left), ...sidesOf(node.right)];
+  if (isBinaryExpression(node) && rightSide.has(node.operatorToken.kind)) return sidesOf(node.right);
   return isIdentifier(node) ? [node] : [];
 }
+
+const basesOf = (value: Node): Identifier[] => sidesOf(value).filter((id) => !isPassedOver(id, value));
 
 // The names whose value another name may stand for at a place, through other names too.
 export function aliasesIn(tree: Node, names: Names): (place: Place) => readonly Identifier[] {
