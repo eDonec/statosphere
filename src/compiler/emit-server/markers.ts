@@ -61,11 +61,13 @@ export function markerParts(
 }
 
 export function ownTest(component: ComponentModel): string {
+  if (component.passive && component.inRows) return "!$own ? $own : ";
   if (component.passive) return "$own === undefined ? undefined : ";
   return component.inRows ? '$own === "" ? "" : ' : "";
 }
 
 function unmarkedTest(component: ComponentModel): string | undefined {
+  if (component.passive && component.inRows) return "!$own";
   if (component.passive) return "$own === undefined";
   return component.inRows ? '$own === ""' : undefined;
 }

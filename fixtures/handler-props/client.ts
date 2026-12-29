@@ -29,6 +29,26 @@ export function $Choice($root) {
   });
 }
 
+export function $Detail($root) {
+  const [id] = JSON.parse($root.dataset.p ?? [...$root.querySelectorAll("[data-d]")].at(-1).textContent);
+  let seen = 0;
+  const $own = ($el) => $el.closest("[data-c=klgj]") === $root;
+  const $e0 = [...$root.querySelectorAll("[data-r=klgj0]")].filter($own);
+  const $e1 = [...$root.querySelectorAll("[data-r=klgj1]")].find($own);
+  const $flush = () => {
+    $e0.forEach(($el) => {
+      $el.textContent = seen;
+    });
+  };
+  $root.addEventListener("click", () => {
+    (seen += 1);
+    $flush();
+  });
+  $e1.addEventListener("click", (event) => {
+    $root.$given?.onOpen?.(id, event.isTrusted);
+  });
+}
+
 export function $Picker($root) {
   let picked = "none";
   function pick(value: string) {
@@ -53,4 +73,12 @@ export function $Picker($root) {
       onClick: () => $flush(pick(value)),
     };
   });
+}
+
+export function $Page($root) {
+  const $own = ($el) => $el.parentElement.closest("[data-c=ynor]") === $root;
+  const $e0 = [...$root.querySelectorAll("[data-o=ynor0]")].find($own);
+  $e0.$given = {
+    onOpen: (id) => console.log(id),
+  };
 }

@@ -51,7 +51,7 @@ export interface BranchForm {
   sides: SideElement[];
 }
 
-function isNothing(node: Node): boolean {
+export function isNothing(node: Node): boolean {
   return node.kind === SyntaxKind.NullKeyword || node.kind === SyntaxKind.FalseKeyword || (isIdentifier(node) && node.text === "undefined");
 }
 

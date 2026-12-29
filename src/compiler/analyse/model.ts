@@ -270,6 +270,9 @@ export interface Wrapper {
   guarded: boolean;
 }
 
+// Where a text with no element of its own stands: in the marked element, or beside it.
+export type TextPlace = "first" | "last" | "after" | "before";
+
 export interface MarkedElement {
   marker: number;
   opening: Range;
@@ -383,7 +386,7 @@ export type BindingTarget =
   | { kind: "class"; form: "literal"; entries: readonly ClassEntry[] }
   | { kind: "style"; form: "string" }
   | { kind: "style"; form: "literal"; property: string }
-  | { kind: "text" }
+  | { kind: "text"; place?: TextPlace }
   | { kind: "pass"; slot: number; text: string | undefined }
   | { kind: "part"; prop: string | undefined };
 
@@ -418,6 +421,8 @@ export interface Handler {
   assignsMask: number;
   guarded: boolean;
   passive: boolean;
+  // It does nothing where no parent gives the handler it calls.
+  idle?: true;
   fired: readonly string[] | undefined;
 }
 

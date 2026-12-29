@@ -28,6 +28,8 @@ export interface Queries {
   plain(type: Type): boolean;
   // Whether every value is a string or a number, so that it can name a row.
   names(type: Type, field?: string): boolean;
+  // Whether a false value of the type may be written as a text, such as `0`.
+  written(type: Type): boolean;
   holdsHtml(type: Type): boolean;
   rendersHtml(type: Type): boolean;
 }
@@ -205,7 +207,16 @@ export function createQueries(session: Session): Queries {
   const plainType = (type: Type): boolean =>
     (type.flags & TypeFlags.Union) !== 0 ? (about(type).members ?? []).every(plainType) : (type.flags & (accepted | TypeFlags.Undefined)) !== 0;
 
+  const writtenType = (type: Type): boolean => {
+    if ((type.flags & TypeFlags.Union) !== 0) return (about(type).members ?? []).some(writtenType);
+    return !type.isObjectType() && (type.flags & (TypeFlags.BooleanLike | TypeFlags.Null | TypeFlags.Undefined)) === 0;
+  };
+
   return {
+    written(type) {
+      current();
+      return writtenType(type);
+    },
     prime(types) {
       current();
       fetching = true;

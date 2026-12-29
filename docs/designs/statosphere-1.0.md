@@ -2006,6 +2006,7 @@ the place where they are written.
 | `src/compiler/analyse/classify.ts`     | M1 | Marks each statement and expression of a component body as server or client code                        |
 | `src/compiler/analyse/state.ts`        | M1 | `$state` and `$derived` declarations and their rules (`SS1100` to `SS1105`)                             |
 | `src/compiler/analyse/bindings.ts`     | M1 | Finds bindings in JSX, decides what each one writes, applies the attribute and text rules               |
+| `src/compiler/analyse/texts.ts`        | after 0.6.0 | Where a text beside other children stands, or that it needs the `<span>` (SPEC.md 8.6) |
 | `src/compiler/analyse/events.ts`       | M1 | Handlers: direct or delegated, capture phase, non-bubbling events (SPEC.md 9.2); from M3 passive and already-fired checks; after 0.2.1 the handlers given to components |
 | `src/compiler/analyse/captures.ts`     | M1 | Which build-time values client code reads, which fields, and where each is written; type narrowing arrives in M4 |
 | `src/compiler/analyse/markers.ts`      | M1 | Gives each marked element its number in source order                                                    |

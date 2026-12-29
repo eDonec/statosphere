@@ -28,7 +28,15 @@ export function Counter($props: unknown, $ctx: RenderContext, $load?: string) {
 export function Choice({ value, onPick }: { value: string; onPick?: (value: string) => void }, $ctx: RenderContext, $load?: string, $own?: string, $data = $island("auto")) {
   $ctx.used($file), $takes({ onPick: onPick }, $file, "31:24");
   return (
-    $h("<button type=\"button\"", $own === "" ? "" : $c($ctx, "pcnu", $file, [value], [758], $load, $data), $own ?? "", ">", $d($data, $t(value)), "</button>")
+    $h("<button type=\"button\"", !$own ? "" : $c($ctx, "pcnu", $file, [value], [758], $load, $data), $own ?? "", ">", $d($data, $t(value)), "</button>")
+  );
+}
+
+export function Detail({ id, onOpen }: { id: string; onOpen?: (id: string, open: boolean) => void }, $ctx: RenderContext, $load?: string, $own?: string, $data = $island("auto")) {
+  $ctx.used($file), $takes({ onOpen: onOpen }, $file, "39:24");
+  let seen = 0;
+  return (
+    $h("<details", $c($ctx, "klgj", $file, [id], [1118], $load, $data), $own ?? "", ">", $d($data, "<summary>", $t(onOpen !== undefined ? $h("<b data-r=\"klgj0\">", $t(seen), "</b>") : $h("<i>", $t(id), "</i>")), "</summary><button type=\"button\" data-r=\"klgj1\">Open</button>"), "</details>")
   );
 }
 
@@ -42,14 +50,14 @@ export function Picker({ values }: { values: string[] }, $ctx: RenderContext, $l
     $h("<div", $c($ctx, "ktcu", $file, [], [], $load), ">", $t(values.map((value) => (
         $h($k(Choice, { value: value, onPick: $given }, undefined, " data-o=\"ktcu0\""))
       ))), $t(values.map((value) => (
-        $h($k(Button, { onClick: $given, children: $h($t(value)) }, undefined, " data-o=\"ktcu1\"" + $v($ctx, "s", $file, [value], [1126])))
+        $h($k(Button, { onClick: $given, children: $h($t(value)) }, undefined, " data-o=\"ktcu1\"" + $v($ctx, "s", $file, [value], [1516])))
       ))), "<b data-r=\"ktcu2\">", $t(picked), "</b></div>")
   );
 }
 
-export default function Page($props: unknown, $ctx: RenderContext) {
+export default function Page($props: unknown, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
   return (
-    $h("<main>", $k(Counter, {}), $k(Picker, { values: ["a", "b"] }), $k(Button, { class: "plain", children: $h("Static") }), "</main>")
+    $h("<main", $c($ctx, "ynor", $file, [], [], $load), ">", $k(Counter, {}), $k(Picker, { values: ["a", "b"] }), $k(Button, { class: "plain", children: $h("Static") }), $k(Choice, { value: "alone" }), $k(Detail, { id: "x", onOpen: $given }, undefined, " data-o=\"ynor0\""), $k(Detail, { id: "y" }), "</main>")
   );
 }

@@ -11,10 +11,14 @@ export function Bindings() {
       <details open={n > 0}><summary>boolean attribute</summary></details>
       <p hidden={n > 0 || null}>boolean attribute, other</p>
       <p class={n > 0 ? "on" : "off"}>class</p>
+      <p class={n > 0 ? "on" : undefined}>class, optional</p>
       <svg><circle class={n > 0 ? "on" : "off"} r="1" /></svg>
+      <svg><circle class={n > 0 && "on"} r="1" /></svg>
       <p class={["tab", n > 0 && "on", n > 1 ? "two" : "one"]}>class array</p>
       <p class={{ on: n > 0 }}>class object</p>
       <p style={n > 0 ? "color: red" : ""}>style</p>
+      <p style={n > 0 ? "color: red" : undefined}>style, optional</p>
+      <p hidden={n > 0 && "until-found"}>hidden, with its word</p>
       <p style={{ "--n": n, color: n > 0 ? "red" : undefined, margin: 0 }}>style object</p>
       <p data-on={n > 0}>data, boolean</p>
       <p data-count={n}>data, number</p>

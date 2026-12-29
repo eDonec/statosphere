@@ -74,6 +74,7 @@ const emitter = openEmitter("live-props-unit", {
   ...Object.fromEntries(reported.map(([, source], index) => [`reported/${index}/child.tsx`, source])),
   ...Object.fromEntries(reported.map((_, index) => [`reported/${index}/user.tsx`, `import { Child } from "./child.tsx";\n${user()}`])),
   ...wayFiles,
+  "text-type.tsx": child("{ on }: { on: boolean }", "<b>{on}</b>", "on={count > 0}"),
   "order.tsx": child('{ a, "b-c": b, d }: { a: number; "b-c": string; d: number }', "<b title={b}>{a + d}</b>", "b-c={String(count)} a={count} d={1}"),
   "two.tsx": `export function Child({ a, n = Date.now() }: { a: number; n?: number }) {\n  return <b>{a + n}</b>;\n}\n\n${user("a={count}")}${user("n={count} a={1}").replace("User", "Other")}`,
   "own.tsx": 'import { Child as Leaf } from "./chain/leaf.tsx";\nexport const own = $store({ n: 0 });\nexport function Box() {\n  return <div><Leaf n={own.n} /></div>;\n}\n',
@@ -132,6 +133,12 @@ describe("a prop follows what its parent passes", () => {
       assert.equal(parentModule.client?.code.includes("$push("), follows);
     });
   });
+});
+
+test("a text of another type names the prop that it follows, and the parent that passes state", () => {
+  const { diagnostics } = emitter.emit("text-type.tsx", { pageModule: false });
+  assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1900"]);
+  assert.match(diagnostics[0]?.message ?? "", /because it follows `on`, to which `<Child on=\{…\}>` in text-type\.tsx:7:\d+ passes state, and `on` has the type `boolean`\.$/);
 });
 
 describe("the live props of a component", () => {

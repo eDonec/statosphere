@@ -7,7 +7,7 @@ import { innerCaptures } from "../html-tables.ts";
 import { createSplice, type Splice, writeIndex } from "../splice.ts";
 import { anyMarker, copyCode, indent, lookupName, markerSelector, templateSelector, writeClientFunctions, writeDerived } from "./attach.ts";
 import { writeGivenTo, writeRowListener } from "./events.ts";
-import { bindingStatement, mediaFlag, rowUrlLines } from "./bindings.ts";
+import { bindingStatement, makesText, mediaFlag, placeFunction, putStatement, rowUrlLines } from "./bindings.ts";
 import { copiesIn, writeShows } from "./branches.ts";
 import { hasStarted, partsOf, pulls } from "./shared.ts";
 import { needsFlush, writePush, writeStatement, writeValue } from "./flush.ts";
@@ -432,7 +432,8 @@ function writeRowBinding(fill: Fill, index: number, depth: string): void {
   out.insert(`${depth}if (${value} !== (${value} = `);
   writeValue(out, component, source, binding);
   if (target.kind !== "url") {
-    const statement = target.kind === "text" ? `$text(${el}, ${value})` : bindingStatement(target, shape, html, el, value);
+    const inRow = target.kind === "text" && target.place === undefined ? `$text(${el}, ${value})` : undefined;
+    const statement = inRow ?? sharedText(component, binding, el, value) ?? bindingStatement(target, shape, html, el, value);
     out.insert(`)) ${statement}${statement.endsWith("}") ? "" : ";"}\n`);
     return;
   }
@@ -481,7 +482,15 @@ function writeSwitch(fill: Fill, conditional: Conditional, depth: string): void 
 
 export const hearName = ({ local }: RowPart): string => `$on_${local.replace(/^\$+/, "")}`;
 
-export const fillsText = ({ bindings }: ClientList): boolean => bindings.some(({ target }) => target.kind === "text");
+const sharesPlace = (component: ComponentModel): boolean => [component, ...listsIn(component)].flatMap(({ bindings }) => bindings.filter(makesText)).length > 1;
+
+// The call of the function that writes a text, where the component has one.
+export function sharedText(component: ComponentModel, binding: Binding, el: string, value: string): string | undefined {
+  const { target } = binding;
+  return target.kind === "text" && target.place !== undefined && makesText(binding) && sharesPlace(component) ? putStatement(el, target.place, value) : undefined;
+}
+
+export const fillsText = ({ bindings }: ClientList): boolean => bindings.some(({ target }) => target.kind === "text" && target.place === undefined);
 
 function writeAt(out: Splice, component: ComponentModel, source: string, list: ClientList, one: string): void {
   const two = one + indent;
@@ -508,6 +517,7 @@ export function writeUrlFunction(out: Splice, component: ComponentModel, outer: 
 export function writeListFunctions(out: Splice, component: ComponentModel, source: string): void {
   const flush = needsFlush(component);
   if (flush) writeUrlFunction(out, component, indent);
+  if (flush && sharesPlace(component)) out.insert(`${indent}${placeFunction}\n`);
   if (flush && component.lists.some(hasStarted)) {
     out.insert(`${indent}const $safe = ($r, $on) => {\n${indent}${indent}try {\n${indent.repeat(3)}return $r[1]($on);\n${indent}${indent}} catch ($x) {\n`);
     out.insert(`${indent.repeat(3)}reportError($x);\n${indent.repeat(3)}return $on || $safe($r);\n${indent}${indent}}\n${indent}};\n`);

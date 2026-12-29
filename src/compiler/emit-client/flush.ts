@@ -9,7 +9,7 @@ import { hasControls } from "./controls.ts";
 import { effectMask, hasEffectsInFlush, isReentrant, writeEffects } from "./effects.ts";
 import { keptStates } from "./resource.ts";
 import { holdsInstances, keepsSends, liveReads, pulls, sends, sharedReads, writeSeen, writeSends } from "./shared.ts";
-import { writeClientList, writeProjection } from "./lists.ts";
+import { sharedText, writeClientList, writeProjection } from "./lists.ts";
 
 const valueSlot = "\u0000";
 
@@ -69,7 +69,8 @@ function isHtml(component: ComponentModel, { element }: Binding): boolean {
 }
 
 export function writeStatement(out: Splice, component: ComponentModel, source: string, binding: Binding, el: string, depth: string, html = isHtml(component, binding)): void {
-  const parts = bindingStatement(binding.target, binding.shape, html, el, valueSlot).split(valueSlot);
+  const statement = sharedText(component, binding, el, valueSlot) ?? bindingStatement(binding.target, binding.shape, html, el, valueSlot);
+  const parts = statement.split(valueSlot);
   out.insert(depth);
   parts.forEach((part, at) => {
     if (at > 0) writeValue(out, component, source, binding);
@@ -108,7 +109,8 @@ export function writeCheck(out: Splice, component: ComponentModel, source: strin
   onElement(out, component, source, [binding], outer, false, (el, inner) => {
     out.insert(`${inner}$same(${el}, ${JSON.stringify(component.id)}, ${component.bindings.indexOf(binding)}, ($copy) => {\n`);
     writeStatement(out, component, source, binding, "$copy", inner + indent);
-    out.insert(`${inner}});\n`);
+    const place = binding.target.kind === "text" ? binding.target.place : undefined;
+    out.insert(`${inner}}${place === undefined ? "" : `, "${place}"`});\n`);
     writeShown(out, component, binding, el, inner);
   });
   if (side !== undefined) out.insert(`${depth}}\n`);
