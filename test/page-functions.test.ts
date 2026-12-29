@@ -58,10 +58,10 @@ describe("a function that a page gives to a component", () => {
     match(scripts.join("\n"), /\.value=\w+\.\$given\?\.textOf\(1\)/);
   });
 
-  it("is refused in a constant or a function of the component, under a name and from the props", async () => {
-    for (const [name, setup, body] of [["constant", "const once = CALL;", "{once}"], ["function", "const once = () => CALL;", "{once()}"]] as const) {
+  it("is refused in a constant of the component, and in a function of one with client code of its own, under a name and from the props", async () => {
+    for (const [name, setup, body, more] of [["constant", "const once = CALL;", "{once}", ""], ["function", "let n = $state(0); const once = () => CALL;", "{once()}{n}", " onClick={() => (n += 1)}"]] as const) {
       for (const [form, args, call] of [["name", "{ textOf }", "textOf(1)"], ["props", "props", "props.textOf(1)"]] as const) {
-        const use = (inside: string, before = "") => built(`kept-${name}-${form}`, only('<button type="button" onClick={() => (mark += "b")}>x</button><Kept textOf={(n) => mark + n} />', 'let mark = $state("a");', `function Kept(${args}: { textOf: (n: number) => string }) { ${before} return <b>${inside}</b>; }`));
+        const use = (inside: string, before = "") => built(`kept-${name}-${form}`, only('<button type="button" onClick={() => (mark += "b")}>x</button><Kept textOf={(n) => mark + n} />', 'let mark = $state("a");', `function Kept(${args}: { textOf: (n: number) => string }) { ${before} return <b${before === "" ? "" : more}>${inside}</b>; }`));
         const { result } = await use(body, setup.replace("CALL", call));
         deepEqual(result.diagnostics.map(({ code }) => code), ["SS1131"], `${name} ${form}`);
         match(result.diagnostics[0]?.fix ?? "", new RegExp(`Call it where its result is read, \`\\{${call.slice(0, -3)}\\(…\\)\\}\``));

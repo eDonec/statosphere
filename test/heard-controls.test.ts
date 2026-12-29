@@ -87,7 +87,7 @@ for (const [index, [name, more, told, shown]] of cheap.entries()) {
     const site = `heard-controls-cheap-${index}`;
     const component = (own: string, body: string): string => {
       const names = ["Between", "Input", "plain"].filter((one) => body.includes(one) && (one === "Input" || more.includes(` ${one}`)));
-      return `import { ${names.join(", ")} } from "./library.tsx";\nexport function ${own}() {\n  let text = $state("");\n${body.includes("rows") ? '  let rows = $state(["a"]);\n' : ""}  return <section>${body}<b onClick={() => (text = "a")}>{text}</b></section>;\n}\n`;
+      return `import { ${names.join(", ")} } from "./library.tsx";\nexport function ${own}() {\n  let text = $state("");\n${body.includes("rows") ? '  let rows = $state(["a"]);\n' : ""}  return <section>${body}${body.includes("<b ") ? "" : '<b onClick={() => (text = "a")}>{text}</b>'}</section>;\n}\n`;
     };
     const root = writeSite(site, {
       ...devFiles,
