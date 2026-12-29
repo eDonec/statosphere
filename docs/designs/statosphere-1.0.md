@@ -2208,7 +2208,6 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/client/props.ts`      | M6 | `push` and `receive` for live props, with one `WeakMap`                                          |
 | `src/client/deep.ts`       | M14 | The lookup of a component whose elements may stand in a hidden side of another: it enters templates |
 | `src/client/pause.ts`      | M14 | Runs the cleanups and the effects of a component when a branch hides and shows it |
-| `src/client/early.ts`      | after M15 | Runs the handler of a control for what a visitor did before the script, and tells a component when all above it have started |
 | `src/client/context.ts`    | M6 | Provider registry and consumer lookup for live contexts, with one `WeakMap`                      |
 | `src/client/store.ts`      | M6 | Store subscription, persistence, versions and migration, storage events                          |
 

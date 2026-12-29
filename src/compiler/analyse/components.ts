@@ -201,7 +201,7 @@ export function findComponents(work: Work): void {
       resources: [],
       effects: [],
       clients: [],
-      controls: { reads: [], written: 0, meets: [], wakes: [] },
+      controls: { reads: [], written: 0 },
       flush: { blocks: [], reentrant: false },
       receives: [],
       takes: [],

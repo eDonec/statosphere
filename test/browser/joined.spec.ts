@@ -107,27 +107,12 @@ for (const kind of ["build", "dev"] as const) {
     });
     test.afterEach(() => expect(errors).toEqual([]));
 
-    const early = async (page: Page, act: () => Promise<void>): Promise<void> => {
-      let release = (): void => undefined;
-      const held = new Promise<void>((done) => {
-        release = done;
-      });
-      await page.route(/\.js|\/components\/|\/@/, async (route) => {
-        await held;
-        await route.continue();
-      });
-      await page.goto(server?.url ?? dev?.url ?? "", { waitUntil: "commit" });
-      await expect(page.locator("a")).toBeVisible();
-      await act();
-      release();
-    };
     const textOf = (page: Page, selector: string): Promise<string | null> => page.locator(selector).first().evaluate((el) => el.textContent);
 
-    test("text typed before the script stays where texts stand beside the control", async ({ page }) => {
-      await early(page, async () => {
-        await page.getByLabel("Name").fill("Ada");
-        await page.getByLabel("Loud").fill("xy");
-      });
+    test("text typed in a control stays where texts stand beside it and other attributes follow props", async ({ page }) => {
+      await page.goto(server?.url ?? dev?.url ?? "");
+      await page.getByLabel("Name").fill("Ada");
+      await page.getByLabel("Loud").fill("xy");
       await expect.poll(() => textOf(page, ".name")).toBe("Ada3");
       await expect(page.getByLabel("Name")).toHaveValue("Ada");
       await expect(page.getByLabel("Loud")).toHaveValue("XY");

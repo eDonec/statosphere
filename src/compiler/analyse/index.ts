@@ -507,7 +507,6 @@ export function retryOnce(work: Work, step: () => void): void {
 
 function typesStep(
   work: Work,
-  names: ReadonlyMap<Node, NameInfo>,
   captureNodes: readonly Node[],
   bindingNodes: readonly Node[],
   props: ReadonlyMap<ComponentWork, Node>,
@@ -517,7 +516,7 @@ function typesStep(
   retryOnce(work, () => {
     const types = typesOf(work, nodes);
     work.input.queries.prime(nodes.map((node) => types.get(node) as Type));
-    checkCaptureTypes(work, types, checkControls(work, names, types));
+    checkCaptureTypes(work, types, checkControls(work, types));
     setShapes(work, types);
     setKeyFixes(work, types);
     if (hasErrors(work)) return;
@@ -589,7 +588,7 @@ export function analyse(input: AnalyseInput): Analysis {
     const parameter = component.fn.parameters[0];
     if (parameter !== undefined) props.set(component, parameter);
   }
-  run(() => typesStep(work, names, captureNodes, bindingNodes, props));
+  run(() => typesStep(work, captureNodes, bindingNodes, props));
   run(numberMarkers, () => setConditionals(work, names), setProjections, setIslands);
   if (hasErrors(work)) return finish();
   findControls(work, names);

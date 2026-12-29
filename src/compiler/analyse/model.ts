@@ -150,15 +150,6 @@ export interface Channel {
 export interface Controls {
   reads: readonly ControlRead[];
   written: number;
-  meets: readonly Meeting[];
-  // The components that have to know when this one has started, by their markers.
-  wakes: readonly number[];
-}
-
-// A control that is written, and the handlers on it that take what a visitor did before the script.
-export interface Meeting {
-  binding: Binding;
-  handlers: readonly Handler[];
 }
 
 export interface ControlRead {

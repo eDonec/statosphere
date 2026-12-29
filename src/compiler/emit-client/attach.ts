@@ -4,10 +4,9 @@ import { isPassed, markerOf } from "../analyse/ids.ts";
 import type { Capture, ComponentModel, DerivedConstant, MarkedElement, ModuleModel, Range, Ref } from "../analyse/model.ts";
 import { isWithin } from "../analyse/index.ts";
 import { memberOf } from "../analyse/resource.ts";
-import { listsIn } from "../analyse/rows.ts";
 import type { Splice } from "../splice.ts";
 import { copiesAround, copiesIn, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
-import { writeMeets, writeSync, writeWakes } from "./controls.ts";
+import { writeSync } from "./controls.ts";
 import { islandText, orderNames, writeListFunctions } from "./lists.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeEnd, writeFirstEffects, writePause } from "./effects.ts";
 import { writeGiven, writeListeners } from "./events.ts";
@@ -351,8 +350,6 @@ function lookups(component: ComponentModel, flush: boolean, refs: readonly Ref[]
     for (const { marker } of component.lists) used.add(marker);
   }
   const outside = new Set([...component.gives, ...component.handlers.filter((handler) => !handler.delegated)].filter(({ list }) => list === undefined).map(({ element }) => element));
-  const inRows = new Set(listsIn(component).flatMap(({ elements }) => elements.map(({ marker }) => marker)));
-  for (const marker of [...component.controls.wakes, ...component.controls.meets.map(({ binding }) => binding.element)]) if (!inRows.has(marker)) outside.add(marker);
   const inside: number[] = [];
   for (const ref of refs) {
     const marker = ref.elements[0] ?? -1;
@@ -419,7 +416,7 @@ export function coreImports(components: readonly ComponentModel[], file: string)
 export function writeAttach(out: Splice, component: ComponentModel, source: string, { file, types }: ModuleModel): void {
   out.glue(component.fn.start);
   out.insert(`export function $${component.name}($root${component.inner ? ", $link = $root" : ""}) {\n`);
-  if (component.core?.live === true) out.insert(`${indent}const $core = {${component.controls.wakes.includes(-1) ? ' dataset: { o: "" } ' : ""}};\n`);
+  if (component.core?.live === true) out.insert(`${indent}const $core = {};\n`);
   if (component.removable) out.insert(`${indent}const $me = $instance();\n${indent}const $stop = new AbortController();\n`);
   writeCaptures(out, component, source);
   writeState(out, component);
@@ -442,13 +439,11 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   if (flush && !receivesInPlace(component)) writeFlush(out, component, source);
   writeProviders(out, component);
   if (component.dev) writeChecks(out, component, source);
-  writeMeets(out, component, source);
   writeReceive(out, component, source);
   writeJoin(out, component);
-  writeSync(out, component, source);
+  writeSync(out, component);
   writeFirstRows(out, component);
   writeGiven(out, component, source, flush);
-  writeWakes(out, component);
   writeListeners(out, component, source, flush);
   writeClients(out, component, source);
   writeFirstEffects(out, component, source);

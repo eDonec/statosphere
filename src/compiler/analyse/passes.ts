@@ -150,8 +150,6 @@ export interface ModulePasses {
   takes: ReadonlyMap<string, readonly string[] | undefined>;
   // For each component, the props it gives to a form control as they are, each with the attribute. A spread may hold both.
   controls: ReadonlyMap<string, ReadonlyMap<string, string>>;
-  // The components that may hold a control with a handler for what is typed.
-  early: ReadonlySet<string>;
   imports: readonly string[];
 }
 
@@ -363,15 +361,6 @@ function controlsOf(tree: SourceFile, fn: ComponentFunction): Map<string, string
     }
   }
   return found;
-}
-
-// An element that may get a `value` or `checked`, and a handler for its change.
-function hearsControl(tree: SourceFile, fn: ComponentFunction): boolean {
-  return jsxOpenings(fn).some((opening) => {
-    const names = opening.attributes.properties.map((property) => (isJsxAttribute(property) ? jsxAttributeName(property) : isJsxSpreadAttribute(property) && propsBase(property.expression) !== undefined ? "*" : ""));
-    const isPossible = isHostTag(opening) ? isControl(jsxTagName(opening), "value") : tagValue(tree, fn, opening) !== undefined;
-    return isPossible && names.some((name) => /^(?:value|checked|\*)$/i.test(name)) && names.some((name) => /^(?:on(?:input|change)(?:capture)?|\*)$/i.test(name));
-  });
 }
 
 // The components a tag that is no component's own name may stand for: those its initialiser names, none for a host tag, undefined where it has none.
@@ -623,7 +612,6 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
   const uses = new Map<string, readonly Use[]>();
   const traits = new Map<string, Traits>();
   const controls = new Map<string, ReadonlyMap<string, string>>();
-  const early = new Set<string>();
   const traitOf = traitsOf(tree);
   walk(tree, (node) => {
     if (!isComponentFunction(node, { pageModule: true })) return undefined;
@@ -639,7 +627,6 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
     traits.set(own, traitOf(node));
     const controlled = parameter === undefined ? undefined : controlsOf(tree, node);
     if (controlled !== undefined && controlled.size > 0) controls.set(own, controlled);
-    if (hearsControl(tree, node)) early.add(own);
     const tucked = parameter === undefined ? [] : tucksOf(tree, node);
     if (tucked.length > 0) tucks.set(own, tucked);
     const placed = slotsOf(tree, node, placing.get(node) ?? []);
@@ -662,7 +649,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
       return undefined;
     });
   }
-  return { roots: rootsOf(tree), components, takes, tucks, slots, uses, traits, controls, early, loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports] };
+  return { roots: rootsOf(tree), components, takes, tucks, slots, uses, traits, controls, loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports] };
 }
 
 export type Find = (specifier: string, name: string, importer: string) => Fact | undefined;

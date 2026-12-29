@@ -56,10 +56,10 @@ export function Films({ films }: { films: Film[] }) {
 }
 ```
 
-- Write the chain inline or in a `$derived`. `.sort()` and `.reverse()` change the array and are `SS1102`. With anything else, such as your own function, name the list, `const rows = $derived(search(films, query));`, and the browser makes the rows.
-- The callback may name values first, `const day = days[i]!;`, but not in rows the browser makes. A row may show anything and read state.
-- It may stand in an element, a branch or the children of components, `<Table><TableBody>{shown.map(…)}</TableBody></Table>`, also where `<Table>` is the root. Not in a loop.
-- The row may be a component that spreads its props on its element. Neither may set `hidden`.
+- Write the chain inline or in a `$derived`. `.sort()` and `.reverse()` change the array: `SS1102`. With a function of yours, name the list, `const rows = $derived(search(films, query));`, and the browser makes the rows.
+- The callback may name values first, `const day = days[i]!;`, not in rows the browser makes. A row may show anything and read state.
+- It may stand in an element, a branch or a component's children, `<Table><TableBody>{shown.map(…)}</TableBody></Table>`, also where `<Table>` is the root. Not in a loop.
+- The row may be a component that spreads its props on its root. Neither may set `hidden`.
 - Past 2000 rows it warns.
 
 ## Rows held in state
