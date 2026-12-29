@@ -216,6 +216,9 @@ export const nameIn = (ctx: RenderContext): string => frameOf(ctx).names?.name ?
 
 export const outerOf = (ctx: RenderContext): Outer | undefined => frameOf(ctx).outer;
 
+// Whether a live component returns the one that is written here.
+export const $inner = (ctx: RenderContext): boolean => outerOf(ctx) !== undefined;
+
 export function enter(ctx: RenderContext, name: string, load: string | undefined, outer?: Outer): RenderContext {
   const { page, names, provided, scopes, template } = frameOf(ctx);
   return new Frame(page, { name, above: names }, load, provided, outer, scopes, template);
@@ -268,10 +271,10 @@ export function $anchor(names: string | undefined, attributes: Html, { html }: H
   const ids = names.split(" ");
   return new Html((at, out) => {
     const frame = frameOf(at);
-    const { page, names, load, provided, scopes } = frame;
+    const { page, names, load, provided, scopes, template } = frame;
     const again = ids.filter((id) => isOpen(frame, id));
     add(["<template", attributes.html, "></template>"], at, out);
-    add(html, new Frame(page, names, load, provided, undefined, { ids, above: scopes }), out);
+    add(html, new Frame(page, names, load, provided, undefined, { ids, above: scopes }, template), out);
     if (again.length > 0) add(`<template data-x="${again.map((id) => `/${id}`).join(" ")}"></template>`, at, out);
   });
 }

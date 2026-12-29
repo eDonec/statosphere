@@ -144,6 +144,10 @@ export function rootPart(out: Splice, helpers: Set<string>, component: Component
 export function writeOuter(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): void {
   helpers.add("$q");
   if (component.passive) out.insert(`${stillTest(component)} ? undefined : `);
+  if (component.link) {
+    helpers.add("$inner");
+    out.insert("!$inner($ctx) ? undefined : ");
+  }
   const ids = component.channels.filter(({ kind }) => kind === "provider").map(({ id }) => id);
   writeRoot(out, helpers, component, source, "$q");
   const owned = component.receives.length + component.takes.length > 0;

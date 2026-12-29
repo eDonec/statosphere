@@ -211,7 +211,7 @@ function readPlain(work: Work, component: ComponentWork): void {
 // A component cannot know that a page gives it state, so a plain constant made from its live props alone follows them as a `$derived` does.
 function followsProps(work: Work, component: ComponentWork, declaration: VariableDeclaration, names: Names): boolean {
   const { initializer: value, name } = declaration;
-  if (value === undefined || component.late || keyword(declaration) !== "const" || !atTopLevel(component, declaration) || holdsJsx(value)) return false;
+  if (value === undefined || keyword(declaration) !== "const" || !atTopLevel(component, declaration) || holdsJsx(value)) return false;
   if (!isIdentifier(name) && (!isObjectBindingPattern(name) || name.elements.some(({ propertyName, initializer, dotDotDotToken, name: inner }) => propertyName !== undefined || initializer !== undefined || dotDotDotToken !== undefined || inner === undefined || !isIdentifier(inner)))) return false;
   return identifiersIn(value).every((id) => {
     const own = names.get(id)?.own;

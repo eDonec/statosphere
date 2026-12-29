@@ -423,6 +423,12 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       return component.live && component.late && component.derived.some(({ expression, mask }) => (mask & reads) !== 0 && isAt(argument, expression));
     }) === true;
 
+  const writeLate = (argument: Node, name: Node): void => {
+    out.insert("$got ? ");
+    emitNode(argument);
+    out.insert(` : ${isIdentifier(name) ? "null" : "[]"}`);
+  };
+
   const emitFirst = (argument: Node): void => {
     const waits = input.model?.components.some(({ starts }) => starts.some(({ initialiser }) => isAt(argument, initialiser))) === true;
     if (waits) out.insert("$got ? ");
@@ -466,12 +472,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     if ((rune === "$state" || rune === "$derived") && isCallExpression(node) && isIdentifier(node.expression)) {
       const argument = node.arguments[0];
       if (argument !== undefined && rune === "$derived" && isLateDerived(argument)) {
-        const empty = isVariableDeclaration(node.parent) && isIdentifier(node.parent.name) ? "null" : "[]";
-        return () => {
-          out.insert("$got ? ");
-          emitNode(argument);
-          out.insert(` : ${empty}`);
-        };
+        return () => writeLate(argument, isVariableDeclaration(node.parent) ? node.parent.name : node);
       }
       return () => (argument === undefined ? out.insert("undefined") : emitFirst(argument));
     }
@@ -585,6 +586,11 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
         emitNode(node);
         out.insert(")");
       };
+    }
+    const { parent } = node;
+    if (parent !== undefined && isVariableDeclaration(parent) && parent.initializer === node && isLateDerived(node)) {
+      const run = once(node, () => writeLate(node, parent.name));
+      if (run !== undefined) return run;
     }
     const forms = picked.get(node.getStart());
     if (forms !== undefined && isAt(node, (forms[0] as ComponentModel).root)) {

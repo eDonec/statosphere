@@ -209,7 +209,7 @@ const isPlain = (block: FlushBlock): boolean => block.mask === undefined;
 export const passesDown = (component: ComponentModel): boolean => component.gives.length > 0 || component.bindings.some(({ target }) => target.kind === "pass");
 
 export function receivesInPlace(component: ComponentModel): boolean {
-  return component.passive && component.channels.length === 0 && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0);
+  return component.passive && component.channels.length === 0 && component.conditionals.every(({ each }) => each === "one") && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0);
 }
 
 // JSON has no `undefined`, which the default of a prop needs.

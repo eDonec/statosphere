@@ -93,6 +93,8 @@ export function explainFollowed(work: Work): Diagnostic[] {
     const isOwn = ({ origin }: StateVariable): boolean => origin === undefined;
     // What the text of a page alone gets wrong has nothing to do with who passes state.
     const isAboutState = diagnostic.code === "SS1001" || diagnostic.code > "SS1030";
+    const waiting = diagnostic.code === "SS1105" ? states.find((state) => isNamed(state) && component.syntax.waiting.has(state)) : undefined;
+    if (waiting !== undefined) return because(diagnostic, `\`${waiting.name}\` takes its first value in the browser, because the build may write \`${component.name}\` in a row or a hidden side before there is one.`);
     const candidates = states.some(isNamed) ? states.filter(isNamed) : isAboutState && !states.some((state) => isOwn(state) && isRead(state)) ? states.filter(isRead) : [];
     for (const state of candidates) {
       const found = state.origin === "context" ? followedField(work, component, state) : undefined;
@@ -137,9 +139,8 @@ const hasOwnCode = ({ effects, clients, resources, handlers }: ComponentWork): b
 
 function withFirst(diagnostic: Diagnostic, component: ComponentWork, name: string): Diagnostic {
   if (diagnostic.code !== "SS1104" && diagnostic.code !== "SS1105") return diagnostic;
-  const late = diagnostic.code === "SS1105" && component.late ? ` A constant is not followed on its own in \`${component.name}\`, because the build may render it in a branch that is hidden, before ${name} has a value.` : "";
-  const read = late === "" ? "read that" : "write `$derived` over that";
-  return { ...diagnostic, message: `${diagnostic.message}${late}`, fix: `${diagnostic.fix}\nWhere the first value is enough, keep it and ${read}: \`let first = $state(${name});\`.` };
+  const read = diagnostic.code === "SS1105" && component.late ? "write `$derived` over that" : "read that";
+  return { ...diagnostic, fix: `${diagnostic.fix}\nWhere the first value is enough, keep it and ${read}: \`let first = $state(${name});\`.` };
 }
 
 const isLive = ({ origin }: StateVariable): boolean => origin === "live";
