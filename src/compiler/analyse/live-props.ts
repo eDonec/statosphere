@@ -30,7 +30,7 @@ import {
   type Node,
   walk,
 } from "../ts/nodes.ts";
-import { assignmentOf, bindingAt, isClientCode, regionOf } from "./classify.ts";
+import { assignmentOf, bindingAt, isClientCode, isComputedConstant, regionOf } from "./classify.ts";
 import type { NameInfo, Names } from "./captures.ts";
 import { ownNodes } from "./components.ts";
 import { refuseBuildAttribute } from "./bindings.ts";
@@ -87,10 +87,14 @@ export function explainFollowed(work: Work): Diagnostic[] {
   return work.diagnostics.map((diagnostic) => {
     const component = work.components.find(({ fn }) => fn.getStart() <= diagnostic.start && diagnostic.start < fn.end);
     if (component === undefined || diagnostic.file !== work.input.file || diagnostic.severity !== "error" || isExplained(diagnostic)) return diagnostic;
-    const { states, receives } = component;
-    const isNamed = ({ name }: StateVariable): boolean => diagnostic.message.includes(`\`${name}\``);
+    const { states, receives, channels, syntax } = component;
+    // A field that a pattern takes is read by its own name.
+    const named = (state: StateVariable): string => channels.find(({ picked, fields }) => picked !== undefined && fields.some((field) => field.state === state))?.fields.find((field) => field.state === state)?.name ?? state.name;
+    const isNamed = (state: StateVariable): boolean => diagnostic.message.includes(`\`${state.name}\``) || diagnostic.message.includes(`\`${named(state)}\``);
+    const waiting = diagnostic.code === "SS1104" || diagnostic.code === "SS1105" ? [...syntax.waiting].find(isNamed) : undefined;
+    if (waiting !== undefined) return { ...diagnostic, message: `${diagnostic.message}${becauseLate(component, waiting.name)}` };
     const code = codeOf(component, diagnostic);
-    const isRead = ({ name }: StateVariable): boolean => holdsName(code, name);
+    const isRead = (state: StateVariable): boolean => holdsName(code, named(state));
     const isOwn = ({ origin }: StateVariable): boolean => origin === undefined;
     // What the text of a page alone gets wrong has nothing to do with who passes state.
     const isAboutState = diagnostic.code === "SS1001" || diagnostic.code > "SS1030";
@@ -109,7 +113,11 @@ export function explainFollowed(work: Work): Diagnostic[] {
       return follow.handler || received?.state === undefined ? explained : withFirst(explained, component, received.state.name);
     }
     const [first] = isAboutState && !states.some(isOwn) && !hasOwnCode(component) ? (given?.values() ?? []) : [];
-    return first === undefined ? diagnostic : because(diagnostic, `\`${component.name}\` runs in the browser, because ${said(first.place)} passes it ${first.handler ? "a handler" : "state"}.`);
+    if (first === undefined) {
+      const [read] = isAboutState && !states.some(isOwn) && !hasOwnCode(component) ? states.flatMap((state) => followedField(work, component, state) ?? []) : [];
+      return read === undefined ? diagnostic : because(diagnostic, `\`${component.name}\` runs in the browser, because it reads the field \`${read.field}\`, which follows state because of ${read.place}.`);
+    }
+    return because(diagnostic, `\`${component.name}\` runs in the browser, because ${said(first.place)} passes it ${first.handler ? "a handler" : "state"}.`);
   });
 }
 
@@ -138,10 +146,13 @@ const hasOwnCode = ({ effects, clients, resources, handlers }: ComponentWork): b
 
 function withFirst(diagnostic: Diagnostic, component: ComponentWork, name: string): Diagnostic {
   if (diagnostic.code !== "SS1104" && diagnostic.code !== "SS1105") return diagnostic;
-  const late = diagnostic.code === "SS1105" && component.late ? ` A constant is not followed on its own in \`${component.name}\`, because the build may render it in a branch that is hidden, before ${name} has a value.` : "";
+  if (diagnostic.code === "SS1104" && component.late) return diagnostic;
+  const late = component.late ? becauseLate(component, name) : "";
   const read = late === "" ? "read that" : "write `$derived` over that";
   return { ...diagnostic, message: `${diagnostic.message}${late}`, fix: `${diagnostic.fix}\nWhere the first value is enough, keep it and ${read}: \`let first = $state(${name});\`.` };
 }
+
+const becauseLate = ({ name, place }: ComponentWork, value: string): string => ` Such a value is not followed on its own in \`${name}\`, because of ${place?.lateBy}: the build may have no \`${value}\` there.`;
 
 const isLive = ({ origin }: StateVariable): boolean => origin === "live";
 
@@ -474,6 +485,7 @@ export function keepLiveProps(work: Work, names: Names): void {
       if (own.kind === "function") kept |= own.fn.reads;
       return undefined;
     });
+    for (const derived of component.derived) if (isComputedConstant(work, component, derived)) kept |= derived.mask;
     let absent = 0;
     for (const [binding, { control, expression }] of component.syntax.bindingFor) {
       if (isLoose(binding)) absent |= binding.mask;

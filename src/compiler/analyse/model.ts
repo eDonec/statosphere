@@ -84,6 +84,7 @@ export interface ComponentModel {
   first: number;
   receives: readonly Received[];
   takes: readonly Taken[];
+  built: readonly BuiltCall[];
   gives: readonly Given[];
   passive: boolean;
   // The component this one returns in place of an element of its own.
@@ -297,6 +298,8 @@ export interface DerivedConstant {
   shared: readonly DerivedRead[];
   // Whether its value stays from one read of a flush to the next. Of its reads, `outside` are in code no flush runs and `mixed` in code that a flush and other code run.
   kept: boolean;
+  // A constant of the author has a new value only where what it reads has, also between two flushes, so it compares that itself.
+  keyed: boolean;
   outside: readonly DerivedRead[];
   mixed: readonly DerivedRead[];
   reads: readonly DerivedRead[];
@@ -445,6 +448,15 @@ export type Shape = "string" | "number" | "boolean" | "general";
 export interface ClassEntry {
   name: string | undefined;
   value: Range;
+}
+
+// A call of a function that a use gives, which the build alone makes. The rest is what may not follow state in that use.
+export interface BuiltCall {
+  call: Range;
+  prop: string;
+  given: readonly string[];
+  owned: boolean;
+  contexts: readonly string[];
 }
 
 export interface Binding {

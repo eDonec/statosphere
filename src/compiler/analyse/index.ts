@@ -58,6 +58,7 @@ import { numberMarkers } from "./markers.ts";
 import type {
   Assignment,
   Binding,
+  BuiltCall,
   Capture,
   ClientBody,
   ClientFunction,
@@ -197,6 +198,8 @@ export interface BindingSyntax {
   reads: number;
   value?: Node;
   parts?: readonly Node[] | undefined;
+  // The side of the text that is no call of the build.
+  rest?: Node;
   branch?: BranchForm | undefined;
   list?: ListForm | undefined;
   clientList?: ClientListForm;
@@ -282,6 +285,7 @@ export interface ComponentWork {
   flush: FlushPlan;
   receives: Received[];
   takes: TakenWork[];
+  built: BuiltCall[];
   gives: Given[];
   passive: boolean;
   core: Core | undefined;

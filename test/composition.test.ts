@@ -21,6 +21,8 @@ async function built(name: string, app: string, body = "<App />") {
 
 const htmlOf = (name: string): string => readFileSync(`${repoRoot}/.tmp/composition-${name}/dist/index.html`, "utf8");
 
+const script = (name: string): string => readdirSync(`${repoRoot}/.tmp/composition-${name}/dist/_stato`).filter((file) => file.endsWith(".js")).map((file) => readFileSync(`${repoRoot}/.tmp/composition-${name}/dist/_stato/${file}`, "utf8")).join("\n");
+
 const leaf = "function Leaf({ n }: { n: number }) {\n  return <b>{n}</b>;\n}\n";
 const app = (root: string, before = "", more = ""): string => `import type { Children } from "statosphere";\n${leaf}${more}export function App() {\n  let n = $state(0);\n  $effect(() => { document.title = String(n); });\n  ${before}\n  return ${root};\n}\n`;
 
@@ -342,6 +344,51 @@ describe("an error in a component that only a page makes live", () => {
   });
 });
 
+describe("a function that a use gives and only the build can call", () => {
+  const shown = (body: string, uses: string): string => `import type { Children } from "statosphere";\nconst Bar = $context<{ value: number }>({ value: 0 });\nexport function Progress({ value, children }: { value: number; children?: Children }) {\n  return <Bar.Provider value={{ value }}><div aria-valuenow={value}>{children}</div></Bar.Provider>;\n}\nexport function Value({ children }: { children?: (value: number) => Children }) {\n  const { value } = $use(Bar);\n  ${body}\n}\nfunction Direct({ value, onPick, children }: { value: number; onPick?: () => void; children?: (value: number) => Children }) {\n  return <p onClick={onPick}>{children ? children(value) : value}</p>;\n}\nexport function Moving() {\n  let value = $state(50);\n  return <main onClick={() => (value = 77)}>${uses}</main>;\n}\nexport function Still() {\n  return <Progress value={3}><Value>{(v) => <b>{v} of 10</b>}</Value></Progress>;\n}\nexport function App() {\n  return <section><Moving /><Still /></section>;\n}\n`;
+  const inside = "return <span>{children ? children(value) : value}</span>;";
+  const text = "<Progress value={value}><Value /></Progress>";
+  const cases: readonly (readonly [string, string])[] = [
+    ["a condition in the element", inside],
+    ["a condition with the sides the other way", "return <span>{!children ? value : children(value)}</span>;"],
+    ["two returns", "return children ? <span>{children(value)}</span> : <span>{value}</span>;"],
+    ["an early return", "if (children) return <span>{children(value)}</span>;\n  return <span>{value}</span>;"],
+  ];
+  for (const [name, body] of cases) {
+    test(`does not stop the build because another page changes the value: ${name}`, async () => {
+      const root = `built-call-${name.split(" ").slice(0, 5).join("-")}`;
+      const { diagnostics } = await built(root, shown(body, text));
+      assert.deepEqual(diagnostics, []);
+      const html = htmlOf(root);
+      assert.ok(html.includes("<div aria-valuenow=\"3\"><span><b>3 of 10</b></span></div>"), html);
+      assert.match(html, /<span data-c="\w+"[^>]*>50<\/span>/);
+      assert.doesNotMatch(script(root), /of 10/);
+    });
+  }
+
+  test("takes the value from a prop, also beside a handler", async () => {
+    const { diagnostics } = await built("built-call-prop", shown(inside, "<Direct value={value} /><Direct value={4} onPick={() => (value = 1)}>{(v) => <b>{v} of 10</b>}</Direct>"));
+    assert.deepEqual(diagnostics, []);
+    assert.match(htmlOf("built-call-prop"), /<p data-c[^>]*><b>4 of 10<\/b><\/p>/);
+  });
+
+  test("builds where no use gives the function", async () => {
+    const { diagnostics } = await built("built-call-none", 'import type { Children } from "statosphere";\nconst Bar = $context<{ value: number }>({ value: 0 });\nfunction Value({ children }: { children?: (value: number) => Children }) {\n  const bar = $use(Bar);\n  return <span>{children ? children(bar.value) : bar.value}</span>;\n}\nexport function App() {\n  let count = $state(1);\n  return <div><button type="button" onClick={() => (count += 1)}>More</button><Bar.Provider value={{ value: count }}><Value /></Bar.Provider></div>;\n}\n');
+    assert.deepEqual(diagnostics, []);
+    assert.match(script("built-call-none"), /textContent=\w+\.value/);
+  });
+
+  test("stops the build where one use has both, and names it", async () => {
+    await assert.rejects(built("built-call-both", shown(inside, "<Progress value={value}><Value>{(v) => <b>{v}</b>}</Value></Progress>")), /src\/app\.tsx:8:\d+: `<Value>` in `<Progress>` in `<Moving>` in `<App>` in `<Page>` in `<Layout>` is given `children`, a function that the build calls with `value`, and that follows state there/);
+    await assert.rejects(built("built-call-both-prop", shown(inside, "<Direct value={value}>{(v) => <b>{v}</b>}</Direct>")), /`<Direct>` in `<Moving>` in `<App>` in `<Page>` in `<Layout>` is given `children`, a function that the build calls with `value`/);
+  });
+
+  test("is still refused where it reads state of its own component", async () => {
+    const { diagnostics } = await built("built-call-own", shown("let n = $state(value);\n  return <span onClick={() => (n += 1)}>{children ? children(n) : n}</span>;", text));
+    assert.ok(diagnostics.some(({ code }) => code === "SS1131" || code === "SS1900"), String(diagnostics.length));
+  });
+});
+
 describe("what stands between the tags of a use", () => {
   const parts = `import type { Children } from "statosphere";
 function Box({ children, value }: { children?: Children; value: number }) {
@@ -503,9 +550,56 @@ describe("a first value that nothing assigns", () => {
   });
 });
 
+describe("a value taken into `$state` and changed in place", () => {
+  const changes = ["rows.push(1)", "rows.sort()", "rows[0] = 1", "rows[0]++", "rows[0]! += 1", "delete rows[0]", "rows!.push(1)", "(rows as number[]).push(1)", "rows.length = 0"];
+  const sources: readonly (readonly [string, string])[] = [
+    ["a prop", "function Box({ start }: { start: number[] }) {\n  let rows = $state(start);"],
+    ["the props object", "function Box(props: { start: number[] }) {\n  let rows = $state(props.start);"],
+    ["a context", "function Box(_: { start: number[] }) {\n  const { start } = $use(Ctx);\n  let rows = $state(start);"],
+  ];
+  for (const [name, head] of sources) {
+    test(`is refused where it comes from ${name}`, async () => {
+      for (const change of changes) {
+        for (const place of [`<p onClick={() => { ${change}; }}>{rows.join()}</p>`, ...(change === changes[0] ? [`<p title={rows.join()} onClick={() => { const run = () => { ${change}; }; run(); }}>x</p>`] : [])]) {
+          const { diagnostics } = await built("in-place", `const Ctx = $context<{ start: number[] }>({ start: [] });\n${head}\n  return ${place};\n}\nexport function App() {\n  return <main><Ctx.Provider value={{ start: [1] }}><Box start={[1]} /></Ctx.Provider></main>;\n}\n`);
+          assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1102"], change);
+        }
+      }
+    });
+  }
+});
+
+describe("an error in a component that a page makes live", () => {
+  const ctx = "const Ctx = $context<{ open: boolean; rows: number[] }>({ open: false, rows: [] });\nfunction Around({ open, children }: { open: boolean; children: JSX.Element }) {\n  return <Ctx.Provider value={{ open, rows: open ? [1] : [2] }}><div>{children}</div></Ctx.Provider>;\n}\n";
+  const page = (box: string, use = "<Around open={on}><div><Box /></div></Around>"): string => `${ctx}${box}\nexport function App() {\n  let on = $state(false);\n  return <main onClick={() => (on = !on)}>${use}</main>;\n}\n`;
+  const messages = async (name: string, source: string): Promise<string[]> => (await built(name, source)).diagnostics.map(({ code, message, fix }) => `${code} ${message} | ${fix}`);
+
+  test("names the page where only a context brings the state", async () => {
+    const chain = /because of `<Ctx\.Provider value=\{…\}>` in src\/app\.tsx:\d+:\d+, which takes state from `<Around open=\{…\}>` in src\/app\.tsx/;
+    for (const [name, box] of [
+      ["fragment", "function Box() {\n  const { open } = $use(Ctx);\n  return <><b>{open ? 1 : 2}</b><i /></>;\n}"],
+      ["row", "function Box() {\n  const { rows } = $use(Ctx);\n  const more = { title: \"x\" };\n  return <ul>{rows.map((row) => <li {...more}>{row}</li>)}</ul>;\n}"],
+    ] as const) {
+      const found = await messages(`origin-${name}`, page(box));
+      assert.ok(found.length > 0);
+      for (const text of found) assert.match(text, chain);
+    }
+  });
+
+  test("says which use may have no value, and advises only what works there", async () => {
+    const constant = "function Box({ on }: { on: boolean }) {\n  let first = $state(on);\n  const text = String(first);\n  return <b title={text}>{on ? 1 : 2}</b>;\n}";
+    assert.match((await messages("late-side", page(constant, "{on && <Box on={on} />}")))[0] ?? "", /^SS1105 .*`<Box on=\{…\}>` in src\/app\.tsx:\d+:\d+, which stands in a branch that may be hidden/s);
+    const row = constant.replaceAll("on: boolean", "on: number").replace("{on ? 1 : 2}", "{on}");
+    const list = page(row, "x").replace("  let on = $state(false);", "  let on = $state(false);\n  let items = $state([1]);").replace(">x</main>", "><i onClick={() => (items = [...items, 2])}>+</i><ul>{items.map((item) => <Box key={item} on={item} />)}</ul></main>");
+    assert.match((await messages("late-row", list))[0] ?? "", /^SS1105 .*which stands in a row that the browser makes/s);
+    const statement = (await messages("late-statement", page("function Box({ on }: { on: boolean }) {\n  if (on) throw new Error();\n  return <b>{on ? 1 : 2}</b>;\n}", "{on && <Box on={on} />}")))[0] ?? "";
+    assert.match(statement, /^SS1104/);
+    assert.doesNotMatch(statement, /\$state\(/);
+  });
+});
+
 describe("a constant that follows a prop", () => {
   const field = (constant: string, body: string): string => `let count = 0;\nconst next = () => "id-" + count++;\nfunction Field({ id, other = "" }: { id?: string; other?: string }) {\n  ${constant}\n  return ${body};\n}\nexport function App() {\n  let id = $state<string>();\n  return <main onClick={() => (id = "given")}><Field id={id} other="x" /></main>;\n}\n`;
-  const script = (name: string): string => readdirSync(`${repoRoot}/.tmp/composition-${name}/dist/_stato`).filter((file) => file.endsWith(".js")).map((file) => readFileSync(`${repoRoot}/.tmp/composition-${name}/dist/_stato/${file}`, "utf8")).join("\n");
   const calls = async (name: string, source: string): Promise<number> => {
     const result = await built(name, source);
     assert.deepEqual(result.diagnostics, []);
@@ -518,12 +612,12 @@ describe("a constant that follows a prop", () => {
 
   test("and once for a handler and the markup", async () => {
     assert.equal(await calls("constant-handler", field("const own = id ?? next();", "<b title={own} onClick={() => console.log(own)}>a</b>")), 1);
-    assert.match(script("constant-handler"), /\w+\|\|=\[/);
+    assert.match(script("constant-handler"), /Object\.is\(\w+,\w+=\w+\)&&\w+\|\|\(\w+=\[/);
   });
 
   test("is written in place where it calls nothing", async () => {
     await built("constant-plain", field("const own = id ?? other;", "<label for={own}>a<input id={own} /></label>"));
-    assert.doesNotMatch(script("constant-plain"), /\|\|=\[/);
+    assert.doesNotMatch(script("constant-plain"), /\|\|\(\w+=\[/);
   });
 });
 

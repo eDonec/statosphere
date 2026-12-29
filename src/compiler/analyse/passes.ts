@@ -1,4 +1,5 @@
 import {
+  calledProp,
   absenceTest,
   aliasedName,
   attributeValue,
@@ -228,7 +229,7 @@ export interface ModulePasses {
   components: ReadonlyMap<string, readonly Pass[]>;
   // The props each component can read, or undefined for all of them.
   takes: ReadonlyMap<string, readonly string[] | undefined>;
-  // The props that lead to one of the things a component of it returns.
+  // The props that lead to one of the things a component of it returns, and those it calls.
   leads: readonly string[];
   // For each component, the props it gives to a form control as they are, each with the attribute. A spread may hold both.
   controls: ReadonlyMap<string, ReadonlyMap<string, string>>;
@@ -804,6 +805,11 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
     takes.set(own, whole ? undefined : names);
     traits.set(own, traitOf(node));
     for (const leaf of rootLeaves(node)) for (const name of propsNeeded(node, leaf.node)) leads.add(name);
+    walk(node, (inner) => {
+      const called = calledProp(inner);
+      if (called !== undefined) leads.add(called);
+      return undefined;
+    });
     const controlled = parameter === undefined ? undefined : controlsOf(tree, node);
     if (controlled !== undefined && controlled.size > 0) controls.set(own, controlled);
     const tucked = parameter === undefined ? [] : tucksOf(tree, node);

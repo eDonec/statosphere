@@ -280,6 +280,7 @@ export function findComponents(work: Work): void {
       flush: { blocks: [], reentrant: false },
       receives: [],
       takes: [],
+      built: [],
       gives: [],
       passive: false,
       core: undefined,

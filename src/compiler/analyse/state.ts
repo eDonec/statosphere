@@ -166,7 +166,7 @@ export function readState(work: Work): void {
         reportMisplaced(work, call);
         continue;
       }
-      if (!component.live || (isStill(call) && !(argument !== undefined && isWaiting(work, component, argument)))) continue;
+      if (!component.live || (work.input.part === undefined && isStill(call) && !(argument !== undefined && isWaiting(work, component, argument)))) continue;
       const initialiser = argument === undefined ? { start: call.end - 1, end: call.end - 1 } : rangeOf(argument);
       if (rune === "$state") {
         const state = {
@@ -194,7 +194,7 @@ function addDerived(work: Work, component: ComponentWork, declaration: VariableD
     return;
   }
   const { names, accessors, at } = pattern;
-  const derived: DerivedConstant = { names, accessors, declaration: rangeOf(declaration), expression, mask: 0, inlined: false, shared: [], kept: false, outside: [], mixed: [], reads: [] };
+  const derived: DerivedConstant = { names, accessors, declaration: rangeOf(declaration), expression, mask: 0, inlined: false, shared: [], kept: false, keyed: false, outside: [], mixed: [], reads: [] };
   component.derived.push(derived);
   component.syntax.derivedCalls.set(derived, { arguments: argument === undefined ? [] : [argument] });
   for (const node of at) component.syntax.own.set(node.getStart(), { kind: "derived", derived, initialiser });
@@ -302,7 +302,8 @@ export function reportMutating(work: Work, call: CallExpression, callee: Propert
   reportAt(work, ss1102, call, undefined, `\`${method}\``, fix);
 }
 
-function mutation(work: Work, id: Node, name: string): { range: Node; method: string; fix: string } | undefined {
+// The member that `rows.push(x)`, `delete box.n` or `box.n += 1` changes in place, with how deep it stands.
+function changedIn(id: Node): { node: Node; depth: number } | undefined {
   let node = id;
   let depth = 0;
   for (let parent = node.parent; ; parent = node.parent) {
@@ -312,9 +313,19 @@ function mutation(work: Work, id: Node, name: string): { range: Node; method: st
   }
   if (depth === 0) return undefined;
   const call = node.parent;
+  const isCalled = isPropertyAccessExpression(node) && isCallExpression(call) && call.expression === node && mutatingMethods.has(node.name.text);
+  return isCalled || isDeleteExpression(call) || assignmentOf(node) !== undefined ? { node, depth } : undefined;
+}
+
+export const isChangedInPlace = (id: Node): boolean => changedIn(id) !== undefined;
+
+function mutation(work: Work, id: Node, name: string): { range: Node; method: string; fix: string } | undefined {
+  const changed = changedIn(id);
+  if (changed === undefined) return undefined;
+  const { node, depth } = changed;
+  const call = node.parent;
   if (isPropertyAccessExpression(node) && isCallExpression(call) && call.expression === node) {
     const method = node.name.text;
-    if (!mutatingMethods.has(method)) return undefined;
     const fix = depth === 1 ? methodFix(work, name, method, call) : `${name} = <a new value>;`;
     return { range: call, method: `\`${method}\``, fix };
   }

@@ -392,6 +392,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const bare = models.filter((component) => component.form === 0 && (formsAt.get(component.fn.start) ?? []).some(isOwned)).flatMap((component) => component.bare);
   // The forms that no use comes to with something that follows state, where another form has such a use.
   const lost = models.filter((component) => !models.some((other) => other.root.start === component.root.start && isOwned(other)) && (formsAt.get(component.fn.start) ?? []).some(isOwned)).map(({ root }) => root);
+  const calls = models.flatMap(({ built }) => built);
   const checked = new Set<Node>();
   const wrapped = new Set<Node>();
   const e: ServerEmit = {
@@ -410,7 +411,8 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     stillOf(opening) {
       const name = providedContext(opening);
       if (name === undefined || input.model?.follows.includes(name.getText()) !== true) return undefined;
-      const component = shown.find(({ live, root }) => live && isWithin(root, rangeOf(opening)));
+      // A provider may stand around the root as well as inside it.
+      const component = shown.find(({ live, root }) => live && (isWithin(root, rangeOf(opening)) || isWithin(rangeOf(opening.parent), root)));
       const provides = component?.channels.some(({ kind, context }) => kind === "provider" && context === name.getText()) === true;
       return component === undefined || !provides ? "true" : component.passive ? stillTest(component) : undefined;
     },
@@ -601,6 +603,19 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
         out.insert(`($lost($own, $file, ${positionOf(node)}), `);
         emitNode(node);
         out.insert(")");
+      };
+    }
+    const built = checked.has(node) ? undefined : calls.find(({ call }) => isAt(node, call));
+    if (built !== undefined) {
+      return () => {
+        checked.add(node);
+        const tests = [...(built.owned ? ["!$own"] : []), ...built.contexts.map((context) => `$rests($ctx, ${context})`)];
+        if (tests.length > 0) out.insert(`(${tests.join(" && ")} ? `);
+        emitNode(node);
+        if (tests.length === 0) return;
+        e.helpers.add("$both");
+        if (built.contexts.length > 0) e.helpers.add("$rests");
+        out.insert(` : $both($ctx, $file, ${positionOf(node)}, ${literal(built.prop)}, ${literal(built.given.join("`, `"))}))`);
       };
     }
     const forms = picked.get(node.getStart());

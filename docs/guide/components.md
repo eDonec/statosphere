@@ -56,6 +56,7 @@ You cannot know whether a page passes a constant or its state. Write the compone
 - Parts read `const pop = $use(PopContext)` and `pop.open`, or `const { open } = $use(PopContext)`. For a field that follows, a pattern has plain names only, and `{ ...pop.attributes }` as a spread is refused: write the attributes out.
 - For the first value only, `let first = $state(open ?? defaultOpen);` and never assign it. It costs nothing where no client code reads it. In a branch or a row, compute from it with `$derived`.
 - An `if` or a call in the body runs once, in the build. It may read a first value, but not a prop that follows state (`SS1104`).
+- `{children ? children(open) : ""}` takes a function between the tags. Only the build calls it, so a use that gives one needs a value that does not change.
 
 ## Another element in place of its own
 

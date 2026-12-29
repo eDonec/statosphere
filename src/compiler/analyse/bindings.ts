@@ -228,7 +228,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         return;
       }
       checkScript(work, expression);
-      const value = expression.expression as Expression;
+      const value = (found.rest ?? expression.expression) as Expression;
       const parent = expression.parent;
       if (found.pass !== undefined) {
         addPass(component, nodes, found, parent as JsxAttribute, value);

@@ -36,6 +36,7 @@ import {
 import { assignmentOf } from "./classify.ts";
 import { isFunctionLike } from "./components.ts";
 import { sharedOf } from "./facts.ts";
+import { isChangedInPlace } from "./state.ts";
 
 const isProp = (id: Identifier): boolean => {
   const found = declarationAround(id);
@@ -54,7 +55,7 @@ function readsOf(declaration: VariableDeclaration): Identifier[] {
 export function isFirstValue(declaration: VariableDeclaration): boolean {
   const call = declaration.initializer === undefined ? undefined : unwrap(declaration.initializer);
   if (call === undefined || runeOf(call) !== "$state" || !isCallExpression(call) || !isIdentifier(declaration.name)) return false;
-  return call.arguments.some((argument) => identifiersIn(argument).some(isProp)) && readsOf(declaration).every((id) => assignmentOf(id) === undefined);
+  return call.arguments.some((argument) => identifiersIn(argument).some(isProp)) && readsOf(declaration).every((id) => assignmentOf(id) === undefined && !isChangedInPlace(id));
 }
 
 // Whether a value comes from a prop that a parent makes follow state, which has none yet where the build hides the component.

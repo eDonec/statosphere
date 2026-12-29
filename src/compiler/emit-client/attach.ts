@@ -251,6 +251,14 @@ export function writeDerived(out: Splice, component: ComponentModel, source: str
     if (derived.reads.length === 0 || derived.inlined) continue;
     if (derived.kept) {
       const [name] = derived.names;
+      if (derived.keyed) {
+        const sources = component.states.filter(({ bit }) => (derived.mask & (1 << bit)) !== 0).map(({ name: read, local, origin }, at) => ({ key: `$k${at}_${name}`, read: origin === "context" ? read.replace(".", "?.") : (local ?? read) }));
+        out.insert(`${indent}let ${[`$c_${name}`, ...sources.map(({ key }) => key)].join(", ")};\n`, derived.declaration.start);
+        out.insert(`${indent}const $d_${name} = () => ((${sources.map(({ key, read }) => `Object.is(${key}, ${key} = ${read})`).join(" & ")}) && $c_${name} || ($c_${name} = [`);
+        copyCode(out, component, source, derived.expression);
+        out.insert("]))[0];\n");
+        continue;
+      }
       out.insert(`${indent}let $c_${name};\n${indent}const $d_${name} = () => ($c_${name} ||= [`, derived.declaration.start);
       copyCode(out, component, source, derived.expression);
       out.insert("])[0];\n");
@@ -270,7 +278,8 @@ export function writeDerived(out: Splice, component: ComponentModel, source: str
 export function writeDrops(out: Splice, component: ComponentModel, isMasked: boolean, isRow: boolean, depth: string): void {
   const every = component.states.reduce((all, { bit }) => all | (1 << bit), 0);
   const drops = new Map<number, string[]>();
-  for (const { kept, shared, mask, names } of component.derived) {
+  for (const { kept, keyed, shared, mask, names } of component.derived) {
+    if (keyed) continue;
     if (shared.length === 0 && (!kept || (mask === 0 && !isRow))) continue;
     const by = kept && isMasked && (mask & every) !== every ? mask : 0;
     drops.set(by, [...(drops.get(by) ?? []), `$c_${names[0]} = `]);

@@ -1,0 +1,209 @@
+import { expect, type Page, test } from "@playwright/test";
+import { build } from "../../src/build/index.ts";
+import { startStaticServer, type StaticServer } from "../../src/dev/static.ts";
+import { type DevProject, openDev } from "../helpers/dev.ts";
+import { devFiles } from "../helpers/dev-site.ts";
+import { removeSite, writeSite } from "../helpers/site.ts";
+
+const kinds = ["build", "dev"] as const;
+
+async function onSite(name: string, kind: (typeof kinds)[number], page: Page, source: string, run: () => Promise<void>): Promise<void> {
+  const site = `${name}-${kind}-${process.pid}-${test.info().project.name}`;
+  const root = writeSite(site, { ...devFiles, "src/pages/index.tsx": source });
+  const errors: string[] = [];
+  page.on("pageerror", ({ message }) => errors.push(message));
+  let server: StaticServer | undefined;
+  let dev: DevProject | undefined;
+  try {
+    if (kind === "dev") dev = await openDev(root);
+    else {
+      expect((await build({ root })).diagnostics).toEqual([]);
+      server = await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
+    }
+    await page.goto(new URL("/", server?.url ?? dev?.url).href);
+    await run();
+    expect(errors).toEqual([]);
+  } finally {
+    await dev?.close();
+    await server?.close();
+    removeSite(site);
+  }
+}
+
+// Where a first value is read: each reader shows it in `data-first`, or in its text.
+const readers = {
+  Handler: `let log = $state("-");\n  return <li class="Handler" data-now={label}><button type="button" onClick={() => (log = first)}>read</button><i>{log}</i></li>;`,
+  Text: `return <li class="Text" data-now={label}><i>{first}</i></li>;`,
+  Mixed: `let n = $state(0);\n  return <li class="Mixed" data-now={label} title={first}><button type="button" onClick={() => (n += 1)}>read</button><i>{n > 0 ? first : first + ""}</i></li>;`,
+  Effect: `let seen = $state("-");\n  $effect(() => {\n    seen = first;\n  });\n  return <li class="Effect" data-now={label}><i>{seen}</i></li>;`,
+  Derived: `let n = $state(0);\n  const both = $derived(first.slice(0, 9) + (n > 9 ? "!" : ""));\n  return <li class="Derived" data-now={label}><button type="button" onClick={() => (n += 1)}>read</button><i>{both}</i></li>;`,
+  Called: `let log = $state("-");\n  const read = () => first;\n  return <li class="Called" data-now={label}><button type="button" onClick={() => (log = read())}>read</button><i>{log}</i></li>;`,
+  Passed: `return <li class="Passed" data-now={label}><Leaf text={first} /></li>;`,
+  Branch: `let on = $state(false);\n  return <li class="Branch" data-now={label}><button type="button" onClick={() => (on = true)}>read</button>{on && <i>{first}</i>}</li>;`,
+};
+const names = Object.keys(readers);
+const leaf = "function Leaf({ text }: { text: string }) {\n  return <i>{text}</i>;\n}\n";
+const firstPage = `${leaf}${Object.entries(readers).map(([name, body]) => `function ${name}({ label }: { label: string }) {\n  let first = $state(label);\n  ${body}\n}`).join("\n")}
+function Rows() {
+  let items = $state([{ id: 1, label: "a" }]);
+  let label = $state("p");
+  let shown = $state(false);
+  return (
+    <section>
+      <button type="button" id="add" onClick={() => (items = [...items, { id: 2, label: "n" }])}>add</button>
+      <button type="button" id="rename" onClick={() => { items = items.map((item) => ({ ...item, label: item.label + "x" })); label += "x"; }}>rename</button>
+      <button type="button" id="show" onClick={() => (shown = true)}>show</button>
+      ${names.map((name) => `<ul id="rows-${name}">{items.map((item) => <${name} key={item.id} label={item.label} />)}</ul>`).join("\n      ")}
+      <ul id="plain">${names.map((name) => `<${name} label={label} />`).join("")}</ul>
+      {shown && <ul id="side">${names.map((name) => `<${name} label={label} />`).join("")}</ul>}
+    </section>
+  );
+}
+export default function Page() {
+  return <main><Rows /></main>;
+}
+`;
+
+for (const kind of kinds) {
+  test(`a first value stays what it was, wherever it is read and however the component came, in a ${kind}`, async ({ page }) => {
+    await onSite("first-values", kind, page, firstPage, async () => {
+      const read = async (place: string, name: string, first: string, now: string): Promise<void> => {
+        const item = page.locator(place);
+        await expect(item, `${place} ${name}`).toHaveAttribute("data-now", now);
+        const button = item.locator("button");
+        if ((await button.count()) > 0) await button.click();
+        await expect(item.locator("i"), `${place} ${name}`).toHaveText(first);
+      };
+      await page.locator("#add").click();
+      await page.locator("#rename").click();
+      for (const name of names) {
+        await read(`#rows-${name} li:nth-child(1)`, name, "a", "ax");
+        await read(`#rows-${name} li:nth-child(2)`, name, "n", "nx");
+        await read(`#plain .${name}`, name, "p", "px");
+      }
+      await page.locator("#show").click();
+      for (const name of names) await read(`#side .${name}`, name, "px", "px");
+      await page.locator("#rename").click();
+      for (const name of names) {
+        await read(`#rows-${name} li:nth-child(2)`, name, "n", "nxx");
+        await read(`#side .${name}`, name, "px", "pxx");
+      }
+    });
+  });
+}
+
+// What reads a constant that calls something. `made` counts the calls in the browser.
+const uses = {
+  Hand: `let log = $state("-");\n  return <p class="Hand"><button type="button" onClick={() => (log = own)}>read</button><i>{log}</i></p>;`,
+  Text: `return <p class="Text"><i>{own}</i></p>;`,
+  Twice: `return <p class="Twice" title={own}><i>{own}</i></p>;`,
+  Both: `let log = $state("-");\n  return <p class="Both" title={own}><button type="button" onClick={() => (log = own)}>read</button><i>{log}</i></p>;`,
+  Beside: `let n = $state(0);\n  return <p class="Beside" title={own}><button type="button" onClick={() => (n += 1)}>read</button><i>{own}</i><b>{\`\${n}\${other}\`}</b></p>;`,
+  Chain: `const long = own + "!";\n  let log = $state("-");\n  return <p class="Chain" title={long}><button type="button" onClick={() => (log = long.slice(0, -1))}>read</button><i>{log}</i></p>;`,
+  Effect: `let log = $state("-");\n  $effect(() => {\n    log = own;\n  });\n  return <p class="Effect"><i>{log}</i></p>;`,
+  Passed: `return <p class="Passed"><Leaf text={own} /></p>;`,
+  Called: `let log = $state("-");\n  const read = () => own;\n  return <p class="Called"><button type="button" onClick={() => (log = read())}>read</button><i>{log}</i></p>;`,
+};
+const useNames = Object.keys(uses);
+const constantPage = `${leaf}const Ids = $context<{ id: string | undefined; other: number }>({ id: undefined, other: 0 });
+const made: Record<string, number> = {};
+const make = (name: string, id: string | undefined): string => {
+  made[name] = (made[name] ?? 0) + 1;
+  return id ?? \`new-\${made[name]}\`;
+};
+${Object.entries(uses).map(([name, body]) => `function ${name}({ id, other }: { id?: string; other: number }) {\n  const own = make("${name}", id);\n  ${body}\n}\nfunction Ctx${name}() {\n  const { id, other } = $use(Ids);\n  const own = make("Ctx${name}", id);\n  ${body.replace(`class="${name}"`, `class="Ctx${name}"`)}\n}`).join("\n")}
+function Around({ id, other, children }: { id: string | undefined; other: number; children: JSX.Element }) {
+  return <Ids.Provider value={{ id, other }}><div>{children}</div></Ids.Provider>;
+}
+function Demo() {
+  let id = $state<string>();
+  let other = $state(0);
+  let calls = $state("");
+  return (
+    <section>
+      <button type="button" id="a" onClick={() => (id = "a")}>a</button>
+      <button type="button" id="b" onClick={() => (id = "b")}>b</button>
+      <button type="button" id="other" onClick={() => (other += 1)}>other</button>
+      <button type="button" id="count" onClick={() => (calls = JSON.stringify(made))}>count</button>
+      <output>{calls}</output>
+      ${useNames.map((name) => `<${name} id={id} other={other} />`).join("")}
+      <Around id={id} other={other}><div>${useNames.map((name) => `<Ctx${name} />`).join("")}</div></Around>
+    </section>
+  );
+}
+export default function Page() {
+  return <main><Demo /></main>;
+}
+`;
+const everyUse = [...useNames, ...useNames.map((name) => `Ctx${name}`)];
+
+for (const kind of kinds) {
+  test(`a constant that calls something has the new value at once and calls again only for a change, in a ${kind}`, async ({ page }) => {
+    await onSite("constants", kind, page, constantPage, async () => {
+      const count = async (): Promise<Record<string, number>> => {
+        await page.locator("#count").click();
+        await expect(page.locator("output")).not.toHaveText("");
+        return JSON.parse((await page.locator("output").textContent()) ?? "{}") as Record<string, number>;
+      };
+      const read = async (name: string, value: string): Promise<void> => {
+        const button = page.locator(`.${name} button`);
+        if ((await button.count()) > 0) await button.click();
+        await expect(page.locator(`.${name} i`), name).toHaveText(value);
+      };
+      const titles = async (): Promise<(string | null)[]> => Promise.all(["Twice", "Both", "Beside", "Chain"].map((name) => page.locator(`.${name}`).getAttribute("title")));
+      const built = await titles();
+      await page.locator("#other").click();
+      await page.locator("#other").click();
+      expect(await titles()).toEqual(built);
+      for (const value of ["a", "b"]) {
+        const before = await count();
+        await page.locator(`#${value}`).click();
+        for (const name of everyUse) await read(name, value);
+        for (const name of everyUse) await read(name, value);
+        await page.locator("#other").click();
+        await page.locator(`#${value}`).click();
+        for (const name of everyUse) await read(name, value);
+        const after = await count();
+        for (const name of everyUse) expect((after[name] ?? 0) - (before[name] ?? 0), `${name} ${value}`).toBe(1);
+      }
+    });
+  });
+}
+
+const barPage = `import type { Children } from "statosphere";
+const Bar = $context<{ value: number | null; text: string }>({ value: null, text: "" });
+function Progress({ value, children }: { value: number | null; children?: Children }) {
+  return <Bar.Provider value={{ value, text: value === null ? "" : \`\${value}%\` }}><div class="bar" aria-valuenow={value}>{children}</div></Bar.Provider>;
+}
+function Value({ children, ...props }: Omit<JSX.IntrinsicElements["span"], "children"> & { children?: (text: string, value: number | null) => Children }) {
+  const bar = $use(Bar);
+  return <span class="value" {...props}>{children ? children(bar.value == null ? "indeterminate" : bar.text, bar.value) : bar.text}</span>;
+}
+function Moving() {
+  let value = $state<number | null>(50);
+  return <section><button type="button" onClick={() => (value = value === null ? 10 : value + 1)}>more</button><Progress value={value}><Value id="moving" /></Progress></section>;
+}
+function Bare() {
+  let value = $state(1);
+  return <div><button type="button" id="bump" onClick={() => (value += 1)}>more</button><Bar.Provider value={{ value, text: String(value) }}><Value id="bare" /></Bar.Provider></div>;
+}
+export default function Page() {
+  return <main><Moving /><Bare /><Progress value={3}><Value id="own">{(text, value) => <b>{text} of {value}</b>}</Value></Progress><Progress value={null}><Value id="none">{(text) => text}</Value></Progress><Progress value={7}><Value id="still" /></Progress></main>;
+}
+`;
+
+for (const kind of kinds) {
+  test(`a function that a use gives is called by the build beside a use that follows state, in a ${kind}`, async ({ page }) => {
+    await onSite("built-calls", kind, page, barPage, async () => {
+      await expect(page.locator("#own")).toHaveText("3% of 3");
+      await expect(page.locator("#none")).toHaveText("indeterminate");
+      await page.locator("#bump").click();
+      await expect(page.locator("#bare")).toHaveText("2");
+      await page.locator("section button").click();
+      await expect(page.locator("#moving")).toHaveText("51%");
+      await expect(page.locator(".bar").first()).toHaveAttribute("aria-valuenow", "51");
+      await expect(page.locator("#own")).toHaveText("3% of 3");
+      if (kind === "build") for (const id of ["own", "none", "still"]) await expect(page.locator(`#${id}`)).not.toHaveAttribute("data-c");
+    });
+  });
+}

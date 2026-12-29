@@ -434,6 +434,13 @@ export function optionalPropAt(given: Node | undefined): string | undefined {
   return element?.initializer === undefined ? prop : undefined;
 }
 
+// The prop of `children(value)`, or of a call of any other that is no handler.
+export function calledProp(node: Node | undefined): string | undefined {
+  if (node === undefined || !isCallExpression(node)) return undefined;
+  const prop = propAt(node.expression);
+  return prop === undefined || isHandlerProp(prop) ? undefined : prop;
+}
+
 export function handlerAt(given: Node | undefined): string | undefined {
   const prop = propAt(given);
   return prop !== undefined && isHandlerProp(prop) ? prop : undefined;

@@ -288,6 +288,13 @@ export function $rests(ctx: RenderContext, context: Context): boolean {
   return found === undefined || found.outside || found.still === true;
 }
 
+// A use gives a function that only the build can call, and what the function takes changes in the browser.
+export function $both(ctx: RenderContext, file: string, position: string, prop: string, reads: string): never {
+  const names: string[] = [];
+  for (let at = frameOf(ctx).names; at !== undefined; at = at.above) names.push(`\`<${at.name}>\``);
+  throw new Error(`${file}:${position}: ${names.join(" in ")} is given \`${prop}\`, a function that the build calls with \`${reads}\`, and that follows state there. The browser has no copy of what the function makes. Leave the function out of this use, or give the component around it a value that does not change.`);
+}
+
 export function $get(ctx: RenderContext, context: unknown, file: string, start: number, end: number, position: string): unknown {
   const wanted = contextOf(context, "The argument of `$use`", file, position);
   const frame = frameOf(ctx);

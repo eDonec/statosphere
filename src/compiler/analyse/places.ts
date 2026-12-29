@@ -8,6 +8,8 @@ export interface Place {
   // It is static itself, and stands between a live component and the one it returns.
   linked: boolean;
   late: boolean;
+  // The use that makes it late, and where that stands.
+  lateBy: string | undefined;
   // Elements it marks may stand in a side of another component, which can be in a template.
   deep: boolean;
   // Its sides may hold such elements.
@@ -152,7 +154,7 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
       else if (hollow.has(to)) hollow.add(key);
     }
   }
-  const late = new Set<string>();
+  const late = new Map<string, string>();
   const roots = new Map<string, readonly string[]>();
   const isLiveKey = (key: string): boolean => {
     const [file = "", name = ""] = key.split("\n");
@@ -168,7 +170,7 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
       if (isLive(file, name, use)) for (const to of found) inner.add(to);
     }
     for (const [name, found] of module.components) {
-      for (const { target, prop, except, hidden, row, whole, inner: nested } of found) {
+      for (const { target, prop, except, place, hidden, row, whole, inner: nested } of found) {
         const to = targetOf(file, target);
         if (to === undefined) continue;
         const [toFile = "", toName = ""] = to.split("\n");
@@ -176,7 +178,9 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
         if (live.length === 0) continue;
         const key = keyOf(file, name);
         passes.set(key, [...(passes.get(key) ?? []), { to, hidden }]);
-        if (hidden || inRow(file, name, { row, whole, inner: nested }, to)) late.add(to);
+        if (late.has(to)) continue;
+        if (hidden) late.set(to, `${place}, which stands in a branch that may be hidden`);
+        else if (inRow(file, name, { row, whole, inner: nested }, to)) late.set(to, `${place}, which stands in a row that the browser makes`);
       }
     }
   }
@@ -184,7 +188,7 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   for (const key of inner) {
     for (const to of roots.get(key) ?? []) inner.add(to);
   }
-  for (const key of late) for (const { to } of passes.get(key) ?? []) late.add(to);
+  for (const [key, by] of late) for (const { to } of passes.get(key) ?? []) if (!late.has(to)) late.set(to, by);
   const { deep, holds, known, isTucked, tucksPages } = followSlots(modules, targetOf, isMoving);
   const hideable = new Set<string>(tucksPages ? known : []);
   const renders = new Map<string, (string | undefined)[]>();
@@ -218,9 +222,9 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   const ends = reach((file, name) => traitsOf(file, name)?.ends === true || traitsOf(file, name)?.uses.some((use) => isShared(file, use)) === true || modules.get(file)?.lives.get(name)?.contexts.some((context) => isFollowed(file, context)) === true);
   const ids = reach((file, name) => traitsOf(file, name)?.ids === true);
   const byFile = new Map<string, Map<string, Place>>();
-  for (const key of new Set([...inner, ...late, ...deep, ...holds, ...rootless, ...hollow, ...ends, ...ids, ...controls.keys(), ...[...hideable].filter((key) => modules.get(key.split("\n")[0] ?? "")?.effects === true)])) {
+  for (const key of new Set([...inner, ...late.keys(), ...deep, ...holds, ...rootless, ...hollow, ...ends, ...ids, ...controls.keys(), ...[...hideable].filter((key) => modules.get(key.split("\n")[0] ?? "")?.effects === true)])) {
     const [file = "", name = ""] = key.split("\n");
-    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), rootless: rootless.has(key), hollow: hollow.has(key), rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), controls: controls.get(key) ?? new Map() }));
+    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), lateBy: late.get(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), rootless: rootless.has(key), hollow: hollow.has(key), rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), controls: controls.get(key) ?? new Map() }));
   }
   return byFile;
 }
