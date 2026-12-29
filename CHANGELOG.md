@@ -2,6 +2,16 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## 0.8.2 (2026-12-29)
+
+- To change: `$id()` where the browser would run it is `SS1900`: in a handler, an effect, an expression that follows state or a row of a list in state. It compiled, and the script stopped with "$id is not defined". Write `const id = $id();` in the component, or make the row a component.
+- `import "#sheet"`, where `imports` of `package.json` leads to a stylesheet, puts it in the output. It was left out with no error.
+- A site opened through a link, or in a folder given by its short name on Windows (`RUNNER~1`), can use the components of a package. They were "not part of the project".
+- In dev, a change of a config that the `tsconfig.json` of a linked package extends counts at the next change.
+- `stato check` reports a spread that holds an attribute bound to state before it, `<p title={text} {...given}>`, where the object is written in the module. Only the build did.
+- Code in the browser can import a default export that is a value, `export default size` or `export default 7`, from a module that holds a component with a script. The build stopped with "No matching export".
+- In Safari a click counts on a row whose texts are written between the press and the release, as on a day of a calendar that takes the focus at the press. The text was put in the page as a new node, and Safari sends no `click` when the old one is gone. The rows of a list in state were right already; now those of a list the build knows are too, and so are a component that takes its text from a prop that follows state and a text between the tags of a component, as in `<Button>{open ? "Less" : "More"}</Button>`. A text costs 27 to 33 bytes more for a number and 46 for a string; two or more in one component share a function.
+
 ## 0.8.1 (2026-12-29)
 
 - An attribute or a text that reads two props which follow state no longer loses one of them when the script starts: `data-both={JSON.stringify({ theme, look })}` became `{"theme":{},"look":"wide"}`. It took a prop that is also read in the rows of a list with a list or a handler of its own, in the value of a control such as `<input value={look}>`, or in a handler of a component that stands in a condition.

@@ -1,8 +1,8 @@
 import { push as $push, receive as $receive } from "stato:helper/props";
 export function $Badge($root) {
-  $receive($root, ([count]) => {
+  $receive($root, ([count], [$node = $root, $more] = $root.childNodes) => {
     $root.hidden = count === 0;
-    $root.textContent = count;
+    ($more ? $root : $node).textContent = count;
   });
 }
 
@@ -26,6 +26,9 @@ export function $Meter($root) {
   let $l_value = $p0;
   let $dirty = 0;
   let $live;
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $e0 = $root.querySelector("[data-r=dxjp0]");
   const $t1 = $root.querySelector("[data-t=dxjp1]");
   const $e1 = $t1.content.firstElementChild;
@@ -34,7 +37,7 @@ export function $Meter($root) {
     const $mask = $dirty;
     $dirty = 0;
     if ($mask & 1) {
-      $e0.textContent = $l_value;
+      $text($e0, $l_value);
     }
     let $m1 = $mask;
     if ($mask & 2) {
@@ -45,7 +48,7 @@ export function $Meter($root) {
     }
     if ($on1) {
       if ($m1 & 1) {
-        $e1.textContent = $l_value * 2;
+        $text($e1, $l_value * 2);
       }
     }
     if ($live && $mask & 5) {

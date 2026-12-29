@@ -87,6 +87,9 @@ function attributeOf(element: Styled, name: string): string {
   return value === null ? "(no attribute)" : value;
 }
 
+// What a copy holds until a text is written in it.
+const unwritten = "\uFFFF";
+
 type Control = HTMLInputElement | HTMLTextAreaElement;
 const isControl = (element: Element): element is Control => element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
 
@@ -94,7 +97,7 @@ export function $same(element: Element | null, component: string, binding: numbe
   if (element === null) return;
   const server = element.cloneNode(false) as Element;
   const copy = element.cloneNode(false) as Element;
-  const inside = document.createComment("");
+  const inside = document.createTextNode(unwritten);
   let value = "";
   let checked = false;
   try {
@@ -109,13 +112,14 @@ export function $same(element: Element | null, component: string, binding: numbe
       checked = copy.checked;
     }
     write(copy);
-  } catch {
+  } catch (error) {
+    if (error instanceof ReferenceError && error.message.includes("$")) reportError(error);
     return;
   }
   const differ = (before: string, after: string): void => {
     if (before !== after) report("SS4001", component, binding, [before, after]);
   };
-  if (inside.parentNode !== copy) {
+  if (copy.textContent !== unwritten) {
     differ(element.textContent ?? "", copy.textContent ?? "");
     return;
   }

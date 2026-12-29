@@ -23,6 +23,14 @@ export function rowUrlLines(element: string, name: string, value: string, media:
   ];
 }
 
+export const textNode = (element: string): string => `(${element}.childNodes[1] || !${element}.textContent ? ${element} : ${element}.lastChild).textContent`;
+
+export const textFunction = `const $text = ($el, $value) => {
+    ${textNode("$el")} = $value;
+  };`;
+
+export const guardsText = ({ target, shape }: Pick<Binding, "target" | "shape">): boolean => target.kind === "text" && (shape !== "number" || target.edited === true);
+
 export function bindingStatement(
   target: BindingTarget,
   shape: Binding["shape"],
