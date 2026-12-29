@@ -54,10 +54,13 @@ export function givenTo(work: Work, fn: ComponentFunction): ReadonlyMap<string, 
   return given === undefined || needs.length === 0 ? given : new Map([...given].filter(([, follow]) => isReached(follow, needs)));
 }
 
+// The places back to the state stand in a clause of their own, which ends where the sentence goes on.
+const said = (place: string): string => (place.includes(", which takes ") ? `${place},` : place);
+
 export function passedTo(work: Work, fn: ComponentFunction, name?: string): string {
   const given = givenTo(work, fn);
   const follow = name === undefined ? given?.values().next().value : given?.get(name);
-  return follow === undefined ? "" : `, to which ${follow.place} passes ${follow.handler ? "a handler" : "state"},`;
+  return follow === undefined ? "" : `, to which ${said(follow.place)} passes ${follow.handler ? "a handler" : "state"},`;
 }
 
 function followedField(work: Work, component: ComponentWork, read: StateVariable): { field: string; place: string; name: string } | undefined {
@@ -81,24 +84,56 @@ export function sourceOf(work: Work, component: ComponentWork, states: readonly 
 // An error in a component that only a parent makes live names that parent, which is often in another file.
 export function explainFollowed(work: Work): Diagnostic[] {
   return work.diagnostics.map((diagnostic) => {
-    if (diagnostic.file !== work.input.file || diagnostic.code === "SS1900") return diagnostic;
     const component = work.components.find(({ fn }) => fn.getStart() <= diagnostic.start && diagnostic.start < fn.end);
-    const read = component?.states.find(({ origin, name }) => origin === "context" && diagnostic.message.includes(`\`${name}\``));
-    const found = component === undefined || read === undefined ? undefined : followedField(work, component, read);
-    if (component !== undefined && found !== undefined && diagnostic.severity === "error") {
-      return withFirst({ ...diagnostic, message: `${diagnostic.message} The field \`${found.field}\` follows state because of ${found.place}.` }, component, found.name);
+    if (component === undefined || diagnostic.file !== work.input.file || diagnostic.severity !== "error" || isExplained(diagnostic)) return diagnostic;
+    const { states, receives } = component;
+    const isNamed = ({ name }: StateVariable): boolean => diagnostic.message.includes(`\`${name}\``);
+    const code = codeOf(component, diagnostic);
+    const isRead = ({ name }: StateVariable): boolean => holdsName(code, name);
+    const isOwn = ({ origin }: StateVariable): boolean => origin === undefined;
+    // What the text of a page alone gets wrong has nothing to do with who passes state.
+    const isAboutState = diagnostic.code === "SS1001" || diagnostic.code > "SS1030";
+    const candidates = states.some(isNamed) ? states.filter(isNamed) : isAboutState && !states.some((state) => isOwn(state) && isRead(state)) ? states.filter(isRead) : [];
+    for (const state of candidates) {
+      const found = state.origin === "context" ? followedField(work, component, state) : undefined;
+      if (found !== undefined) return withFirst(because(diagnostic, `The field \`${found.field}\` follows state because of ${found.place}.`), component, found.name);
     }
-    const given = component === undefined || diagnostic.severity !== "error" ? undefined : givenTo(work, component.fn);
-    if (component === undefined || given === undefined) return diagnostic;
-    const named = component.receives.find(({ state }) => state !== undefined && diagnostic.message.includes(`\`${state.name}\``))?.prop;
-    const prop = named ?? (diagnostic.code === "SS1001" ? [...given.keys()][0] : undefined);
-    const follow = prop === undefined ? undefined : given.get(prop);
-    if (follow === undefined) return diagnostic;
-    const explained = { ...diagnostic, message: `${diagnostic.message} The prop \`${prop}\` ${follow.handler ? "is a handler" : "follows state"}, because ${follow.place} passes it.` };
-    const name = component.receives.find((entry) => entry.prop === named)?.state?.name;
-    return follow.handler || name === undefined ? explained : withFirst(explained, component, name);
+    const given = givenTo(work, component.fn);
+    const [received] = receives.filter(({ state }) => state !== undefined && candidates.includes(state));
+    const taken = [...(given ?? [])].find(([name, { handler }]) => handler && isAboutState && holdsName(code, name))?.[0];
+    const prop = received?.prop ?? taken ?? (diagnostic.code === "SS1001" ? given?.keys().next().value : undefined);
+    const follow = prop === undefined ? undefined : given?.get(prop);
+    if (follow !== undefined) {
+      const explained = because(diagnostic, `The prop \`${prop}\` ${follow.handler ? "is a handler" : "follows state"}, because ${said(follow.place)} passes it.`);
+      return follow.handler || received?.state === undefined ? explained : withFirst(explained, component, received.state.name);
+    }
+    const [first] = isAboutState && !states.some(isOwn) && !hasOwnCode(component) ? (given?.values() ?? []) : [];
+    return first === undefined ? diagnostic : because(diagnostic, `\`${component.name}\` runs in the browser, because ${said(first.place)} passes it ${first.handler ? "a handler" : "state"}.`);
   });
 }
+
+const isExplained = ({ message }: Diagnostic): boolean => / because of `<|, to which `</.test(message);
+
+const because = (diagnostic: Diagnostic, reason: string): Diagnostic => ({ ...diagnostic, message: `${diagnostic.message} ${reason}` });
+
+const holdsName = (code: string, name: string): boolean => code.split(/[^\w$.]+/).some((word) => word === name || word.startsWith(`${name}.`));
+
+// The code of a report, with that of each constant it reads.
+function codeOf({ fn, derived }: ComponentWork, { start, end }: Diagnostic): string {
+  const { text } = fn.getSourceFile();
+  const found = [text.slice(start, end)];
+  const left = new Set(derived);
+  for (const code of found) {
+    for (const constant of left) {
+      if (!constant.names.some((name) => holdsName(code, name))) continue;
+      left.delete(constant);
+      found.push(text.slice(constant.expression.start, constant.expression.end));
+    }
+  }
+  return found.join("\n");
+}
+
+const hasOwnCode = ({ effects, clients, resources, handlers }: ComponentWork): boolean => effects.length + clients.length + resources.length > 0 || handlers.some(({ source }) => source.kind !== "given");
 
 function withFirst(diagnostic: Diagnostic, component: ComponentWork, name: string): Diagnostic {
   if (diagnostic.code !== "SS1104" && diagnostic.code !== "SS1105") return diagnostic;

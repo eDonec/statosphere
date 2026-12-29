@@ -16,6 +16,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - `let first = $state(value ?? start)` that nothing assigns costs a live component nothing: it is no longer in `data-p` and has no binding, unless client code reads it, a control shows it or another component is given it.
 - A component may ask whether a prop is given, `open === undefined && defaultOpen`: where the state a page passes is never `undefined`, the answer is fixed for each use and costs no script.
 - `{onPick && <button onClick={() => onPick(value)}>…</button>}`, where `onPick` is a handler prop and the element reads state, compiles. It was `SS1900`, about a text.
+- An error in a component that only a page makes live names every use between, up to the one that holds the state.
 - Client code may read a value that can be `undefined`: an optional prop with no default, `{ open }: { open?: boolean }`, and `$state<string | undefined>(undefined)`, or `$state<string>()` for short. It arrives as `undefined`. It was `SS1131`.
 
 ## 0.7.0 (2026-12-29)

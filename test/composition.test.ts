@@ -278,6 +278,33 @@ function Title({ children }: { children?: Children }) {
   });
 });
 
+describe("an error in a component that only a page makes live", () => {
+  const app = (child: string): string => `import type { Children } from "statosphere";\ntype Props = { v: number; onPick?: () => void; children?: Children };\nconst Ctx = $context<{ x: number }>({ x: 0 });\nfunction Read() {\n  const c = $use(Ctx);\n  return <b>{c.x > 1}</b>;\n}\nfunction Child({ v, onPick }: Props) {\n  ${child}\n}\nfunction Mid({ w }: { w: number }) {\n  return <p><Child v={w} /></p>;\n}\nexport function App() {\n  let n = $state(1);\n  return <main onClick={() => (n += 1)}><Mid w={n} /></main>;\n}\n`;
+  const chain = "`<Child v={…}>` in src/app.tsx:12:13, which takes state from `<Mid w={…}>` in src/app.tsx:16:41";
+  const cases: readonly (readonly [string, string, string, string])[] = [
+    ["a text of another type", "return <b>{v > 1}</b>;", "SS1900", ` The prop \`v\` follows state, because ${chain}, passes it.`],
+    ["a style of another form", "return <b style={Object.assign({}, { width: v })}>x</b>;", "SS1900", ` The prop \`v\` follows state, because ${chain}, passes it.`],
+    ["a text from a constant", "const more = v + 1; return <b>{more > 1}</b>;", "SS1900", ` The prop \`v\` follows state, because ${chain}, passes it.`],
+    ["JSX in a function", "const f = () => <i>{v}</i>; return <b title={String(v)}>{f()}</b>;", "SS1900", ` The prop \`v\` follows state, because ${chain}, passes it.`],
+    ["a statement", "if (v > 1) console.log(1); return <b>{v}</b>;", "SS1104", ` The prop \`v\` follows state, because ${chain}, passes it.`],
+    ["a root chosen by it", "return v > 1 ? <b>a</b> : <i>b</i>;", "SS1900", `, to which ${chain}, passes state,`],
+    ["a field of a context that a constant of its page makes follow", "return <div><Ctx.Provider value={{ x: v }}><Read /></Ctx.Provider></div>;", "SS1900", ` The field \`x\` follows state because of \`<Ctx.Provider value={…}>\` in src/app.tsx:9:15, which takes state from ${chain}.`],
+  ];
+  for (const [name, child, code, expected] of cases) {
+    test(`names each use up to the one that holds the state: ${name}`, async () => {
+      const { diagnostics } = await built(`origin-${name.split(" ").slice(0, 4).join("-").toLowerCase()}`, app(child));
+      assert.equal(diagnostics[0]?.code, code);
+      assert.ok(diagnostics[0]?.message.includes(expected), diagnostics[0]?.message);
+    });
+  }
+
+  test("says nothing of a page where the component has the state itself", async () => {
+    const { diagnostics } = await built("origin-own", app("let own = $state(1);\n  return <b title={String(v)} onClick={() => (own += 1)}>{own > 1}</b>;"));
+    assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1900"]);
+    assert.doesNotMatch(diagnostics[0]?.message ?? "", /Child|Mid/);
+  });
+});
+
 describe("what stands between the tags of a use", () => {
   const parts = `import type { Children } from "statosphere";
 function Box({ children, value }: { children?: Children; value: number }) {

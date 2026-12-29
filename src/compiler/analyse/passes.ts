@@ -251,6 +251,8 @@ const isFunction = (node: Node): boolean => isArrowFunction(node) || isFunctionE
 
 const isJsx = (node: Node): boolean => isJsxElement(node) || isJsxSelfClosingElement(node) || isJsxFragment(node);
 
+const ownState = "own";
+
 const isLiveShared = (fact: SharedFact | Fact | undefined): boolean => fact?.kind === "store" || (fact?.kind === "context" && fact.live);
 
 function placeOf(tree: SourceFile, file: string, opening: JsxTagged, given: string): string {
@@ -973,10 +975,10 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     const fact = find(target.specifier, target.name, file);
     return fact?.kind === "context" ? { file: fact.file, name: fact.name, built: !fact.live } : undefined;
   };
-  const isFollowing = (file: string, target: Target, fields: readonly string[]): boolean => {
+  const followedField = (file: string, target: Target, fields: readonly string[]): string | undefined => {
     const found = fields.length === 0 ? undefined : contextOf(file, target);
     const moves = found && contexts.get(keyOf(found.file, found.name));
-    return fields.some((field) => fieldPlace(moves, field) !== undefined);
+    return fields.map((field) => fieldPlace(moves, field)).find((place) => place !== undefined);
   };
   // A field that no component reads has nobody to follow it.
   const wanted = new Map<string, Set<string>>();
@@ -1009,17 +1011,22 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
   const live = new Map<string, Map<string, Follow>>();
   const asked = new Set([...modules.values()].flatMap(({ components, provides, leads }) => [...leads, ...[...[...components.values()].flat(), ...[...provides.values()].flat()].flatMap(({ needs }) => needs)]));
   const givenWith = (names: readonly string[]): string => [...new Set(names)].filter((name) => asked.has(name)).sort().join(" ");
-  const follows = (key: string, file: string, needs: readonly string[], origins: readonly Origin[], handler = false): boolean =>
-    origins.some((origin) => {
-      if (origin.kind === "state") return !handler;
-      if (origin.kind !== "prop" && isFollowing(file, origin.kind === "context" ? { local: origin.name } : origin, origin.fields ?? [])) return !handler;
-      if (origin.kind === "context") return false;
+  // What makes a value follow: the place that gives it to this component, or `ownState` for its state, a store and a live context.
+  const causeOf = (key: string, file: string, needs: readonly string[], origins: readonly Origin[], handler = false): string | undefined => {
+    for (const origin of origins) {
       if (origin.kind === "prop") {
         const follow = live.get(key)?.get(origin.name);
-        return follow !== undefined && follow.handler === handler && !isFixedTest(origin, follow) && isReached(follow, needs);
+        if (follow !== undefined && follow.handler === handler && !isFixedTest(origin, follow) && isReached(follow, needs)) return follow.place;
+      } else if (!handler) {
+        const place = origin.kind === "state" ? ownState : followedField(file, origin.kind === "context" ? { local: origin.name } : origin, origin.fields ?? []);
+        if (place !== undefined) return place;
+        if (origin.kind === "import" && isLiveShared(find(origin.specifier, origin.name, file))) return ownState;
       }
-      return !handler && isLiveShared(find(origin.specifier, origin.name, file));
-    });
+    }
+    return undefined;
+  };
+  const follows = (...given: Parameters<typeof causeOf>): boolean => causeOf(...given) !== undefined;
+  const chained = (place: string, cause: string | undefined, handler: boolean): string => (cause === undefined || cause === ownState ? place : `${place}, which takes ${handler ? "the handler" : "state"} from ${cause}`);
   const isTaken = (key: string, prop: string): boolean => {
     const [file = "", name = ""] = key.split("\n");
     const takes = modules.get(file)?.takes;
@@ -1044,14 +1051,15 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     for (const { file, key, provider, context } of provided) {
       if (!context.built || provider.live) continue;
       for (const { name, from } of provider.fields) {
-        if (isFollowing(file, provider.context, [name]) || !(follows(key, file, provider.needs, from) || follows(key, file, provider.needs, from, true))) continue;
+        const state = causeOf(key, file, provider.needs, from);
+        const cause = state ?? causeOf(key, file, provider.needs, from, true);
+        if (cause === undefined || followedField(file, provider.context, [name]) !== undefined) continue;
         if (!isWanted(context, name, provider.whole)) {
           movesOf(context, provider.place).unread.add(name);
           continue;
         }
         const moves = movesOf(context, provider.place);
-        const given = from.flatMap((origin) => (origin.kind === "prop" ? (live.get(key)?.get(origin.name)?.place ?? []) : []))[0];
-        const place = given === undefined ? provider.place : `${provider.place}, which takes state from ${given}`;
+        const place = chained(provider.place, cause, state === undefined);
         if (!moves.followed) Object.assign(moves, { followed: true, place });
         moves.fields.set(name, place);
         changed = true;
@@ -1062,21 +1070,22 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
         if (!isWhole(modules, find, { whole, inner }, to) && follows(key, file, needs, row)) continue;
         const tag = `${key}\n${opening}`;
         const isEarly = !hidden && !follows(key, file, needs, row);
-        const send = (name: string, isHandler: boolean, uses: readonly string[], settled: boolean): void => {
+        const send = (name: string, isHandler: boolean, uses: readonly string[], settled: boolean, cause: string | undefined): void => {
           if (held !== undefined) chosen.add(`${key}\n${held}`);
-          if (to !== "" && add(to, name, { place, handler: isHandler, given: new Set(uses), settled: settled && isEarly })) changed = true;
+          if (to !== "" && add(to, name, { place: chained(place, cause, isHandler), handler: isHandler, given: new Set(uses), settled: settled && isEarly })) changed = true;
           if (isHandler || passing.has(tag)) return;
           passing.add(tag);
           changed = true;
         };
         if (except === undefined) {
           const isHandler = functions.some(({ specifier, name }) => isFunctionFact(find(specifier, name, file))) || (handler ?? follows(key, file, needs, value, true));
-          if (isHandler || follows(key, file, needs, value)) send(prop, isHandler, [open || spreads.has(tag) ? "*" : givenWith(given)], settledBy?.every((name) => live.get(key)?.get(name)?.settled === true) === true);
+          const cause = causeOf(key, file, needs, value, isHandler);
+          if (isHandler || cause !== undefined) send(prop, isHandler, [open || spreads.has(tag) ? "*" : givenWith(given)], settledBy?.every((name) => live.get(key)?.get(name)?.settled === true) === true, cause);
           continue;
         }
         for (const [name, follow] of [...(live.get(key) ?? [])]) {
           if (except.includes(name) || !isReached(follow, needs)) continue;
-          send(name, follow.handler, open ? ["*"] : [...follow.given].map((use) => (use === "*" ? use : givenWith([...given, ...use.split(" ").filter((one) => !except.includes(one))]))), follow.settled);
+          send(name, follow.handler, open ? ["*"] : [...follow.given].map((use) => (use === "*" ? use : givenWith([...given, ...use.split(" ").filter((one) => !except.includes(one))]))), follow.settled, follow.place);
         }
         // A push holds every live prop of the child, so what a spread may hold of them has to be live here too.
         if (!passing.has(tag)) continue;
