@@ -124,7 +124,7 @@ export function Reader() {
 }
 `;
 const page = (jsx: string): string =>
-  `import { Count, Deep, Fold, Group, Host, Many, Menu, Month, Nest, Notes, Pick, Rows, Shown, Sizes } from "../components/parts";\nvoid [Count, Deep, Fold, Group, Host, Many, Menu, Shown, Month, Nest, Notes, Pick, Rows, Sizes];\nexport default function Page() {\n  return <main>${jsx}</main>;\n}\n`;
+  `import { Count, Deep, Fold, Group, Host, Lines, Many, Menu, Month, Nest, Notes, Pick, Rows, Shown, Sizes } from "../components/parts";\nvoid [Count, Deep, Fold, Group, Host, Lines, Many, Menu, Shown, Month, Nest, Notes, Pick, Rows, Sizes];\nexport default function Page() {\n  return <main>${jsx}</main>;\n}\n`;
 const far = '<div style="height: 3000px">Far above</div>';
 const files: Readonly<Record<string, string>> = {
   ...devFiles,
