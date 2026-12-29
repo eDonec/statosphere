@@ -9,6 +9,7 @@ export interface Aliases {
   asRelative(specifier: string, importer: string): string | undefined;
   // The file with that very name.
   file(specifier: string, importer: string): string | undefined;
+  // The config nearest to a file, or none for one in node_modules.
   configOf(importer: string): string | undefined;
   // Reads the configs again, which a rebuild may find changed with no event.
   forget(): void;
@@ -29,17 +30,26 @@ export function targetsOf({ paths, from, baseUrl }: PathAliases, specifier: stri
   return targets.length === 0 ? undefined : targets;
 }
 
+const nearestIn = (folder: string): string | undefined => ["tsconfig.json", "jsconfig.json"].map((name) => join(folder, name)).find((path) => existsSync(path));
+
+export function configAbove(folder: string): string | undefined {
+  const up = dirname(folder);
+  return nearestIn(folder) ?? (up === folder ? undefined : configAbove(up));
+}
+
 export function createAliases(root: string, session: Session): Aliases {
   const configs = new Map<string, string | undefined>();
   const read = new Map<string, PathAliases>();
   const nearest = (folder: string): string | undefined => {
     if (configs.has(folder)) return configs.get(folder);
     const up = dirname(folder);
-    const found = ["tsconfig.json", "jsconfig.json"].map((name) => join(folder, name)).find((path) => existsSync(path)) ?? (up === folder ? undefined : nearest(up));
+    const found = nearestIn(folder) ?? (up === folder ? undefined : nearest(up));
     configs.set(folder, found);
     return found;
   };
-  const configOf = (importer: string): string | undefined => nearest(dirname(importer));
+  // esbuild reads no config in node_modules.
+  const isInstalled = (importer: string): boolean => importer.split(/[\\/]/).includes("node_modules");
+  const configOf = (importer: string): string | undefined => (isInstalled(importer) ? undefined : nearest(dirname(importer)));
   const targets = (specifier: string, importer: string): readonly string[] | undefined => {
     const config = bare.test(specifier) ? configOf(importer) : undefined;
     if (config === undefined) return undefined;
@@ -48,8 +58,6 @@ export function createAliases(root: string, session: Session): Aliases {
     return targetsOf(aliases, specifier);
   };
   const isFile = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isFile() === true;
-  // esbuild reads no config in node_modules.
-  const isInstalled = (importer: string): boolean => importer.split(/[\\/]/).includes("node_modules");
   return {
     targets,
     configOf,
@@ -63,6 +71,15 @@ export function createAliases(root: string, session: Session): Aliases {
       const path = relative(dirname(importer), first).split(sep).join("/");
       return path.startsWith("../") ? path : `./${path}`;
     },
-    file: (specifier, importer) => (isInstalled(importer) ? undefined : targets(specifier, importer)?.find(isFile)),
+    file: (specifier, importer) => targets(specifier, importer)?.find(isFile),
   };
+}
+
+const shared = new WeakMap<Session, Aliases>();
+
+// The server and the client build of one site look for the same configs. The server build, which comes first, forgets them at its start.
+export function aliasesOf(root: string, session: Session): Aliases {
+  const found = shared.get(session) ?? createAliases(root, session);
+  shared.set(session, found);
+  return found;
 }

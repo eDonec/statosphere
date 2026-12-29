@@ -45,6 +45,29 @@ describe("client code that imports what a component module re-exports", () => {
     });
   }
 
+  for (const [what, exported] of [
+    ["an expression", 'export default (id: string) => "size of " + id;'],
+    ["a constant", 'const size = (id: string) => "size of " + id;\nexport default size;'],
+    ["a constant that it exports by name too", 'export const size = (id: string) => "size of " + id;\nexport default size;'],
+    ["an object of its scope", 'const word = "size of ";\nconst own = { size: (id: string) => word + id };\nexport default own.size;'],
+    ["a cast", 'export default ((id: string) => "size of " + id) satisfies (id: string) => string;'],
+    ["an import", 'import size from "./size.ts";\nexport default size;'],
+  ] as const) {
+    test(`the default export of a module with a component, ${what}`, async () => {
+      const { codes, code } = await built("default-value", { "src/box.tsx": box(exported), "src/pages/index.tsx": page('import size, { Box } from "../box.tsx";', 'size("a")') });
+      assert.deepEqual(codes, []);
+      assert.equal(once(code), 1, code);
+    });
+  }
+
+  test("nothing of a default export that needs the build", async () => {
+    for (const exported of ["export default <p>size of</p>;", 'import { readFileSync } from "node:fs";\nexport default () => "size of " + readFileSync("a");', 'const own = () => "size of ";\nexport default own();']) {
+      const { codes, code } = await built("default-build", { "src/box.tsx": box(exported), "src/pages/index.tsx": 'import { Box } from "../box.tsx";\nexport default function Page() {\n  return <Box id="a" />;\n}\n' });
+      assert.deepEqual(codes, []);
+      assert.equal(once(code), 0, code);
+    }
+  });
+
   test("in a component and in a row that one module gives it", async () => {
     const { codes, code } = await built("reexport-row", {
       "src/size.ts": `${size}export const next = (n: number) => 'next of ' + n;\n`,
