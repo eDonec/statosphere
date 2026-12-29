@@ -21,8 +21,9 @@ import { type ClientModule, setupReexports } from "./reexports.ts";
 import { emitServer } from "./emit-server/index.ts";
 import { besideImporter, createPluginModules, folderOf, markWritten, type PluginModules, placeOf } from "./plugin-modules.ts";
 import { Asking, isAskedAgain, type ModuleAddress, type SiteResolve } from "./site-resolve.ts";
-import { importedFrom, onlyTheSiteHas } from "./package-from.ts";
-import { forgetPackages, isOutside, modulePath, resolveInPackage, resolveSourcePackage, type SourceRoot, sourcePackageOf } from "./source-packages.ts";
+import { type Aliases, createAliases } from "./aliases.ts";
+import { importedFrom, packageNameOf } from "./package-from.ts";
+import { forgetPackages, isOutside, modulePath, onlyTheSiteHas, packageFolderOf, resolveInPackage, resolveSourcePackage, type SourceRoot, sourcePackageOf } from "./source-packages.ts";
 import { withSourceMap } from "./sourcemap.ts";
 import type { CopiedRange } from "./splice.ts";
 import { allImports, holdsComponent, importSpecifierAt, importStatementOf, runtimeImports } from "./ts/nodes.ts";
@@ -288,8 +289,10 @@ function renderEntrySource(routes: readonly Route[]): string {
   return `${lines.join("\n")}\nexport const routes = {\n${entries.join("\n")}\n};\n`;
 }
 
-function cssPath(specifier: string, importer: string, root: string): string {
+function cssPath(specifier: string, importer: string, root: string, aliases: Aliases): string {
   if (specifier.startsWith(".") || isAbsolute(specifier)) return resolve(dirname(importer), specifier);
+  const aliased = aliases.file(specifier, importer);
+  if (aliased !== undefined) return aliased;
   return createRequire(onlyTheSiteHas(specifier, importer, root) ? join(root, "package.json") : importer).resolve(specifier);
 }
 
@@ -355,12 +358,14 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   const pages = new Set(options.pages ?? options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
   const cache = options.cache ?? createModelCache<Compiled>();
   const siblings = options.siblings ?? createSiblingCache(() => true);
+  const aliases = createAliases(session);
   const direct = new Map<string, Promise<(string | undefined)[]>>();
   const facts = new Map<string, { text: string; found: ModuleFacts }>();
   const files = new Map<string, string>();
   const passes = new Map<string, { text: string; found: ModulePasses; targets: readonly Target[] }>();
   const resolved = new Map<string, Promise<string | undefined>>();
   const packages = new Map<string, Promise<string | undefined>>();
+  const external = new Map<string, Promise<boolean>>();
   let followed: Promise<Site> | undefined;
   const written = createPluginModules(root, session, options.siteResolve);
 
@@ -550,6 +555,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
 
   build.onStart(() => {
     forgetPackages();
+    external.clear();
     direct.clear();
     if (options.siblings === undefined) siblings.clear();
     files.clear();
@@ -577,21 +583,48 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   build.onResolve({ filter: cssFilter }, (args) => {
     const importer = importerPath(args);
     if (importer === undefined) return undefined;
-    const path = cssPath(args.path, importer, root);
+    const path = cssPath(args.path, importer, root, aliases);
     return existsSync(path) ? { path, sideEffects: false } : undefined;
   });
   build.onLoad({ filter: cssFilter, namespace: "file" }, () => ({ contents: "", loader: "js" }));
+
+  // TypeScript finds packages from the library alone, so it reads a source package that only the site has where a module of the site imports it.
+  const isBuiltFor = (specifier: string, importer: string, path: string): boolean => {
+    if (!onlyTheSiteHas(specifier, importer, root) || session.files().some((known) => resolve(known) === resolve(path))) return true;
+    const statement = isSiteModule(importer) ? importStatementOf(session.tree(importer), specifier) : undefined;
+    const found = refusalOf(
+      toRootPath(root, importer),
+      { start: statement?.getStart() ?? 0, end: statement?.end ?? 0 },
+      `The import of \`${specifier}\`, a source package that is installed for the site and not for this file,`,
+      "TypeScript looks for it from this file alone, so its types are not known and it is not compiled.",
+      `Install \`${packageNameOf(specifier)}\` for the package of this file, in its \`dependencies\` or \`devDependencies\`.`,
+    );
+    if (!record.diagnostics.some(({ file, start, code }) => file === found.file && start === found.start && code === found.code)) record.diagnostics.push(found);
+    return false;
+  };
 
   build.onResolve({ filter: /^[^./\\]/ }, async ({ path: specifier, importer: from, namespace, resolveDir, kind, pluginData }) => {
     if (from === "" || pluginData instanceof Asking || kind === "entry-point" || ((namespace || "file") !== "file" && resolveDir === "")) return undefined;
     const importer = (namespace || "file") === "file" ? from : besideImporter({ path: from, namespace, resolveDir });
     const key = `${dirname(importer)}\n${specifier}`;
     const asset = assetFilter.test(specifier);
-    if (asset) {
-      if ((await options.siteResolve.claim(specifier, { path: from, namespace: namespace || "file", resolveDir, pluginData })) !== undefined) return undefined;
-      const own = await build.resolve(specifier, { kind, importer: from, namespace, resolveDir, pluginData: new Asking(pluginData) });
-      if (!own.external) return undefined;
-    }
+    // Asked of esbuild only where something else than a package may have the name, since each question waits for its next answer.
+    const isPackage = async (): Promise<boolean> => {
+      const claimed = await options.siteResolve.claim(specifier, { path: from, namespace: namespace || "file", resolveDir, pluginData });
+      if (claimed !== undefined && asset) return false;
+      const ask = async (): Promise<boolean> => {
+        const own = await build.resolve(specifier, { kind, importer: from, namespace, resolveDir, pluginData: new Asking(pluginData) });
+        // An import of the package's own name for another keeps that name, which Node looks up in the same place.
+        return own.external && (own.path === specifier || specifier.startsWith("#"));
+      };
+      if (claimed !== undefined || !options.siteResolve.standard() || pluginData !== undefined) return ask();
+      if (!specifier.startsWith("#") && aliases.targets(specifier, importer) === undefined) return true;
+      const scope = JSON.stringify([specifier, kind, packageFolderOf(importer), aliases.configOf(importer)]);
+      const answer = external.get(scope) ?? ask();
+      external.set(scope, answer);
+      return answer;
+    };
+    if (asset && !(await isPackage())) return undefined;
     // For the browser, as in the client build, so that both give one address.
     const found = packages.get(key) ?? (asset ? resolveInPackage(specifier, importer, root, "browser") : resolveSourcePackage(specifier, importer, root));
     packages.set(key, found);
@@ -603,11 +636,12 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     });
     if (path === undefined) packages.delete(key);
     if (unread.length > 0) return { errors: unread };
-    if (path !== undefined) return { path };
+    if (path !== undefined) {
+      if (asset || isBuiltFor(specifier, importer, path)) return { path };
+      return { path: specifier, external: true };
+    }
     if (options.runsIn === undefined || !["import-statement", "dynamic-import"].includes(kind) || /^(?:statosphere(?:\/|$)|[a-z][a-z\d+.-]*:)/i.test(specifier) || isBuiltin(specifier) || !isOutside(root, importer)) return undefined;
-    const own = await build.resolve(specifier, { kind, importer: from, namespace, resolveDir, pluginData: new Asking(pluginData) });
-    // An import of the package's own name for another keeps that name, which Node looks up in the same place.
-    return own.external && (own.path === specifier || specifier.startsWith("#")) ? { path: importedFrom(specifier, importer, options.runsIn), external: true, sideEffects: own.sideEffects } : undefined;
+    return (await isPackage()) ? { path: importedFrom(specifier, importer, options.runsIn), external: true } : undefined;
   });
 
   build.onLoad({ filter: assetFilter, namespace: "file" }, (args) =>
@@ -654,7 +688,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const found: ModuleImport[] = [];
     for (const specifier of runtimeImports(tree)) {
       if (cssFilter.test(specifier)) {
-        found.push({ kind: "css", file: toRootPath(root, cssPath(specifier, besideOf(path), root)) });
+        found.push({ kind: "css", file: toRootPath(root, cssPath(specifier, besideOf(path), root, aliases)) });
         continue;
       }
       const resolved = await resolveSite(specifier, path);
@@ -688,7 +722,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const seen = new Set<string>([path]);
     for (const specifier of specifiers) {
       if (cssFilter.test(specifier)) {
-        records.push({ kind: "css", file: toRootPath(root, cssPath(specifier, besideOf(path), root)) });
+        records.push({ kind: "css", file: toRootPath(root, cssPath(specifier, besideOf(path), root, aliases)) });
         continue;
       }
       const resolved = await resolveSite(specifier, path);
@@ -768,6 +802,7 @@ const stub = (part: string) => ({ contents: `export const $${part} = () => {};\n
 
 function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const { root, session } = options;
+  const aliases = createAliases(session);
   const byId = new Map(options.components.map((component) => [component.id, component]));
   const emitted = new WeakMap<Analysis, string>();
   build.onStart(() => options.siteResolve?.forget());
@@ -836,7 +871,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   build.onResolve({ filter: cssFilter }, (args) => {
     const importer = importerPath(args);
     if (importer === undefined) return undefined;
-    const path = cssPath(args.path, importer, root);
+    const path = cssPath(args.path, importer, root, aliases);
     return existsSync(path) ? { path, sideEffects: false } : undefined;
   });
   build.onLoad({ filter: cssFilter, namespace: "file" }, () => ({ contents: "", loader: "js" }));

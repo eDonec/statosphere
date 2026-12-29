@@ -6,13 +6,13 @@ const prefix = "stato-from:";
 
 export const packageNameOf = (specifier: string): string => specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
 
-function isInstalled(name: string, folder: string): boolean {
+function isOnDisk(name: string, folder: string): boolean {
   const up = dirname(folder);
-  return existsSync(join(folder, "node_modules", name)) || (up !== folder && isInstalled(name, up));
+  return existsSync(join(folder, "node_modules", name)) || (up !== folder && isOnDisk(name, up));
 }
 
 // Whether an import that was not found from a file of a library is to be looked for from the site.
-export function onlyTheSiteHas(specifier: string, importer: string, site: string): boolean {
+export function onlyTheSiteHas(specifier: string, importer: string, site: string, isInstalled = isOnDisk): boolean {
   if (/^(?:[#./\\]|[a-z][a-z\d+.-]*:)/i.test(specifier)) return false;
   const name = packageNameOf(specifier);
   return !isInstalled(name, dirname(importer)) && isInstalled(name, site);

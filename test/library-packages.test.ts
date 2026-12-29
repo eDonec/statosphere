@@ -243,6 +243,46 @@ describe("a package that a library of the workspace imports", { concurrency: fal
     assert.match(styles, /\.art\b.*\.more\b/s);
   });
 
+  test("is an error with its place where it is a source package that only the site has and only the library imports", async () => {
+    const { root } = workspace("library-packages-peer-source", {
+      libraryHas: [],
+      library: { "src/index.tsx": '// @ts-nocheck\nimport { inner } from "inner/a";\nexport const Kit = () => <p>{inner()}</p>;\n' },
+      site: {
+        "node_modules/inner/package.json": '{ "name": "inner", "statosphere": true, "exports": { "./a": "./inner.ts" } }',
+        "node_modules/inner/inner.ts": 'export const inner = (): string => "inner";\n',
+      },
+    });
+    const { code, err } = await run(root, "build");
+    assert.equal(code, 1);
+    assert.match(err, /SS1900 .*packages\/kit\/src\/index\.tsx:2:1/);
+    assert.match(err, /The import of `inner\/a`, a source package that is installed for the site and not for this file/);
+    assert.match(err, /Install `inner` for the package of this file/);
+    assert.doesNotMatch(err, /not part of the project/);
+  });
+
+  test("goes by the path aliases of the library, and a plugin of the site sees no mark of the compiler", async () => {
+    const paths = { "@/*": ["./none/*", "./src/*"], words: ["./src/words.js"] };
+    const { root } = workspace("library-packages-aliases", {
+      siteHas: ["words@1.0.0"],
+      library: {
+        "tsconfig.json": JSON.stringify({ compilerOptions: { ...compilerOptions, paths } }),
+        "src/words.js": 'export const words = (...all) => all.join(" ") + " own";\n',
+        "src/look.css": '@import "art/more.css";\n.look { color: red; }\n',
+        "src/index.tsx": '// @ts-nocheck\nimport { words } from "words";\nimport "@/look.css";\nexport const Kit = () => <p class={words("a")}>kit</p>;\n',
+      },
+      site: {
+        "stato.config.ts": 'export default { site: "https://example.com", esbuildPlugins: [{ name: "spy", setup(build) {\n  build.onResolve({ filter: /^art/ }, ({ pluginData }) => (pluginData === undefined ? undefined : { errors: [{ text: "marked" }] }));\n} }] };\n',
+        "node_modules/art/package.json": '{ "name": "art" }',
+        "node_modules/art/more.css": ".more { color: blue; }\n",
+      },
+    });
+    const { code, err } = await run(root, "build");
+    assert.equal(code, 0, err);
+    assert.match(readFileSync(join(root, "dist/index.html"), "utf8"), /<p class="a own">/);
+    const styles = readdirSync(join(root, "dist/_stato")).filter((name) => name.endsWith(".css")).map((name) => readFileSync(join(root, "dist/_stato", name), "utf8")).join();
+    assert.match(styles, /\.more\b.*\.look\b/s);
+  });
+
   test("that the library does not have is an error that names the file of the library", async () => {
     const { root } = workspace("library-packages-missing", { libraryHas: [], siteHas: [], library: { "src/index.tsx": '// @ts-nocheck\nimport { words } from "words";\nexport const Kit = () => <p class={words("a")}>kit</p>;\n' } });
     const { code, err } = await run(root, "build");
