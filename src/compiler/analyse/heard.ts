@@ -130,8 +130,10 @@ export function followHeard(modules: ReadonlyMap<string, ModulePasses>, keyOf: (
   const radios = spread(({ radio, gifts }) => (radio ? flowOf(gifts, ["checked"]) : []));
   const inputs = spread(({ gifts }) => flowOf(gifts, controlHandlers.filter((name) => name.startsWith("onInput"))));
   const changes = spread(({ typed, gifts }) => (typed ? flowOf(gifts, controlHandlers.filter((name) => name.startsWith("onChange"))) : []));
-  const brings = new Set(loose);
-  const hard = new Set(loose);
+  // One without a control has nothing that a handler could be run for.
+  const held = loose.filter((key) => needs.has(key));
+  const brings = new Set(held);
+  const hard = new Set(held);
   const inRows = new Set([...rowed, ...feeds.filter(({ row }) => row).map(({ from }) => from)]);
   for (let changed = true; changed; ) {
     changed = false;

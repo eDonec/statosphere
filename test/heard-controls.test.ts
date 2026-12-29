@@ -69,3 +69,51 @@ for (const [index, [name, woken, uses]] of cases.entries()) {
     }
   });
 }
+
+test("a component in the JSX of a module that holds no control brings nothing to what shows it", async () => {
+  const root = writeSite("heard-controls-handed", {
+    ...devFiles,
+    "src/components/library.tsx": `${library}
+const Look = $context("round");
+export function Mark({ text }: { text: string }) {
+  const look = $use(Look);
+  return <li class={look}>{text}</li>;
+}
+export const marks = { plain: <ul><Mark text="x" /></ul> };
+export function Labelled(props: JSX.IntrinsicElements["input"]) {
+  return <div><ul><Mark text="y" /></ul><Input {...props} /></div>;
+}
+`,
+    "src/components/uses.tsx": `import { Labelled, Mark, marks } from "./library.tsx";
+export function Told() {
+  let text = $state("");
+  let rows = $state(["a"]);
+  return <section>{marks.plain}<ul>{rows.map((row) => <Mark key={row} text={row} />)}</ul><Labelled value={text} onInput={(event) => { text = event.currentTarget.value; rows = [...rows, text]; }} /></section>;
+}
+`,
+    "src/components/shown.tsx": 'import { Labelled } from "./library.tsx";\nexport function Shown() {\n  let text = $state("");\n  return <section><Labelled value={text} /><b onClick={() => (text = "a")}>{text}</b></section>;\n}\n',
+    "src/pages/index.tsx": 'import { Told } from "../components/uses.tsx";\nexport default () => <main><Told /></main>;\n',
+    "src/pages/shown.tsx": 'import { Shown } from "../components/shown.tsx";\nexport default () => <main><Shown /></main>;\n',
+  });
+  try {
+    const { diagnostics } = await build({ root });
+    assert.deepEqual(diagnostics, []);
+    const loaded = (page: string): string => {
+      const found = new Map<string, string>();
+      const read = (text: string): void => {
+        for (const [, file = ""] of text.matchAll(/["'](?:\.\/|\/_stato\/)([\w.-]+\.js)["']/g)) {
+          if (found.has(file)) continue;
+          found.set(file, readFileSync(join(root, "dist", "_stato", file), "utf8"));
+          read(found.get(file) ?? "");
+        }
+      };
+      read(readFileSync(join(root, "dist", page), "utf8"));
+      return [...found.values()].join("\n");
+    };
+    assert.match(loaded("index.html"), /InputEvent/);
+    assert.match(loaded("shown/index.html"), /\$early/);
+    assert.doesNotMatch(loaded("shown/index.html"), /InputEvent/);
+  } finally {
+    removeSite("heard-controls-handed");
+  }
+});
