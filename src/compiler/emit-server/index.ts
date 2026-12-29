@@ -431,6 +431,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       return component === undefined || !provides ? "true" : component.passive ? stillTest(component) : undefined;
     },
     functions: new Set(input.model?.functions),
+    untold: input.model?.untold ?? [],
   };
   if (models.some((component) => component.live && component.core === undefined)) e.helpers.add("$c");
   if (resting) e.helpers.add("$rests");

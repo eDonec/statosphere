@@ -75,4 +75,29 @@ describe("a prop declared unknown", () => {
     deepEqual(found.map(({ at }) => at.split(" ")[0]), ["SS2020"]);
     match(found[0]?.message ?? "", /^The prop `value` of a use of `<Told>` holds a Date, which is not JSON\.\nThis use passes no state, but another does: `<Told value=\{…\}>` in src\/pages\/index\.tsx:2:\d+ makes `value` follow state on every page\./);
   });
+
+  it("is judged by the value too where no use passes state, and names the use", async () => {
+    const using = (value: string) => ({ "src/pages/index.tsx": `import { Told } from "../told";\nexport default () => <main><Told value={3} /><Told value={${value}} /></main>;` });
+    deepEqual(await built("still", using('{ code: "US" }')), []);
+    const [found, ...others] = await built("still-date", using("new Date(0)"));
+    equal(others.length, 0);
+    equal(found?.at, "SS2020 src/pages/index.tsx");
+    match(found?.message ?? "", /^The prop `value` of a use of `<Told>` holds a Date, which is not JSON\.\nThe script of `Told` reads `value`, so it takes the first value of each use from the page/);
+  });
+
+  it("is passed on by a component whose type parameter each use fills", async () => {
+    const wrappers = {
+      told: "export const Gen = <T,>({ value }: { value: T }) => <section><Told value={value} /></section>;",
+      own: 'export const Gen = <T,>({ value }: { value: T }) => { let told = $state(""); return <button type="button" onClick={() => (told = JSON.stringify(value))}>{told}</button>; };',
+      named: "interface Given<V> { value?: V }\nexport const Gen = <T,>({ value }: Given<T>) => <section><Told value={value} /></section>;",
+      limit: "export const Gen = <T extends unknown>({ value }: { value: T }) => <section><Told value={value} /></section>;",
+    };
+    const at = async (name: string, wrapper: string, setup: string, value: string) => (await built(name, { "src/pages/index.tsx": `import { Told } from "../told";\nvoid Told;\n${wrapper}\nfunction Example() { ${setup} return <div><button type="button" onClick={() => (n += 1)}>{n}</button><Gen value={${value}} /></div>; }\nexport default () => <main><Example /></main>;` })).map((one) => one.at);
+    for (const [name, wrapper] of Object.entries(wrappers)) {
+      deepEqual(await at(`generic-${name}`, wrapper, n, "n"), [], name);
+      deepEqual(await at(`generic-${name}-still`, wrapper, n, "3"), [], name);
+      deepEqual(await at(`generic-${name}-date`, wrapper, n, "n > 0 ? new Date(0) : null"), ["SS1131 src/pages/index.tsx"], name);
+      deepEqual(await at(`generic-${name}-still-date`, wrapper, n, "new Date(0)"), ["SS2020 src/pages/index.tsx"], name);
+    }
+  });
 });

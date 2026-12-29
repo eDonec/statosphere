@@ -18,6 +18,7 @@ export function Reader() {
   const { held } = $use(Field);
   return <p class="reader" data-key={keyOf(held)}>reader</p>;
 }`,
+  "src/gen.tsx": `import { Told } from "./told";\nexport const Gen = <T,>({ value }: { value: T }) => <section class="gen"><Told value={value} /></section>;`,
   "src/shown.tsx": "export const Shown = ({ value }: { value: unknown }) => <p>{value}</p>;",
   "src/loose.tsx": `${keyOf}
 export const Loose = ({ value }: { value: any }) => {
@@ -28,6 +29,7 @@ export const Loose = ({ value }: { value: any }) => {
 
 // Every use shows its value in \`data-key\`, and a button in its text once it is clicked.
 export const page = `
+import { Gen } from "../gen";
 import { Holder, Reader } from "../holder";
 import { Item } from "../item";
 import { Keyed } from "../keyed";
@@ -53,6 +55,7 @@ function Live() {
       <Keyed values={[at, one.code]} />
       <ul>{rows.map((row) => <li key={row.code}><Item value={row} /></li>)}</ul>
       <div class="rows">{rows.map((row) => <Item key={row.code} value={row.code} />)}</div>
+      <Gen value={at} />
     </div>
   );
 }
@@ -67,6 +70,7 @@ export default () => (
       <Item value={new Date(0)} />
       <Item value={{ deep: { er: [1, { a: "b" }] } }} />
       <Item />
+      <Gen value={["fixed"]} />
     </div>
   </main>
 );

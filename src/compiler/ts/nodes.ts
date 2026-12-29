@@ -1,4 +1,13 @@
 import {
+  isTypeReferenceNode,
+  isParenthesizedTypeNode,
+  isTypeOperatorNode,
+  isArrayTypeNode,
+  isUnionTypeNode,
+  isIntersectionTypeNode,
+  isTypeLiteralNode,
+  isInterfaceDeclaration,
+  isTypeAliasDeclaration,
   isAssignmentOperator,
   isDeleteExpression,
   isElementAccessExpression,
@@ -568,8 +577,50 @@ export function exportedMembers(tree: SourceFile): ReadonlyMap<string, { paths: 
   return found;
 }
 
+// Whether JSON may not hold the value, as far as its form tells.
+export function mayBeUntold(value: Node): boolean {
+  if (isFunctionValue(value) || isJsxElementLike(unwrapAll(value))) return false;
+  let found = false;
+  walk(value, (node) => {
+    found ||= mayBeFunction(node) || isNewExpression(node) || node.kind === SyntaxKind.RegularExpressionLiteral;
+    return found ? false : undefined;
+  });
+  return found;
+}
+
 // Whether a part of a value that is not known for a function could be one, as far as its form tells.
 export const mayBeFunction = (node: Node): boolean => (isIdentifier(node) ? node.text !== "undefined" : isPropertyAccessExpression(node) || isElementAccessExpression(node) || isCallExpression(node));
+
+const isTypeName = (node: Node, name: string): boolean => isTypeReferenceNode(node) && isIdentifier(node.typeName) && node.typeName.text === name && (node.typeArguments?.length ?? 0) === 0;
+
+// The props whose type is a type parameter of the component, or an array of one: each use says what they hold.
+export function genericProps(fn: ComponentFunction): readonly string[] {
+  const type = fn.parameters[0]?.type;
+  if (type === undefined || fn.typeParameters === undefined) return [];
+  const isGeneric = (given: Node, names: readonly string[]): boolean => {
+    let node = given;
+    while (isParenthesizedTypeNode(node) || isTypeOperatorNode(node)) node = node.type;
+    if (isArrayTypeNode(node)) return isGeneric(node.elementType, names) && !isUnionTypeNode(node.elementType);
+    if (isUnionTypeNode(node)) return node.types.some((part) => isGeneric(part, names)) && node.types.every((part) => isGeneric(part, names) || part.kind === SyntaxKind.UndefinedKeyword || part.getText() === "null");
+    return names.some((name) => isTypeName(node, name));
+  };
+  const inside = (node: Node, names: readonly string[]): readonly string[] => {
+    if (isIntersectionTypeNode(node)) return node.types.flatMap((part) => inside(part, names));
+    if (isTypeLiteralNode(node) || isInterfaceDeclaration(node)) {
+      return node.members.flatMap((member) => (isPropertySignatureDeclaration(member) && member.type !== undefined && (isIdentifier(member.name) || isStringLiteral(member.name)) && isGeneric(member.type, names) ? [member.name.text] : []));
+    }
+    if (!isTypeReferenceNode(node) || !isIdentifier(node.typeName)) return [];
+    const { text } = node.typeName;
+    const declared = fn.getSourceFile().statements.find((statement) => (isInterfaceDeclaration(statement) || isTypeAliasDeclaration(statement)) && statement.name.text === text);
+    if (declared === undefined || !(isInterfaceDeclaration(declared) || isTypeAliasDeclaration(declared))) return [];
+    const given = (declared.typeParameters ?? []).flatMap(({ name }, index) => {
+      const argument = node.typeArguments?.[index];
+      return argument !== undefined && names.some((own) => isTypeName(argument, own)) ? [name.text] : [];
+    });
+    return given.length === 0 ? [] : inside(isTypeAliasDeclaration(declared) ? declared.type : declared, given);
+  };
+  return inside(type, fn.typeParameters.map(({ name }) => name.text));
+}
 
 export interface HandlerSource {
   written: boolean;

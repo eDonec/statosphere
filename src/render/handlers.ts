@@ -3,7 +3,8 @@ export const $given = (): never => {
 };
 
 export function refuseFunction(prop: string, file: string, position: string): never {
-  throw new Error(`${file}:${position}: The prop \`${prop}\` holds a function the build cannot send to the browser. Write it in the component that passes it, such as \`${prop}={(…) => …}\`.`);
+  const [what, form] = prop.startsWith("on") ? ["the handler", "() => …"] : ["it", "(…) => …"];
+  throw new Error(`${file}:${position}: The prop \`${prop}\` holds a function the build cannot send to the browser. Write ${what} in the component that passes it, such as \`${prop}={${form}}\`.`);
 }
 
 const sent = new WeakSet<object>();

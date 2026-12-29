@@ -18,13 +18,14 @@ import {
   isBindingElement,
   isIdentifier,
   isJsxAttribute,
+  isJsxExpression,
+  isWrapper,
   isJsxSpreadAttribute,
   isLiteralInitialiser,
   isObjectBindingPattern,
   isPropertyAccessExpression,
   isShorthandRead,
   isStringLiteral,
-  isWrapper,
   type JsxAttribute,
   type JsxSpreadAttribute,
   jsxOpenings,
@@ -500,15 +501,23 @@ export function checkPassed(work: Work, types: ReadonlyMap<Node, Type>, names: N
   const { queries, session } = work.input;
   const found = liveComponents(work).flatMap(({ syntax }) => [...syntax.passed].flatMap(([node, to]) => {
     const type = types.get(node);
-    return type === undefined || queries.serialisable(type, true) === "yes" || (queries.open(type) && isPassedOn(names, node)) ? [] : [{ node, to, type }];
+    return type === undefined || queries.serialisable(type, true) === "yes" || (queries.open(type, true) && isPassedOn(names, node)) ? [] : [{ node, to, type }];
   }));
   if (found.length === 0) return;
   const declared = session.declared(found.map(({ node }) => node as Expression));
   queries.prime(declared.filter((one) => one !== undefined));
   found.forEach(({ node, to, type }, index) => {
     const place = declared[index];
-    if (place !== undefined && queries.open(place)) reportAt(work, ss1131, node, to, session.typeToString(type), "", undefined, undefined, true);
+    if (place !== undefined && (queries.open(place) || isGeneric(work, node))) reportAt(work, ss1131, node, to, session.typeToString(type), "", undefined, undefined, true);
   });
+}
+
+// Whether each use fills the type of the prop that this value is given for.
+export function isGeneric(work: Work, value: Node): boolean {
+  let node = value.parent;
+  while (isWrapper(node)) node = node.parent;
+  const attribute = node.parent;
+  return isJsxExpression(node) && isJsxAttribute(attribute) && factOf(work, attribute.parent.parent as JsxTagged)?.generics.includes(jsxAttributeName(attribute)) === true;
 }
 
 // A live prop or a field that is passed on as it is was judged where it was given.

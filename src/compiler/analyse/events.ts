@@ -12,6 +12,7 @@ import {
   isObjectLiteralExpression,
   findJsxAttribute,
   mayBeFunction,
+  mayBeUntold,
   propsBase,
   handlerAt,
   type Identifier,
@@ -56,7 +57,7 @@ import { assignmentOf, assignsIn } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { attempt, type ComponentWork, contains, type HandlerOrigin, type HostElement, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
 import { readsFailed } from "./failed.ts";
-import { checkBefore, givenIn, givenTo, heldBy, isGiven, isWrittenIn, refuseUnknownTag } from "./live-props.ts";
+import { checkBefore, givenIn, givenTo, heldBy, isGeneric, isGiven, isWrittenIn, refuseUnknownTag } from "./live-props.ts";
 import { factOf } from "./load.ts";
 import type { Given, Handler, Range } from "./model.ts";
 import { loadingMask, refreshOf } from "./resource.ts";
@@ -222,6 +223,32 @@ export function unfollowedIn(work: Work): Unfollowed[] {
       return functionIn(attributeValue(attribute), work.functions).rest.filter(mayBeFunction).map((node) => ({ node, opening, props: [prop], spread: false }));
     });
   });
+}
+
+// The values given to a prop that client code may read, where their form does not say that JSON can hold them.
+export function toldBy(work: Work): Node[] {
+  if (work.input.part !== undefined) return [];
+  return jsxOpenings(work.input.tree).flatMap((opening) => {
+    const asked = isHostElement(work.tags, opening) ? [] : (factOf(work, opening)?.asked ?? []);
+    return opening.attributes.properties.filter(isJsxAttribute).flatMap((attribute) => {
+      const value = attributeValue(attribute);
+      return value === undefined || !asked.includes(jsxAttributeName(attribute)) || !mayBeUntold(value) ? [] : [value];
+    });
+  });
+}
+
+export function noteUntold(work: Work, types: ReadonlyMap<Node, Type>, values: readonly Node[]): void {
+  const { queries, session } = work.input;
+  const found = values.filter((value) => {
+    const type = types.get(value);
+    return type !== undefined && queries.serialisable(type, true) !== "yes" && !queries.mayCall(type);
+  });
+  const declared = session.declared(found as Expression[]);
+  queries.prime(declared.filter((one) => one !== undefined));
+  work.untold = found.filter((value, index) => {
+    const place = declared[index];
+    return isGeneric(work, value) || (place !== undefined && queries.open(place));
+  }).map((value) => value.getStart());
 }
 
 export const givenInRows = (work: Work): number[] =>

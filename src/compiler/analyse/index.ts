@@ -45,7 +45,7 @@ import { candidates, classify, setInlined } from "./classify.ts";
 import { findComponents, findHeadless, renderedNodes, setNested } from "./components.ts";
 import { readContexts } from "./context.ts";
 import { type Facts, functionPaths, type SharedFact, isFollowed, type ComponentFact } from "./facts.ts";
-import { delegateLoops, findGiven, findHandlers, refuseUnfollowed, givenInRows, unfollowedIn } from "./events.ts";
+import { delegateLoops, findGiven, findHandlers, refuseUnfollowed, givenInRows, noteUntold, toldBy, unfollowedIn } from "./events.ts";
 import { checkControls, findControls } from "./controls.ts";
 import { isInFailedCall, spreadFailure } from "./failed.ts";
 import { findLifecycle, type LifecycleSyntax, readLifecycle } from "./effects.ts";
@@ -345,6 +345,7 @@ export interface Work {
   components: ComponentWork[];
   shared: ReadonlyMap<string, SharedFact>;
   functions: ReadonlySet<string>;
+  untold: readonly number[];
   refAttributes: { attribute: JsxAttribute; value: Node }[];
   diagnostics: Diagnostic[];
   failed: Failed;
@@ -559,12 +560,14 @@ export function retryOnce(work: Work, step: () => void): void {
 
 function unfollowedStep(work: Work): void {
   const found = unfollowedIn(work);
-  const nodes = found.map(({ node }) => node);
+  const told = toldBy(work);
+  const nodes = [...found.map(({ node }) => node), ...told];
   if (nodes.length === 0) return;
   retryOnce(work, () => {
     const types = typesOf(work, nodes, () => []);
     work.input.queries.prime(nodes.map((node) => types.get(node) as Type));
     refuseUnfollowed(work, types, found);
+    noteUntold(work, types, told);
   });
 }
 
@@ -577,13 +580,15 @@ function typesStep(
 ): void {
   const rendered = new Map(liveComponents(work).map((component) => [component, renderedNodes(work, component)]));
   const unfollowed = unfollowedIn(work);
-  const nodes = [...captureNodes, ...bindingNodes, ...liveComponents(work).flatMap(({ syntax }) => [...syntax.passed.keys()]), ...props.values(), ...unfollowed.map(({ node }) => node), ...[...rendered.values()].flat(), ...work.keyless.flatMap(({ item, fields }): readonly Node[] => (item === undefined ? fields : [item]))];
+  const told = toldBy(work);
+  const nodes = [...captureNodes, ...bindingNodes, ...liveComponents(work).flatMap(({ syntax }) => [...syntax.passed.keys()]), ...props.values(), ...unfollowed.map(({ node }) => node), ...told, ...[...rendered.values()].flat(), ...work.keyless.flatMap(({ item, fields }): readonly Node[] => (item === undefined ? fields : [item]))];
   retryOnce(work, () => {
     const types = typesOf(work, nodes, () => (work.components.some(({ forms }) => forms > 1) ? hiding(new Set(), () => nodesTypesStepMayAsk(work)) : []));
     work.input.queries.prime(nodes.map((node) => types.get(node) as Type));
     checkCaptureTypes(work, types, checkControls(work, types));
     checkPassed(work, types, names);
     refuseUnfollowed(work, types, unfollowed);
+    noteUntold(work, types, told);
     setShapes(work, types);
     setKeyFixes(work, types);
     if (hasErrors(work)) return;
@@ -659,6 +664,7 @@ function startWork(input: AnalyseInput, form: number, hidden: Set<Node>): Work {
     components: [],
     shared: new Map(),
     functions: new Set([...valueImports(input.tree).flatMap(({ local, specifier, name }) => functionPaths(input.facts?.get(specifier)?.get(name), local)), ...namespaceImports(input.tree).flatMap(({ local, specifier }) => [...(input.facts?.get(specifier) ?? [])].flatMap(([name, fact]) => functionPaths(fact, `${local}.${name}`)))]),
+    untold: [],
     refAttributes: [],
     diagnostics: [],
     failed: noFailures(),
@@ -672,7 +678,7 @@ function analyseWork(work: Work): Analysis {
   const { input } = work;
   const finish = (): Analysis => ({
     source: input.tree.text,
-    model: { file: input.file, tags: work.tags, components: work.components.map(strip), functions: [...work.functions], rowGives: givenInRows(work), onlyClient: [...work.onlyClient], follows: [...work.shared].filter(([, fact]) => isFollowed(fact)).map(([name]) => name).sort(), ...work.module },
+    model: { file: input.file, tags: work.tags, components: work.components.map(strip), functions: [...work.functions], rowGives: givenInRows(work), onlyClient: [...work.onlyClient], untold: work.untold, follows: [...work.shared].filter(([, fact]) => isFollowed(fact)).map(([name]) => name).sort(), ...work.module },
     diagnostics: explainFollowed(work),
     facts: input.facts,
   });

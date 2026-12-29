@@ -40,7 +40,7 @@ function openMaybe(out: Splice, helpers: Set<string>): void {
   out.insert("$maybe(");
 }
 
-const closeMaybe = (out: Splice, open: Capture["open"]): void => out.insert(open === undefined ? ")" : `, ${JSON.stringify(open.prop)}, ${JSON.stringify(open.place)})`);
+const closeMaybe = (out: Splice, open: Capture["open"]): void => out.insert(open === undefined ? ")" : `, ${JSON.stringify(open.prop)}${open.place === undefined ? "" : `, ${JSON.stringify(open.place)}`})`);
 
 export function markerParts(
   out: Splice,
