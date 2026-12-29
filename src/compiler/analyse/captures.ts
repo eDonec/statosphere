@@ -926,10 +926,13 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
         }
         const chain = tree.text.slice(found.getStart(), found.end);
         if (verdict === "promise") reportAt(work, ss1002, found, chain);
-        else if (verdict === "html") reportAt(work, ss1003, found, chain);
+        else if (verdict === "html") {
+          const { path = "" } = queries.obstacle(type, true) ?? {};
+          reportAt(work, ss1003, found, chain, path);
+        }
         else {
-          const { path = "", type: inner = undefined } = queries.obstacle(type, true) ?? {};
-          reportAt(work, ss1131, found, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner));
+          const { path = "", type: inner = undefined, kind = undefined } = queries.obstacle(type, true) ?? {};
+          reportAt(work, ss1131, found, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner), kind);
         }
       }
     }

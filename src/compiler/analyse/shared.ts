@@ -306,6 +306,21 @@ export function readConsumers(work: Work): void {
 
 const isPicked = ({ declaration }: NameInfo, component: ComponentWork): boolean => component.syntax.picked.has(declaration?.start ?? -1);
 
+const throughProvider = (text: string, field: string): string => {
+  const on = `on${field.charAt(0).toUpperCase()}${field.slice(1)}Change`;
+  return `Give a function in the value too, \`value={{ ${field}, ${on} }}\`, call it here with the new value, \`${text}.${on}(…)\`, and assign the state in the component that has it. In a \`$context.live\`, a field that is a \`$state\` of every provider can be assigned.`;
+};
+
+// What to write for a change inside a field that readers may not assign, or undefined for one that they may.
+export function readOnlyFix(work: Work, component: ComponentWork, state: StateVariable, text: string, inBody: boolean): string | undefined {
+  const channel = component.channels.find(({ kind, fields }) => kind === "context" && fields.some((field) => field.state === state));
+  const context = channel?.context === undefined ? undefined : (work.shared.get(channel.context) as (SharedFact & { kind: "context" }) | undefined);
+  const field = text.slice(text.lastIndexOf(".") + 1);
+  if (context === undefined || (followedAt(context) === undefined && !context.moves?.fixed.has(field))) return undefined;
+  if (!inBody) return throughProvider(text.slice(0, text.lastIndexOf(".")), field);
+  return `\`${text}\` belongs to the provider, and the body runs only in the build. Work the value out where \`<${channel?.context}.Provider>\` stands and give it in \`value\`. To change it in the browser, call a function of the provider from a handler.`;
+}
+
 export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
   for (const component of liveComponents(work)) {
     ownNodes(component.fn, guarded((node) => {
@@ -359,13 +374,12 @@ export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
       const assigned = given === undefined && place === undefined ? undefined : assignmentOf(parent);
       if (assigned !== undefined) {
         names.set(node, failName(info));
-        const on = `on${field.charAt(0).toUpperCase()}${field.slice(1)}Change`;
         refuse(
           work,
           assigned,
           `An assignment to \`${text}.${field}\`, a field that is read-only,`,
           `Its value belongs to the provider: ${given ?? place} gives something other than a \`$state\` that readers may assign.`,
-          `Give a function in the value too, \`value={{ ${field}, ${on} }}\`, call it here with the new value, \`${text}.${on}(…)\`, and assign the state in the component that has it. In a \`$context.live\`, a field that is a \`$state\` of every provider can be assigned.`,
+          throughProvider(text, field),
         );
       }
       const channel = channelOf(component, store ? "store" : "context", text, fact === undefined ? undefined : contextId(work.input, fact), consumed, place);

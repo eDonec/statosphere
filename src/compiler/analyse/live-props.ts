@@ -308,7 +308,7 @@ export function resolveProps(work: Work, names: Map<Node, NameInfo>): void {
       if (!isPropertyAccessExpression(parent) || parent.expression !== node) {
         if (!isHeld) return undefined;
         const [prop] = [...component.receives.flatMap(({ prop }) => prop ?? []), ...component.takes.map(({ prop }) => prop)];
-        refuse(work, node, `A use of \`${base}\` other than \`${base}.name\`${work.input.part === undefined ? ` and \`{...${base}}\` in a component with a live prop or a handler` : " in a component that a client-list row starts"}${passedTo(work, component.fn)}`, "The page follows the props one by one, and a copy of the object would keep the first values.", `Name the props that are needed: \`${base}.${prop ?? "name"}\`, or \`({ ${prop ?? "name"} })\` in the parameter.`);
+        refuse(work, node, `A use of \`${base}\` other than \`${base}.name\`${work.input.part === undefined ? ` and \`{...${base}}\` in a component with a live prop or a handler` : " in a component that a client-list row starts"}${passedTo(work, component.fn)}`, "The page follows the props one by one, and a copy of the object would keep the first values.", `Name the props that are needed: \`${base}.${prop ?? "name"}\`, or \`({ ${prop ?? "name"} })\` in the parameter.${work.input.part === undefined ? ` A component that passes on whatever it is given does so in JSX: \`<Part {...${base}} />\`.` : ""}`);
       }
       const taken = component.takes.find(({ prop }) => prop === parent.name.text);
       if (taken !== undefined) {

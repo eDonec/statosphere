@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import { after, describe, test } from "node:test";
+import { build } from "../src/build/index.ts";
+import { devFiles } from "./helpers/dev-site.ts";
+import { removeSite, writeSite } from "./helpers/site.ts";
+
+interface Advice {
+  name: string;
+  code: string;
+  fix: RegExp;
+  refused: string;
+  // The source after each way that the fix offers.
+  applied: readonly string[];
+}
+
+const imports = 'import type { Children } from "statosphere";\n';
+const page = (use: string, name = "Page"): string => `import { ${name} } from "../parts.tsx";\nexport default () => <main>${use}</main>;\n`;
+
+const root = (value: string, body = ""): string =>
+  `${imports}const Menu = $context<{ labels: { trigger: string }; onLabelsChange?: (labels: { trigger: string }) => void }>();\nfunction Root({ name, id, children }: { name: string; id?: string; children?: Children }) {\n${body}  return <Menu.Provider value={${value}}>{children}</Menu.Provider>;\n}\n`;
+const user = '\nexport function Page() {\n  let name = $state("a");\n  return <div><button type="button" onClick={() => (name += "b")}>{name}</button><Root name={name} id="own"><Trigger /></Root></div>;\n}\n';
+const trigger = (body: string, attributes = ""): string => `function Trigger() {\n  const menu = $use(Menu);\n${body}  return <button type="button"${attributes}>{menu.labels.trigger}</button>;\n}\n`;
+
+const spread = (inner: string): string =>
+  `${imports}function Part({ attributes }: { attributes: Record<string, unknown> }) {\n  return <button type="button" {...attributes} />;\n}\nfunction Inner(props: JSX.IntrinsicElements["button"]) {\n  return <button type="button" {...props} />;\n}\nfunction Press(props: JSX.IntrinsicElements["button"]) {\n  return <div>${inner}</div>;\n}\nexport function Page() {\n  let n = $state(0);\n  return <div><Press title="t" onClick={() => (n += 1)}>{n}</Press></div>;\n}\n`.replace("import type { Children }", "import type { Children, JSX }").replace("{ Children, JSX }", "{ JSX }");
+
+const reads = (type: string, body: string, read: string): string => `export function Show({ value, write }: { value: ${type}; write: (value: string) => string }) {\n  void write;\n${body}  let shown = $state("");\n  return <button type="button" onClick={() => (shown = ${read})}>Show {shown}</button>;\n}\n`;
+
+const items = (label: string, read: string): string =>
+  `${imports}interface Item { value: string; label: ${label} }\nexport function List({ items }: { items: Item[] }) {\n  let shown = $state("");\n  return <div><button type="button" onClick={() => (shown = ${read})}>Show {shown}</button>{items.map(({ label }) => <p>{label}</p>)}</div>;\n}\n`;
+
+const cases: readonly (Advice & { page: string })[] = [
+  {
+    name: "a field of a context that is changed in the body",
+    code: "SS1102",
+    fix: /^`menu\.labels` belongs to the provider, and the body runs only in the build\. Work the value out where `<Menu\.Provider>` stands and give it in `value`\. To change it in the browser, /,
+    page: page("<Page />"),
+    refused: root("{ labels: { trigger: name } }") + trigger('  menu.labels.trigger = "own";\n') + user,
+    applied: [root("{ labels: { trigger: id ?? name } }") + trigger("") + user],
+  },
+  {
+    name: "a field of a context that is changed in a handler",
+    code: "SS1102",
+    fix: /^Give a function in the value too, `value=\{\{ labels, onLabelsChange \}\}`, call it here with the new value, `menu\.onLabelsChange\(…\)`, /,
+    page: page("<Page />"),
+    refused: root("{ labels: { trigger: name } }") + trigger("", ' onClick={() => { menu.labels.trigger = "own"; }}') + user,
+    applied: [root("{ labels, onLabelsChange: (next) => (labels = next) }", "  void id;\n  let labels = $state({ trigger: name });\n") + trigger("", ' onClick={() => menu.onLabelsChange?.({ trigger: "own" })}') + user],
+  },
+  {
+    name: "state that is changed in the body",
+    code: "SS1102",
+    fix: /^Make it part of the first value, `\$state\(…\)`, or do it in a handler: `names = \[\.\.\.names, "b"\];`$/,
+    page: page("<Page />"),
+    refused: 'export function Page() {\n  let names = $state(["a"]);\n  names.push("b");\n  return <button type="button" onClick={() => (names = [])}>{names.length}</button>;\n}\n',
+    applied: [
+      'export function Page() {\n  let names = $state(["a", "b"]);\n  return <button type="button" onClick={() => (names = [])}>{names.length}</button>;\n}\n',
+      'export function Page() {\n  let names = $state(["a"]);\n  return <button type="button" onClick={() => { names = [...names, "b"]; }}>{names.length}</button>;\n}\n',
+    ],
+  },
+  {
+    name: "the props copied into an object",
+    code: "SS1900",
+    fix: /^Name the props that are needed: `props\.onClick`, or `\(\{ onClick \}\)` in the parameter\. A component that passes on whatever it is given does so in JSX: `<Part \{\.\.\.props\} \/>`\.$/,
+    page: page("<Page />"),
+    refused: spread("<Part attributes={{ ...props }} />"),
+    applied: [spread("<Inner {...props} />"), spread('<Inner title="own" {...props} />'), spread("<Inner onClick={props.onClick}>x</Inner>")],
+  },
+  {
+    name: "a function that client code calls",
+    code: "SS1131",
+    fix: /^Call it in the component body and let client code read the result: `const result = write\(…\);`\. A function that the browser has to call is a handler, and its name starts with `on`\.$/,
+    page: page('<Show value="a" write={(value) => value + "!"} />', "Show"),
+    refused: reads("string", "", "write(value)"),
+    applied: [
+      reads("string", "  const result = write(value);\n", "result"),
+      'function Inner({ onWrite }: { onWrite?: (value: string) => void }) {\n  return <button type="button" onClick={() => onWrite?.("a")}>x</button>;\n}\nexport function Show({ value }: { value: string; write: unknown }) {\n  let shown = $state(value);\n  return <div><Inner onWrite={(next) => (shown = next)} />{shown}</div>;\n}\n',
+    ],
+  },
+  {
+    name: "a value of an unknown type",
+    code: "SS1131",
+    fix: /^Say what `value` is with a type that JSON can hold, such as `string` or `string \| null`, in the place of `unknown`\.$/,
+    page: page('<Show value="a" write={(value) => value} />', "Show"),
+    refused: reads("unknown", "", "String(value)"),
+    applied: [reads("string", "", "String(value)"), reads("string | null", "", "String(value)")],
+  },
+  {
+    name: "a value whose type is a parameter",
+    code: "SS1131",
+    fix: /^Say what `value` is with a type that JSON can hold, .* in the place of `Value`\.$/,
+    page: page('<Show value="a" write={(value) => value} />', "Show"),
+    refused: reads("Value", "", "String(value)").replace("function Show(", "function Show<Value>("),
+    applied: [reads("string", "", "String(value)")],
+  },
+  {
+    name: "a list of which one field may hold JSX",
+    code: "SS1003",
+    fix: /^Give `items\[\]\.label` a type without JSX, such as `string`, or take what client code needs out of it in the component body, `const needed = …;`, and read that\.$/,
+    page: page('<List items={[{ value: "a", label: "A" }]} />', "List"),
+    refused: items("Children", "JSON.stringify(items)"),
+    applied: [items("string", "JSON.stringify(items)"), items("Children", 'needed.join(" ")').replace("  let shown", "  const needed = items.map(({ value }) => value);\n  let shown")],
+  },
+];
+
+describe("the fix of an error is one that builds", () => {
+  const compile = async (name: string, parts: string, index: string) => {
+    const site = `advice-${name}-${process.pid}`;
+    after(() => removeSite(site));
+    return (await build({ root: writeSite(site, { ...devFiles, "src/parts.tsx": parts, "src/pages/index.tsx": index }), workers: 1 })).diagnostics;
+  };
+  cases.forEach(({ name, code, fix, refused, applied, page }, index) => {
+    test(name, async () => {
+      const found = (await compile(`${index}`, refused, page)).find((diagnostic) => diagnostic.code === code);
+      assert.match(found?.fix ?? "", fix);
+      for (const [way, source] of applied.entries()) assert.deepEqual(await compile(`${index}-${way}`, source, page), [], `way ${way + 1}`);
+    });
+  });
+});
