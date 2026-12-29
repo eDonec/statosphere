@@ -103,6 +103,7 @@ export interface ComponentModel {
   bare: readonly { range: Range; guard: boolean; empty: boolean }[];
   // It returns a provider, so an empty template before its children is its root.
   rootless: boolean;
+  again: boolean;
   // It is static, and live only where it stands between a live component and the one that it returns.
   link: boolean;
   // A live component returns this one, so its attach function also takes the object that links it to that one.
@@ -137,6 +138,8 @@ export interface Core {
   name: string;
   live: boolean;
   forms: number;
+  // It may stand on the element again, further in.
+  again: boolean;
 }
 
 // The value of a tag in the form that is compiled: the component `key` names, or an element.

@@ -297,6 +297,7 @@ export interface ComponentWork {
   passive: boolean;
   core: Core | undefined;
   rootless: boolean;
+  again: boolean;
   link: boolean;
   inner: boolean;
   late: boolean;

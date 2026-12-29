@@ -32,6 +32,8 @@ export interface Place {
   // Something in it has to end then, and something in it asks for an id.
   ends: boolean;
   ids: boolean;
+  // It may stand more than once on one element, each time with another component on it.
+  again: boolean;
   // Its props that end at a form control as they are given, each with the attribute they set there.
   controls: ReadonlyMap<string, string>;
 }
@@ -221,6 +223,12 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   for (const key of inner) {
     for (const to of roots.get(key) ?? []) inner.add(to);
   }
+  const comesBack = (key: string): boolean => {
+    const reached = new Set(roots.get(key) ?? []);
+    for (const to of reached) for (const next of roots.get(to) ?? []) reached.add(next);
+    return reached.has(key);
+  };
+  const again = new Set([...inner].filter(comesBack));
   for (const key of late) for (const { to } of passes.get(key) ?? []) late.add(to);
   const { deep, holds, known, isTucked, tucksPages } = followSlots(modules, targetOf, isMoving);
   const hideable = new Set<string>(tucksPages ? known : []);
@@ -257,7 +265,7 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   const byFile = new Map<string, Map<string, Place>>();
   for (const key of new Set([...givers, ...written.keys(), ...unused, ...asked.keys(), ...inner, ...late, ...deep, ...holds, ...rootless, ...ends, ...ids, ...controls.keys(), ...[...hideable].filter((key) => modules.get(key.split("\n")[0] ?? "")?.effects === true)])) {
     const [file = "", name = ""] = key.split("\n");
-    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { gives: givers.has(key), written: written.get(key) ?? new Set<number>(), unused: unused.has(key), asked: [...(asked.get(key) ?? [])].sort(), inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), rootless: rootless.has(key), apart: apart.get(key) ?? [], rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), controls: controls.get(key) ?? new Map() }));
+    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { gives: givers.has(key), written: written.get(key) ?? new Set<number>(), unused: unused.has(key), asked: [...(asked.get(key) ?? [])].sort(), inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), rootless: rootless.has(key), apart: apart.get(key) ?? [], rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), again: again.has(key), controls: controls.get(key) ?? new Map() }));
   }
   return byFile;
 }

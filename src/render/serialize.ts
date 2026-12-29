@@ -198,11 +198,9 @@ function shareRoot(ctx: RenderContext, opening: string, id: string, attributes: 
   return opening.slice(0, at) + written + opening.slice(at + old.length);
 }
 
-const instanceIn = (ctx: RenderContext, file: string): string => `${file}#${nameIn(ctx)}`;
-
-function innerAttributes(ctx: RenderContext, { inner, held }: Outer, id: string, json: string | undefined, file: string, at: number): string {
-  if (held.includes(instanceIn(ctx, file))) {
-    throw new Error(`${file}: \`${nameIn(ctx)}\` stands twice on one element, which it is given to add to and which it is itself part of. The script finds what a component holds on an element by that component. Write one of the two around the other, or leave one out.`);
+function innerAttributes(ctx: RenderContext, { id: outermost, inner }: Outer, id: string, json: string | undefined, file: string, at: number): string {
+  if (id === outermost || inner.includes(id)) {
+    throw new Error(`${file}: \`${nameIn(ctx)}\` stands twice on one element with the same component on it. The script finds what a component holds on an element by those two. Write one of the two around the other, or leave one out.`);
   }
   inner.push(id);
   stateOf(ctx).shares(id);
@@ -227,7 +225,6 @@ export function $q(ctx: RenderContext, id: string, file: string, values: readonl
   return {
     id: outer?.id ?? id,
     inner,
-    held: [...(outer?.held ?? []), instanceIn(ctx, file)],
     place(html, name) {
       const { top, loose, closed } = scan(html);
       const [tag] = top;

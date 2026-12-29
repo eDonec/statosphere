@@ -165,7 +165,11 @@ export function Live() {
     );
   });
 
-  it("refuses a component that stands twice on one element", async () => {
-    await rejects(mainOf(siteOf(live, page(`<Part render={<Part render={<a href="#x" />} />}>a</Part>`))), /`Part` stands twice on one element/);
+  it("lets a component stand twice on one element, each time with another tag on it", async () => {
+    match(await mainOf(siteOf(live, page(`<Part render={<Part render={<a href="#x" />} />}>a</Part>`))), /^<a [^>]*data-c="\w+"[^>]* data-b="\w+"[^>]*>a<\/a>$/);
+  });
+
+  it("refuses a component that stands twice on one element with itself on it", async () => {
+    await rejects(mainOf(siteOf(live, page(`<Part render={<Part render={<Part render={<a href="#x" />} />} />}>a</Part>`))), /`Part` stands twice on one element/);
   });
 });

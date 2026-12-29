@@ -81,6 +81,7 @@ export interface ComponentFact {
   built: boolean;
   late: boolean;
   rootless: boolean;
+  again: boolean;
   // How many forms it has, where it chooses its root in the build.
   forms?: number;
   // What a row that holds it whole has to do for it.
@@ -138,7 +139,7 @@ interface Gives {
   from: readonly NamedImport[];
 }
 
-type OwnComponent = Omit<ComponentFact, "file" | "live" | "handlers" | "late" | "rootless" | "forms" | "ends" | "ids" | "asked"> & Gives & { leaves?: readonly (readonly string[])[]; uses: readonly NamedImport[]; handlers: readonly NamedImport[]; consumes: ReadonlyMap<string, readonly string[]>; contexts: readonly ContextRead[] };
+type OwnComponent = Omit<ComponentFact, "file" | "live" | "handlers" | "late" | "rootless" | "again" | "forms" | "ends" | "ids" | "asked"> & Gives & { leaves?: readonly (readonly string[])[]; uses: readonly NamedImport[]; handlers: readonly NamedImport[]; consumes: ReadonlyMap<string, readonly string[]>; contexts: readonly ContextRead[] };
 
 type Own = RefusedFact | (Omit<FunctionFact, "makes"> & { makes?: string }) | OwnComponent | (FunctionsFact & { imports: readonly NamedImport[] }) | (Omit<GivingFact, "makes"> & Gives & { makes?: string; imports?: readonly NamedImport[] }) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
 
@@ -477,7 +478,7 @@ function finder({ factsOf, fileOf, followedOf, placeOf, movesOf, tagsOf }: Links
       return target !== undefined && matches(find(target, imported, new Set(seen))?.fact, local);
     };
     const shared = fact.shared || fact.contexts.some(({ name, fields }) => fields.some((field) => fieldPlace(movesOf?.(from, name), field, `${from}\n${declared}`) !== undefined)) || uses.some(reads((read, local) => makesLive(read, fact.consumes.get(local), `${from}\n${declared}`)));
-    return { kind, ...passed, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, rootless: place?.rootless === true, ends: place?.ends === true, ids: place?.ids === true, generics: fact.generics, asked: place?.asked ?? [], liveness: shared || place?.gives === true || fact.handlers.some(isFunctionIn) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness, ...(forms > 1 && { forms }) };
+    return { kind, ...passed, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, rootless: place?.rootless === true, again: place?.again === true, ends: place?.ends === true, ids: place?.ids === true, generics: fact.generics, asked: place?.asked ?? [], liveness: shared || place?.gives === true || fact.handlers.some(isFunctionIn) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness, ...(forms > 1 && { forms }) };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
     const located = locate(from, name, seen);

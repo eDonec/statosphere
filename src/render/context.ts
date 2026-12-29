@@ -65,7 +65,6 @@ export interface Outer {
   readonly id: string;
   readonly inner: string[];
   // The components on the element so far, the outermost first.
-  readonly held: readonly string[];
   place(html: string, name: string): string;
 }
 

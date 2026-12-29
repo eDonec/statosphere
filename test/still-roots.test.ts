@@ -1,6 +1,6 @@
 import { deepEqual, equal, match } from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { describe, it } from "node:test";
+import { before, describe, it } from "node:test";
 import { build } from "../src/build/index.ts";
 import { devFiles } from "./helpers/dev-site.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
@@ -104,8 +104,11 @@ const library = {
 };
 
 for (const [name, kit, from] of [["the site", own, "../parts.tsx"], ["a library", library, "kit"]] as const) {
-  describe(`a component of ${name} whose root is another one, on a page where nothing it gets follows state`, async () => {
-    const read = await built(name.replace(" ", "-"), kit, from);
+  describe(`a component of ${name} whose root is another one, on a page where nothing it gets follows state`, () => {
+    let read: Awaited<ReturnType<typeof built>>;
+    before(async () => {
+      read = await built(name.replace(" ", "-"), kit, from);
+    });
 
     it("is plain markup with no script, through every level", () => {
       equal(read("still").main, `<b class="t">a</b><b class="t">b</b>`);

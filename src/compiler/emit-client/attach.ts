@@ -428,6 +428,8 @@ function coreForms({ name, core }: ComponentModel, file: string): CoreForm[] {
   });
 }
 
+export const takesTurns = ({ core }: ComponentModel): boolean => core?.live === true && core.again && core.forms > 1;
+
 export function coreImports(components: readonly ComponentModel[], file: string): string {
   return components
     .filter(({ core }) => core?.file !== file)
@@ -436,7 +438,8 @@ export function coreImports(components: readonly ComponentModel[], file: string)
 }
 
 function writeCores(out: Splice, component: ComponentModel, file: string): void {
-  const calls = coreForms(component, file).map(({ local }) => `${local}($root, $core)`);
+  const forms = coreForms(component, file);
+  const calls = takesTurns(component) ? [`$turn($root, [${forms.map(({ local }) => local).join(", ")}], $core)`] : forms.map(({ local }) => `${local}($root, $core)`);
   if (calls.length === 0) return;
   if (calls.length === 1) out.insert(`${indent}${component.removable ? "const $end = " : ""}${calls[0]};\n`);
   else if (component.removable) out.insert(`${indent}const $ends = [${calls.join(", ")}];\n${indent}const $end = () => $ends.forEach(($each) => $each?.());\n`);
@@ -451,7 +454,8 @@ export function writeIdle(out: Splice, component: ComponentModel): void {
 export function writeAttach(out: Splice, component: ComponentModel, source: string, { file, types }: ModuleModel): void {
   out.glue(component.fn.start);
   out.insert(`export function $${component.name}($root${component.inner ? ", $link = $root" : ""}) {\n`);
-  if (component.inner && component.chosen) out.insert(`${indent}if (!$root.matches("[data-c=${component.id}],[data-b~=${component.id}]")) return;\n`);
+  if (component.again && component.chosen) out.insert(`${indent}if (!$root) return "${component.id}";\n`);
+  else if (component.inner && component.chosen) out.insert(`${indent}if (!$root.matches("[data-c=${component.id}],[data-b~=${component.id}]")) return;\n`);
   if (component.core?.live === true) out.insert(`${indent}const $core = {};\n`);
   if (component.removable) out.insert(`${indent}const $me = $instance();\n${indent}const $stop = new AbortController();\n`);
   writeCaptures(out, component, source);
