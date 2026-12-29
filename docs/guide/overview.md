@@ -54,7 +54,7 @@ export default function Root({ children }: LayoutProps) {
 
 - A component body runs once, at build time. In the browser only handlers, effects and the parts of the JSX that read state run.
 - State is a variable: `let n = $state(0)`, then `n += 1`. There is no setter. Replace arrays and objects, never change them in place.
-- A value made from state is written `const x = $derived(…)`. A plain `const` that reads state is an error.
+- A value made from state is written `const x = $derived(…)`. A plain `const` that reads state of the component is an error.
 - Runes such as `$state` are globals. Do not import them.
 - Attributes have their HTML names: `class`, `for`, `tabindex`. Handlers are camel case: `onClick`, `onInput`.
 - A component with state, a handler or an effect is live. It returns exactly one element, one component or one context provider, or chooses between them by what the build knows, and is declared at the top level of its module.
@@ -80,6 +80,7 @@ StatoSphere has a feature for each of these. Read its topic before you write you
 - Loading a script late, on hover, when it is near the screen or on wide windows only: `effects`
 - State that lasts between visits, is the same in all tabs, has an older format to convert, or colours the page before the first paint: `shared`
 - Several components that work on one form or panel: `shared`
+- Components whose parts a page puts together or controls, such as a dialog or tabs: `components`
 - Values for a whole page, such as its language: `shared`
 - A request with loading, errors and refresh: `data`
 - Search, sorting and pages of a list that is complete without script: `lists`

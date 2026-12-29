@@ -30,7 +30,7 @@ export function Hello() {
 
 `$context<T>(fallback)` gives a value where no provider is above. Without a provider and a fallback the build stops (`SS2050`).
 
-The readers follow a value that follows state, as they do a prop. Write it as an object in place, `value={{ percent }}`, and read `const bar = $use(Bar)` and `bar.percent`, with no destructuring. They cannot assign it (`SS1900`).
+The readers follow a value that follows state, as they do a prop. Write it as an object in place, `value={{ percent }}`, and read `bar.percent` or `{ percent }`. They cannot assign it (`SS1900`).
 
 ## Live context
 
