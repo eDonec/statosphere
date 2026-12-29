@@ -221,7 +221,7 @@ describe("a behaviour in a spread", () => {
     assert.deepEqual(result.diagnostics, []);
     assert.match((texts["index.html"] ?? "").replace(/data-c="[a-z]{4,5}"/g, "data-c"), /<main><p data-c data-l="idle"><\/p><b data-c data-l="visible">x<\/b><i id="i">x<\/i><\/main>/);
     for (const [name, none] of [["none", '<p load="idle" {...{ id: "x" }} />'], ["removed", '<p use={bar} load="idle" {...{ use: undefined }}>x</p>']] as const) {
-      assert.match(await failure(`spread-load-${name}`, none), /^SS1210 src\/pages\/index\.tsx `load` is on the element `<p>`, which has no `use`/);
+      assert.match(await failure(`spread-load-${name}`, none), /^SS1210 src\/pages\/index\.tsx `load` is on the element `<p>`, and the spread beside it brought no `use` to this page/);
     }
   });
 

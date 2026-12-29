@@ -19,3 +19,17 @@ export function Size() {
   const config = $use(Config);
   return <p>{config.size}</p>;
 }
+
+export function Rows() {
+  const config = $use(Config);
+  let ids = $state(["a", "b"]);
+  return (
+    <ul title={config.size} onClick={() => (ids = [...ids, "c"])}>
+      {ids.map((id) => (
+        <li key={id}>
+          <Size />
+        </li>
+      ))}
+    </ul>
+  );
+}

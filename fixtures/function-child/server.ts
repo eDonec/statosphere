@@ -1,4 +1,4 @@
-import { $a, $b, $both, $c, $get, $h, $k, $o, $p, $rests, $t, $x, type RenderContext } from "statosphere/render";
+import { $a, $b, $both, $c, $get, $h, $k, $late, $o, $p, $rests, $t, $x, type RenderContext } from "statosphere/render";
 import type { Children } from "statosphere";
 const $file = "input.tsx";
 
@@ -7,7 +7,7 @@ const Bar = $x("Bar", "qfqaof", { value: 0 });
 function Progress({ value, children }: { value: number; children: Children }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   return (
-    $o([Bar], $h("<div", $own === undefined ? "" : $c($ctx, "tfay", $file, [value], [122], $load), $own === undefined ? "" : " data-x=\"qfqaof\"", $own ?? "", ">", $p($ctx, Bar, { value }, $h($t(children)), $file, "8:8", $own === undefined), "</div>"))
+    $o([Bar], $h("<div", $own === undefined ? $late($ctx, "tfay", $load, $own) : $c($ctx, "tfay", $file, [value], [122], $load), $own === undefined ? "" : " data-x=\"qfqaof\"", $own ?? "", ">", $p($ctx, Bar, { value }, $h($t(children)), $file, "8:8", $own === undefined), "</div>"))
   );
 }
 
@@ -15,14 +15,14 @@ function ProgressValue({ look, children }: { look?: string; children?: (value: n
   $ctx.used($file);
   const bar = $get($ctx, Bar, $file, 404, 413, "14:15");
   return (
-    $h("<span class=\"value\"", $a("title", look), $still ? "" : $c($ctx, "kojt", $file, [(children) ? 1 : 0, $rests($ctx, Bar) ? { value: bar?.value } : null], [471, 491], $load), $own ?? "", ">", $t(children ? ($rests($ctx, Bar) ? children(bar.value) : $both($ctx, $file, 482, 501, "children", "bar.value")) : bar.value), "</span>")
+    $h("<span class=\"value\"", $a("title", look), $still ? $late($ctx, "kojt", $load, $own) : $c($ctx, "kojt", $file, [(children) ? 1 : 0, $rests($ctx, Bar) ? { value: bar?.value } : null], [471, 491], $load), $own ?? "", ">", $t(children ? ($rests($ctx, Bar) ? children(bar.value) : $both($ctx, $file, 482, 501, "children", "bar.value")) : bar.value), "</span>")
   );
 }
 
 function Share({ value, children }: { value: number; children?: (value: string) => Children }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   const text = `${value}%`;
-  return $h("<b", $own === undefined ? "" : $c($ctx, "jxha", $file, [(!children) ? 0 : 1], [683], $load), $own ?? "", ">", $t(!children ? text : children(text)), "</b>");
+  return $h("<b", $own === undefined ? $late($ctx, "jxha", $load, $own) : $c($ctx, "jxha", $file, [(!children) ? 0 : 1], [683], $load), $own ?? "", ">", $t(!children ? text : children(text)), "</b>");
 }
 
 export default function App($props: unknown, $ctx: RenderContext, $load?: string) {

@@ -694,7 +694,7 @@ function providesOf(tree: SourceFile, file: string, fn: ComponentFunction, openi
     if (tag === undefined || !isIdentifier(tag) || given === undefined) return [];
     origins ??= originsIn(tree, fn);
     const { isState, of } = origins;
-    const value = unwrap(given);
+    const value = unwrapAll(given);
     const name = aliasedName(tree, tag.text);
     const fixed = !isObjectLiteralExpression(value) ? [] : value.properties.flatMap((entry) => {
       const found = entryOf(entry);

@@ -614,20 +614,21 @@ describe("serialise, $c and $v", () => {
     );
   });
 
-  test("$l gives the text of data-l, nothing for eager, and refuses any other value, naming the usage", () => {
+  test("$l gives the text of data-l, passes eager on, and refuses any other value, naming the usage", () => {
     const l = (value: unknown): string | undefined => $l(value, "src/a.tsx", "3:7");
     assert.equal(l(undefined), undefined);
-    assert.equal(l("eager"), undefined);
-    for (const name of ["visible", "idle", "interact"]) assert.equal(l(name), name);
+    for (const name of ["eager", "visible", "idle", "interact"]) assert.equal(l(name), name);
     assert.equal(l({ media: "(width > 40rem)" }), "media:(width > 40rem)");
+    assert.equal(l({ interact: "s1" }), "interact:s1");
     for (const [value, given] of [
       ["lazy", '"lazy"'],
       ["media:(width > 1px)", '"media:(width > 1px)"'],
       [null, "null"],
       [true, "true"],
-      [{ media: " " }, "an object with no media query"],
-      [{ media: 1 }, "an object with no media query"],
-      [["visible"], "an object with no media query"],
+      [{ media: " " }, "an object with no media query and no id"],
+      [{ media: 1 }, "an object with no media query and no id"],
+      [{ interact: "" }, "an object with no media query and no id"],
+      [["visible"], "an object with no media query and no id"],
     ] as const) {
       assert.throws(() => l(value), (error: Error) => error.message.startsWith(`src/a.tsx:3:7: The value of \`load\` is ${given}, `), given);
     }

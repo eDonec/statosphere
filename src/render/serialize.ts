@@ -1,7 +1,7 @@
 import ss3020 from "../compiler/diagnostics/ss3020.ts";
 import ss2020 from "../compiler/diagnostics/ss2020.ts";
 import { innerCaptures, ownLoad } from "../compiler/html-tables.ts";
-import { nameIn, type Outer, outerOf, type RenderContext, reportOnce, stateOf } from "./context.ts";
+import { nameIn, type Outer, outerOf, ownRoot, ownWaits, type RenderContext, reportOnce, settlePlace, stateOf, takePlace, waitsOf } from "./context.ts";
 import { escapeAttribute, join, map, type Part } from "./html.ts";
 import { scan } from "./scan.ts";
 import { byteLength, inert } from "./tokens.ts";
@@ -129,40 +129,58 @@ function measure(ctx: RenderContext, file: string, at: number, json: string): vo
   if (bytes > warnFrom) reportOnce(ctx, { code: ss3020.code, severity: ss3020.severity, file, start: at, end: at, message: ss3020.message(bytes), fix: ss3020.fix(bytes) });
 }
 
-const strategies: readonly unknown[] = ["visible", "idle", "interact"];
+const strategies: readonly unknown[] = ["eager", "visible", "idle", "interact"];
 
 export function $l(value: unknown, file: string, position: string): string | undefined {
-  if (value === undefined || value === "eager") return undefined;
+  if (value === undefined) return undefined;
   if (strategies.includes(value)) return value as string;
   const media = typeof value === "object" && value !== null && "media" in value ? value.media : undefined;
   if (typeof media === "string" && media.trim() !== "") return `media:${media}`;
-  const given = value !== null && typeof value === "object" ? "an object with no media query" : typeof value === "string" ? JSON.stringify(value) : nameOf(value);
+  const trigger = typeof value === "object" && value !== null && "interact" in value ? value.interact : undefined;
+  if (typeof trigger === "string" && trigger !== "") return `interact:${trigger}`;
+  const given = value !== null && typeof value === "object" ? "an object with no media query and no id" : typeof value === "string" ? JSON.stringify(value) : nameOf(value);
   throw new Error(
-    `${file}:${position}: The value of \`load\` is ${given}, which is not a load strategy. It can be "eager", "visible", "idle", "interact" or { media: "(...)" }.`,
+    `${file}:${position}: The value of \`load\` is ${given}, which is not a load strategy. It can be "eager", "visible", "idle", "interact", { media: "(...)" } or { interact: "id" }.`,
   );
 }
 
 export function rootAttributes(ctx: RenderContext, id: string, json: string | undefined, load: string | undefined, file: string, at: number): string {
-  stateOf(ctx).root(id, load, nameIn(ctx), file);
+  return writtenRoot(ctx, id, json, load, file, at, ownWaits(ctx));
+}
+
+function writtenRoot(ctx: RenderContext, id: string, json: string | undefined, load: string | undefined, file: string, at: number, waits: ReadonlySet<string>): string {
+  stateOf(ctx).root(id, load, nameIn(ctx), file, waits.size > 0);
   const data = json === undefined ? "" : ` data-p="${escapeAttribute(json)}"`;
   if (json !== undefined) {
     stateOf(ctx).captured(id, json, `data-c="${escapeAttribute(id)}"${data}`);
     measure(ctx, file, at, json);
   }
   const strategy = load === undefined ? "" : ` data-l="${escapeAttribute(load)}"`;
-  return ` data-c="${escapeAttribute(id)}"${data}${strategy}`;
+  return ` data-c="${escapeAttribute(id)}"${data}${strategy}${waits.size === 0 ? "" : ` data-w="${[...waits].join(" ")}"`}`;
 }
+
+// What `$k` writes on the element of a component that has a `load` and nothing to start itself.
+export const settled = (ctx: RenderContext, html: string): string =>
+  settlePlace(ctx, html, ({ id, load = "" }, waits) => {
+    stateOf(ctx).place(id, load, nameIn(ctx));
+    return ` data-c="${id}" data-l="${escapeAttribute(load)}"${waits.size === 0 ? "" : ` data-w="${[...waits].join(" ")}"`}`;
+  });
 
 const behaviourText = (id: string, data: string | undefined, load: string | undefined): string =>
   ` data-u="${id}"${data === undefined ? "" : ` ${innerCaptures(id)}="${data}"`}${load === undefined ? "" : ` ${ownLoad(id)}="${load}"`}`;
 
-export function behaviourAttributes(ctx: RenderContext, id: string, json: string | undefined, load: string | undefined, file: string, at: number, onRoot: boolean): string {
+export function behaviourAttributes(ctx: RenderContext, id: string, json: string | undefined, load: string | undefined, file: string, at: number, onRoot: boolean | undefined): string {
   const page = stateOf(ctx);
   page.behaviours.add(id);
-  if (!onRoot) return rootAttributes(ctx, id, json, load, file, at);
+  const start = load === "eager" ? undefined : load;
+  if (onRoot === false) {
+    const given = takePlace(ctx, id, start);
+    if (given !== undefined) return writtenRoot(ctx, id, json, given, file, at, ownWaits(ctx));
+  }
+  if (onRoot !== true) return writtenRoot(ctx, id, json, start, file, at, load === "eager" ? new Set() : waitsOf(ctx, true));
   page.shared = true;
-  page.root(id, load, nameIn(ctx), file);
-  const written = behaviourText(id, json === undefined ? undefined : escapeAttribute(json), load === undefined ? undefined : escapeAttribute(load));
+  page.root(id, start, nameIn(ctx), file, ownWaits(ctx).size > 0);
+  const written = behaviourText(id, json === undefined ? undefined : escapeAttribute(json), start === undefined ? undefined : escapeAttribute(start));
   if (json !== undefined) {
     page.captured(id, json, written);
     measure(ctx, file, at, json);
@@ -176,7 +194,8 @@ function shareRoot(ctx: RenderContext, opening: string, id: string, attributes: 
   page.shared = true;
   const [data, load] = [attributes.get("data-p"), attributes.get("data-l")];
   const captured = `data-c="${id}"${data === undefined ? "" : ` data-p="${data}"`}`;
-  const old = ` ${captured}${load === undefined ? "" : ` data-l="${load}"`}`;
+  const waits = attributes.get("data-w");
+  const old = ` ${captured}${load === undefined ? "" : ` data-l="${load}"`}${waits === undefined ? "" : ` data-w="${waits}"`}`;
   const written = behaviourText(id, data, load);
   const instance = page.instances.find((one) => one.component === id && one.written === captured);
   if (instance !== undefined) instance.written = written;
@@ -204,7 +223,8 @@ export function $q(ctx: RenderContext, id: string, file: string, values: readonl
   const component = nameIn(ctx);
   const inner = outer?.inner ?? [];
   const ready = data === undefined ? json : undefined;
-  const attributes = outer === undefined ? rootAttributes(ctx, id, ready, load, file, at) : innerAttributes(ctx, outer, id, ready, file, at);
+  if (outer === undefined) ownRoot(ctx, id, load);
+  const innermost = outer === undefined ? undefined : innerAttributes(ctx, outer, id, ready, file, at);
   return {
     id: outer?.id ?? id,
     inner,
@@ -223,6 +243,8 @@ export function $q(ctx: RenderContext, id: string, file: string, values: readonl
       if (provides !== "" && tag.attributes.has("data-x")) return fail("and both provide a live context. An element holds the contexts of one component, so write one around it.");
       const shared = outer === undefined && inner.length > 0 ? ` data-b="${inner.join(" ")}"` : "";
       const opening = html.slice(0, tag.end).trimEnd();
+      // What the component on this root reads is known by now, and with it what the root waits for.
+      const attributes = innermost ?? rootAttributes(ctx, id, ready, load, file, at);
       const late = data === undefined || json === undefined ? "" : captured(ctx, outer === undefined ? "data-p" : innerCaptures(id), id, withPlaces(json, data), file, at);
       return `${held === undefined ? opening : shareRoot(ctx, opening, held, tag.attributes)}${attributes}${late}${shared}${provides === "" ? "" : ` data-x="${provides}"`}${own}${html.slice(tag.end)}`;
     },
@@ -241,6 +263,7 @@ export function $c(
   const json = values.length === 0 ? undefined : serialiseAll(ctx, values, file, offsets);
   const at = offsets[0] ?? 0;
   const outer = outerOf(ctx);
+  if (outer === undefined) ownRoot(ctx, id, load);
   const write = (written: string | undefined): string => (outer === undefined ? rootAttributes(ctx, id, written, load, file, at) : innerAttributes(ctx, outer, id, written, file, at));
   if (data === undefined || json === undefined || (data.mode === "auto" && byteLength(json) <= islandFrom)) {
     return write(json);

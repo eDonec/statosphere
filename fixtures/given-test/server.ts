@@ -1,9 +1,9 @@
-import { $a, $c, $h, $k, $t, type RenderContext } from "statosphere/render";
+import { $a, $c, $h, $k, $late, $t, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 function Panel({ open, defaultOpen = false, title }: { open?: boolean; defaultOpen?: boolean; title: string }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   return (
-    $h("<details", $a("open", open ?? defaultOpen), $a("data-controlled", open !== undefined), $a("data-start", open === undefined && defaultOpen), $own === undefined ? "" : $c($ctx, "rtlw", $file, [defaultOpen], [151], $load), $own ?? "", "><summary>", $t(title), "</summary></details>")
+    $h("<details", $a("open", open ?? defaultOpen), $a("data-controlled", open !== undefined), $a("data-start", open === undefined && defaultOpen), $own === undefined ? $late($ctx, "rtlw", $load, $own) : $c($ctx, "rtlw", $file, [defaultOpen], [151], $load), $own ?? "", "><summary>", $t(title), "</summary></details>")
   );
 }
 

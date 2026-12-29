@@ -12,6 +12,7 @@ import {
   isFunctionExpression,
   isFunctionLikeDeclaration,
   isJsxAttribute,
+  jsxAttributeName,
   isJsxElement,
   isJsxElementLike,
   isJsxExpression,
@@ -255,6 +256,7 @@ export function findComponents(work: Work): void {
       removable: part === undefined && (work.input.dev ?? false),
       nested: false,
       hosts: false,
+      mayHold: false,
       root: { start: 0, end: 0 },
       rootHtml: true,
       states: [],
@@ -339,16 +341,18 @@ export function findHeadless(work: Work): void {
   });
 }
 
-export function renderedNodes(work: Work, component: ComponentWork): Node[] {
+function placedNodes(work: Work, component: ComponentWork): Node[] {
   const found: Node[] = [];
   ownNodes(component.fn, (node) => {
-    if (!isJsxExpression(node) || node.expression === undefined || isLiteralInitialiser(unwrap(node.expression)) || holdsJsx(node.expression)) return undefined;
+    if (!isJsxExpression(node) || node.expression === undefined || isLiteralInitialiser(unwrap(node.expression))) return undefined;
     const { parent } = node;
     if (!isJsxAttribute(parent) || !isHostElement(work.tags, parent.parent.parent as JsxTagged)) found.push(node.expression);
     return undefined;
   });
   return found;
 }
+
+export const renderedNodes = (work: Work, component: ComponentWork): Node[] => placedNodes(work, component).filter((node) => !holdsJsx(node));
 
 // The type of the object does not tell: one with more entries than it names is assignable to it.
 function mayGiveChildren(work: Work, opening: JsxTagged): boolean {
@@ -363,13 +367,16 @@ export function setNested(work: Work, props: ReadonlyMap<ComponentWork, Type>, r
     if (!component.live) continue;
     const others: JsxTagged[] = [];
     let takesChildren = false;
+    let takesUse = false;
     ownNodes(component.fn, (node) => {
+      if (isJsxSpreadAttribute(node) || (isJsxAttribute(node) && jsxAttributeName(node) === "use")) takesUse = true;
       if (isJsxSpreadAttribute(node)) takesChildren ||= mayGiveChildren(work, node.parent.parent as JsxTagged);
       if ((isJsxOpeningElement(node) || isJsxSelfClosingElement(node)) && !isHostElement(work.tags, node)) others.push(node);
       return undefined;
     });
     const type = props.get(component);
     const given = takesChildren || (type !== undefined && work.input.queries.holdsHtml(type)) || rendered.get(component)?.some((found) => work.input.queries.rendersHtml(found)) === true;
+    component.mayHold = takesUse || others.length > 0 || mayGive(work, component.fn) || placedNodes(work, component).length > 0;
     component.hosts = given || others.length > 0;
     component.nested = component.rootless || component.deep || given || others.some((opening) => factOf(work, opening)?.leaf !== true) || (others.length > 0 && mayGive(work, component.fn));
   }

@@ -1,10 +1,10 @@
-import { Configurator, Size } from "../components/configurator.tsx";
+import { Configurator, Rows } from "../components/configurator.tsx";
 
 export default function Index() {
   return (
     <main>
       <Configurator load="visible">
-        <Size />
+        <Rows />
       </Configurator>
     </main>
   );

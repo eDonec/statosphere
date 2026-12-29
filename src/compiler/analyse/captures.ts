@@ -14,6 +14,7 @@ import {
   type Identifier,
   identifiersIn,
   isAwaitExpression,
+  isBinaryExpression,
   isElementAccessExpression,
   isExportSpecifier,
   isEnumDeclaration,
@@ -49,12 +50,14 @@ import {
   type VariableDeclaration,
   walk,
   runeOf,
+  wrapped,
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import type { DeclarationSite } from "../ts/session.ts";
 import { bindingAt, assignmentOf, holdsJsx, isCallee, isClientRegion, regionOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { type Change, changedAtLoad, changeOf, type Changes, changeWithin } from "./changed.ts";
+import { isTested } from "./facts.ts";
 import { failedIn, readsFailed } from "./failed.ts";
 import {
   attempt,
@@ -504,6 +507,25 @@ function writtenIn(component: ComponentWork): Found[] {
   });
 }
 
+// A context that is followed has its provider in its name, so what else the browser asks of it is written by the build: whether it is there at all, and a field that nothing follows.
+function askedOf(asked: readonly Identifier[]): Found[] {
+  const groups = new Map<string, Node[]>();
+  for (const id of asked) {
+    const text = isTested(id) ? `${id.text} && 1` : `${id.text} ? ${id.text}.${(wrapped(id).parent as PropertyAccessExpression).name.text} : null`;
+    groups.set(text, [...(groups.get(text) ?? []), isTested(id) ? id : wrapped(id).parent]);
+  }
+  return [...groups].map(([text, nodes]): Found => {
+    const [node] = nodes as [Node];
+    const range = rangeOf(node);
+    const isField = isPropertyAccessExpression(node);
+    const isExact = nodes.some((read) => {
+      const { parent } = wrapped(read);
+      return isBinaryExpression(parent) && [SyntaxKind.EqualsEqualsEqualsToken, SyntaxKind.ExclamationEqualsEqualsToken].includes(parent.operatorToken.kind);
+    });
+    return { first: range.start, node: isField ? node : undefined, capture: { scope: "instance", element: undefined, expression: range, reads: nodes.map(rangeOf), offset: range.start, shape: "general", pick: undefined, optional: !isField && isExact, built: true, text } };
+  });
+}
+
 // Client code that reads the array behind a source the build cuts would get a second copy of it, with the rows left out.
 function checkPartialRead(work: Work, names: Names, partial: readonly Identifier[], id: Identifier): void {
   const name = names.get(id);
@@ -567,6 +589,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
   const instance = new Map<number, Read[]>();
   const iteration = new Map<Node, Map<number, Read[]>>();
   const secrets = new Set<number>();
+  const asked: Identifier[] = [];
   const sources = [...new Set(syntax.bindings.flatMap(({ list }) => (list === undefined ? [] : [list.source])))];
   const plain = sources.flatMap((source) => {
     let base = source;
@@ -612,6 +635,13 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       }
       continue;
     }
+    if (name.class === "instance" && syntax.consumers.has(key) && component.channels.some(({ kind, name: read }) => kind === "context" && read === id.text)) {
+      const around = wrapped(id).parent;
+      if (isTested(id) || (isPropertyAccessExpression(around) && (around.expression !== id || isCallee(around)))) {
+        asked.push(id);
+        continue;
+      }
+    }
     if (name.class !== "iteration") {
       const source = sources.includes(chain) ? { items: fieldsOfItems(work, component, names, chain) } : undefined;
       addGrouped(instance, key, { id, chain, path, key: computed, ...(source && { source }) });
@@ -642,7 +672,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     }
   }
 
-  const found = [...chainCaptures(instance.values(), "instance"), ...builtSources(work, component, names, built), ...idsIn(work, component), ...writtenIn(component)];
+  const found = [...chainCaptures(instance.values(), "instance"), ...builtSources(work, component, names, built), ...idsIn(work, component), ...writtenIn(component), ...askedOf(asked)];
   for (const [state, argument] of syntax.initials) {
     if (isLiteralInitialiser(argument) || isUndefined(names, argument) || readsFailed(names, argument) || failedIn(component, argument)) continue;
     const variable = envIn(component, names, argument, new Set());
