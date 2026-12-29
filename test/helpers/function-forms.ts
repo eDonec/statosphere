@@ -6,6 +6,8 @@ export interface Form {
   top?: string;
   setup?: string;
   refused?: string;
+  // The code as `textOf`, where one of the children only writes with it.
+  pushed?: string;
   // Seen in the render, which reads no handler.
   rendered?: true;
 }
@@ -44,11 +46,11 @@ export const forms: readonly Form[] = [
   { name: "a constant of the component made by a call", give: "marked", top: "const make = () => (one: Country) => one.name.toUpperCase();", setup: "const marked = make();", refused: "SS1131" },
   { name: "an import made by a call", give: "madeOf", refused: "SS1131" },
   { name: "a static method", give: "Fmt.upper", top: "class Fmt { static upper(one: Country) { return one.name.toUpperCase(); } }", refused: "SS1131" },
-  { name: "a member of a changed object", give: "fmts.upper", top: "const fmts: Record<string, (one: Country) => string> = {};\nfmts.upper = (one) => one.name.toUpperCase();", refused: "SS1131" },
+  { name: "a member of a changed object", give: "fmts.upper", top: "const fmts: Record<string, (one: Country) => string> = {};\nfmts.upper = (one) => one.name.toUpperCase();", refused: "SS1131", pushed: "SS1134" },
   { name: "a member that is set again", give: "fmts.upper", top: "const fmts = { upper: (one: Country) => one.name };\nfmts.upper = (one) => one.name.toUpperCase();", refused: "SS1134" },
   { name: "a member that a spread may replace", give: "fmts.upper", top: "const fmts = { upper: (one: Country) => one.name, ...sharedFmts };", refused: "SS1131" },
   { name: "a value of the type `any`", give: "loose", top: "const loose: any = [upperOf][0];", refused: "SS1131" },
-  { name: "a variable", give: "upper", top: "let upper = (one: Country) => one.name;\nupper = (one) => one.name.toUpperCase();", refused: "SS1131" },
+  { name: "a variable", give: "upper", top: "let upper = (one: Country) => one.name;\nupper = (one) => one.name.toUpperCase();", refused: "SS1131", pushed: "SS1134" },
   { name: "a call", give: "make()", top: "const make = () => (one: Country) => one.name.toUpperCase();", refused: "SS1131" },
   { name: "a bound function", give: "upperOf.bind(null)", refused: "SS1131" },
   { name: "a member of a frozen object", give: "fmts.upper", top: "const fmts = Object.freeze({ upper: (one: Country) => one.name.toUpperCase() });" },
@@ -131,7 +133,7 @@ export const places: readonly { name: string; page: string; refused?: string }[]
   { name: "a component in a row with a script", page: inRow("Told", "fmts.upper") },
   { name: "a component in a row with a script, not found", page: inRow("Told", "fns[0]"), refused: "SS1131" },
   { name: "a component that passes it on", page: moving("<Through one={rows[0] as Country} write={fmts.upper} />") },
-  { name: "a component that passes it on, not found", page: moving("<Through one={rows[0] as Country} write={fns[0]} />"), refused: "SS1131" },
+  { name: "a component that passes it on, by an index", page: moving("<Through one={rows[0] as Country} write={fns[0]} />") },
 ];
 
 export const placeFiles = (page: string): Record<string, string> => ({
@@ -167,6 +169,8 @@ export const optional: readonly { name: string; page: string; refused?: string; 
   { name: "a constant object with a type and a function", page: `const options: BoxProps = { textOf: ${upper} };\nexport default () => <main><Box {...options} /></main>;`, refused: "options}", fix: /^Give it by its name, beside the object: `<Box \{\.\.\.options\} textOf=\{options\.textOf\}>`\.$/ },
   { name: "a member of an object of options that is a function", page: `${byName}\nexport default () => <main><Sample root={{ textOf: ${upper} }} /></main>;`, refused: "{" },
   { name: "a function in a use beside one without", page: `${sample}\nexport default () => <main><Sample root={{ label: "a" }} /><Sample root={{ textOf: ${upper} }} /></main>;`, refused: "{" },
+  { name: "an object of options in a helper that is no component", page: 'const inline = (root: BoxProps) => <section><Box {...root} /></section>;\nexport default () => <main>{inline({ open: true, label: "CANADA" })}</main>;' },
+  { name: "an object of options with a function in such a helper", page: `const inline = (root: BoxProps) => <section><Box {...root} /></section>;\nexport default () => <main>{inline({ label: "CANADA", textOf: ${upper} })}</main>;`, refused: "root}" },
   { name: "what the fix for a prop says", page: `${beside}\nexport default () => <main><Sample root={{ label: "canada" }} onPick={(text) => console.log(text)} textOf={${upper}} /></main>;` },
   { name: "what the fix for a constant says", page: `const options: BoxProps = { label: "canada", textOf: ${upper} };\nexport default () => <main><Box {...options} textOf={options.textOf} /></main>;` },
 ];

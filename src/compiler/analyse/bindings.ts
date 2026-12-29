@@ -39,7 +39,7 @@ import { isFunctionLike } from "./components.ts";
 import { factOf } from "./load.ts";
 import { checkBranchPosition } from "./branches.ts";
 import type { Names } from "./captures.ts";
-import { callsMask, maskOf, readMask } from "./classify.ts";
+import { callsMask, maskOf, pushedName, readMask } from "./classify.ts";
 import { inputType, isControl, isOptional } from "./controls.ts";
 import { placeInFlush } from "./flush.ts";
 import { attempt, type BindingSyntax, type ComponentWork, type HostElement, rangeOf, refuse, reportAt, reportForm, rootedComponents, type Work } from "./index.ts";
@@ -155,7 +155,7 @@ function add(component: ComponentWork, nodes: Node[], found: BindingSyntax, targ
   nodes.push(value);
 }
 
-function addPass(work: Work, names: Names, component: ComponentWork, nodes: Node[], found: BindingSyntax, attribute: JsxAttribute, value: Node): void {
+function addPass(work: Work, component: ComponentWork, names: Names, nodes: Node[], found: BindingSyntax, attribute: JsxAttribute, value: Node): void {
   const attributes = found.pass?.attributes ?? [];
   const hidden = found.pass?.hidden;
   const given = attributes.flatMap((entry, slot) => (entry === undefined || isState(entry) ? [] : [{ entry, slot }]));
@@ -165,7 +165,10 @@ function addPass(work: Work, names: Names, component: ComponentWork, nodes: Node
   const isFirst = given.find(({ entry }) => isExpression(entry))?.entry === attribute;
   const mark = isCalled(work, attribute) ? (readMask(component, names, value) === 0 ? "void 0" : "{}") : undefined;
   for (const { entry, slot } of given) {
-    if (entry === attribute) add(component, nodes, found, { kind: "pass", slot, text: mark, ...(hidden !== undefined && { hidden }) }, value, found.reads, called);
+    const pushed = entry === attribute && mark === undefined ? pushedName(work, component, names, attribute) : undefined;
+    // The same function again would not count as a change.
+    const text = pushed === undefined || pushed.reads === 0 ? mark : `(...$given) => ${pushed.name}(...$given)`;
+    if (entry === attribute) add(component, nodes, found, { kind: "pass", slot, text, ...(hidden !== undefined && { hidden }) }, value, found.reads, called);
     else if (isFirst && !isExpression(entry)) {
       const binding: Binding = { element: -1, target: { kind: "pass", slot, text: literalText(entry) }, expression: rangeOf(entry), shape: "general", mask: found.reads };
       (found.inRow?.model.bindings ?? component.bindings).push(binding);
@@ -268,7 +271,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
       const value = (found.rest ?? expression.expression) as Expression;
       const parent = expression.parent;
       if (found.pass !== undefined) {
-        addPass(work, names, component, nodes, found, parent as JsxAttribute, value);
+        addPass(work, component, names, nodes, found, parent as JsxAttribute, value);
         return;
       }
       if (found.part !== undefined) {

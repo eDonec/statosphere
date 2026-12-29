@@ -77,11 +77,74 @@ describe("a function that a page gives to a component", () => {
     }
   });
 
-  it("may be the name of one that reads state", async () => {
-    const { result } = await built("by-name", only('<button type="button" onClick={() => { mark += "!"; one = { code: "FR", name: "France" }; }}>x</button><Direct value={one} textOf={said} />', 'let one = $state(all[0] as Country); let mark = $state("-"); const said = (it: Country) => mark + it.name;'));
+  it("may read state where the script of a reader calls it, behind the component that hands it on", async () => {
+    const body = '<button type="button" onClick={() => { mark += "!"; }}>x</button><List picked={mark} textOf={(it) => mark + it.name}><ToldInside value={all[0] as Country} /></List>';
+    const files = only(body, 'let mark = $state("-");');
+    const { result } = await built("reader", { ...files, "src/pages/index.tsx": (files["src/pages/index.tsx"] ?? "").replace("Told }", "ToldInside }") });
     deepEqual(result.diagnostics, []);
-    const { result: placed } = await built("in-place", only('<button type="button" onClick={() => { mark += "!"; one = { code: "FR", name: "France" }; }}>x</button><Direct value={one} textOf={(...given) => said(...given)} />', 'let one = $state(all[0] as Country); let mark = $state("-"); const said = (it: Country) => mark + it.name;'));
-    deepEqual(placed.diagnostics, []);
+  });
+
+  const go = '<button type="button" onClick={() => { mark += "!"; one = { code: "FR", name: "France" }; }}>x</button>';
+  const both = 'let one = $state(all[0] as Country); let mark = $state("-"); ';
+  const make = "const make = (end: number) => (it: Country) => it.name + end;";
+
+  it("may be a name that reads state, and the value of a call, where the child only writes with it", async () => {
+    const said = `${both}const said = (it: Country) => mark + it.name;`;
+    for (const [name, body, setup] of [["by-name", "<Direct value={one} textOf={said} />", said], ["in-place", "<Direct value={one} textOf={(...given) => said(...given)} />", said], ["made", "<Direct value={one} textOf={make(1)} />", both], ["handed-on", "<Through one={one} write={make(1)} />", both], ["made-beside", "<Direct value={one} textOf={make(1)} /><Direct value={one} textOf={(it) => mark + it.name} />", both]] as const) {
+      const { result } = await built(name, only(go + body, setup, make));
+      deepEqual(result.diagnostics, [], name);
+    }
+  });
+
+  it("builds or is refused in a page whatever another page gives", async () => {
+    const other = only(`${go}<Direct value={one} textOf={(it) => mark + it.name} /><Told value={one} textOf={nameOf} />`, both)["src/pages/index.tsx"] as string;
+    for (const [name, body, codes] of [["alone-made", "<Direct value={one} textOf={make(1)} />", []], ["alone-script", "<Told value={one} textOf={make(1)} />", ["SS1131"]]] as const) {
+      const files = only(go + body, both, make);
+      const alone = await built(name, files);
+      const beside = await built(`${name}-beside`, { ...files, "src/pages/other.tsx": other });
+      deepEqual(alone.result.diagnostics.map(({ code }) => code), codes, name);
+      deepEqual(beside.result.diagnostics.map(({ code }) => code), codes, name);
+    }
+  });
+
+  it("leaves a page without state as it is when another page gives its components state", async () => {
+    const context = `import type { Children } from "statosphere";
+const Fmt = $context<{ textOf: (it: string) => string }>({ textOf: (it) => it });
+const upper = (it: string): string => it.toUpperCase();
+export const Give = ({ children }: { children?: Children }) => <Fmt.Provider value={{ textOf: upper }}>{children}</Fmt.Provider>;
+export const Boxed = ({ children }: { children?: Children }) => <section><Fmt.Provider value={{ textOf: upper }}>{children}</Fmt.Provider></section>;
+export const Later = async ({ children }: { children?: Children }) => { await Promise.resolve(); return <section><Fmt.Provider value={{ textOf: upper }}>{children}</Fmt.Provider></section>; };
+export function Shown({ value }: { value: string }) { const { textOf } = $use(Fmt); return <b>{textOf(value)}</b>; }
+export function Pressed({ value }: { value: string }) { const { textOf } = $use(Fmt); let said = $state(""); return <button type="button" onClick={() => (said = textOf(value))}>{said}</button>; }
+`;
+    const own = (name: string, body: string): Record<string, string> => ({ "src/fmt.tsx": context, "src/parts.tsx": parts, [`src/pages/${name}.tsx`]: `import { Boxed, Give, Later, Pressed, Shown } from "../fmt";
+import { type Country, Direct, List, Row } from "../parts";
+const all: Country[] = [{ code: "US", name: "United States" }];
+const nameOf = (one: Country) => one.name;
+${body}
+` });
+    const forms = (value: string, one: string, picked: string): Record<string, string> => ({
+      give: `<Give><Shown value={${value}} /></Give>`,
+      boxed: `<Boxed><Shown value={${value}} /></Boxed>`,
+      later: `<Later><Shown value={${value}} /></Later>`,
+      nested: `<Give><Boxed><Shown value={${value}} /></Boxed><Shown value={${value}} /></Give>`,
+      list: `<List picked={${picked}} textOf={nameOf}><Row value={${one}} /></List>`,
+      twice: `<List picked={${picked}} textOf={nameOf}><List picked={${picked}} textOf={nameOf}><Row value={${one}} /></List></List>`,
+    });
+    const live = Object.values(forms("one.name", "one", "one.code")).join("");
+    const pages = forms('"x"', "all[0] as Country", '"US"');
+    for (const [name, body] of Object.entries(pages)) {
+      const page = own("index", `export default () => <main>${body}</main>;`);
+      const alone = await built(`still-${name}`, page);
+      deepEqual(alone.result.diagnostics, [], name);
+      const beside = await built(`still-${name}-beside`, { ...page, ...own("live", `function Example() { let one = $state(all[0] as Country); return <div><button type="button" onClick={() => (one = { code: "FR", name: "France" })}>x</button>${live}</div>; }\nexport default () => <main><Example /></main>;`) });
+      deepEqual(beside.result.diagnostics, [], name);
+      equal(beside.html, alone.html, name);
+      equal(/<script|data-|\uE000/.test(beside.html), false, name);
+    }
+    const pressed = await built("still-pressed", own("index", 'export default () => <main><Give><Shown value="x" /></Give><Give><Pressed value="x" /></Give></main>;'));
+    deepEqual(pressed.result.diagnostics, []);
+    equal(pressed.html.split(' data-x="').length, 2);
   });
 
   it("is refused where the browser cannot run it", async () => {

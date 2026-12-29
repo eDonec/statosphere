@@ -249,7 +249,9 @@ export const isGotIn = (work: Work, opening: JsxTagged, prop: string): boolean =
 export function givenIn(work: Work, attribute: JsxAttribute): HandlerSource {
   const name = jsxAttributeName(attribute);
   if (isWrittenIn(work, attribute.parent.parent as JsxTagged) || isHandlerName(name) || factOf(work, attribute.parent.parent as JsxTagged)?.handlers.includes(name) !== true || !isGotIn(work, attribute.parent.parent as JsxTagged, name)) return handlerIn(attribute, work.functions);
-  return functionIn(attributeValue(attribute), work.functions);
+  const found = functionIn(attributeValue(attribute), work.functions);
+  const made = found.rest.filter((node) => work.callable.has(node.getStart()));
+  return made.length === 0 ? found : { ...found, written: true, functions: [...found.functions, ...made], rest: found.rest.filter((node) => !made.includes(node)) };
 }
 
 // A function under another name than `on*`, given to a component that calls it in the browser. The build calls it too.
@@ -505,7 +507,7 @@ export function passOf(work: Work, component: ComponentWork, opening: JsxTagged,
       const written = attributes.find((attribute) => jsxAttributeName(attribute) === name);
       if (written !== undefined) checkBefore(work, component, written, spreads);
       const value = written === undefined ? undefined : attributeValue(written);
-      if (value !== undefined) component.syntax.passed.set(value, `prop \`${name}\` of \`<${tag}>\``);
+      if (value !== undefined && fact.runs.some(([prop]) => prop === name)) component.syntax.passed.set(value, `prop \`${name}\` of \`<${tag}>\``);
       return written ?? held?.states.get(name);
     }),
   };

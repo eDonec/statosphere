@@ -352,6 +352,8 @@ export interface Work {
   needs: Map<Node, readonly string[]>;
   // Where the plain constants start that follow a live prop, and so are compiled as `$derived`. A pass that finds one more is run again.
   derive: Set<number>;
+  // The places of values whose type says that they are functions, for the next pass.
+  callable: Set<number>;
   tags: readonly TagUse[];
   fetched: { generation: number; types: ReadonlyMap<Node, Type> } | undefined;
   components: ComponentWork[];
@@ -614,19 +616,20 @@ function typesStep(
 // The first pass compiles the first form of every component, and each further one the next form of those that have it.
 export function analyse(input: AnalyseInput): Analysis {
   const derive = new Set<number>();
+  const callable = new Set<number>();
   let fetched: Work["fetched"];
   for (;;) {
-    const known = derive.size;
-    const { analysis, types } = analyseForms(input, derive, fetched);
-    if (derive.size === known) return analysis;
+    const known = derive.size + callable.size;
+    const { analysis, types } = analyseForms(input, derive, callable, fetched);
+    if (derive.size + callable.size === known) return analysis;
     fetched = types;
   }
 }
 
-function analyseForms(input: AnalyseInput, derive: Set<number>, fetched: Work["fetched"]): { analysis: Analysis; types: Work["fetched"] } {
-  const first = analyseForm(input, 0, fetched, derive);
+function analyseForms(input: AnalyseInput, derive: Set<number>, callable: Set<number>, fetched: Work["fetched"]): { analysis: Analysis; types: Work["fetched"] } {
+  const first = analyseForm(input, 0, fetched, derive, callable);
   const passes = [first];
-  for (let form = 1; form < first.forms; form += 1) passes.push(analyseForm(input, form, first.fetched, derive));
+  for (let form = 1; form < first.forms; form += 1) passes.push(analyseForm(input, form, first.fetched, derive, callable));
   return { analysis: passes.length === 1 ? first.analysis : merge(passes.map(({ analysis }) => analysis)), types: first.fetched };
 }
 
@@ -658,10 +661,10 @@ function merge(passes: readonly Analysis[]): Analysis {
   };
 }
 
-function analyseForm(input: AnalyseInput, form: number, fetched: Work["fetched"], derive: Set<number>): { analysis: Analysis; forms: number; fetched: Work["fetched"] } {
+function analyseForm(input: AnalyseInput, form: number, fetched: Work["fetched"], derive: Set<number>, callable: Set<number>): { analysis: Analysis; forms: number; fetched: Work["fetched"] } {
   const hidden = new Set<Node>();
   return hiding(hidden, () => {
-    const work = { ...startWork(input, form, hidden), fetched, derive };
+    const work = { ...startWork(input, form, hidden), fetched, derive, callable };
     return { analysis: analyseWork(work), fetched: work.fetched, forms: Math.max(1, ...work.components.map(({ forms }) => forms)) };
   });
 }
@@ -675,6 +678,7 @@ function startWork(input: AnalyseInput, form: number, hidden: Set<Node>): Work {
     tags: [],
     fetched: undefined,
     derive: new Set(),
+    callable: new Set(),
     components: [],
     shared: new Map(),
     functions: new Set([...valueImports(input.tree).flatMap(({ local, specifier, name }) => functionPaths(input.facts?.get(specifier)?.get(name), local)), ...namespaceImports(input.tree).flatMap(({ local, specifier }) => [...(input.facts?.get(specifier) ?? [])].flatMap(([name, fact]) => functionPaths(fact, `${local}.${name}`)))]),

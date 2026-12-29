@@ -38,7 +38,12 @@ import {
   isStringLiteral,
   isVariableDeclaration,
   isMapCallback,
+  attributeValue,
+  isHandlerName,
+  isJsxAttribute,
+  jsxAttributeName,
   jsxOpenings,
+  type JsxTagged,
   jsxTagName,
   moduleConstants,
   moduleExports,
@@ -48,11 +53,11 @@ import {
   type Statement,
   topLevelNames,
   unwrap,
+  unwrapAll,
   type VariableDeclaration,
   walk,
   declarationAround,
   runeOf,
-  isHandlerName,
   isHandlerProp,
   wrapped,
 } from "../ts/nodes.ts";
@@ -82,6 +87,7 @@ import { fieldsOfItems, holdsIsland, namesOfSource } from "./lists.ts";
 import type { ChannelWork } from "./shared.ts";
 import { declaresStore } from "./stores.ts";
 import { innerLoop } from "./markers.ts";
+import { isHostElement } from "./tags.ts";
 import type { Capture, ComponentModel, LeftOut, Range, Shape, StateVariable } from "./model.ts";
 
 export function iterationCaptures(component: ComponentModel, marker: number): Capture[] {
@@ -1098,6 +1104,15 @@ function contextBehind(node: Node): string | undefined {
   return runeOf(given) === "$use" && isCallExpression(given) ? given.arguments[0]?.getText() : isIdentifier(given) ? contextBehind(given) : undefined;
 }
 
+// The use of a component that is given exactly this value, under a name that is not an event's.
+function givenAs(work: Work, node: Node): { prop: string; tag: string } | undefined {
+  let attribute = node.parent;
+  while (attribute !== undefined && attribute.kind !== SyntaxKind.JsxAttribute) attribute = attribute.parent;
+  if (attribute === undefined || !isJsxAttribute(attribute)) return undefined;
+  const [value, prop, opening] = [attributeValue(attribute), jsxAttributeName(attribute), attribute.parent.parent as JsxTagged];
+  return value === undefined || unwrapAll(value) !== unwrapAll(node) || isHandlerName(prop) || isHostElement(work.tags, opening) ? undefined : { prop, tag: jsxTagName(opening) };
+}
+
 export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, except: ReadonlySet<Node>): void {
   const { queries, session, tree } = work.input;
   for (const component of liveComponents(work)) {
@@ -1162,6 +1177,11 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
           reportAt(work, ss1003, found, chain, path);
         }
         else {
+          const use = queries.callable(type) ? givenAs(work, found) : undefined;
+          if (use !== undefined) {
+            reportAt(work, ss1131, found, chain, "", use.prop, undefined, undefined, use.tag, "function");
+            continue;
+          }
           const { path = "", type: inner = undefined, kind = undefined } = queries.obstacle(type, true) ?? {};
           reportAt(work, ss1131, found, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner), kind, contextBehind(found));
         }

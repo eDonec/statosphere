@@ -49,7 +49,7 @@ import {
 } from "../ts/nodes.ts";
 import { writeRowBranch } from "./branches.ts";
 import { headTargets } from "./head.ts";
-import { emitJsx, guardOf, emitTop, type LiveParts, literal, type Piece, positionOf, propertyKey, type ServerEmit, type SideState } from "./jsx.ts";
+import { emitJsx, guardOf, emitTop, type LiveParts, literal, type Piece, positionOf, propertyKey, reportsTo, type ServerEmit, type SideState } from "./jsx.ts";
 import { idName, isOwned, markerParts, maxSent, ownTest, parametersOf, rootPart, rootTest, sentBit, stillParameter, stillTest, writeOuter } from "./markers.ts";
 
 export interface EmitServerInput {
@@ -730,7 +730,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     const held = loose.find(({ range }) => isAt(node, range));
     const run = held === undefined ? undefined : once(node, () => {
       e.helpers.add("$loose");
-      out.insert("$loose($ctx, ");
+      out.insert(`$loose(${reportsTo(e)}, `);
       emitNode(node);
       const given = { props: held.props, tag: held.tag, spread: held.spread, base: held.base, own: held.own };
       out.insert(`, ${held.spread ? "undefined" : held.base}, ${JSON.stringify(given)}, $file, ${node.getStart()}, ${node.end})`);
@@ -747,7 +747,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const writeMember = (node: Node, { names, prop, tag }: GivenMember): void => {
     e.helpers.add("$member");
     if (isShorthandPropertyAssignment(node)) out.insert(`${node.getText()}: `);
-    out.insert("$member($ctx, ");
+    out.insert(`$member(${reportsTo(e)}, `);
     out.copy(node.getStart(), node.end);
     const paths = names.map(({ base, keys }) => `[${[base, ...keys.map(literal)].join(", ")}]`);
     out.insert(`, [${paths.join(", ")}], $file, ${node.getStart()}, ${node.end}, ${[node.getText(), tag, prop].map(literal).join(", ")})`);

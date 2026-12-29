@@ -1,6 +1,7 @@
 import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
 import { markerOf } from "../analyse/ids.ts";
 import type { Capture, Channel, ChannelField, ComponentModel, MarkedElement, Range } from "../analyse/model.ts";
+import { isHandlerName } from "../ts/nodes.ts";
 import type { Splice } from "../splice.ts";
 import { literal, type Piece } from "./jsx.ts";
 
@@ -145,13 +146,24 @@ export function rootTest(component: ComponentModel): string {
   return unmarked === "$still" ? "!$still" : (unmarked?.replace(/^!|===/, (test) => (test === "!" ? "!!" : "!==")) ?? "true");
 }
 
+// A component whose script only holds functions for others: nothing of its own changes, and it hears no event.
+function lends({ island, inRows, passive, takes, states, channels, gives, handlers, effects, refs, resources, clients, captures }: ComponentModel): boolean {
+  const own = [states.filter(({ origin }) => origin !== "live"), handlers, effects, refs, resources, clients];
+  return !inRows && (island === "never" || island === "auto") && own.every(({ length }) => length === 0) && captures.every(({ scope }) => scope === "instance") && ((channels.length > 0 && !passive) || [...takes, ...gives].some(({ prop }) => !isHandlerName(prop))) && channels.every(({ kind }) => kind === "provider");
+}
+
 export function rootPart(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): readonly Piece[] {
   const ids = component.channels.filter(({ kind }) => kind === "provider").map(({ id }) => id);
   const unmarked = unmarkedTest(component);
   const scopes = ` data-x="${ids.join(" ")}"`;
+  const isLent = lends(component);
   const root = (): void => {
+    if (isLent) {
+      helpers.add("$lend");
+      out.insert(`$lend($ctx, ${literal(component.id)}, $load, ${isOwned(component) ? "$own" : "undefined"}, ${component.gives.length > 0}, ${component.island === "auto" ? "($data)" : "()"} => `);
+    }
     writeRoot(out, helpers, component, source, "$c");
-    out.insert(")");
+    out.insert(!isLent ? ")" : component.island === "auto" ? "), $data)" : "))");
   };
   const place = (): void => {
     helpers.add("$late");
@@ -182,7 +194,7 @@ export function writeOuter(out: Splice, helpers: Set<string>, component: Compone
 }
 
 // The fields a reader needs where the provider around it follows nothing and so has no script.
-function writeResting(out: Splice, helpers: Set<string>, { name, context, fields, picked }: Channel): void {
+function writeResting(out: Splice, helpers: Set<string>, { name, context, fields, picked, takes }: Channel): void {
   helpers.add("$rests");
   const entryFor = (field: ChannelField): string => {
     const read = picked === undefined ? `${name}?.${field.name}` : field.name;
@@ -190,7 +202,7 @@ function writeResting(out: Splice, helpers: Set<string>, { name, context, fields
     helpers.add("$plain");
     return `${field.name}: $plain($ctx, ${read}, $file, ${field.called.start}, ${literal(context)}, ${literal(field.name)}, ${literal(field.called.place)})`;
   };
-  out.insert(`$rests($ctx, ${context}) ? { ${fields.map(entryFor).join(", ")} } : null`);
+  out.insert(`$rests($ctx, ${context}${takes === true ? ", true" : ""}) ? { ${fields.map(entryFor).join(", ")} } : null`);
 }
 
 export const maxSent = 28;
