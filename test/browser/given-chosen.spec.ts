@@ -29,6 +29,7 @@ export function Spanned({ tip, ...rest }: Props & { tip?: string; active?: boole
 }
 const Marked = ({ active, render, children, ...rest }: Props & { active?: boolean }) => <button type="button" {...rest} data-active={active || undefined}>{children}</button>;
 export const Folded = $context<{ open: boolean }>({ open: false });
+export const Outer = ({ render, children, ...rest }: Props) => <Slot of={render ?? <button type="button" />} {...rest}>{children}</Slot>;
 export function Trigger({ render, children, ...props }: Props) {
   const { open } = $use(Folded);
   return <Slot of={render ?? <button type="button" />} aria-expanded={open} title={props["aria-label"] ? "named" : "bare"} {...props}>{children}</Slot>;
@@ -48,9 +49,9 @@ const uses: readonly [tag: string, given: string, tips: readonly string[]][] = [
   ["Spare", "render={<Tipped />}", []],
   ...["Tipped", "TippedByName", "Whole", "WholeByName"].flatMap((tag): [string, string, readonly string[]][] => [[tag, 'tip="own"', ["own"]], [tag, "", []]]),
 ];
-const page = `import { Ahead, Bare, Folded, Plain, Spanned, Spare, Tipped, TippedByName, Trigger, Whole, WholeByName } from "../parts";
-function Demo() { let n = $state(0); return <section>${uses.map(([tag, given]) => `<p><${tag} onClick={() => (n += 1)} ${given}>{n}</${tag}></p>`).join("")}<Spanned active={n > 0}>state</Spanned><Plain aria-expanded={n > 1}>state</Plain></section>; }
-function Fold() { let open = $state(false); return <Folded.Provider value={{ open }}><nav><button type="button" onClick={() => (open = !open)}>fold</button><Trigger aria-label="a" render={<Plain />}>a</Trigger><Trigger>b</Trigger></nav></Folded.Provider>; }
+const page = `import { Ahead, Bare, Folded, Outer, Plain, Spanned, Spare, Tipped, TippedByName, Trigger, Whole, WholeByName } from "../parts";
+function Demo() { let n = $state(0); return <section>${uses.map(([tag, given]) => `<p><${tag} onClick={() => (n += 1)} ${given}>{n}</${tag}></p>`).join("")}<Spanned active={n > 0}>state</Spanned><Outer aria-expanded={n > 1} render={<Plain />}>state</Outer></section>; }
+function Fold() { let open = $state(false); return <Folded.Provider value={{ open }}><nav><button type="button" onClick={() => (open = !open)}>fold</button><Trigger aria-label="a" render={<Plain />}>a</Trigger><Outer lang={open ? "x" : "y"} render={<Trigger render={<Plain />} />}>b</Outer></nav></Folded.Provider>; }
 export default () => <main><Demo /><Fold /></main>;
 `;
 
@@ -114,6 +115,7 @@ for (const kind of ["build", "dev"] as const) {
         await expect(triggers.first()).toHaveAttribute("title", "named");
         for (const open of ["false", "true", "false"]) {
           for (const at of [0, 1]) await expect(triggers.nth(at)).toHaveAttribute("aria-expanded", open);
+          await expect(triggers.nth(1)).toHaveAttribute("lang", open === "true" ? "x" : "y");
           await tab.getByRole("button", { name: "fold" }).click();
         }
       } finally {

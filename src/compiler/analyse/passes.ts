@@ -2007,7 +2007,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     browserCalls.get(key)?.delete(prop);
     // A push brings it with the rest, also where the function itself follows nothing.
     const near = nearIn(key);
-    if (near !== undefined && live.get(key)?.has(prop) !== true) live.get(key)?.set(prop, { place: near.place, handler: false, given: new Set(["*"]), settled: false });
+    if (near !== undefined && live.get(key)?.has(prop) !== true && (!isOwnName(prop) || owned.get(key)?.has(prop) === true)) live.get(key)?.set(prop, { place: near.place, handler: false, given: new Set(["*"]), settled: false, echo: true });
   }
   for (const [key, asked] of browserCalls) {
     const [kind, file, name] = key.split("\n");
