@@ -90,29 +90,8 @@ function attributeOf(element: Styled, name: string): string {
 type Control = HTMLInputElement | HTMLTextAreaElement;
 const isControl = (element: Element): element is Control => element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
 
-const nodeAt = { first: "firstChild", last: "lastChild", after: "nextSibling", before: "previousSibling" } as const;
-
-function sameText(element: Element, component: string, binding: number, write: (copy: Element) => void, place: keyof typeof nodeAt): void {
-  const around = document.createElement("div");
-  const copy = place === "first" || place === "last" ? around : document.createElement("i");
-  if (copy !== around) around.append(" ", copy);
-  around.append(" ");
-  try {
-    write(copy);
-  } catch {
-    return;
-  }
-  const node = element[nodeAt[place]];
-  const [before, after] = [node?.nodeType === Node.TEXT_NODE ? (node.nodeValue ?? "") : "", copy[nodeAt[place]]?.textContent ?? ""];
-  if (before !== after) report("SS4001", component, binding, [before, after]);
-}
-
-export function $same(element: Element | null, component: string, binding: number, write: (copy: Element) => void, place?: keyof typeof nodeAt): void {
+export function $same(element: Element | null, component: string, binding: number, write: (copy: Element) => void): void {
   if (element === null) return;
-  if (place !== undefined) {
-    sameText(element, component, binding, write, place);
-    return;
-  }
   const server = element.cloneNode(false) as Element;
   const copy = element.cloneNode(false) as Element;
   const inside = document.createComment("");

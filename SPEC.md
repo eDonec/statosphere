@@ -711,8 +711,6 @@ The statement is fixed by the attribute, the element and the shape of the expres
 | An `aria-*` name not in `ariaProperties` | any | `boolean`, general | `v == null ? el.removeAttribute(name) : el.setAttribute(name, v)`, which writes `"true"` and `"false"` as [7.3](#73-attribute-values) says |
 | `data-*` or any other name | any | general | `v == null \|\| v === false ? el.removeAttribute(name) : el.setAttribute(name, v === true ? "" : v)` |
 | Text | any | `string`, `number` | `el.textContent = v` |
-| Text beside elements, found by its place ([8.6](#86-text-bindings)) | any | `number` | `el.firstChild.textContent = v`, with `lastChild`, `nextSibling` or `previousSibling` for another place |
-| Text beside elements, found by its place | any | `string` | The same, after `/#\|FONT/.test(el.firstChild?.nodeName) \|\| el.prepend("")`, with `append`, `after` or `before` for another place. A component with two or more holds it in one function |
 
 Where a statement reads `v` more than once and `v` is more than a name, the value is put in a local first, so the expression is evaluated once: `{ const u = v; (u ?? false) === false ? … : … }`.
 
@@ -741,22 +739,14 @@ const tabs = $ref.all<HTMLButtonElement>();
 ### 8.6 Text bindings
 
 - When the expression is the **only child** of its element, the flush sets that element's `textContent`.
-- When it touches only elements and the ends of its element, as in `<em>{day}<small>note</small></em>`, it is a text node of its own and nothing is added around it. The script finds it by its place: the first or the last node of the element, or the node beside an element, which then carries the `data-r`. An empty text has no node in the HTML, so the first write makes one at that place. White space that JSX drops is no text.
-- When it touches other text, as in `<p>Clicked {count} times</p>`, the HTML parser would join the two, so the compiler wraps the value in `<span data-r>` and updates the span. The fixed text stays in the HTML and out of the script.
+- When it is mixed with other children, as in `<p>Clicked {count} times</p>`, the compiler wraps the value in `<span data-r>` and updates the span. The fixed text stays in the HTML and out of the script.
 - When it is a direct child of a component, as in `<Card>{count}</Card>`, the parent has no host element to own it, so it is wrapped the same way.
-
-What counts as an element beside a text: a host element, and a component whose one result is a host element. A condition whose sides are such elements or nothing, `{noted && <small>…</small>}`, is an element or absent, and the text needs no wrapper as long as its place is the same in both cases: `<i>{day}{noted && <small>note</small>}</i>` is `<i>1</i>` where `noted` is false. `null`, `false` and `undefined` are nothing. The wrapper stays where the place is not certain:
-
-- beside a list, `{children}`, another expression, or a component that may give a text, several nodes or nothing;
-- beside `{units && <b>…</b>}` where the type of `units` holds a string or a number, because `0` is then written as text;
-- between two conditions, and after a condition at the end of the root of the component, where the build may put the data of the component;
-- in `<table>`, `<thead>`, `<tbody>`, `<tfoot>`, `<tr>` and `<colgroup>`, which the parser moves a text out of.
 
 This is the one place the compiler wraps your content in an element. Comment anchors were rejected because proxies and HTML minifiers strip comments, which breaks principle 1. An author who needs exact markup writes the element themselves and gets the only-child case.
 
 The wrapper is `<span data-r>` with no other attribute, except `data-i` and `data-v` when it sits in a loop ([8.8](#88-captures)).
 
-A text beside other children is refused where it needs the wrapper and the HTML parser would not keep a `<span>`, anywhere inside `<svg>` or `<math>`, and always as a child of `<option>`, `<textarea>` or `<title>`. There the author writes the element (a `<tspan>` in SVG text) or builds the whole text in one expression, such as ``<option>{`Item ${n}`}</option>``, and gets the only-child case.
+A wrapper is refused where the HTML parser would not keep a `<span>`: anywhere inside `<svg>` or `<math>`, and as a child of `<option>`, `<textarea>` or `<title>`. There the author writes the element (a `<tspan>` in SVG text) or builds the whole text in one expression, such as ``<option>{`Item ${n}`}</option>``, and gets the only-child case.
 
 Text bindings set text only. There is no way to set HTML from client code. A text binding's static type is `string` or `number`; any other type is refused until a milestone builds it ([section 26](#26-milestones)).
 
@@ -2999,7 +2989,6 @@ Decided on 2026-12-28, for a port of shadcn/ui, whose owner had authorised exten
 - **What costs nothing.** The components a row took before are compiled as before, so js-framework-benchmark, the ceilings of [25.1](#251-framework-ceilings) and every list that was compiled keep their bytes. What is new is paid by the lists that use it.
 - **`$client` in a row** was refused because its body has no cleanup. It has none anywhere, and a component that works on a page should work in a row. The guide says to use `$effect` for what must stop.
 - **Captures of any depth.** JSON has no limit, so the limit of three levels is gone ([8.8](#88-captures)). It refused `modifiers={{ booked: [{ dayOfWeek: [0, 6] }] }}`. A type that holds itself stays refused, as it was.
-- **A text that touches no text has no wrapper.** An extension of the rule for the port of shadcn/ui, whose styles use `[&>span]`, `:first-child` and `gap`: an element that the author did not write is hit by them. The `<span>` stays for a text that touches other text, and comment anchors stay rejected. A text between elements is found by its place, which costs script and saves HTML ([8.6](#86-text-bindings)).
 - **A style name in camel case is refused.** `style={{ backgroundColor: x }}` compiled and did nothing ([7.3](#73-attribute-values)). Turning it into `background-color` was the other way: it would give two spellings of each name.
 - **A `style` or a `class` without a value** is no attribute, as `title` and `data-*` have it.
 - **A handler that only serves an absent prop** ships no script ([8.12](#812-live-props)). `onClick={onPick && ((event) => …)}` on a host element stays `SS1200`: the optional call says the same.

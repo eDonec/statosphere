@@ -109,14 +109,13 @@ for (const kind of ["build", "dev"] as const) {
     };
     const textOf = (page: Page, selector: string): Promise<string | null> => page.locator(selector).first().evaluate((el) => el.textContent);
 
-    test("text typed before the script stays where the texts beside the control have no element", async ({ page }) => {
+    test("text typed before the script stays where texts stand beside the control", async ({ page }) => {
       await early(page, async () => {
         await page.getByLabel("Name").fill("Ada");
         await page.getByLabel("Loud").fill("xy");
       });
       await expect.poll(() => textOf(page, ".name")).toBe("Ada3");
       await expect(page.getByLabel("Name")).toHaveValue("Ada");
-      await expect(page.locator(".name > span")).toHaveCount(0);
       await expect(page.getByLabel("Loud")).toHaveValue("XY");
       await expect(page.getByLabel("Loud")).toHaveAttribute("title", "XY");
       expect(await textOf(page, "label")).toBe("XY");
@@ -149,7 +148,7 @@ for (const kind of ["build", "dev"] as const) {
       await page.getByRole("button").click();
       await page.locator(".picks li").nth(1).click();
       await expect(page.locator("output")).toHaveText("three");
-      expect(await page.locator(".picks li").evaluateAll((rows) => rows.map((row) => row.innerHTML.replace(/ data-r="[^"]*"/g, "")))).toEqual(["one<b>3</b>", "three<b>5</b>"]);
+      expect(await page.locator(".picks li").evaluateAll((rows) => rows.map((row) => row.innerHTML.replace(/ data-r="[^"]*"|<\/?span[^>]*>/g, "")))).toEqual(["one<b>3</b>", "three<b>5</b>"]);
       await expect(page.locator(".lines li > i")).toHaveText(["one", "three"]);
       await expect(page.locator(".lines b")).toHaveCount(0);
       await page.locator(".cell").nth(1).click();

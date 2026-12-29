@@ -354,14 +354,3 @@ describe("a static component in a client-list row, in a build", () => {
     }
   });
 });
-
-test("a number that touches only elements makes its text where the build may have written none, as in the template of a row or a side that is hidden", () => {
-  const count = "function Count({ n }: { n: number }) {\n  return <p onClick={() => console.log(1)}>{n}<small>x</small></p>;\n}\n";
-  const user = (inside: string): string => `${count}export function User() {\n  let items = $state([1]);\n  return <div><button onClick={() => (items = [...items, 2])}>+</button>${inside}</div>;\n}\n`;
-  const texts = openEmitter("live-props-number", { "row.tsx": user("{items.map((n) => <Count key={n} n={n} />)}"), "page.tsx": user("<Count n={items.length} />"), "branch.tsx": user("{items.length > 1 && <p>{items.length}<small>x</small></p>}"), "side.tsx": user("{items.map((n) => <div key={n}>{n > 1 && <p>{n}<small>x</small></p>}</div>)}") });
-  after(() => texts.close());
-  const codeOf = (file: string): string => texts.emit(file, { pageModule: false }).client?.code ?? "";
-  assert.match(codeOf("row.tsx"), /\$root\.prepend\(""\), \$root\.firstChild\)\.textContent = n;/);
-  for (const file of ["branch.tsx", "side.tsx"]) assert.match(codeOf(file), /\$e\d\.prepend\(""\), \$e\d\.firstChild\)\.textContent = /);
-  assert.match(codeOf("page.tsx"), /\n\s+\$root\.firstChild\.textContent = n;/);
-});

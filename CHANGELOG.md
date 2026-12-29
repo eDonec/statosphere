@@ -4,7 +4,6 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 ## 0.8.0 (2026-12-29)
 
-- A text that follows state and touches only elements, `<em>{day}<small>note</small></em>`, is written with no `<span>` around it, so `:first-child`, `gap` and `em > span` find what you wrote. The `<span>` stays where it touches other text. The guide says when.
 - `hidden="until-found"` is written as it stands, from a constant, a computed value, a spread and a binding. It was written as `hidden`, so the search of the browser never found the text.
 - A style name in camel case, `style={{ backgroundColor: x }}`, is an error that names the right one, `"background-color"`. It compiled and the browser ignored it. The type of `style` refuses it too, so an editor shows it.
 - `style` and `class` may follow state and be `undefined`, `null` or `false`: the element then has no such attribute. It was `SS1900`.

@@ -11,6 +11,8 @@ const layouts = (one: string, other: string): string[] => [
   `<p><small>x</small>{${one}}</p>`,
   `<p>{${one}}<small>x</small>{${other}}</p>`,
   `<p><b>a</b>{${one}}<small>x</small>{${other}}<b>b</b></p>`,
+  `<p>{${one}}<font-icon>x</font-icon></p>`,
+  `<p>{${one}}{sale && <b>!</b>} items</p>`,
   `<p>{${one}}</p>`,
 ];
 
@@ -22,7 +24,7 @@ const cells = (from = ""): string => {
 const written = (value: number | string | null): string => `${value ?? ""}`;
 
 export function expected({ n, s, z }: Values): string {
-  const filled = (one: string, other: string): string => layouts("one", "other").join("").replaceAll("{one}", one).replaceAll("{other}", other);
+  const filled = (one: string, other: string): string => layouts("one", "other").join("").replaceAll("{sale && <b>!</b>}", "").replaceAll("{one}", one).replaceAll("{other}", other);
   return filled(written(n), written(n)) + filled(written(s), written(n)) + filled(written(z), written(s));
 }
 
@@ -71,6 +73,8 @@ const list = (row: string): string => `<div class="list">{items.map((item) => <d
 export const cases = [...Object.values(rows).map(list), ...Object.values(alone)];
 
 export const components = `import type { Children } from "statosphere";
+
+const sale: boolean = false;
 
 export interface Values { id: number; n: number; s: string; z: string | null }
 export interface Item extends Values { on: boolean; all: Values[] }

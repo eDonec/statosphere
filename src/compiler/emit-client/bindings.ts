@@ -1,4 +1,4 @@
-import type { Binding, BindingTarget, TextPlace } from "../analyse/model.ts";
+import type { Binding, BindingTarget } from "../analyse/model.ts";
 import { writesFalse } from "../html-tables.ts";
 
 export const urlCheck = "$safeUrl";
@@ -23,21 +23,6 @@ export function rowUrlLines(element: string, name: string, value: string, media:
   ];
 }
 
-const nodeAt = { first: "firstChild", last: "lastChild", after: "nextSibling", before: "previousSibling" } as const;
-const putAt = { first: "prepend", last: "append", after: "after", before: "before" } as const;
-
-// An empty text has no node in the HTML, and a translator puts a `<font>` where a text was.
-function placedText(element: string, place: TextPlace, makes: boolean): string {
-  const node = `${element}.${nodeAt[place]}`;
-  return makes ? `(/#|FONT/.test(${node}?.nodeName) || ${element}.${putAt[place]}(""), ${node}).textContent` : `${node}.textContent`;
-}
-
-export const placeFunction = `const $put = ($el, $node, $how) => (/#|FONT/.test($el[$node]?.nodeName) || $el[$how](""), $el[$node]);`;
-
-export const makesText = ({ target, shape }: Pick<Binding, "target" | "shape">): boolean => target.kind === "text" && target.place !== undefined && (shape !== "number" || target.bare === true);
-
-export const putStatement = (element: string, place: TextPlace, value: string): string => `$put(${element}, "${nodeAt[place]}", "${putAt[place]}").textContent = ${value}`;
-
 export function bindingStatement(
   target: BindingTarget,
   shape: Binding["shape"],
@@ -52,7 +37,6 @@ export function bindingStatement(
     case "pass":
       throw new Error("A pass and a part are written by the flush and by the fill of a row.");
     case "text":
-      if (target.place !== undefined) return `${placedText(element, target.place, makesText({ target, shape }))} = ${value}`;
       if (shape === "string" || shape === "number") return `${element}.textContent = ${value}`;
       return unsupported(target, shape);
     case "property":

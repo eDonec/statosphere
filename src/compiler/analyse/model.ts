@@ -289,9 +289,6 @@ export interface Wrapper {
   guarded: boolean;
 }
 
-// Where a text with no element of its own stands: in the marked element, or beside it.
-export type TextPlace = "first" | "last" | "after" | "before";
-
 export interface MarkedElement {
   marker: number;
   opening: Range;
@@ -405,8 +402,7 @@ export type BindingTarget =
   | { kind: "class"; form: "literal"; entries: readonly ClassEntry[] }
   | { kind: "style"; form: "string" }
   | { kind: "style"; form: "literal"; property: string }
-  // `bare`: the build may write no text there, although a number is never an empty one.
-  | { kind: "text"; place?: TextPlace; bare?: boolean }
+  | { kind: "text" }
   | { kind: "pass"; slot: number; text: string | undefined }
   | { kind: "part"; prop: string | undefined };
 

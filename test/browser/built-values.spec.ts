@@ -75,7 +75,6 @@ export function Places({ id, noted = false }: { id: string; noted?: boolean }) {
       <p><Icon />{text}<small>a</small></p>
       <s>{open && <small>open</small>}{text}</s>
       <s>{text}<small>a</small>{open ? <small>yes</small> : <small>no</small>}{n}</s>
-      <svg><text>{n}<tspan>a</tspan></text></svg>
     </div>
   );
 }
@@ -184,7 +183,7 @@ async function given(on: Page): Promise<void> {
 }
 
 const plain = (on: Page, css: string): Promise<string[]> =>
-  on.locator(css).evaluateAll((found) => found.map((element) => (element as unknown as { innerHTML: string }).innerHTML.replace(/ (data-|aria-|type)[a-z]*="[^"]*"/g, "").replace(/<template>.*?<\/template>/g, "")));
+  on.locator(css).evaluateAll((found) => found.map((element) => (element as unknown as { innerHTML: string }).innerHTML.replace(/ (data-|aria-|type)[a-z]*="[^"]*"/g, "").replace(/<\/?span>/g, "").replace(/<template>.*?<\/template>/g, "")));
 
 async function places(on: Page): Promise<void> {
   const shown = (n: number, text: string, open: boolean, note: string): string[] => [
@@ -202,7 +201,6 @@ async function places(on: Page): Promise<void> {
     for (const [n, text] of [[2, "x"], [3, ""], [4, "x"]] as const) {
       await on.locator(`#${id} button`).click();
       expect(await plain(on, css)).toEqual(shown(n, text, text !== "", note));
-      await expect(on.locator(`#${id} text`)).toHaveText(`${n}a`);
     }
   }
   const lines = on.locator("#lines button");
@@ -224,16 +222,10 @@ async function places(on: Page): Promise<void> {
   expect(await plain(on, "#turns li")).toEqual(["<button>pick</button>", "<button>pick</button>b"]);
   await turn.first().click();
   expect(await plain(on, "#turns li")).toEqual(["<button>pick</button>a", "<button>pick</button>"]);
-  await own.evaluate((element) => {
-    const { firstChild: text, ownerDocument: page } = element as unknown as { firstChild: { replaceWith(node: unknown): void }; ownerDocument: { createElement(name: string): { textContent: string } } };
-    text.replaceWith(Object.assign(page.createElement("font"), { textContent: "translated" }));
-  });
-  await own.click();
-  await expect(own).toHaveText("xxxa");
 }
 
 const parts = [
-  ["a text that touches elements alone stands with no element around it", places],
+  ["a text beside elements follows its state and leaves them alone", places],
   ["a style and a class without a value are no attributes, and `hidden` keeps its word", values],
   ["whether a handler is given is known in the build", given],
 ] as const;

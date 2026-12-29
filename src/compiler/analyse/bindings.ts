@@ -39,14 +39,13 @@ import { placeInFlush } from "./flush.ts";
 import { attempt, type BindingSyntax, type ComponentWork, type HostElement, rangeOf, refuse, reportAt, reportForm, rootedComponents, type Work } from "./index.ts";
 import { failedIn, readsFailed } from "./failed.ts";
 import { checkListPosition, checkRowControl, isRowText } from "./lists.ts";
-import { isHtml, sideAround } from "./markers.ts";
+import { isHtml } from "./markers.ts";
 import { listsIn } from "./rows.ts";
-import type { Binding, BindingTarget, ClassEntry, Shape, TextPlace } from "./model.ts";
+import type { Binding, BindingTarget, ClassEntry, Shape } from "./model.ts";
 import { isState, passedTo } from "./live-props.ts";
 import { stateOf } from "./resource.ts";
 import { holdBindings, refuseFileValue } from "./spreads.ts";
 import { hostNames, isHostElement, oneAnswer } from "./tags.ts";
-import { placeOfText, writtenGuards } from "./texts.ts";
 
 const unwrappable: ReadonlySet<string> = new Set(["option", "textarea", "title"]);
 
@@ -204,7 +203,6 @@ function reportHead(work: Work, names: Names, expression: JsxExpression): void {
 export function findBindings(work: Work, names: Names): readonly Node[] {
   const nodes: Node[] = [];
   const heads = headImportNames(work.input.tree);
-  const written = writtenGuards(work);
   for (const component of rootedComponents(work)) {
     const { syntax } = component;
     for (const found of syntax.bindings) attempt(() => {
@@ -293,13 +291,11 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         refuse(work, expression, "A text binding that is not a child of a host element or of a component", "The browser finds the text by the element around it, and a fragment is none.", `Put an element around it: \`<span>${expression.getText()}</span>\`.`);
       }
       const host = isHostElement(work.tags, parent.openingElement);
-      let place: TextPlace | undefined;
       if (!host || significant(parent.children).length !== 1) {
         const tag = jsxTagName(parent.openingElement);
         const bare = host && oneAnswer(work, parent.openingElement, (name) => unwrappable.has(name), found.inRow === undefined ? "text bound to state beside other children" : "text filled beside other children");
         if (bare === undefined) return;
-        const placed = bare ? undefined : placeOfText(work, component, found, parent, written);
-        if (bare || placed === undefined && !isHtml(work, expression, component.syntax.rootElement as HostElement)) {
+        if (bare || !isHtml(work, expression, component.syntax.rootElement as HostElement)) {
           refuse(
             work,
             expression,
@@ -308,10 +304,9 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
             `Make it the only child of \`<${tag}>\`, with the rest of the text in one template literal: \`<${tag}>{\`Total: \${${(value as Node).getText()}}\`}</${tag}>\`.`,
           );
         }
-        found.element = placed?.element ?? expression;
-        place = placed?.place;
+        found.element = expression;
       }
-      add(component, nodes, found, { kind: "text", ...(place !== undefined && { place, ...((sideAround(component, expression) !== undefined || (component.late && found.inRow === undefined)) && { bare: true }) }) }, value, found.reads);
+      add(component, nodes, found, { kind: "text" }, value, found.reads);
     });
     nodes.push(...holdBindings(work, component));
     component.bindings.sort((a, b) => a.expression.start - b.expression.start);

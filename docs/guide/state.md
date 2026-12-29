@@ -54,7 +54,7 @@ export function Details({ text }: { text: string }) {
 - `style={{ "--progress": pct, width: `${pct}%` }}` with CSS names, or a string. `undefined` leaves a `class` or `style` out.
 - `true` and `false` on `aria-*` are written as words.
 - A text that follows state is a string or a number. For a boolean: `{on ? "yes" : "no"}`.
-- A text that follows state and touches other text, `<p>Clicked {n} times</p>`, gets a `<span>` of its own. So does one beside a list or `{children}`. One that touches only elements, `<em>{n}<small>note</small></em>`, gets none. To avoid it, and always inside `<option>`, `<textarea>`, `<title>` and SVG, write one template string: ``<p>{`Clicked ${n} times`}</p>``.
+- A text that follows state and has anything beside it, `<p>Clicked {n} times</p>`, gets a `<span>` of its own. To avoid it, and always inside `<option>`, `<textarea>`, `<title>` and SVG, write one template string: ``<p>{`Clicked ${n} times`}</p>``.
 
 ## Forms
 

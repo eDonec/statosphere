@@ -7,7 +7,7 @@ import { components, expected, names, page as index, rowed, steps } from "../hel
 import { removeSite, writeSite } from "../helpers/site.ts";
 
 for (const kind of ["build", "dev"] as const) {
-  test(`a text beside elements is written where the HTML has none yet, in a ${kind}`, async ({ page }) => {
+  test(`a text beside elements is written, and leaves them alone, also where the HTML has none yet, in a ${kind}`, async ({ page }) => {
     const site = `late-texts-${kind}-${process.pid}`;
     const errors: string[] = [];
     page.on("pageerror", ({ message }) => {
@@ -33,7 +33,7 @@ for (const kind of ["build", "dev"] as const) {
           const shown = at < rowed ? values : values.slice(0, 1);
           const cells = section.locator(".cells");
           await expect(cells, name).toHaveCount(shown.length);
-          const html = await cells.evaluateAll((found) => found.map((el) => el.innerHTML.replace(/ data-[\w-]+="[^"]*"/g, "")));
+          const html = await cells.evaluateAll((found) => found.map((el) => el.innerHTML.replace(/ data-[\w-]+="[^"]*"|<\/?span[^>]*>/g, "")));
           expect.soft(html, `${name}, step ${step + 1}`).toEqual(shown.map(expected));
         }
       }
