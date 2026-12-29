@@ -42,11 +42,19 @@ describe("a function that a page gives to a component", () => {
     equal(/<script|data-/.test(html.slice(html.indexOf("<main"), html.indexOf("</main>"))), false);
   });
 
-  it("is refused where it reads state, at the place that gives it", async () => {
+  it("may read state where the child only writes with it", async () => {
     for (const read of ["mark", "wide"]) {
-      const { result } = await built(`state-${read}`, only('<button type="button" onClick={() => { one = { code: "FR", name: "France" }; mark += "!"; }}>x</button><Direct value={one} textOf={(it) => MARK + it.name} />'.replace("MARK", read), 'let one = $state(all[0] as Country); let mark = $state("-"); const wide = $derived(mark + mark);'));
+      const { result } = await built(`written-${read}`, only('<button type="button" onClick={() => { one = { code: "FR", name: "France" }; mark += "!"; }}>x</button><Direct value={one} textOf={(it) => MARK + it.name} />'.replace("MARK", read), 'let one = $state(all[0] as Country); let mark = $state("-"); const wide = $derived(mark + mark);'));
+      deepEqual(result.diagnostics, []);
+    }
+  });
+
+  it("is refused where it reads state and the script of the child calls it, at the place that gives it", async () => {
+    const own = "function Pressed({ textOf }: { textOf: (it: Country) => string }) { let said = $state(\"\"); return <button type=\"button\" onClick={() => (said = textOf(all[0] as Country))}>{said}</button>; }";
+    for (const read of ["mark", "wide"]) {
+      const { result } = await built(`state-${read}`, only('<button type="button" onClick={() => { mark += "!"; }}>x</button><Pressed textOf={(it) => MARK + it.name} />'.replace("MARK", read), 'let mark = $state("-"); const wide = $derived(mark + mark);', own));
       deepEqual(result.diagnostics.map(({ code, file }) => `${code} ${file}`), ["SS1900 src/pages/index.tsx"]);
-      match(result.diagnostics[0]?.message ?? "", /^A function that reads state, given as `textOf` to `<Direct>`,? /);
+      match(result.diagnostics[0]?.message ?? "", /^A function that reads state, given as `textOf` to `<Pressed>`,? /);
       match(result.diagnostics[0]?.fix ?? "", /beside it/);
     }
   });

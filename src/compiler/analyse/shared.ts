@@ -264,8 +264,6 @@ export function settleProvided(work: Work, component: ComponentWork, names: Name
     const isWritten = isWrittenField(work, component, field);
     if (!isFunction || isWritten) field.mask = readMask(component, names, value);
     if (isFunction && isWritten) field.fresh = isFunctionLike(unwrap(value)) ? "made" : "named";
-    const channel = component.channels.find(({ followed, fields }) => followed !== undefined && fields.includes(field));
-    if (!isFunction && channel !== undefined && field.mask !== 0) syntax.passed.set(value, `field \`${field.name}\` of \`<${channel.name}.Provider>\``);
   }
 }
 

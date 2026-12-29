@@ -1332,6 +1332,39 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     const isRun = beside.some(({ needs, value, handler, functions = [] }) => isMoved(key, file, needs, value) || (level === calledIf.any && (handler === true || functions.some((one) => isFunction(one, file)))));
     return isRun ? calledIf.always : level;
   };
+  // The props, and the fields of a context, that a handler or an effect calls, which has the newest function only from the root it is left on.
+  const scripted = new Set<string>();
+  const script = (key: string, file: string, origins: readonly Origin[]): void => {
+    for (const origin of origins) {
+      if (origin.kind === "prop") scripted.add(`${key}\n${origin.name}`);
+      if (origin.kind !== "context" && origin.kind !== "import") continue;
+      const context = contextKey(file, origin.kind === "context" ? { local: origin.name } : origin);
+      if (context !== undefined) for (const field of origin.fields ?? []) scripted.add(`${context}\n${field}`);
+    }
+  };
+  for (const [file, { asks }] of modules) for (const [name, found] of asks) for (const { always, from } of found) if (always) script(keyOf(file, name), file, from);
+  for (let size = -1; size !== scripted.size; ) {
+    size = scripted.size;
+    for (const { file, key, provider, context } of provided) {
+      for (const { name, from, called } of provider.fields) if (called !== undefined && scripted.has(`context\n${keyOf(context.file, context.name)}\n${name}`)) script(key, file, from);
+    }
+    for (const [key, found] of edges) {
+      for (const { file, to, prop, except, value } of found) {
+        if (except === undefined && scripted.has(`${to}\n${prop}`)) script(key, file, value);
+        if (except === undefined) continue;
+        const start = `${to}\n`;
+        for (const one of [...scripted]) if (one.startsWith(start) && !except.includes(one.slice(start.length))) scripted.add(`${key}\n${one.slice(start.length)}`);
+      }
+    }
+  }
+  // The functions that some use makes of what follows. A push brings them, as it does any other value.
+  const made = new Set<string>();
+  const make = (key: string, prop: string): boolean => {
+    if (made.has(`${key}\n${prop}`)) return false;
+    made.add(`${key}\n${prop}`);
+    if (live.get(key)?.get(prop)?.handler === true) live.get(key)?.delete(prop);
+    return true;
+  };
   // Parents come before children, so one pass settles all but components that render each other.
   for (let changed = true; changed; ) {
     changed = false;
@@ -1403,7 +1436,8 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
           passing.add(tag);
           changed = true;
         };
-        if (except === undefined && called !== undefined && to !== "" && isTaken(to, prop)) {
+        if (called !== undefined && named !== true && !scripted.has(`${to}\n${prop}`) && follows(key, file, needs, value) && make(to, prop)) changed = true;
+        if (except === undefined && called !== undefined && !made.has(`${to}\n${prop}`) && to !== "" && isTaken(to, prop)) {
           const isAsked = browserCalls.get(to)?.has(prop) === true;
           if (isAsked && askFor(key, file, value, levelIn(key, file, to, prop, opening))) changed = true;
           const giver = isAsked && isGotAt(to, prop, tag) ? givesFunction(key, file, needs, called) : undefined;
@@ -1433,6 +1467,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
             if (add(to, name, { ...follow, given: new Set(), settled: false })) changed = true;
             continue;
           }
+          if (made.has(`${key}\n${name}`) && make(to, name)) changed = true;
           send(name, follow.handler, open ? ["*"] : [...follow.given].map((use) => (use === "*" ? use : givenWith([...given.filter((one) => handed.every((prop) => prop.name !== one || use.split(" ").includes(prop.from))), ...use.split(" ").filter((one) => !except.includes(one))]))), follow.settled, follow.place);
         }
         // A push holds every live prop of the child, so what a spread may hold of them has to be live here too.
@@ -1455,6 +1490,10 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
         if (from !== undefined) for (const field of fields) movesOf(from.context, from.provider.place).written.add(field);
       }
     }
+  }
+  for (const one of made) {
+    const at = one.lastIndexOf("\n");
+    browserCalls.get(one.slice(0, at))?.delete(one.slice(at + 1));
   }
   for (const [key, asked] of browserCalls) {
     const [kind, file, name] = key.split("\n");

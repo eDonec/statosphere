@@ -198,7 +198,7 @@ function checkFunction(work: Work, component: ComponentWork, names: Names, attri
       work,
       value,
       `A function that reads ${row === undefined || states.length > 0 ? "state" : "the item of a row"}, given as \`${prop}\` to \`<${tag}>\`,`,
-      `\`${tag}\` writes a value that it makes with \`${prop}\`, and would not hear that \`${read}\` has changed.`,
+      `\`${tag}\` calls \`${prop}\` in its own script, and would not hear that \`${read}\` has changed.`,
       `Give the value beside it, \`${/^[\w$]+$/.test(read) ? read : "value"}={${read}}\`, and let \`${tag}\` hand it to the function as one more argument.`,
     );
   }
