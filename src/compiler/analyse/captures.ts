@@ -30,6 +30,9 @@ import {
   ranExports,
   isCallExpression,
   isIdentifier,
+  isBindingElement,
+  isConditionalExpression,
+  type ParameterDeclaration,
   isImportDeclaration,
   optionalPropAt,
   isObjectBindingPattern,
@@ -68,10 +71,10 @@ import {
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import type { DeclarationSite } from "../ts/session.ts";
-import { bindingAt, assignmentOf, holdsJsx, isCallee, isClientRegion, regionOf } from "./classify.ts";
+import { bindingAt, assignmentOf, holdsJsx, isCallee, isClientRegion, readMask, regionOf } from "./classify.ts";
 import { isFunctionLike, ownNodes, placeOf } from "./components.ts";
 import { type Change, changedAtLoad, changeOf, type Changes, changeWithin } from "./changed.ts";
-import { givenTo } from "./live-props.ts";
+import { givenTo, isCalledBy } from "./live-props.ts";
 import { isTested } from "./facts.ts";
 import { failedIn, readsFailed } from "./failed.ts";
 import {
@@ -205,18 +208,30 @@ function handedOn(fn: Node, name: string): string {
   return isJsxAttribute(given.parent) ? `: \`${given.parent.name.getText()}({ …, ...rest })\`` : `: \`children({ …, ${name} })\``;
 }
 
-// The name of a function that the browser would call: with a value that changes there, or in a handler.
-function calledLater(names: Names, id: Node, inside: Node, props: Node | undefined): string | undefined {
+function refuseAround(work: Work, node: Node, name: string, owner: string, fn: Node, called: boolean): void {
+  reportForm(
+    work,
+    node,
+    `\`${node.getText()}\` of \`${owner}\`, read in a function that another component calls,`,
+    called
+      ? `The function is a component of its own with its own script. The browser has to call \`${name}\` there, and a function reaches it only in the object that it is called with.`
+      : "The function is a component of its own with its own script, which sees what the build knows there and nothing that changes in the browser.",
+    `Give \`${name}\` to the component that calls the function, as an attribute, and let that component pass it on in the object${handedOn(fn, name)}.${called ? "" : " Or make a component of the part that needs it, with the state in it."}`,
+  );
+}
+
+// The function that the browser would call: with a value that changes there, or in a handler. `checkCalledAround` finds the first of a prop.
+function calledLater(names: Names, id: Node, inside: Node, props: Node | undefined): Node | undefined {
   const member = wrapped(id).parent;
   const called = props?.getText() === id.getText() && isPropertyAccessExpression(member) ? member : id;
   const call = wrapped(called).parent;
   if (!isCallExpression(call) || unwrap(call.expression) !== called) return undefined;
-  const follows = [...identifiersIn(call)].some((one) => names.get(one)?.own?.kind === "state" || names.get(one)?.own?.kind === "derived");
+  const follows = called === id && [...identifiersIn(call)].some((one) => names.get(one)?.own?.kind === "state" || names.get(one)?.own?.kind === "derived");
   const later = follows || functionAncestors(id, inside).some((fn) => {
     const given = wrapped(fn).parent.parent;
     return given !== undefined && isJsxAttribute(given) && isHandlerProp(jsxAttributeName(given));
   });
-  return !later ? undefined : isPropertyAccessExpression(called) ? called.name.text : called.getText();
+  return later ? called : undefined;
 }
 
 // A function that a tag is given has a script of its own, so nothing that changes in the component around it reaches it.
@@ -234,16 +249,59 @@ export function checkPlaced(work: Work, names: Names): void {
     const key = `${inner.name}\n${start}`;
     const around = owner ?? work.components.findLast(({ fn }) => contains(fn, inner.fn) && fn !== inner.fn && fn.getStart() <= start && start < fn.end);
     if (around === undefined || own?.kind === "failed" || refused.has(key)) continue;
-    const name = own === undefined ? calledLater(names, node, inner.fn, around.fn.parameters[0]?.name) : node.getText();
-    if (name === undefined) continue;
+    const read = own === undefined ? calledLater(names, node, inner.fn, around.fn.parameters[0]?.name) : node;
+    if (read === undefined) continue;
     refused.add(key);
-    reportForm(
-      work,
-      node,
-      `\`${name}\` of \`${around.name}\`, read in a function that another component calls,`,
-      "The function is a component of its own with its own script, which sees what the build knows there and nothing that changes in the browser.",
-      `Give \`${name}\` to the component that calls the function, as an attribute, and let that component pass it on in the object${handedOn(inner.fn, name)}. Or make a component of the part that needs it, with the state in it.`,
-    );
+    refuseAround(work, read, isPropertyAccessExpression(read) ? read.name.text : read.getText(), around.name, inner.fn, own === undefined || own.kind === "given");
+  }
+}
+
+// What the browser computes as one value: an expression in the JSX, or what a constant is made from.
+function computedWith(node: Node, fn: Node): Node | undefined {
+  for (let inner = node; inner !== fn; inner = inner.parent) {
+    const { parent } = inner;
+    if (isFunctionLike(inner)) return undefined;
+    if (isJsxExpression(parent) || isJsxSpreadAttribute(parent) || (isVariableDeclaration(parent) && parent.initializer === inner)) return inner;
+  }
+  return undefined;
+}
+
+function isCalledIn(read: Node, value: Node): boolean {
+  let at = read;
+  while (at !== value && !isCallExpression(at.parent) && (isBinaryExpression(at.parent) || isConditionalExpression(at.parent) || wrapped(at) !== at)) at = at.parent;
+  return at !== value && isCallExpression(at.parent) && at.parent.expression === at;
+}
+
+function holdsProps(parameter: ParameterDeclaration, start: number): boolean {
+  let found = isIdentifier(parameter.name);
+  walk(parameter, (node) => {
+    if (isBindingElement(node) && node.dotDotDotToken !== undefined && node.getStart() === start) found = true;
+    return undefined;
+  });
+  return found;
+}
+
+// A function prop of the component around it reaches such a function only in the build, and what follows state is computed in the browser.
+export function checkCalledAround(work: Work, names: Names): void {
+  const around = work.components.map(({ fn, name }) => ({ fn, name, props: fn.parameters[0] }));
+  for (const inner of liveComponents(work).filter(({ fn }) => isPlacedFunction(fn))) {
+    const refused = new Set<string>();
+    for (const id of identifiersIn(inner.fn)) {
+      const start = names.get(id)?.declaration?.start;
+      const owner = start === undefined ? undefined : around.findLast(({ fn, props }) => fn !== inner.fn && contains(fn, inner.fn) && props !== undefined && props.getStart() <= start && start < props.end);
+      if (owner === undefined || work.components.findLast(({ fn }) => contains(fn, id))?.fn !== inner.fn) continue;
+      const isWhole = holdsProps(owner.props as ParameterDeclaration, start as number);
+      const read = isWhole ? id.parent : id;
+      if (isWhole && !(isPropertyAccessExpression(read) && read.expression === id)) continue;
+      const name = isPropertyAccessExpression(read) ? read.name.text : id.text;
+      const value = computedWith(read, inner.fn);
+      const attribute = value?.parent.parent;
+      const isPassed = value !== undefined && unwrap(value) === read && attribute !== undefined && isJsxAttribute(attribute) && isCalledBy(work, attribute);
+      const isMoving = value !== undefined && isCalledIn(read, value) && readMask(inner, names, value) !== 0;
+      if ((!isPassed && !isMoving) || refused.has(name)) continue;
+      refused.add(name);
+      refuseAround(work, read, name, owner.name, inner.fn, true);
+    }
   }
 }
 

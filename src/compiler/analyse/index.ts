@@ -43,7 +43,7 @@ import type { SourceRoot } from "../source-packages.ts";
 import type { Session } from "../ts/session.ts";
 import { type BranchForm, setConditionals } from "./branches.ts";
 import { checkReserved, checkStyleNames, findBindings, setShapes } from "./bindings.ts";
-import { buildCaptures, type CapturedFields, checkCaptureTypes, checkPlaced, findClientJsx, type NameInfo, type Names, reachStores, resolveNames, setIslands } from "./captures.ts";
+import { buildCaptures, type CapturedFields, checkCalledAround, checkCaptureTypes, checkPlaced, findClientJsx, type NameInfo, type Names, reachStores, resolveNames, setIslands } from "./captures.ts";
 import { candidates, classify, setInlined } from "./classify.ts";
 import { checkReturned, findComponents, findHeadless, renderedNodes, setNested } from "./components.ts";
 import { readContexts } from "./context.ts";
@@ -774,7 +774,7 @@ function analyseWork(work: Work): Analysis {
   if (liveComponents(work).some((component) => bitsOf(component) > 31)) return finish();
   run(() => checkPlaced(work, names));
   spreadFailure(work, names);
-  run(() => checkLiveProps(work, names), () => findClientJsx(work), () => classify(work, names), () => checkSpreads(work, names), () => checkState(work, names));
+  run(() => checkLiveProps(work, names), () => findClientJsx(work), () => classify(work, names), () => checkCalledAround(work, names), () => checkSpreads(work, names), () => checkState(work, names));
   run(() => placeRefs(work, (id) => names.get(id)?.declaration));
   spreadFailure(work, names);
   let bindingNodes: readonly Node[] = [];

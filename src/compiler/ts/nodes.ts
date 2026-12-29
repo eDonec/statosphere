@@ -130,6 +130,7 @@ export type {
   JsxSpreadAttribute,
   Node,
   ObjectBindingPattern,
+  ParameterDeclaration,
   SourceFile,
   SwitchStatement,
   TypeNode,

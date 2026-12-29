@@ -288,6 +288,14 @@ export const isWrittenIn = (work: Work, opening: JsxTagged): boolean => work.com
 export const isGotIn = (work: Work, opening: JsxTagged, prop: string): boolean =>
   factOf(work, opening)?.always.includes(prop) === true || work.components.some(({ fn }) => placeOf(work, fn)?.gets.has(`${opening.getStart()} ${prop}`) === true);
 
+// Whether the component of this tag calls in the browser what the attribute gives, in this use.
+export function isCalledBy(work: Work, attribute: JsxAttribute): boolean {
+  const opening = attribute.parent.parent as JsxTagged;
+  const name = jsxAttributeName(attribute);
+  const fact = factOf(work, opening);
+  return [...(fact?.handlers ?? []), ...(fact?.calls ?? [])].includes(name) && !isWrittenIn(work, opening) && isGotIn(work, opening, name);
+}
+
 // The function that an attribute may give, where the component it stands on takes one under that name.
 export function givenIn(work: Work, attribute: JsxAttribute): HandlerSource {
   const name = jsxAttributeName(attribute);

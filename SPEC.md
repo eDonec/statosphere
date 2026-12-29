@@ -595,7 +595,7 @@ The call [above](#a-function-that-gives-the-root) may also stand as a child of a
 - This holds where the type of the call is JSX. A function that returns a string or a number is a text ([9.1](#91-handlers)).
 - Where the component that calls it is live, it returns one element, whose place does not hang on state. Several elements are `SS1001`, and so is a function whose type says that it returns only a text or nothing, at the place where it is given. Where the type does not tell, as in `value as Children`, the render of the build reports `SS1001` at the call. A root chosen by what the function is given is `SS1900`. A component without a script writes whatever the function returns.
 - An argument that is not one object literal is `SS1900`, and a call in a row of a client list is `SS1310`.
-- What it reads of the component it is written in follows the rules above: what the build knows is a capture, and state is `SS1900`, also where a handler assigns it. So is a call that the browser would make of a function of that component, a prop or one written in it: with what follows state, `textOf(payload)`, or in a handler. Pass the function in the object.
+- What it reads of the component it is written in follows the rules above: what the build knows is a capture, and state is `SS1900`, also where a handler assigns it. So is a call that the browser would make of a function of that component, a prop or one written in it: in an expression that follows state, `textOf(payload)`, in a handler, or in a component that it is passed on to. Pass the function in the object.
 
 #### An element given by the user of a component
 
