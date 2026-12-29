@@ -5,7 +5,7 @@ import {
   genericProps,
   type ComponentFunction,
   componentFunctions,
-  declaredNames,
+  declaredUnder,
   findJsxAttribute,
   importedAs,
   isComponentFunction,
@@ -70,7 +70,7 @@ export function factOf(work: Work, opening: JsxTagged): ComponentFact | undefine
   const picked = work.components.find(({ facts: held, fn }) => held.size > 0 && contains(fn, opening))?.facts.get(jsxTagName(opening));
   if (picked !== undefined) return picked;
   if (!isIdentifier(tagName)) return undefined;
-  const declared = declaredNames(tree).filter((name) => name.text === tagName.text);
+  const declared = declaredUnder(tree, tagName.text);
   if (declared.length !== 1) return undefined;
   const imported = importedAs(tree, tagName.text);
   if (imported !== undefined) {
