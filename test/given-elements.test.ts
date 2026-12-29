@@ -134,6 +134,37 @@ export function Part({ render, children, openOnHover, ...rest }: Props & { openO
     match(await mainOf(behaviours("<Part openOnHover>a</Part>")), /^<button type="button" data-c="[^"]+">a<\/button>$/);
   });
 
+  it("keeps apart what the uses of one trigger give, so state in one element reaches no other", async () => {
+    const triggers = `export function Strict({ children, disabled, ...rest }: Omit<Props, "render">) {
+  if (disabled) return <b>off</b>;
+  return <u {...rest}>{children}</u>;
+}
+export function Plain({ children, ...rest }: Omit<Props, "render">) {
+  return <button type="button" {...rest}>{children}</button>;
+}
+function Whole({ render, children, ...rest }: Props) {
+  return <Slot of={render ?? <button type="button" />} {...rest}>{children}</Slot>;
+}
+export function Part(props: Props) {
+  return <Whole data-part="" {...props} />;
+}
+export function Live() {
+  let busy = $state(false);
+  return <p><i onClick={() => (busy = !busy)}>go</i><Part render={<Plain disabled={busy} />}>live</Part></p>;
+}`;
+    await built(
+      {
+        ...siteOf(triggers, ""),
+        "src/pages/index.tsx": `import { Part, Plain, Strict } from "../parts.tsx";\n${page(`<Part render={<Strict title="s" />}>a</Part><Part render={<Plain disabled />}>b</Part>`)}\n`,
+        "src/pages/live.tsx": `import { Live } from "../parts.tsx";\n${page("<Live />")}\n`,
+      },
+      (root, diagnostics) => {
+        deepEqual(diagnostics, []);
+        equal(/<body>(.*)<\/body>/s.exec(readFileSync(`${root}/dist/index.html`, "utf8"))?.[1], `<main><u data-part="" title="s">a</u><button type="button" data-part="" disabled>b</button></main>`);
+      },
+    );
+  });
+
   it("refuses a component that stands twice on one element", async () => {
     await rejects(mainOf(siteOf(live, page(`<Part render={<Part render={<a href="#x" />} />}>a</Part>`))), /`Part` stands twice on one element/);
   });

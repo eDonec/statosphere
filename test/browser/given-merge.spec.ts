@@ -15,6 +15,9 @@ export function Part({ render, children, ...rest }: { render?: JSX.Element } & R
 export function Bare({ render, children, ...rest }: { render?: JSX.Element } & Rest) {
   return <Slot of={render ?? <b />} {...rest}>{children}</Slot>;
 }
+export function Lone({ render, children, ...rest }: { render?: JSX.Element } & Rest) {
+  return <Slot of={render ?? <b />} {...rest}>{children}</Slot>;
+}
 export function Around({ render, children, ...rest }: { render?: JSX.Element; class?: string } & Omit<Rest, "class">) {
   let over = $state(0);
   return <Slot of={render ?? <i />} {...rest} class={"around " + (over > 0 ? "over " : "") + (rest.class ?? "")} data-over={over} onClick={() => (over += 1)}>{children}</Slot>;
@@ -23,7 +26,7 @@ export function Fixed({ render = <span />, children, ...rest }: { render?: JSX.E
   return <Slot of={render} class="fixed" data-part="part" {...rest}>{children}</Slot>;
 }
 `,
-  "src/components/demo.tsx": `import { Around, Bare, Fixed, Part } from "./part.tsx";
+  "src/components/demo.tsx": `import { Around, Bare, Fixed, Lone, Part } from "./part.tsx";
 export function Demo() {
   let n = $state(0);
   return (
@@ -35,6 +38,7 @@ export function Demo() {
       <p class="children"><Part render={<a href="#d"><b>own</b></a>}>added</Part></p>
       <p class="nested"><Around render={<Part render={<a href="#e" class="in" />} />}>nested</Around></p>
       <p class="around"><Around class="use" render={<Bare render={<u class={n > 0 ? "hot" : "cold"} />} />}>rest</Around></p>
+      <p class="alone"><Lone render={<a href="#f" class={n > 0 ? "hot" : "cold"} />}>alone</Lone></p>
       <p class="live-fixed"><Fixed render={<i title={\`n \${n}\`} />}>on a part without state</Fixed></p>
       <output>{n}</output>
     </section>
@@ -129,6 +133,11 @@ test("a class that a part hands on stands beside those that it adds", async ({ p
   await expect(line).toHaveClass("cold around over use");
   await at(page, "prevented").click();
   await expect(line).toHaveClass("hot around over use");
+});
+
+test("a class that the element alone has is written once", async ({ page }) => {
+  await at(page, "prevented").click();
+  await expect(at(page, "alone")).toHaveClass("hot");
 });
 
 test("state of the element binds it in a part that has none", async ({ page }) => {

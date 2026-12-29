@@ -474,7 +474,10 @@ export function refuseUnknownTag(work: Work, at: Node, opening: JsxTagged, what:
 
 export function passOf(work: Work, component: ComponentWork, opening: JsxTagged, reads: (attribute: JsxAttribute) => boolean): PassSyntax | undefined {
   const attributes = opening.attributes.properties.filter(isJsxAttribute);
-  const reading = attributes.filter(reads);
+  const fact = factOf(work, opening);
+  // No use that passes state gives `<Slot>` a component that does not follow it.
+  const isRead = (attribute: JsxAttribute): boolean => reads(attribute) && !(slotUses.has(opening) && fact?.live.includes(jsxAttributeName(attribute)) === false);
+  const reading = attributes.filter(isRead);
   const spreads = opening.attributes.properties.filter(isJsxSpreadAttribute);
   const all = spreads.flatMap((spread) => heldBy(component, spread) ?? []);
   const held = all.find((found) => found.states.size > 0);
@@ -488,7 +491,6 @@ export function passOf(work: Work, component: ComponentWork, opening: JsxTagged,
     component.syntax.failed.add(fixed);
     refuseBuildAttribute(work, fixed);
   }
-  const fact = factOf(work, opening);
   if (fact === undefined) return refuseUnknownTag(work, first, opening, "State passed to");
   const other = spreads.find((spread) => propsBase(spread.expression) === undefined || (spreads.length > 1 && spreads.every(({ expression }) => !groups.has(expression))));
   if (other !== undefined) {

@@ -122,7 +122,7 @@ export function holdBindings(work: Work, component: ComponentWork): Node[] {
         if (same !== undefined) checkBefore(work, component, same, [held.spread]);
         const target = same === undefined ? targetOf(work, component, opening, held.spread, prop) : undefined;
         const mixed = isOwn ? undefined : own?.states.get(prop);
-        if (target !== undefined) hold(component, held, element, target, state, prop, (1 << state.bit) | (mixed === undefined ? 0 : 1 << mixed.bit), undefined, own === undefined ? undefined : mixOf(component, own, prop));
+        if (target !== undefined) hold(component, held, element, target, state, prop, (1 << state.bit) | (mixed === undefined ? 0 : 1 << mixed.bit), undefined, own === undefined || isOwn ? undefined : mixOf(component, own, prop));
       }
       nodes.push(held.spread.expression);
     }
