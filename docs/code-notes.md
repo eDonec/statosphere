@@ -1142,6 +1142,10 @@ Terms are defined in `SPEC.md` section 3.
   Why: every error the compiler prints links to its page, and a version on npm cannot be replaced. The site is published by hand and all at once, so a release does not wait for it, but what is missing has to be known.
   Enforced by `scripts/release-check.ts`, run in `release.yml` before `npm publish`; guarded by `test/release.test.ts`.
   Source: SPEC 26.
+- No job of `ci.yml` installs a package with `apt`. The browser jobs run in `mcr.microsoft.com/playwright`, whose tag names the version of `@playwright/test` in `package-lock.json`; an update of one is an update of the other.
+  Why: `playwright install --with-deps` waited 15 minutes for a slow Ubuntu mirror and failed a run in which no test had started. The image holds the browsers of one version only, and another version of Playwright does not find them.
+  Enforced by `test/release.test.ts`.
+  The container runs as user 1001, who owns the workspace of the runner, because Firefox starts only for the owner of its home folder and Chromium not as root. It runs without the seccomp filter of Docker, which refuses the user namespaces that the sandbox of Chrome needs: `stato look` never starts Chrome without its sandbox, so 29 of its tests fail behind the filter. `busybox` comes from the mirror on the registry of the image, because the public one of Amazon limits what a machine without an account may load, and refused one job of ten.
 - `scripts/smoke.ts` starts npm through `npm_execpath`, because Node refuses to start `npm.cmd` without a shell on Windows. That variable exists only under `npm run`.
 - `biome.json` leaves out `.claude/worktrees`, where an agent's git worktree holds its own copy of `biome.json`, which Biome refuses as a second root configuration.
 - `biome.json` turns off Biome's formatter and its assist actions, because the repository uses no formatter and no tool rewrites the source's layout or import order.
