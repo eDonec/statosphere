@@ -812,7 +812,7 @@ function providesOf(tree: SourceFile, file: string, fn: ComponentFunction, openi
     const from = (node: Node): Origin[] => of(node).filter((origin) => origin.kind !== "state" || origin.fixed !== true);
     const fields = !isObjectLiteralExpression(value) ? [{ name: "*", from: from(given) }] : value.properties.map((entry) => {
       const found = entryOf(entry);
-      return found === undefined || !isIdentifier(found.name) ? { name: "*", from: from(entry) } : { name: found.name.text, from: from(found.value), called: calledIn(tree, found.name.text, found.value, of) };
+      return found === undefined || !isIdentifier(found.name) ? { name: "*", from: from(entry) } : { name: found.name.text, from: from(found.value), called: calledIn(tree, undefined, found.value, of) };
     });
     const constant = moduleConstants(tree).find((found) => found.name === name)?.value;
     const shared = constant === undefined ? undefined : sharedOf(constant);
@@ -822,8 +822,9 @@ function providesOf(tree: SourceFile, file: string, fn: ComponentFunction, openi
 
 const isHandlerRune = (rune: string | undefined): boolean => rune !== undefined && ["$effect", "$client", "$resource"].includes(rune);
 
-function calledIn(tree: SourceFile, name: string, value: Node, of: (node: Node) => Origin[]): Called | undefined {
-  if (isHandlerProp(name) || (name === "children" && !isFunction(unwrapAll(value)))) return undefined;
+// Without a name it is a field of a context, where `on` has no meaning.
+function calledIn(tree: SourceFile, name: string | undefined, value: Node, of: (node: Node) => Origin[]): Called | undefined {
+  if ((name !== undefined && isHandlerProp(name)) || (name === "children" && !isFunction(unwrapAll(value)))) return undefined;
   const { written, props, unknown } = functionIn(value, undefined);
   const functions = importsAt(tree, unknown);
   const inner = unwrapAll(value);
@@ -1750,7 +1751,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
           continue;
         }
         const state = causeOf(key, file, provider.needs, from);
-        const cause = state ?? causeOf(key, file, provider.needs, isHandlerName(name) ? from : from.filter((origin) => origin.kind === "prop" && isHandlerName(origin.name)), true);
+        const cause = state ?? causeOf(key, file, provider.needs, from.filter((origin) => origin.kind === "prop" && isHandlerName(origin.name)), true);
         if (cause === undefined || followedField(file, provider.context, [name]) !== undefined) continue;
         if (!isWanted(context, name, provider.whole)) {
           movesOf(context, provider.place).unread.add(name);

@@ -4,6 +4,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 ## Unreleased
 
+- A function in a field of a context may have a name that starts with `on`, `<Bar.Provider value={{ value, onPick: (n) => { … } }}>`, and readers call it as they call one named `pick`. It was `SS1131`.
 - A component that wraps a part with `render ? <Part … /> : <div {...props} />` may spread into it and give a handler or state beside: `<Box {...own} onClick={…}>` and `<Badge {...props} onKeyDown={…} />` build where no use gives `render`. It was `SS1900`. Where the text does not tell what a spread holds, the error names the spread and the prop, and `render={undefined}` after it settles the matter.
 - A component that reads a context may calculate on a field that follows a live prop, `{ctx.name.toUpperCase()}`, where its provider stands in a row of a client list or in a side that is hidden at first. The build failed there with `Cannot read properties of null`.
 - `$use(Box)!`, `$use(Box) as T` and a pattern on them, `const { size } = $use(Box)!`, are read as `$use(Box)`. They were `SS1900`.
