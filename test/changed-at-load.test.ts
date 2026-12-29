@@ -46,6 +46,7 @@ const kept: Readonly<Record<string, string>> = {
   "fixed-imported": `import { changed } from "./changed.ts";\n${own("changed.length")}`,
   "fixed-local": `import { shared } from "./shared.ts";\nshared.push(1);\n${own("held", "const held = shared.length;")}`,
   window: `let width = 0;\nif (typeof window !== "undefined") width = 1;\nif (typeof document === "undefined") {\n} else width = 2;\ntypeof window !== "undefined" && (width = 3);\n${own("width")}`,
+  moved: `const list = [0];\nlet cur = list;\ncur = [];\ncur.push(1);\n${own("list.length")}`,
   listener: `let width = 0;\nprocess.on("exit", () => {\n  width = 1;\n});\n${own("width")}`,
   label: `function fmt(n: number) {\n  return n;\n}\nfmt.label = "x";\nclass Shape {\n  static count = 0;\n  size = 7;\n}\nShape.count = 1;\n${own("fmt(new Shape().size)")}`,
   importedLabel: `import { twice } from "./shared.ts";\ntwice.label = "x";\n${own("twice(1)")}`,

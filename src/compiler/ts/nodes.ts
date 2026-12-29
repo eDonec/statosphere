@@ -703,9 +703,12 @@ export function exportsOf(statement: Statement): { name: string; local: string }
   return isExportAssignment(statement) || modifiers?.some(({ kind }) => kind === SyntaxKind.DefaultKeyword) === true ? [{ name: "default", local: names[0] ?? "" }] : names.map((name) => ({ name, local: name }));
 }
 
+// What declares one name of a statement that may declare several, such as `size` of `import list, { size } from "./list.ts"`.
 export function declarationIn(statement: Statement, name: string): Node | undefined {
-  if (!isVariableStatement(statement)) return undefined;
-  return statement.declarationList.declarations.find((declaration) => declaredNames(declaration.name).some(({ text }) => text === name));
+  const imported = isImportDeclaration(statement) ? statement.importClause : undefined;
+  const names = isVariableStatement(statement) ? statement.declarationList.declarations.flatMap((declaration) => declaredNames(declaration.name)) : imported === undefined ? [] : declaredNames(imported);
+  const found = names.find(({ text }) => text === name);
+  return found === undefined || found === imported?.name ? found : found.parent;
 }
 
 // The exports whose declaration is code that runs, and that the client variant never has.
