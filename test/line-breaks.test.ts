@@ -213,13 +213,17 @@ export function List() {
 `,
 };
 
-const isSource = (path: string): boolean => /\.tsx?$/.test(path) && !/(?:^|[\\/])(?:node_modules|dist|\.[^\\/]+)[\\/]/.test(path) && !/^diagnostics[\\/]/.test(path);
+const sourcesIn = (folder: string): string[] =>
+  readdirSync(join(repoRoot, folder), { withFileTypes: true }).flatMap((entry) => {
+    const path = `${folder}/${entry.name}`;
+    if (entry.isDirectory()) return /^(?:node_modules|dist|\..+)$/.test(entry.name) || path === "fixtures/diagnostics" ? [] : sourcesIn(path);
+    return /\.tsx?$/.test(entry.name) ? [path] : [];
+  });
 const found: Record<string, string> = Object.fromEntries([
   ...["fixtures", "examples"].flatMap((folder) =>
-    readdirSync(join(repoRoot, folder), { recursive: true, encoding: "utf8" })
-      .filter(isSource)
+    sourcesIn(folder)
       .filter((path) => folder === "examples" || !/(?:server|client|parts)\.ts$/.test(path))
-      .map((path) => [`${folder}/${path.replaceAll("\\", "/")}`, readFileSync(join(repoRoot, folder, path), "utf8").replaceAll("\r\n", "\n")] as const),
+      .map((path) => [path, readFileSync(join(repoRoot, path), "utf8").replaceAll("\r\n", "\n")] as const),
   ),
   ...Object.entries(cases).map(([name, text]) => [`cases/${name}`, text] as const),
 ]);
