@@ -90,6 +90,32 @@ describe("a function that a component gives its state", () => {
     assert.match(emitter.emit("text.tsx").client?.code ?? "", /textContent = \$root\.\$given\?\.textOf\(\{ n \}\)/);
   });
 
+  // Another component asks whether it is a function, so nothing beside the call says that it may never come.
+  const apart = `import type { Children } from "statosphere";\n${given}function Payload({ children }: { children: Given }) {\n  let payload = $state<string | null>(null);\n  return <div><button type="button" onClick={() => (payload = "one")}>One</button><section>{children({ payload })}</section></div>;\n}\nexport function Root({ children }: { children?: Children | Given }) {\n  return <div>{typeof children === "function" ? <Payload>{children}</Payload> : children}</div>;\n}\n`;
+  const page = (from: string, use: string): string => `import { Root } from "${from}";\nexport default () => <main>${use}</main>;\n`;
+  const kit = { "node_modules/kit/package.json": JSON.stringify({ name: "kit", type: "module", exports: { ".": "./root.tsx" }, statosphere: true, peerDependencies: { statosphere: "*" } }), "node_modules/kit/root.tsx": apart };
+  const places: readonly (readonly [string, Record<string, string>, string])[] = [["the site", { "src/root.tsx": apart }, "../root"], ["a package", kit, "kit"]];
+  for (const [where, files, from] of places) {
+    test(`a component of ${where} hands children on to one that calls them, with and without a use that gives a function`, async () => {
+      for (const others of [{} as Record<string, string>, { "src/pages/given.tsx": page(from, `<Root>${text}</Root>`) }]) {
+        const site = writeSite("given-state-apart", { ...devFiles, ...files, "src/pages/index.tsx": page(from, "<Root><p>Plain</p></Root>"), ...others });
+        try {
+          const { diagnostics } = await build({ root: site });
+          assert.deepEqual(diagnostics, []);
+          const html = readFileSync(join(site, "dist", "index.html"), "utf8");
+          assert.match(html, /<main><div><p>Plain<\/p><\/div><\/main>/);
+          assert.doesNotMatch(html, /<script/);
+          if (Object.keys(others).length === 0) continue;
+          const given = readFileSync(join(site, "dist", "given", "index.html"), "utf8");
+          assert.match(given, /<p[^>]*>none<\/p>/);
+          assert.match(given, /<script type="module"/);
+        } finally {
+          removeSite("given-state-apart");
+        }
+      }
+    });
+  }
+
   test("a component without state writes what the function returns, whatever it is", async () => {
     const site = "given-state-still";
     const folder = writeSite(site, { ...devFiles, "src/pages/index.tsx": `import type { Children } from "statosphere";\n${given}function Root({ children }: { children?: Children | Given }) {\n  return <div>{typeof children === "function" ? children({ payload: "A" }) : children}</div>;\n}\nexport default () => <main><Root>{({ payload }) => payload ?? "none"}</Root><Root>{({ payload }) => <><i>1</i><b>{payload}</b></>}</Root><Root>plain</Root></main>;\n` });

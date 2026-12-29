@@ -403,7 +403,7 @@ export interface HeldValues<Value> {
 export const splitAt = (place: { split: ReadonlyMap<number, { place: number }> } | undefined): number[] => [...(place?.split.values() ?? [])].map((split) => split.place);
 
 // A use that gives the tag no value: the build does not come to it.
-export type NoValue = { none: TagTest };
+export type NoValue = { none: TagTest | undefined };
 
 export interface Form<Leaf, Value> {
   leaf: Leaf;
@@ -484,9 +484,10 @@ export function formsOf<Leaf, Value extends object>(leaves: readonly TaggedLeaf<
 }
 
 function pickedForms<Leaf, Value extends object>({ leaf, tags, tested }: TaggedLeaf<Leaf>, values: HeldValues<Value> | undefined): Form<Leaf, Value>[] {
-  const isEmptyTag = (tag: string): boolean => tested[tag] !== undefined && (values?.tags.get(tag) ?? []).length === 0;
+  // Without a test of its own, one that no use gives a value stands behind a test somewhere else, or the build stops at it.
+  const isEmptyTag = (tag: string): boolean => (tested[tag] === undefined ? values?.tags.get(tag)?.length === 0 : (values?.tags.get(tag) ?? []).length === 0);
   const chosen = tags.filter((tag) => values?.tags.get(tag)?.some((value) => !("element" in value)) === true || isEmptyTag(tag));
-  const valuesOf = (tag: string): readonly (Value | NoValue)[] => [...(values?.tags.get(tag) ?? []), ...(tested[tag] === undefined ? [] : [{ none: tested[tag] }])];
+  const valuesOf = (tag: string): readonly (Value | NoValue)[] => [...(values?.tags.get(tag) ?? []), ...(tested[tag] === undefined && !isEmptyTag(tag) ? [] : [{ none: tested[tag] }])];
   const [only] = chosen;
   if (only === undefined) return [{ leaf, picks: [] }];
   if (chosen.length === 1) return valuesOf(only).map((value) => ({ leaf, picks: [{ tag: only, value }] }));
