@@ -222,13 +222,25 @@ const optional: readonly (readonly [string, string, readonly string[]])[] = [
 ];
 
 describe("a control that some uses give no value", () => {
-  const controls = openEmitter("live-props-optional", Object.fromEntries(optional.map(([, source], index) => [`${index}.tsx`, source])));
+  const controls = openEmitter("live-props-optional", {
+    ...Object.fromEntries(optional.map(([, source], index) => [`${index}.tsx`, source])),
+    "null.tsx": control.replace("value?: string", "value?: string | null") + giving("text"),
+    "tick.tsx": 'export function Field({ checked }: { checked?: boolean | null }) {\n  return <input type="checkbox" checked={checked} />;\n}\nexport function User() {\n  let on = $state(false);\n  return <p><button onClick={() => (on = !on)}>+</button><Field checked={on} /><Field /></p>;\n}\n',
+    "state.tsx": 'export function Field() {\n  let text = $state<string | null>(null);\n  return <input value={text} onInput={(event) => (text = event.currentTarget.value)} />;\n}\n',
+  });
   after(() => controls.close());
   optional.forEach(([name, , codes], index) => {
     test(`given ${name}: ${codes[0] ?? "compiles"}`, () => {
       const { diagnostics } = controls.emit(`${index}.tsx`, { pageModule: false });
       assert.deepEqual(diagnostics.map(({ code }) => code), codes, diagnostics.map(({ message }) => message).join("\n"));
     });
+  });
+
+  test("the advice for a prop is on the type of the prop, and for state on its first value", () => {
+    const fixes = (path: string): string[] => controls.emit(path, { pageModule: false }).diagnostics.map(({ fix }) => fix ?? "");
+    assert.deepEqual(fixes("null.tsx"), ["Give the prop `value` a type that is a `string` or a `number`, without `null`, such as `value?: string`. A use that has no value passes `undefined`, and the control stays as it is."]);
+    assert.deepEqual(fixes("tick.tsx"), ["Give the prop `checked` the type `boolean`, such as `checked?: boolean`. A use that has no value passes `undefined`, and the control stays as it is."]);
+    assert.deepEqual(fixes("state.tsx"), ['Bind a `string` or a `number`: give the state a first value of that type, such as `$state(initial ?? "")`.']);
   });
 
   test("the browser tests for the value before it writes one", () => {
