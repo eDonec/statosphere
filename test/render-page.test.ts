@@ -41,6 +41,9 @@ export const Late = async ({ ms }: { ms: number }) => {
   return <Shell><p id={$id()}>{ms}</p><Counter start={ms} /></Shell>;
 };
 export const Lazy = () => <Shell><Counter start={1} load="visible" /></Shell>;
+export function Menu({ label }: { label: string }) { return <menu><b>{label}</b><Counter start={1} /></menu>; }
+export function Feeds() { let n = $state(0); return <div><button type="button" onClick={() => (n += 1)}>+</button><Menu label={"n" + n} /></div>; }
+export const Held = () => <Shell><Menu label="x" load="visible" /></Shell>;
 export const Bad = ({ value }: { value: number }) => <Shell><Counter start={value} /></Shell>;
 export const Styled = () => <Shell><p style="color:red">x</p></Shell>;
 export const Inline = () => <Shell><Head><link rel="icon" href={logo} /></Head><style>{\`a{background:url(\${logo})}\`}</style><script>{"self.a = 1"}</script></Shell>;
@@ -112,6 +115,13 @@ describe("renderPage", () => {
   test("a component that loads late is fetched from the same address", async () => {
     const { html, files: used } = await rendered("Lazy");
     assert.match(plain(html), /U=\["\/a\/chunk\.js","\/a\/counter\.js"\],L=\{[a-z]{4}:\[1,0\]\}/);
+    assert.deepEqual(used.map(plain), ["chunk.js", "counter.js", "logo it's.svg"]);
+  });
+
+  test("a component that only passes its `load` on needs no entry in the manifest", async () => {
+    const { html, files: used } = await rendered("Held");
+    assert.match(plain(html), /<menu data-c="-[a-z]{4}" data-l="visible"><b>x<\/b><button[^>]* data-w="-[a-z]{4}"/);
+    assert.match(html, /"-[a-z]{4}"\(\)\{\}/);
     assert.deepEqual(used.map(plain), ["chunk.js", "counter.js", "logo it's.svg"]);
   });
 

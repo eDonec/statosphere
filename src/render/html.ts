@@ -1,5 +1,5 @@
 import ss2006 from "../compiler/diagnostics/ss2006.ts";
-import { asWritten, enter, type Outer, type RenderContext, stateOf } from "./context.ts";
+import { asWritten, enter, mayStartAlone, type Outer, type RenderContext, stateOf } from "./context.ts";
 import { settled } from "./serialize.ts";
 import { inert, withoutHeads } from "./tokens.ts";
 
@@ -141,7 +141,7 @@ export function $k(tag: unknown, props: object, load?: string, own?: string | Ou
     const ctx = enter(at, tag.name, load, outer, own === "");
     const all = stateOf(at).late ? given(props, at) : props;
     // A component with nothing live in this usage tells by `own` that a parent needs it, so the space stands for one.
-    const part = $t((tag as Component)(all, ctx, start, typeof own === "object" ? " " : own, sent ?? (fed && true)));
+    const part = $t((tag as Component)(all, ctx, start, typeof own === "object" ? " " : own, (mayStartAlone(ctx) ? undefined : sent) ?? (fed && true)));
     const isPlace = start !== undefined && own === undefined;
     add(outer !== undefined ? map(part, (html) => outer.place(html, tag.name)) : isPlace ? map(part, (html) => settled(ctx, html)) : part, ctx, out);
   };

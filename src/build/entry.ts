@@ -1,4 +1,5 @@
 import type { ResolvedConfig } from "../config/define.ts";
+import { isPlace } from "../render/tokens.ts";
 import { byCodeUnit } from "../router/routes.ts";
 
 export type LoadConfig = ResolvedConfig["load"];
@@ -135,7 +136,6 @@ export function pageEntry(
   };
   const idsOf = (wanted: (load: string) => boolean): string[] =>
     [...new Set(components.filter((component) => wanted(component.load)).map(({ id }) => id))].sort(byCodeUnit);
-  const isPlace = (id: string): boolean => id.startsWith("-");
   const eager = idsOf((strategy) => strategy === "eager");
   const lazy = idsOf((strategy) => strategy !== "eager").filter((id) => !isPlace(id));
   const named = whole ? idsOf(() => true).filter((id) => !isPlace(id)) : eager;

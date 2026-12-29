@@ -45,7 +45,9 @@ describe("a component of a row, in the HTML", () => {
     const row = '<Line item={item} tone="soft" onDrop={() => (items = [])} />';
     assert.match(await built("sent", list(row, line)), /data-p="\[null,\[&quot;A&quot;\],&quot;soft&quot;\]"[^>]*><span[^>]*>A</);
     const lazy = await built("sent-lazy", list(row, line).replace("function App()", "function List()") + 'export const App = () => <List load="visible" />;\n');
-    assert.match(lazy, /data-p="\[null,\[&quot;A&quot;\],&quot;soft&quot;\]"[^>]* data-w=/, "a component starts after a list that loads later");
+    assert.match(lazy, /data-p="\[\{&quot;id&quot;:&quot;a&quot;[^>]* data-w=/, "a component starts without a list that loads later and fails to");
+    const inside = await built("sent-inside", list(row, line).replace("function App()", "function List()") + 'function Panel() {\n  let n = $state(0);\n  return <div onClick={() => (n += 1)}>{n}<List /></div>;\n}\nexport const App = () => <Panel load="visible" />;\n');
+    assert.match(inside, /data-p="\[\{&quot;id&quot;:&quot;a&quot;[^>]* data-w=/, "a list in a late component is fetched later too");
   });
 
   test("leaves the template of a list in it to the template of the row", async () => {

@@ -91,7 +91,7 @@ describe("client code that imports what a component module re-exports", () => {
         onResolve: (_: unknown, resolver: (typeof resolvers)[number]) => resolvers.push(resolver),
         resolve: async (specifier: string, { importer }: { importer: string }) => ({ path: join(dirname(importer), specifier), namespace: "file", suffix: "", errors: [] }),
       };
-      setupReexports(plugin as never, {
+      setupReexports(plugin as never, { scopeOf: () => undefined,
         moduleAt({ path }) {
           asked += 1;
           return { file: path, tree: emitter.session.tree(path), model, resolveDir: undefined, pluginData: undefined };

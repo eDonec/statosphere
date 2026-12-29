@@ -153,6 +153,10 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
       const found = marked.get(at);
       return found === undefined ? [] : markerParts(out, helpers, found[0], found[1], source);
     },
+    mayBePlace(opening: JsxTagged): boolean {
+      const root = roots.get(opening.getStart());
+      return root?.passive === true && root.mayHold;
+    },
     core(opening: JsxTagged) {
       const root = roots.get(isJsxOpeningElement(opening) ? opening.parent.getStart() : opening.getStart());
       return root?.core === undefined ? undefined : () => writeOuter(out, helpers, root, source);

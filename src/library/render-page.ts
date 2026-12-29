@@ -6,7 +6,7 @@ import type { LibraryComponent, LibraryManifest } from "../build/library-manifes
 import { reflectScript } from "../build/reflect.ts";
 import { policyFor, policyProblem } from "../config/csp.ts";
 import type { CspDirectives } from "../config/define.ts";
-import { urlOfFile } from "../render/tokens.ts";
+import { isPlace, urlOfFile } from "../render/tokens.ts";
 import { addressOf, checkLibrary, printed, renderComponent, RenderPageError } from "./render.ts";
 
 export interface RenderPageOptions {
@@ -52,6 +52,7 @@ export async function renderPage<Props extends object>(
   const imports = new Map<string, readonly string[]>();
   const files = new Set([...stylesheets, ...[...written].map((key) => library.assets[key] as string)]);
   for (const { id, load } of usage.components) {
+    if (isPlace(id)) continue;
     const found = library.components[id] as LibraryComponent;
     chunks.set(id, urlOf(found.chunk));
     imports.set(urlOf(found.chunk), found.imports.map(urlOf));

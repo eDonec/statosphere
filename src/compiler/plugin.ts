@@ -980,6 +980,11 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   };
 
   setupReexports(build, {
+    scopeOf({ path, namespace, suffix }) {
+      if (namespace !== "file" || suffix !== "" || !isSiteModule(path)) return undefined;
+      const file = toRootPath(root, path);
+      return splitNames(file) === undefined ? undefined : ownAt(file, "");
+    },
     moduleAt({ path: given, namespace }): ClientModule | undefined {
       const isPart = namespace === "stato" && given.startsWith("written-part/");
       const path = isPart ? resolve(root, given.slice("written-part/".length).split("#")[0] ?? "") : placeOf(root, { path: given, namespace, suffix: "" });

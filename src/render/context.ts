@@ -285,6 +285,9 @@ export function $late(ctx: RenderContext, id: string, load: string | undefined, 
 }
 
 // A behaviour on the element of such a component is its script, and takes the place over.
+// Whether what is written in a component may start before the live root around it, because that one fails to.
+export const mayStartAlone = (ctx: RenderContext): boolean => isLate(frameOf(ctx).root);
+
 export function takePlace(ctx: RenderContext, id: string, load: string | undefined): string | undefined {
   const frame = frameOf(ctx);
   const { root } = frame;

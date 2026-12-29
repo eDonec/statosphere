@@ -15,6 +15,8 @@ export interface ClientModule {
 export interface ReexportOptions {
   // The module at an address, or nothing for one that is no module of the site.
   moduleAt(address: { path: string; namespace: string }): ClientModule | undefined;
+  // The module scope of a module whose components are modules of their own, which is all that its own address gives.
+  scopeOf(address: ResolveResult): { path: string; suffix: string } | undefined;
 }
 
 interface Found {
@@ -31,7 +33,7 @@ const isVariant = (model: ModuleModel | undefined): boolean => model !== undefin
 
 const keyOf = ({ path, namespace, suffix }: ResolveResult): string => `${namespace}:${path}${suffix}`;
 
-export function setupReexports(build: PluginBuild, { moduleAt }: ReexportOptions): void {
+export function setupReexports(build: PluginBuild, { moduleAt, scopeOf }: ReexportOptions): void {
   // Only what is settled: a plugin that asks esbuild from its own `onResolve` would wait for itself.
   const resolved = new Map<string, string | undefined>();
   const targets = new Map<string, ResolveResult>();
@@ -87,11 +89,11 @@ export function setupReexports(build: PluginBuild, { moduleAt }: ReexportOptions
     if (importer === undefined) return undefined;
     const reads = isVariant(importer.model) ? importer.model?.clientReads : undefined;
     const names = new Set(valueImports(importer.tree).filter(({ specifier, local }) => specifier === args.path && (reads === undefined || reads.includes(local))).map(({ name }) => name));
-    if (names.size === 0) return undefined;
     const target = await resolve(args.path, { path: args.importer, namespace: args.namespace }, args.resolveDir, args.pluginData);
     if (target === undefined || moduleAt(targets.get(target) as ResolveResult) === undefined) return undefined;
+    if (names.size === 0) return scopeOf(targets.get(target) as ResolveResult);
     const found = await Promise.all([...names].map(async (name) => ({ name, at: await follow(target, name, new Set()) })));
-    if (!found.some(({ at }) => at?.isLeftOut)) return undefined;
+    if (!found.some(({ at }) => at?.isLeftOut)) return scopeOf(targets.get(target) as ResolveResult);
     const from = (key: string): string => JSON.stringify(`stato:at/${key}`);
     const lines = found.map(({ name, at }) => (at?.isLeftOut ? `export { ${JSON.stringify(at.name)} as ${JSON.stringify(name)} } from ${from(at.target)};` : `export { ${JSON.stringify(name)} } from ${from(target)};`));
     // One file has several modules in the browser, the parts for its rows among them, and each imports names of its own.
@@ -101,7 +103,7 @@ export function setupReexports(build: PluginBuild, { moduleAt }: ReexportOptions
   });
   build.onResolve({ filter: /^stato:at\// }, ({ path }) => {
     const found = targets.get(path.slice("stato:at/".length));
-    return found && { path: found.path, namespace: found.namespace, suffix: found.suffix, external: found.external, sideEffects: found.sideEffects, pluginData: found.pluginData };
+    return found && (scopeOf(found) ?? { path: found.path, namespace: found.namespace, suffix: found.suffix, external: found.external, sideEffects: found.sideEffects, pluginData: found.pluginData });
   });
   // As TypeScript, so that a type among the names is left out.
   build.onLoad({ filter: /^reexport\//, namespace: "stato" }, ({ path }) => ({ contents: written.get(path) ?? "", loader: "ts" }));

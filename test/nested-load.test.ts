@@ -77,6 +77,32 @@ describe("what stands in a late component", () => {
     assert.deepEqual(Object.keys(later).sort(), ["month_day", "month_month"]);
   });
 
+  test("leaves no empty file where a component reads its default export and a plain module its scope", async () => {
+    const { html, entry } = await built("nested-load-scope", months(), {
+      "src/twice.ts": 'import { base } from "./components/shop";\nexport const twice = (n: number): number => n * 2 + base;\n',
+      "src/components/shop.tsx": `import { twice } from "../twice";
+export const base = 1;
+export default function sum(a: number, b: number): number {
+  return a + b;
+}
+export function Early() {
+  let n = $state(0);
+  return <b onClick={() => (n = sum(n, 1))}>{n}</b>;
+}
+export function Late() {
+  let n = $state(0);
+  return <u onClick={() => (n = twice(n))}>{n}</u>;
+}
+`,
+      "src/components/reader.tsx": 'import sum from "./shop";\nexport function Reader() {\n  let n = $state(0);\n  return <i onClick={() => (n = sum(n, 1))}>{n}</i>;\n}\n',
+      "src/pages/index.tsx": 'import { Early, Late } from "../components/shop";\nimport { Reader } from "../components/reader";\nexport default () => <main><Early /><Reader /><Late load="visible" /></main>;\n',
+    });
+    const root = join(import.meta.dirname, "..", ".tmp", "nested-load-scope", "dist", "_stato");
+    assert.deepEqual(readdirSync(root).filter((name) => name.endsWith(".js") && readFileSync(join(root, name), "utf8").trim() === ""), []);
+    assert.equal(html.match(/rel="modulepreload"/g)?.length, 1);
+    assert.match(entry, /L=\{[a-z]{4}:"[^"]+"\}/, "the late one asks for one file");
+  });
+
   test("is not there because an eager component of another module returns one beside it", async () => {
     const { first, later } = await built("nested-load-core", months(), {
       "src/components/titled.tsx": 'import { Today } from "./month";\nexport function Titled() {\n  $effect(() => console.log("titled"));\n  return <Today />;\n}\n',
@@ -185,6 +211,31 @@ export function Shell() {
   test("gives the `load` to a behaviour on the element of such a component", async () => {
     const { tags } = await placed("nested-load-itself", '<Itself load="visible" />');
     assert.deepEqual(tags, ['<div class="itself" data-c="" data-l="visible">', '<i data-c="" data-w="">']);
+  });
+
+  test("gives the `load` to a behaviour that a spread brings to the element of such a component", async () => {
+    const bar = `import mark from "../mark.client";
+type Given = { load?: never; name: string; label: string; onPick?: (e: Event) => void; use?: typeof mark; children?: string };
+export function Bar({ name, label, onPick, ...rest }: Given) {
+  return <nav id={name} onClick={(event) => onPick?.(event)} {...rest}><b>{label}</b><i use={mark}>in it</i></nav>;
+}
+export function Panel() {
+  let n = $state(0);
+  return <section onClick={() => (n += 1)}>{n}<Bar name="inner" label="x" {...{ use: mark }} load="idle" /></section>;
+}
+`;
+    const { html, later } = await built("nested-load-spread", months(), {
+      ...mark,
+      "src/components/bar.tsx": bar,
+      "src/pages/index.tsx": 'import mark from "../mark.client";\nimport { Bar, Panel } from "../components/bar";\nexport default () => <main><Bar name="outer" label="x" {...{ use: mark }} load="visible" /><Bar name="plain" label="x" load="visible" /><Panel load="visible" /></main>;\n',
+    });
+    const tags = [...html.matchAll(/<(?:nav|i)\b[^>]*>/g)].map(([tag]) => tag.replace(/data-(c|w)="(-?)[a-z]+"/g, 'data-$1="$2"'));
+    assert.deepEqual(tags, [
+      '<nav id="outer" data-c="" data-l="visible">', '<i data-c="" data-w="">',
+      '<nav id="plain" data-c="-" data-l="visible">', '<i data-c="" data-w="-">',
+      '<nav id="inner" data-c="" data-l="idle" data-w="">', '<i data-c="" data-w="">',
+    ]);
+    assert.ok("mark_client" in later);
   });
 
   test("keeps the root and the script of a use that has something to start", async () => {

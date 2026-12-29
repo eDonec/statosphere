@@ -459,6 +459,15 @@ test("what stands in a late component whose script does not arrive starts all th
   expect(errors.length).toBeGreaterThan(0);
 });
 
+test("the rows of a late list whose script does not arrive hold data of their own", async ({ page }) => {
+  await page.route(/parts_rows/, (route) => route.abort());
+  await page.goto(`${served.url}rows/`);
+  await page.locator("#rows").hover();
+  await started(page, "#rows button >> nth=1");
+  await page.locator("#rows button").nth(1).click();
+  await expect(page.locator("#rows button").nth(1)).toHaveText("b!1");
+});
+
 for (const path of ["menu", "group"] as const) {
   test(`an edit that takes the \`load\` away starts what waited for it, ${path}`, async ({ page }) => {
     const [inner, load] = path === "menu" ? ["#menu-count", ' load="visible"'] : ["#group", ' load="interact"'];
