@@ -180,6 +180,16 @@ function reaching(all: readonly Given[], at: Node): { values: Given[]; isWhole: 
 const eitherSide: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.QuestionQuestionToken, SyntaxKind.BarBarToken, SyntaxKind.QuestionQuestionEqualsToken, SyntaxKind.BarBarEqualsToken]);
 const rightSide: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.AmpersandAmpersandToken, SyntaxKind.AmpersandAmpersandEqualsToken, SyntaxKind.CommaToken, SyntaxKind.EqualsToken]);
 
+// The expression around `node` that may have its value: brackets, a cast, a choice, or an assignment that gives it.
+export function aroundValue(node: Node): Node | undefined {
+  const { parent } = node;
+  if (isWrapper(parent)) return parent;
+  if (isConditionalExpression(parent)) return node === parent.condition ? undefined : parent;
+  if (!isBinaryExpression(parent)) return undefined;
+  const { kind } = parent.operatorToken;
+  return eitherSide.has(kind) || (rightSide.has(kind) && node === parent.right) ? parent : undefined;
+}
+
 function sidesOf(value: Node): Identifier[] {
   const node = unwrapAll(value);
   if (isPropertyAccessExpression(node) || isElementAccessExpression(node)) return sidesOf(node.expression);

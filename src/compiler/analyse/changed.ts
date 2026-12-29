@@ -16,15 +16,13 @@ import {
   isStatement,
   isStringLiteral,
   isVariableDeclaration,
-  isWrapper,
   moduleConstants,
   runeOf,
   type Node,
   type SourceFile,
   topLevelNames,
-  unwrapAll,
 } from "../ts/nodes.ts";
-import { aliasesIn, isPassedOver } from "./given.ts";
+import { aliasesIn, aroundValue, isPassedOver } from "./given.ts";
 import type { Names } from "./captures.ts";
 import { assignmentOf, isCallee } from "./classify.ts";
 import { isFunctionLike } from "./components.ts";
@@ -55,14 +53,20 @@ function changeAt(id: Identifier): { target: Node; method: string | undefined } 
     const { parent } = node;
     if (assignmentOf(node) !== undefined || isDeleteExpression(parent)) return { target: node, method: undefined };
     if (isPropertyAccessExpression(node) && isCallExpression(parent) && parent.expression === node) return { target: node.expression, method: node.name.text };
-    if (!isWrapper(parent) && !((isPropertyAccessExpression(parent) || isElementAccessExpression(parent)) && parent.expression === node)) return undefined;
-    node = parent;
+    const next = (isPropertyAccessExpression(parent) || isElementAccessExpression(parent)) && parent.expression === node ? parent : aroundValue(node);
+    if (next === undefined) return undefined;
+    node = next;
   }
 }
 
-function propertyOf(id: Identifier): string | undefined {
+function wholeOf(id: Identifier): Node {
   let node: Node = id;
-  while (isWrapper(node.parent)) node = node.parent;
+  for (let next = aroundValue(node); next !== undefined; next = aroundValue(node)) node = next;
+  return node;
+}
+
+function propertyOf(id: Identifier): string | undefined {
+  const node = wholeOf(id);
   const { parent } = node;
   if (isPropertyAccessExpression(parent) && parent.expression === node) return parent.name.text;
   if (isElementAccessExpression(parent) && parent.expression === node && isStringLiteral(parent.argumentExpression)) return parent.argumentExpression.text;
@@ -115,7 +119,7 @@ export function changedAtLoad(work: Work, names: Names): Changes {
 
   const changing = new Set<Found>();
   const owners = new Set<Found>();
-  const isPlace = ({ id, target }: Found): boolean => target === id || isWrapper(target.parent) && unwrapAll(target) === id;
+  const isPlace = ({ id, target }: Found): boolean => target === id || target === wholeOf(id);
   retryOnce(work, () => {
     changing.clear();
     owners.clear();
