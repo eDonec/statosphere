@@ -44,6 +44,7 @@ import {
   moduleConstants,
   namespaceImports,
   type Node,
+  optionalPropAt,
   propsBase,
   providedContext,
   providedElement,
@@ -59,6 +60,7 @@ import {
   valueImports,
   walk,
 } from "../ts/nodes.ts";
+import { isControl } from "./controls.ts";
 import { isFirstValue, settledBy } from "./first.ts";
 import { consumedBy, type ContextRead, type Fact, fieldPlace, fieldRead, handlerImports, isFunctionFact, livenessOf, patternField, type SharedFact, shareable, sharedOf, usedAsShared } from "./facts.ts";
 import { type Hand, type Held, type HeldValues, handsOf, heldBy, isHeldTag, type Named, propsNeeded } from "./forms.ts";
@@ -111,6 +113,8 @@ export interface Pass {
   handler?: boolean;
   // The imports that make it one where they are functions.
   functions?: readonly { specifier: string; name: string }[];
+  // The prop of its own that it passes on as it is.
+  alone?: string;
   // A spread of the props, which passes on every name but these.
   except?: readonly string[];
 }
@@ -226,6 +230,8 @@ export interface ModulePasses {
   takes: ReadonlyMap<string, readonly string[] | undefined>;
   // The props that lead to one of the things a component of it returns.
   leads: readonly string[];
+  // For each component, the props it gives to a form control as they are, each with the attribute. A spread may hold both.
+  controls: ReadonlyMap<string, ReadonlyMap<string, string>>;
   imports: readonly string[];
 }
 
@@ -441,14 +447,49 @@ function tucksOf(tree: SourceFile, fn: ComponentFunction): Tuck[] {
   return found;
 }
 
-// The components a tag that is no component's own name may stand for: those its initialiser names, none for a host tag, undefined where it has none.
-function heldTags(tree: SourceFile, fn: ComponentFunction, opening: JsxTagged): Target[] | undefined {
+function tagValue(tree: SourceFile, fn: ComponentFunction, opening: JsxTagged): Node | undefined {
   const [id] = identifiersIn(opening.tagName);
   if (id === undefined) return undefined;
   const local = declaredNames(fn).find((name) => name.text === id.text)?.parent;
-  const value = local === undefined ? moduleConstants(tree).find(({ name }) => name === aliasedName(tree, id.text))?.value : isVariableDeclaration(local) || isBindingElement(local) ? local.initializer : undefined;
-  if (value === undefined) return undefined;
-  return identifiersIn(value).filter(({ text }) => /^[A-Z]/.test(text)).map(({ text }) => importedAs(tree, text) ?? { local: text });
+  if (local === undefined) return moduleConstants(tree).find(({ name }) => name === aliasedName(tree, id.text))?.value;
+  return isVariableDeclaration(local) || isBindingElement(local) ? local.initializer : undefined;
+}
+
+function controlsOf(tree: SourceFile, fn: ComponentFunction): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const opening of jsxOpenings(fn)) {
+    const { properties } = opening.attributes;
+    if (properties.length === 0) continue;
+    let tags: string[] | undefined;
+    const isBound = (name: string): boolean => {
+      if (tags === undefined) {
+        tags = isHostTag(opening) ? [jsxTagName(opening)] : [];
+        const value = tags.length === 0 ? tagValue(tree, fn, opening) : undefined;
+        if (value !== undefined) {
+          walk(value, (node) => {
+            if (isStringLiteral(node)) tags?.push(node.text);
+            return undefined;
+          });
+        }
+      }
+      return tags.length > 0 && tags.every((tag) => isControl(tag, name));
+    };
+    const names = properties.filter(isJsxAttribute).map((attribute) => jsxAttributeName(attribute).toLowerCase());
+    for (const property of properties) {
+      const name = isJsxAttribute(property) ? jsxAttributeName(property).toLowerCase() : "";
+      const prop = isJsxAttribute(property) && ["value", "checked"].includes(name) ? optionalPropAt(attributeValue(property)) : undefined;
+      if (prop !== undefined && isBound(name)) found.set(prop, name);
+      const base = isJsxSpreadAttribute(property) ? propsBase(property.expression) : undefined;
+      if (base !== undefined) for (const held of ["value", "checked"]) if (!base.except.includes(held) && !names.includes(held) && isBound(held)) found.set(held, held);
+    }
+  }
+  return found;
+}
+
+// The components a tag that is no component's own name may stand for: those its initialiser names, none for a host tag, undefined where it has none.
+function heldTags(tree: SourceFile, fn: ComponentFunction, opening: JsxTagged): Target[] | undefined {
+  const value = tagValue(tree, fn, opening);
+  return value && identifiersIn(value).filter(({ text }) => /^[A-Z]/.test(text)).map(({ text }) => importedAs(tree, text) ?? { local: text });
 }
 
 // The component `ui.Card` names, where `ui` is all of a module.
@@ -683,6 +724,8 @@ function passesOf(tree: SourceFile, file: string, fn: ComponentFunction, opening
       const given = attributeValue(attribute);
       if (given === undefined || isStringLiteral(given) || prop === "key" || prop === "load") continue;
       const inner = unwrap(given);
+      const own = optionalPropAt(given);
+      const alone = own === undefined ? {} : { alone: own };
       const place = placeOf(tree, file, opening, `${prop}={…}`);
       const { written, props, unknown, isValue } = handlerIn(attribute, undefined);
       const imported = unknown.length === 0 ? [] : valueImports(tree).filter(({ local }) => unknown.includes(local));
@@ -694,12 +737,12 @@ function passesOf(tree: SourceFile, file: string, fn: ComponentFunction, opening
       }
       origins ??= originsIn(tree, fn);
       if (isValue) {
-        found.push({ ...on, prop, place, settledBy: settledBy(given), value: [...handlers, ...origins.of(given)], row: rowOf(), ...functions, ...(props.length === 0 && { handler: false }) });
+        found.push({ ...on, ...alone, prop, place, settledBy: settledBy(given), value: [...handlers, ...origins.of(given)], row: rowOf(), ...functions, ...(props.length === 0 && { handler: false }) });
         continue;
       }
       if (isJsx(inner) || origins.isFunctionName(inner)) continue;
       const value = origins.of(given);
-      if (value.length > 0) found.push({ ...on, prop, place, settledBy: settledBy(given), value, row: rowOf(), ...functions, ...(!isHandlerProp(prop) && { handler: false }) });
+      if (value.length > 0) found.push({ ...on, ...alone, prop, place, settledBy: settledBy(given), value, row: rowOf(), ...functions, ...(!isHandlerProp(prop) && { handler: false }) });
     }
   }
   return found;
@@ -747,6 +790,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
   const uses = new Map<string, readonly Use[]>();
   const provides = new Map<string, readonly Provides[]>();
   const traits = new Map<string, Traits>();
+  const controls = new Map<string, ReadonlyMap<string, string>>();
   const traitOf = traitsOf(tree);
   const leads = new Set<string>();
   walk(tree, (node) => {
@@ -762,6 +806,8 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
     takes.set(own, whole ? undefined : names);
     traits.set(own, traitOf(node));
     for (const leaf of rootLeaves(node)) for (const name of propsNeeded(node, leaf.node)) leads.add(name);
+    const controlled = parameter === undefined ? undefined : controlsOf(tree, node);
+    if (controlled !== undefined && controlled.size > 0) controls.set(own, controlled);
     const tucked = parameter === undefined ? [] : tucksOf(tree, node);
     if (tucked.length > 0) tucks.set(own, tucked);
     const placed = slotsOf(tree, node, placing.get(node) ?? []);
@@ -786,7 +832,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
       return undefined;
     });
   }
-  return { ...rootsOf(tree), components, leads: [...leads], takes, tucks, slots, uses, traits, provides, held, hands, loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports] };
+  return { ...rootsOf(tree), components, leads: [...leads], takes, tucks, slots, uses, traits, controls, provides, held, hands, loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports] };
 }
 
 export type Find = (specifier: string, name: string, importer: string) => Fact | undefined;

@@ -43,7 +43,7 @@ export function List($props: unknown, $ctx: RenderContext, $load?: string) {
   return (
     $h("<ul", $c($ctx, "fysw", $file, [], [], $load), ">", $rows($ctx, $file, 1006, 1195, "fysw0", items, (item) => (
         $row(item.id, $h("<li data-r=\"fysw1\">", $k(RowMenu, { label: item.name }, undefined, " data-o=\"fysw2\""), "</li>"))
-      ), $h("<li data-r=\"fysw1\">", $k(RowMenu, { label: null }, undefined, " data-o=\"fysw2\"", false), "</li>"), [], true), "</ul>")
+      ), $h("<li data-r=\"fysw1\">", $k(RowMenu, { label: null }, undefined, " data-o=\"fysw2\"", false), "</li>"), [], true, "42:8"), "</ul>")
   );
 }
 

@@ -11,7 +11,7 @@ function Card({ name, visits }: { name: string; visits: number }, $ctx: RenderCo
   let open = false;
   const label = $got ? name.toUpperCase() : null;
   return (
-    $h("<article", $c($ctx, "sljv", $file, [visits], [104], $load), $own ?? "", "><h2", $a("title", $got ? name.trim() : null), " data-r=\"sljv0\">", $t($got ? label : null), "</h2><button data-r=\"sljv1\">", $t(open ? "Less" : "More"), "</button>", $b($ctx, $file, "14:8", -1, [{ marker: "sljv2", last: 3, name: "p", start: 386, end: 419, html: () => $h("<p data-r=\"sljv2\"><span data-r=\"sljv3\"></span> visits</p>") }], false, false, true), "</article>")
+    $h("<article", $c($ctx, "sljv", $file, [$got & 4 ? null : visits], [104], $load), $own ?? "", "><h2", $a("title", $got ? name.trim() : null), " data-r=\"sljv0\">", $t($got ? label : null), "</h2><button data-r=\"sljv1\">", $t(open ? "Less" : "More"), "</button>", $b($ctx, $file, "14:8", -1, [{ marker: "sljv2", last: 3, name: "p", start: 386, end: 419, html: () => $h("<p data-r=\"sljv2\"><span data-r=\"sljv3\"></span> visits</p>") }], false, false, true), "</article>")
   );
 }
 

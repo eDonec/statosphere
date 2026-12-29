@@ -53,9 +53,9 @@ export function writeBranch(e: ServerEmit, expression: Node, conditional: Condit
     writeSide(e, side, marker, component);
     e.side = outer;
   });
-  const bare = e.live?.stillTest(expression) ?? "false";
+  const bare = e.live?.bare(expression) ?? "false";
   const holds = e.live?.holds(expression) === true;
-  e.out.insert(e.live?.isInRow(conditional) === true ? "], true)" : holds ? `], false, ${bare}, true)` : bare === "false" ? "])" : `], false, ${bare})`);
+  e.out.insert(e.live?.isInRow(conditional) === true ? `], true${bare === "false" ? "" : `, ${bare}`})` : holds ? `], false, ${bare}, true)` : bare === "false" ? "])" : `], false, ${bare})`);
 }
 
 // The body of a `.map()` callback is a value of its own, not a part of the markup around it.

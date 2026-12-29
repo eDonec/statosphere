@@ -12,6 +12,7 @@ import {
   isArrowFunction,
   isBlock,
   isCallExpression,
+  isExpressionStatement,
   isFunctionDeclaration,
   isFunctionExpression,
   isFunctionLikeDeclaration,
@@ -245,6 +246,16 @@ function takenAt(names: Names, value: Node): TakenWork | undefined {
   return own?.kind === "given" ? own.taken : undefined;
 }
 
+// `(event) => onPick?.(…)`: an optional call does not evaluate its arguments either where there is nothing to call.
+function onlyCallsGiven(names: Names, fn: ArrowFunction | FunctionExpression): boolean {
+  if (fn.parameters.some(({ name, initializer }) => !isIdentifier(name) || initializer !== undefined)) return false;
+  const statement = isBlock(fn.body) ? fn.body.statements[0] : undefined;
+  if (isBlock(fn.body) && fn.body.statements.length !== 1) return false;
+  const body = statement === undefined ? fn.body : isExpressionStatement(statement) || isReturnStatement(statement) ? statement.expression : undefined;
+  const call = body === undefined ? undefined : unwrap(body);
+  return call !== undefined && isCallExpression(call) && call.questionDotToken !== undefined && takenAt(names, call.expression) !== undefined;
+}
+
 function spreadHandlers(work: Work, component: ComponentWork): void {
   if (component.takes.length === 0) return;
   const { handlers, syntax } = component;
@@ -293,6 +304,7 @@ export function findHandlers(work: Work, names: Names): void {
       let handler: Handler | undefined;
       if (value !== undefined && (isArrowFunction(value) || isFunctionExpression(value))) {
         handler = inlineHandler(names, value, event, syntax.direct);
+        if (onlyCallsGiven(names, value)) handler.idle = true;
       } else if (value !== undefined && isIdentifier(value)) {
         const { own, class: from } = names.get(value) ?? {};
         if (from === "bundled" && !mayChange(value)) {

@@ -23,9 +23,9 @@ export function Thread({ first }: { first: { id: string; parts: Part[] }[] }, $c
   return (
     $h("<div", $c($ctx, "tdue", $file, [messages], [455], $load, $data), ">", $d($data, "<output data-r=\"tdue0\">", $t(picked), "</output>", $rows($ctx, $file, 550, 912, "tdue1", messages, (message) => (
         $row(message.id, $h("<article>", $rows($ctx, $file, 662, 883, "tdue3", message.parts, (part) =>
-            part.code ? $row("0:" + (part.id), $h("<pre>", $nl($t(part.text)), "</pre>")) : $row("1:" + (part.id), $h("<div>", $k(Line, { children: $h("<span data-r=\"tdue6\">", $t(part.text), "</span>") }), "</div>")), [$h("<pre> </pre>"), $h("<div>", $k(Line, { children: $h("<span data-r=\"tdue6\"> </span>") }), "</div>")], ["tdue6"], true), "</article>"))
+            part.code ? $row("0:" + (part.id), $h("<pre>", $nl($t(part.text)), "</pre>")) : $row("1:" + (part.id), $h("<div>", $k(Line, { children: $h("<span data-r=\"tdue6\">", $t(part.text), "</span>") }), "</div>")), [$h("<pre> </pre>"), $h("<div>", $k(Line, { children: $h("<span data-r=\"tdue6\"> </span>") }), "</div>")], [["tdue6", "28:157\n`children` of `<Line>`"]], true, "27:12"), "</article>"))
       ), $h("<article>", $rows($ctx, $file, 662, 883, "tdue3", null, (part) =>
-            part.code ? $row("0:" + (part.id), $h("<pre>", $nl($t(part.text)), "</pre>")) : $row("1:" + (part.id), $h("<div>", $k(Line, { children: $h("<span data-r=\"tdue6\">", $t(part.text), "</span>") }), "</div>")), [$h("<pre> </pre>"), $h("<div>", $k(Line, { children: $h("<span data-r=\"tdue6\"> </span>") }), "</div>")], ["tdue6"], true), "</article>"), [], true), "<button type=\"button\" data-r=\"tdue7\">Clear</button>"), "</div>")
+            part.code ? $row("0:" + (part.id), $h("<pre>", $nl($t(part.text)), "</pre>")) : $row("1:" + (part.id), $h("<div>", $k(Line, { children: $h("<span data-r=\"tdue6\">", $t(part.text), "</span>") }), "</div>")), [$h("<pre> </pre>"), $h("<div>", $k(Line, { children: $h("<span data-r=\"tdue6\"> </span>") }), "</div>")], [["tdue6", "28:157\n`children` of `<Line>`"]], true, "27:12"), "</article>"), [], true, "25:8"), "<button type=\"button\" data-r=\"tdue7\">Clear</button>"), "</div>")
   );
 }
 

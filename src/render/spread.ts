@@ -1,4 +1,4 @@
-import { isUrlAttribute, newlineEaters, rawTextElements, spreadProblem, voidElements, writesFalse } from "../compiler/html-tables.ts";
+import { isUrlAttribute, newlineEaters, rawTextElements, spreadProblem, valueElements, voidElements, writesFalse } from "../compiler/html-tables.ts";
 import ss1210 from "../compiler/diagnostics/ss1210.ts";
 import { $a, $u } from "./attributes.ts";
 import { $use } from "./behaviour.ts";
@@ -28,7 +28,7 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
   let behaviour: string | undefined;
   for (const name of Object.keys(given)) {
     const value = given[name];
-    if (value === null || value === undefined || name === "children" || name === "key") continue;
+    if (value === null || value === undefined || name === "children" || name === "key" || (name === "value" && valueElements.has(tag))) continue;
     if (value === false && !writesFalse(name)) continue;
     if (value === $given) continue;
     if (name === "use") {
@@ -36,7 +36,7 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
       continue;
     }
     if (/^on/i.test(name) && typeof value === "function") refuseFunction(name, file, position);
-    const reason = spreadProblem(tag, name);
+    const reason = spreadProblem(name);
     if (reason !== undefined) refuse(tag, name, reason, file, position, own?.held);
     const lower = name.toLowerCase();
     if (lower !== name) {
@@ -65,30 +65,31 @@ interface Own {
   loadAt?: number;
   // The attributes written after the spread.
   later?: string | readonly Part[];
+  children?: unknown;
 }
 
-function contentOf(tag: string, children: Part, own: Own | undefined): Part {
-  if (own !== undefined && "value" in own) return tag === "select" ? $select(own.value, children) : $textarea(own.value);
+function contentOf(tag: string, children: Part, own: Own | undefined, value: unknown): Part {
+  if (value !== undefined && value !== null) return tag === "select" ? $select(value, children) : $textarea(value);
   if (own?.before !== undefined) return join([own.before, children]);
   return newlineEaters.has(tag) ? $nl(children) : children;
 }
 
 // An element with no children written on it takes those of the spread.
 export function $w(tag: string, given: Given, ctx: RenderContext, file: string, start: number, position: string, own: Own | undefined, ...after: readonly Part[]): Part {
-  const children = $t(given.children);
-  if (children !== "" && (voidElements.has(tag) || rawTextElements.has(tag))) {
+  const written = own?.children;
+  const children = $t(written ?? given.children);
+  const value = own !== undefined && "value" in own ? own.value : valueElements.has(tag) ? given.value : undefined;
+  if (written === undefined && children !== "" && (voidElements.has(tag) || rawTextElements.has(tag))) {
     refuse(tag, "children", voidElements.has(tag) ? "This element has no children" : "Its text is written inside it", file, position, own?.held);
   }
-  if (own !== undefined && "value" in own && tag === "textarea" && children !== "") {
-    refuse(tag, "children", "A `<textarea>` takes its text from `value` or from its children, not from both", file, position, own.held);
+  if (tag === "textarea" && children !== "" && ((own !== undefined && "value" in own) || (value !== undefined && value !== null))) {
+    refuse(tag, written === undefined ? "children" : "value", "A `<textarea>` takes its text from `value` or from its children, not from both", file, position, own?.held);
   }
-  const inner = contentOf(tag, children, own);
+  const inner = contentOf(tag, children, own, value);
   return join([$s(tag, given, ctx, file, start, position, own), ...after, ">", own?.data === undefined ? inner : $d(own.data, inner)]);
 }
 
 // The element that a tag names where the build alone knows that it holds a name.
 export function $tag({ name: tag, file, start, position }: HeldName, props: Given, ctx: RenderContext): Part {
-  const { value, ...rest } = props;
-  const isControl = (tag === "select" || tag === "textarea") && value !== undefined;
-  return join([`<${tag}`, $w(tag, isControl ? rest : props, ctx, file, start, position, isControl ? { value, held: true } : { held: true }), voidElements.has(tag) ? "" : `</${tag}>`]);
+  return join([`<${tag}`, $w(tag, props, ctx, file, start, position, { held: true }), voidElements.has(tag) ? "" : `</${tag}>`]);
 }

@@ -283,6 +283,7 @@ export interface StateVariable {
   capture: number | undefined;
   // A live prop that no use gives as `undefined`, so a test for that is fixed for each use.
   settled?: boolean;
+  absent?: true;
 }
 
 export interface DerivedConstant {
@@ -470,6 +471,8 @@ export interface Handler {
   assignsMask: number;
   guarded: boolean;
   passive: boolean;
+  // It does nothing where no parent gives the handler it calls.
+  idle?: true;
   fired: readonly string[] | undefined;
 }
 
@@ -487,6 +490,8 @@ export interface Capture {
   optional: boolean;
   // An expression the build evaluates: client code reads it under a generated name.
   built: boolean;
+  // A use may give no value, which is written as `null`.
+  absent?: true;
 }
 
 export interface Fields {

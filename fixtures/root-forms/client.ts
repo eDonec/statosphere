@@ -10,7 +10,7 @@ export function $Button($root, $link = $root) {
 
 export function $FieldError($root) {
   $receive($root, ([$l_hidden]) => {
-    $root.toggleAttribute("hidden", !!($l_hidden));
+    $root.hidden = $l_hidden;
   });
 }
 

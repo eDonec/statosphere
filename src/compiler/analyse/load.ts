@@ -21,7 +21,7 @@ import {
 import { type ComponentFact, givingOf, isLeaf, livenessOf, shareable, splitFollowed, usedAsShared } from "./facts.ts";
 import { placeOf } from "./components.ts";
 import { isFailedTag } from "./failed.ts";
-import { contains, liveComponents, reportAt, reportForm, type Work } from "./index.ts";
+import { contains, reportAt, reportForm, type Work } from "./index.ts";
 import { givenByAny } from "./live-props.ts";
 import { isHostElement } from "./tags.ts";
 

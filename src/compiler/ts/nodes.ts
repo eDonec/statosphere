@@ -424,6 +424,16 @@ export function absenceTest(id: Identifier): string | undefined {
   return isIdentifier(other) && other.text === "undefined" ? prop : undefined;
 }
 
+// The prop a value stands for alone and with no default, so that it is absent where a use gives none.
+export function optionalPropAt(given: Node | undefined): string | undefined {
+  const prop = propAt(given);
+  if (prop === undefined || given === undefined) return undefined;
+  const node = unwrapAll(given);
+  const pattern = isIdentifier(node) ? propsParameter(node)?.name : undefined;
+  const element = pattern !== undefined && isObjectBindingPattern(pattern) ? pattern.elements.find((entry) => keyOfElement(entry) === prop) : undefined;
+  return element?.initializer === undefined ? prop : undefined;
+}
+
 export function handlerAt(given: Node | undefined): string | undefined {
   const prop = propAt(given);
   return prop !== undefined && isHandlerProp(prop) ? prop : undefined;

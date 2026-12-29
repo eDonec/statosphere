@@ -29,17 +29,74 @@ export function $Choice($root) {
   });
 }
 
+export function $Detail($root) {
+  const [id] = JSON.parse($root.dataset.p ?? [...$root.querySelectorAll("[data-d]")].at(-1).textContent);
+  let seen = 0;
+  const $own = ($el) => $el.closest("[data-c=klgj]") === $root;
+  const $e0 = [...$root.querySelectorAll("[data-r=klgj0]")].filter($own);
+  const $e1 = [...$root.querySelectorAll("[data-r=klgj1]")].find($own);
+  const $flush = () => {
+    $e0.forEach(($el) => {
+      $el.textContent = seen;
+    });
+  };
+  $root.addEventListener("click", () => {
+    (seen += 1);
+    $flush();
+  });
+  $e1.addEventListener("click", (event) => {
+    $root.$given?.onOpen?.(id, event.isTrusted);
+  });
+}
+
+export function $Row($root) {
+  const [$p0] = JSON.parse($root.dataset.p);
+  let id = $p0;
+  const $flush = () => {
+    $root.textContent = id;
+  };
+  $receive($root, ([$n0]) => {
+    id = $n0;
+    $flush();
+  });
+  $root.addEventListener("click", () => {
+    $root.$given?.onOpen?.(id);
+  });
+}
+
+export function $Gate($root) {
+  const [$p0] = JSON.parse($root.dataset.p);
+  let shut = $p0;
+  const $own = ($el) => $el.parentElement.closest("[data-c=kmjw]") === $root;
+  const $e0 = [...$root.querySelectorAll("[data-o=kmjw0]")].find($own);
+  const $flush = () => {
+    $root.setAttribute("title", shut ? "shut" : "open");
+  };
+  $receive($root, ([$n0]) => {
+    shut = $n0;
+    $flush();
+  });
+  $e0.$given = {
+    get onClick() { return shut ? undefined : $root.$given?.onClick; },
+  };
+}
+
 export function $Picker($root) {
   let picked = "none";
   function pick(value: string) {
     picked = value;
   }
   const $w_pick = (...$args) => $flush(pick(...$args));
-  const $e0 = $root.querySelectorAll("[data-o=ktcu0]");
-  const $e1 = $root.querySelectorAll("[data-o=ktcu1]");
-  const $e2 = $root.querySelector("[data-r=ktcu2]");
+  const $own = ($el) => $el.parentElement.closest("[data-c=ktcu]") === $root;
+  const $e0 = [...$root.querySelectorAll("[data-o=ktcu0]")].filter($own);
+  const $e1 = [...$root.querySelectorAll("[data-o=ktcu1]")].filter($own);
+  const $e2 = [...$root.querySelectorAll("[data-o=ktcu2]")].find($own);
+  const $e3 = [...$root.querySelectorAll("[data-o=ktcu3]")].find($own);
+  const $e4 = [...$root.querySelectorAll("[data-r=ktcu4]")].find($own);
   const $flush = ($v) => {
-    $e2.textContent = picked;
+    $push($e2, [picked]);
+    $push($e3, [picked === "none"]);
+    $e4.textContent = picked;
     return $v;
   };
   $e0.forEach(($el) => {
@@ -53,4 +110,18 @@ export function $Picker($root) {
       onClick: () => $flush(pick(value)),
     };
   });
+  $e2.$given = {
+    onOpen: $w_pick,
+  };
+  $e3.$given = {
+    onClick: () => $flush((picked = "none")),
+  };
+}
+
+export function $Page($root) {
+  const $own = ($el) => $el.parentElement.closest("[data-c=ynor]") === $root;
+  const $e0 = [...$root.querySelectorAll("[data-o=ynor0]")].find($own);
+  $e0.$given = {
+    onOpen: (id) => console.log(id),
+  };
 }
