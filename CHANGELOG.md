@@ -4,15 +4,21 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 ## 0.8.4 (2026-12-29)
 
+- To change: a component with a `load` now takes along what stands in its markup. A live component or a behaviour inside was in the first script and worked at once; now its script comes with that of the outer one, and it starts straight after it.
+  - Look at each `load` on a component that holds buttons, fields or other live components: until its script has come, a press on them is lost. With `load={{ media: "(…)" }}` they do nothing where the query does not match.
+  - Write `load="eager"` on an inner one that must work at once. It has no handler of the outer one until that has started.
+  - Children and JSX that the page gives to the component do not wait. A component that reads a live context waits for the one that provides it.
+  - It holds too where the outer one gets no handler and no state, and so has no script itself. Such a `load` was dropped.
+  - A library that was built with an older version keeps the old way until it is built again.
+- To change: `data-w` is reserved for the compiler: a site that writes it by hand gets `SS1012`.
+- `load={{ interact: id }}` starts a component or a behaviour when it or another element is first hovered, focused or touched, for a popup that is hidden until its trigger is used.
 - A component that provides a live context may have a `load`: its readers wait for it. `SS2030` is left for a row of a client list whose list does not wait.
 - A late component is no longer in the first script because another component of its file is.
-- `load={{ interact: id }}` starts a component or a behaviour when it or another element is first hovered, focused or touched, for a popup that is hidden until its trigger is used.
 - A page loads fewer files: a component whose code is in a chunk with others no longer has a file of its own that only names an export of that chunk.
 - A late component and all the chunks it imports are fetched together. They were fetched level by level, one round trip for each.
-- `$id()` or an address in JSX that a function called at once makes in the default of a parameter, `({ icon = (() => <b id={$id()} />)() })`, is `SS1900`. The build failed with "Cannot access '$ctx' before initialization".
-- To change: what stands in the markup of a component with a `load` waits with it. An inner component was in the first script and worked before the outer one, though without the handlers that one gives it. Now its script comes with that of the outer one and it starts straight after it, so with `load={{ media: "(…)" }}` it does nothing where the query does not match. It holds too where the outer one gets no handler and no state, and so has no script itself: such a `load` was dropped. Write `load="eager"` on an inner component or behaviour that must work at once. Children that another component gives do not wait. A library that was built with an older version keeps the old way until it is built again.
 - The rows of a list that starts late hold their props in the page, so they work when the script of the list does not arrive. They held `null`, and a page with such a list grows by that data.
-- To change: `data-w` is reserved for the compiler: a site that writes it by hand gets `SS1012`.
+- `$id()` or an address in JSX that a function called at once makes in the default of a parameter, `({ icon = (() => <b id={$id()} />)() })`, is `SS1900`. The build failed with "Cannot access '$ctx' before initialization".
+- The guide says what the page budget counts: the start scripts as one text, so the files sent are more.
 
 ## 0.8.3 (2026-12-29)
 
