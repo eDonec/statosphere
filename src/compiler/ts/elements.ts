@@ -140,7 +140,7 @@ function spareOf(prop: Node): Element | undefined {
   return spare !== undefined && isElement(spare) ? spare : undefined;
 }
 
-function readOf(given: Node, problems: SlotProblem[]): { value: Node; prop: Node | undefined; spare?: readonly Node[] | undefined } | undefined {
+function readOf(given: Node, problems: SlotProblem[]): { value: Node; prop: Node | undefined; spare?: Element | undefined } | undefined {
   const node = unwrapAll(given);
   if (isElement(node)) return { value: useTag(node, problems), prop: undefined };
   if (propAt(node) !== undefined) {
@@ -149,7 +149,7 @@ function readOf(given: Node, problems: SlotProblem[]): { value: Node; prop: Node
     const { properties } = openingOf(spare).attributes;
     keepSpare(node, properties);
     useTag(spare, problems);
-    return { value: given, prop: node, spare: properties };
+    return { value: given, prop: node, spare };
   }
   if (isBinaryExpression(node) && [SyntaxKind.QuestionQuestionToken, SyntaxKind.BarBarToken].includes(node.operatorToken.kind)) {
     const right = unwrapAll(node.right);
@@ -159,7 +159,7 @@ function readOf(given: Node, problems: SlotProblem[]): { value: Node; prop: Node
       const { properties } = openingOf(right).attributes;
       keepSpare(left, properties);
       useTag(right, problems);
-      return { value: given, prop: left, spare: properties };
+      return { value: given, prop: left, spare: right };
     }
   }
   const what = isConditionalExpression(node)
@@ -291,8 +291,8 @@ export function showSlots(tree: SourceFile): void {
     const attributes = make(SyntaxKind.JsxAttributes, opening.attributes, { properties: written }, written);
     const isWhole = isJsxSelfClosingElement(opening);
     const made = make(isWhole ? SyntaxKind.JsxSelfClosingElement : SyntaxKind.JsxOpeningElement, opening, { tagName: found.value, attributes }, [attributes]);
-    if (found.spare !== undefined) spareAt.set(found.value, found.spare);
-    slotUses.set(made, { label: name === undefined || base === undefined ? "Slot" : labelOf(base.of, name, text), value: found.value, prop: name, base: base?.name });
+    if (found.spare !== undefined) spareAt.set(found.value, openingOf(found.spare).attributes.properties);
+    slotUses.set(made, { label: name === undefined || base === undefined ? "Slot" : labelOf(base.of, name, text), value: found.value, prop: name, base: base?.name, spare: found.spare });
     if (base !== undefined && name !== undefined) groups.set(found.value, { name: base.name, except: [], of: base.of, rename: { from: name } });
     if (isWhole) {
       replace(opening, made);

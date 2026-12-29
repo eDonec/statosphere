@@ -500,6 +500,8 @@ export interface SlotUse {
   // The prop that gives it the element, and the object that holds the attributes of that element.
   prop: string | undefined;
   base: string | undefined;
+  // The element for where the prop is not given.
+  spare?: Node | undefined;
 }
 
 // Nodes that no source file holds, which have no type of their own.

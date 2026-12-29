@@ -1,7 +1,10 @@
 import { relative, resolve, sep } from "node:path";
 import {
+  attributeValue,
   type ComponentFunction,
   componentFunctions,
+  elementTags,
+  findJsxAttribute,
   hiding,
   isArrowFunction,
   isBlock,
@@ -27,6 +30,8 @@ import {
   type Node,
   runeOf,
   significant,
+  type SlotUse,
+  slotUses,
   SyntaxKind,
   type SourceFile,
   unwrap,
@@ -135,12 +140,38 @@ export function rowRoot(fn: ComponentFunction): HostElement | undefined {
   return fits ? root : undefined;
 }
 
-export function elementOfComponent(work: Work, fact: ComponentFact | undefined): { element: HostElement; tree: SourceFile; file: string; fn: ComponentFunction } | undefined {
+interface Slotted {
+  element: HostElement;
+  isGiven: boolean;
+}
+
+// The element that a `<Slot>` writes for this use: the one it is given, or the one behind `??`. Of another value, the attribute that gives it.
+function slottedElement(slot: SlotUse, use: JsxTagged): Slotted | JsxAttribute | undefined {
+  const given = slot.prop === undefined ? undefined : findJsxAttribute(use, slot.prop);
+  const value = given !== undefined ? attributeValue(given) : slot.prop === undefined ? slot.value : slot.spare;
+  const shown = value === undefined ? undefined : unwrapAll(value);
+  const element = shown === undefined ? undefined : (elementTags.get(shown)?.whole ?? shown);
+  return element !== undefined && (isJsxElement(element) || isJsxSelfClosingElement(element)) && isHostTag(openingOf(element)) ? { element, isGiven: given !== undefined } : given;
+}
+
+interface Written {
+  element: HostElement;
+  file: string;
+  fn: ComponentFunction;
+  slotted?: Slotted;
+}
+
+export function elementOfComponent(work: Work, fact: ComponentFact | undefined, use: JsxTagged): Written | { given: JsxAttribute } | undefined {
   if (fact === undefined) return undefined;
-  const { tree, file, fn } = declarationOf(work, fact);
+  const { file, fn } = declarationOf(work, fact);
   const result = fn === undefined ? undefined : onlyResult(fn);
   const root = result === undefined ? undefined : unwrapAll(result);
-  return fn !== undefined && root !== undefined && (isJsxElement(root) || isJsxSelfClosingElement(root)) && isHostTag(openingOf(root)) ? { element: root, tree, file, fn } : undefined;
+  if (fn === undefined || root === undefined || !(isJsxElement(root) || isJsxSelfClosingElement(root))) return undefined;
+  const slot = slotUses.get(openingOf(root));
+  if (slot === undefined) return isHostTag(openingOf(root)) ? { element: root, file, fn } : undefined;
+  const slotted = slottedElement(slot, use);
+  if (slotted === undefined) return undefined;
+  return "element" in slotted ? { element: root, file, fn, slotted } : { given: slotted };
 }
 
 function onlyResult({ body }: ComponentFunction): Node | undefined {

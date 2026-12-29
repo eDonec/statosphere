@@ -356,4 +356,45 @@ export function Demo() { let unit = $state("px"); return <p><i onClick={() => (u
       match(found[0]?.fix ?? "", /^Call `textOf` where it is given/);
     });
   });
+
+  describe("as the row of a list that state filters", () => {
+    const rowOf = (row: string): string => `const all = [{ id: 1, name: "a" }];
+export function Demo() { let text = $state(""); return <p><i onClick={() => (text = "b")} />{all.filter(({ name }) => name.includes(text)).map((one) => ${row})}</p>; }`;
+    const found = (parts: string, row: string): Promise<{ code: string; message: string; fix: string | undefined }[]> =>
+      built({ ...siteOf(`${parts}\n${rowOf(row)}`, ""), "src/pages/index.tsx": `import { Demo } from "../parts.tsx";\n${page("<Demo />")}` }, (_root, diagnostics) => diagnostics.map(({ code, message, fix }) => ({ code, message, fix })));
+    const spare = `export function Part({ render = <button type="button" />, children, ...rest }: Props) { return <Slot of={render} {...rest}>{children}</Slot>; }`;
+
+    for (const [name, parts, row] of [
+      ["the element after `??`", plain, "<Part key={one.id}>x</Part>"],
+      ["the element of the parameter", spare, "<Part key={one.id}>x</Part>"],
+      ["the element that the row gives", plain, `<Part key={one.id} render={<a href="#x" />}>x</Part>`],
+      ["an element inside it with `hidden`", plain, `<Part key={one.id}><b hidden="until-found">x</b></Part>`],
+    ] as const) it(`takes ${name}`, async () => deepEqual(await found(parts, row), []));
+
+    it("refuses a component in `render`, and names the prop", async () => {
+      const [one, ...more] = await found(plain, "<Part key={one.id} render={<Part />}>x</Part>");
+      deepEqual([one?.code, more], ["SS1300", []]);
+      match(one?.message ?? "", /^A row of this list is the component `<Part>`, and `render` gives it something other than an element of HTML\./);
+      match(one?.fix ?? "", /^Give it an element, `render=/);
+    });
+
+    for (const [name, parts, row] of [
+      ["the row", plain, "<Part key={one.id} hidden>x</Part>"],
+      ["the given element", plain, `<Part key={one.id} render={<a hidden="until-found" />}>x</Part>`],
+      ["the element after `??`", plain.replace("<button ", "<button hidden "), "<Part key={one.id}>x</Part>"],
+      ["the element of the parameter", spare.replace("<button ", "<button hidden "), "<Part key={one.id}>x</Part>"],
+      ["`<Slot>`", plain.replace(" data-part", " hidden"), "<Part key={one.id}>x</Part>"],
+    ] as const) it(`refuses \`hidden\` on ${name}`, async () => {
+      const [one, ...more] = await found(parts, row);
+      deepEqual([one?.code, more], ["SS1900", []]);
+      match(one?.message ?? "", /^A `hidden` attribute on .*row of a projection/);
+      match(one?.fix ?? "", /^Leave the row out in the list/);
+    });
+
+    it("refuses a spread on the given element", async () => {
+      const [one] = await found(plain, "<Part key={one.id} render={<a {...one} />}>x</Part>");
+      equal(one?.code, "SS1900");
+      match(one?.message ?? "", /^A spread attribute on the element that `<Part>` gives `<Slot>`/);
+    });
+  });
 });
