@@ -13,6 +13,8 @@ const readers: Readonly<Record<string, string>> = {
   pattern: "const { length } = ctx.q;\n  return <b>{length}</b>;",
   branch: "return <b>{ctx.q.length > 1 ? <i>{ctx.q.toUpperCase()}</i> : <u>{ctx.q.trim()}</u>}</b>;",
   part: "return <b><Word of={ctx.q.toUpperCase()} /></b>;",
+  renamed: "const { q: own } = $use(Ctx);\n  return <b>{own.toUpperCase()}</b>;",
+  defaulted: "const { q: own = 'none', more = 4 } = $use(Ctx);\n  return <b title={more > 4 ? own : undefined}>{own.toUpperCase()}</b>;",
   chain: "return <b><Two.Provider value={{ r: ctx.q.toUpperCase() }}><Deep /></Two.Provider></b>;",
 };
 const texts: Readonly<Record<string, (q: string) => string>> = { attribute: (q) => q, pattern: (q) => String(q.length), branch: (q) => (q.length > 1 ? q.toUpperCase() : q) };
@@ -28,7 +30,7 @@ const capital = (name: string): string => name[0]?.toUpperCase() + name.slice(1)
 const isRead = (giver: string, reader: string): boolean => giver !== "live" || !(readers[reader] ?? "").startsWith("const {") && reader !== "constant";
 const cases = Object.keys(givers).flatMap((giver) => Object.keys(readers).filter((reader) => isRead(giver, reader)).map((reader) => ({ giver, reader, name: `${capital(giver)}${capital(reader)}` })));
 
-const source = `const Ctx = $context<{ q: string }>({ q: "" });
+const source = `const Ctx = $context<{ q: string; more?: number }>({ q: "" });
 const Live = $context.live<{ q: string }>();
 const Two = $context<{ r: string }>({ r: "" });
 function Word({ of }: { of: string }) { return <i>{of.trim()}</i>; }

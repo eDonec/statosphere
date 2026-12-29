@@ -25,6 +25,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A component that passes its props on may be the row of a projection where another use, on any page, passes it `hidden` from state. It was `SS1900`, whose message did not say which use. The case that is left, a component that reads `hidden` for something else in a row that passes state, names it with its file and line.
 - A frame, an `<embed>`, an `<object>` or a video whose `src` or `data` follows state no longer loads again when the state changes and the address stays the same: `<iframe src={step > 3 ? "/b.html" : "/a.html"}>` loaded `/a.html` at every step.
 - A click in a large set of tabs, options or panels that share a context costs the browser less: Chromium gave every hidden part a new style, although only two had changed.
+- A pattern on `$use` may rename a field that follows state and give it a default that is a literal: `const { size: own, mark = "none" } = $use(Box)`. It was `SS1900`.
 
 ## 0.9.0 (2026-12-29)
 

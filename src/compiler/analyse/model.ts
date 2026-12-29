@@ -208,7 +208,7 @@ export interface Channel {
   capture: number | undefined;
   writes: readonly { range: Range; field: string }[];
   // The names that a pattern takes from the context, where they are read.
-  picked: readonly { range: Range; shorthand: boolean; field: string }[] | undefined;
+  picked: readonly Picked[] | undefined;
 }
 
 // State that starts from what its control holds at attach, and the mask of the other controls, which are written then.
@@ -308,6 +308,15 @@ export interface StateVariable {
   // A live prop that no use gives as `undefined`, so a test for that is fixed for each use.
   settled?: boolean;
   absent?: true;
+}
+
+// A read of `local`, which a pattern takes from `field`, with the text of its default.
+export interface Picked {
+  range: Range;
+  shorthand: boolean;
+  field: string;
+  local: string;
+  fallback: string | undefined;
 }
 
 export interface DerivedConstant {

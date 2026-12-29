@@ -49,7 +49,7 @@ import { consumedBy, type ContextFact, type Fact, fieldPlace, fieldRead, isFollo
 import { contextId } from "./ids.ts";
 import { failName, failNames } from "./failed.ts";
 import { type ComponentWork, guarded, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
-import type { Channel, ChannelField, Range, StateVariable } from "./model.ts";
+import type { Channel, ChannelField, Picked, Range, StateVariable } from "./model.ts";
 import type { Type } from "../ts/queries.ts";
 import { assignmentOf, isCallee, readMask } from "./classify.ts";
 import { isFirstValue, readsSource } from "./first.ts";
@@ -64,7 +64,7 @@ export interface ChannelWork extends Channel {
   // Entries of a value that follows which name no field: a spread, or a key in quotes.
   unnamed: Node[];
   writes: { range: Range; field: string }[];
-  picked: { range: Range; shorthand: boolean; field: string }[] | undefined;
+  picked: Picked[] | undefined;
 }
 
 const isShared = (fact: Fact): fact is SharedFact => fact.kind === "store" || fact.kind === "context";
@@ -376,10 +376,13 @@ function readPicked(work: Work, component: ComponentWork, context: string, fact:
   const field = patternField(element);
   const place = fieldPlace(fact.moves, field);
   if (place === undefined) return;
-  const { name, propertyName, initializer } = element;
-  if (field !== "*" && name !== undefined && isIdentifier(name) && propertyName === undefined && initializer === undefined) {
-    component.syntax.consumers.set(element.getStart(), context);
-    component.syntax.picked.add(element.getStart());
+  const { name, initializer } = element;
+  const { consumers, picked } = component.syntax;
+  const others = [...picked].filter(([start, taken]) => taken.field === field && consumers.get(start) === context);
+  const isPlain = initializer === undefined ? others.every(([, { fallback }]) => fallback === undefined) : others.length === 0 && isLiteralInitialiser(unwrap(initializer));
+  if (field !== "*" && name !== undefined && isIdentifier(name) && isPlain) {
+    consumers.set(element.getStart(), context);
+    picked.set(element.getStart(), { field, fallback: initializer?.getText() });
     return;
   }
   failNames(work.components, element);
@@ -388,10 +391,10 @@ function readPicked(work: Work, component: ComponentWork, context: string, fact:
     work,
     element,
     `\`${element.getText()}\` in a pattern on \`$use(${context})\`, where ${field === "*" ? "a field" : `\`${field}\``} follows state because of ${place},`,
-    "A name in a pattern follows its field where it is the name of the field and nothing more.",
+    "A name in a pattern follows its field. It may be another name than the field has, and have a default that is a literal, once for a field.",
     field === "*"
       ? `Name each field that is needed in the pattern, or write \`const ${variable} = $use(${context});\` and read \`${variable}.field\`. If the component wants the first value alone, let the provider keep it: \`let first = $state(value);\`.`
-      : `Take \`${field}\` alone, \`const { ${field} } = $use(${context});\`, and work out the rest from it.`,
+      : `Take \`${field}\` alone, \`const { ${field} } = $use(${context});\`, and work out the rest from it: \`const own = ${field} ?? …;\`.`,
   );
 }
 
@@ -423,8 +426,6 @@ export function readConsumers(work: Work): void {
     }));
   }
 }
-
-const isPicked = ({ declaration }: NameInfo, component: ComponentWork): boolean => component.syntax.picked.has(declaration?.start ?? -1);
 
 const throughProvider = (text: string, field: string): string => {
   const on = `on${field.charAt(0).toUpperCase()}${field.slice(1)}Change`;
@@ -466,12 +467,13 @@ export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
       const place = context === undefined ? undefined : followedAt(context);
       const { parent } = store ? node : wrapped(node);
       if (isVariableDeclaration(parent) && parent.name === node) return undefined;
-      if (consumed !== undefined && context !== undefined && isPicked(info, component)) {
+      const taken = component.syntax.picked.get(info.declaration?.start ?? -1);
+      if (consumed !== undefined && context !== undefined && taken !== undefined) {
         if (isBindingElement(parent) && parent.name === node) return undefined;
         const channel = channelOf(component, "context", consumed, contextId(work.input, context as SharedFact & { kind: "context" }), consumed, place);
         channel.picked ??= [];
-        channel.picked.push({ range: rangeOf(node), shorthand: isShorthandRead(node as Identifier), field: text });
-        names.set(node, { ...info, class: "own", own: { kind: "state", state: fieldState(component, channel, text, node, place) } });
+        channel.picked.push({ range: rangeOf(node), shorthand: isShorthandRead(node as Identifier), local: text, ...taken });
+        names.set(node, { ...info, class: "own", own: { kind: "state", state: fieldState(component, channel, taken.field, node, place) } });
         return undefined;
       }
       // A field that no provider makes follow is a value of the build, as in a context that follows nothing.
