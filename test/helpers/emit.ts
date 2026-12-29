@@ -149,6 +149,7 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
         ? emitClient({ sourceText: tree.text, model })
         : undefined;
       keep(path, client?.code ?? "", tree);
+      keep(`${path} on the server`, failed ? "" : server.code, tree);
       if (model !== undefined) stray.push(...strayValues(model).map((found) => `${path} ${found}`));
       return { server, client, model, diagnostics: [...analysis.diagnostics, ...server.diagnostics] };
     },
