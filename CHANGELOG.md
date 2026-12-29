@@ -5,7 +5,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 ## Unreleased
 
 - `export { default } from "./other"`, or a named one, of a value that the browser cannot have fails the build where client code imports it, as a direct import does. It passed, and the script stopped with "c is not defined".
-- To change: a value that a bare statement of its module changes, `export let size = 1; size = 2;`, cannot be imported by client code where the module holds a component with a script. The browser had 1. Write the value where it is declared.
+- To change: in a module that holds a component with a script, a module-scope value that a bare statement changes, `let size = 1; size = 2;` or `map.set("a", 1);`, is `SS1134` where code in the browser reads it, and cannot be imported there. The page had 2 and the browser 1. Write the value where it is declared, or let a function make it: `const map = make();`.
 
 ## 0.8.2 (2026-12-29)
 
