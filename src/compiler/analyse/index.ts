@@ -33,6 +33,7 @@ import {
   walk,
   valueImports,
 } from "../ts/nodes.ts";
+import type { LeftOut } from "./model.ts";
 import type { Queries, Type } from "../ts/queries.ts";
 import type { SourceRoot } from "../source-packages.ts";
 import type { Session } from "../ts/session.ts";
@@ -323,6 +324,7 @@ export interface ModuleWork {
   types: Range[];
   clientScope: Range[];
   clientExports: Range[][];
+  leftOut: LeftOut[];
   clientOnlyImports: Range[];
   stores: StoreModel[];
   contexts: ContextModel[];
@@ -528,7 +530,7 @@ function strip(component: ComponentWork): ComponentModel {
 }
 
 // What is asked for is kept, because the steps after it and the other forms of a component ask for the same nodes.
-export function typesOf(work: Work, nodes: readonly Node[], more: () => readonly Node[]): ReadonlyMap<Node, Type> {
+export function typesOf(work: Work, nodes: readonly Node[], more: () => readonly Node[] = () => []): ReadonlyMap<Node, Type> {
   const { fetched, input } = work;
   if (fetched?.generation === input.session.generation() && nodes.every((node) => fetched.types.has(node))) return fetched.types;
   const asked = [...new Set([...nodes, ...more()])];
@@ -645,7 +647,7 @@ function startWork(input: AnalyseInput, form: number, hidden: Set<Node>): Work {
     diagnostics: [],
     failed: noFailures(),
     keyless: [],
-    module: { clientImports: [], clientReads: [], clientScope: [], clientExports: [], clientOnlyImports: [], stores: [], contexts: [], types: [...input.tree.statements].filter((statement) => isInterfaceDeclaration(statement) || isTypeAliasDeclaration(statement)).map(rangeOf) },
+    module: { clientImports: [], clientReads: [], clientScope: [], clientExports: [], leftOut: [], clientOnlyImports: [], stores: [], contexts: [], types: [...input.tree.statements].filter((statement) => isInterfaceDeclaration(statement) || isTypeAliasDeclaration(statement)).map(rangeOf) },
   };
 }
 

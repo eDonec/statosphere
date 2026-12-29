@@ -902,7 +902,7 @@ function workOf(file: string, pageModule = false): Work {
     hidden: new Set(),
     failed: noFailures(),
     keyless: [],
-    module: { clientImports: [], clientReads: [], clientScope: [], clientExports: [], clientOnlyImports: [], contexts: [], stores: [], types: [] },
+    module: { clientImports: [], clientReads: [], clientScope: [], clientExports: [], leftOut: [], clientOnlyImports: [], contexts: [], stores: [], types: [] },
   };
 }
 

@@ -33,6 +33,10 @@ export interface Queries {
   names(type: Type, field?: string): boolean;
   // Whether it is a function, or a function that may be missing.
   callable(type: Type): boolean;
+  // The same for a type that nothing has fetched yet.
+  isFunction(type: Type): boolean;
+  // Whether a method of that name changes the value: one of an array, a `Map`, a `Set` and the like, or any of a type that is not known.
+  changedBy(type: Type, method: string): boolean;
   holdsHtml(type: Type): boolean;
   rendersHtml(type: Type): boolean;
 }
@@ -51,6 +55,8 @@ interface Known {
 
 const nothing: Known = { members: undefined, parts: undefined, elements: undefined, object: undefined };
 const deepest = 100;
+const arrayChanges: ReadonlySet<string> = new Set(["push", "pop", "shift", "unshift", "splice", "sort", "reverse", "fill", "copyWithin"]);
+const keyedChanges: ReadonlySet<string> = new Set(["set", "add", "append", "delete", "clear", "sort"]);
 const accepted =
   TypeFlags.StringLike | TypeFlags.NumberLike | TypeFlags.BooleanLike | TypeFlags.Null | TypeFlags.EnumLike;
 const notComponent = TypeFlags.AnyOrUnknown | TypeFlags.StringLike | TypeFlags.Never | TypeFlags.Instantiable;
@@ -225,7 +231,32 @@ export function createQueries(session: Session): Queries {
     return present.length > 0 && present.every(callableType);
   };
 
+  const fetched = <T>(ask: () => T): T => {
+    current();
+    const before = fetching;
+    fetching = true;
+    try {
+      return ask();
+    } finally {
+      fetching = before;
+    }
+  };
+
+  const changedType = (type: Type, method: string): boolean => {
+    if ((type.flags & TypeFlags.AnyOrUnknown) !== 0) return true;
+    const { members, parts, elements, object } = about(type);
+    if (members !== undefined) return members.some((member) => changedType(member, method));
+    if (parts !== undefined) return parts.some((part) => changedType(part, method));
+    if (elements !== undefined) return arrayChanges.has(method);
+    const named = new Set(object?.members.map(({ name }) => name));
+    if (named.has("BYTES_PER_ELEMENT")) return arrayChanges.has(method) || method === "set";
+    if (named.has("setFullYear")) return method.startsWith("set");
+    return named.has("has") && named.has("delete") && keyedChanges.has(method);
+  };
+
   return {
+    isFunction: (type) => fetched(() => callableType(type)),
+    changedBy: (type, method) => fetched(() => changedType(type, method)),
     callable(type) {
       current();
       return callableType(type);
