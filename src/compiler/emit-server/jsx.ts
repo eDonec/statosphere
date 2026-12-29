@@ -1,3 +1,4 @@
+import { isHeldTag } from "../analyse/forms.ts";
 import type { ClientList, Conditional, Projection, RowPart, TagUse } from "../analyse/model.ts";
 import { rangeOf, refusalOf } from "../analyse/index.ts";
 import { hostNames } from "../analyse/tags.ts";
@@ -663,7 +664,13 @@ function writeGivenChildren(e: ServerEmit, children: readonly Child[]): void {
 function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child[], inRow = false): void {
   e.helpers.add("$k");
   e.out.insert("$k(");
+  const isHeld = isHeldTag(opening.getSourceFile(), opening);
+  if (isHeld) {
+    e.helpers.add("$held");
+    e.out.insert("$held(");
+  }
   e.out.copy(opening.tagName.getStart(), opening.tagName.end);
+  if (isHeld) e.out.insert(`, $file, ${opening.getStart()}, ${positionOf(opening)})`);
   e.out.insert(", {");
   let count = 0;
   const separate = (): void => e.out.insert(count++ === 0 ? " " : ", ");

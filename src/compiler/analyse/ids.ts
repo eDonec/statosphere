@@ -56,23 +56,24 @@ export interface Registered {
   file: string;
 }
 
-export function fiveLetterIds(components: readonly Registered[], dev = false): Map<string, string> {
-  const byId = new Map<string, Registered[]>();
-  for (const component of components) byId.set(component.id, [...(byId.get(component.id) ?? []), component]);
+// A form is named by the compiler, so nobody can rename it: its id grows until no other has it. Six letters are left to contexts.
+const lengths = [5, 7, 8, 9, 10, 11, 12] as const;
+
+export function longerIds(components: readonly Registered[], dev = false): Map<string, string> {
+  const groupsOf = (found: readonly Registered[], idIn: (component: Registered) => string): Registered[][] => {
+    const byId = new Map<string, Registered[]>();
+    for (const component of found) byId.set(idIn(component), [...(byId.get(idIn(component)) ?? []), component]);
+    return [...byId.values()].filter((group) => group.length > 1);
+  };
   const ids = new Map<string, string>();
-  const byFive = new Map<string, Registered[]>();
-  for (const group of byId.values()) {
-    if (group.length < 2) continue;
-    for (const component of group) {
-      const id = componentId(component.key, component.name, 5, dev);
-      ids.set(component.key, id);
-      byFive.set(id, [...(byFive.get(id) ?? []), component]);
-    }
-  }
-  for (const [id, group] of byFive) {
-    if (group.length < 2) continue;
-    const names = group.map((component) => `${component.name} in ${component.file}`).join(" and ");
-    throw new Error(`The components ${names} have the same id, ${id}, even at five letters. Rename one of them.`);
+  let groups = groupsOf(components, ({ id }) => id);
+  for (const letters of lengths) {
+    for (const { key, name } of groups.flat()) ids.set(key, componentId(key, name, letters, dev));
+    groups = groupsOf(groups.flat(), ({ key, id }) => ids.get(key) ?? id);
+    const [named] = groups.map((group) => group.filter(({ key }) => !/\$\$\d+$/.test(key))).filter((group) => group.length > 1);
+    if (named === undefined) continue;
+    const names = named.map((component) => `${component.name} in ${component.file}`).join(" and ");
+    throw new Error(`The components ${names} have the same id, ${ids.get(named[0]?.key ?? "")}, even at five letters. Rename one of them.`);
   }
   return ids;
 }

@@ -1,4 +1,4 @@
-import { $a, $bare, $c, $e, $given, $h, $k, $n, $named, $q, $s, $t, $u, $which, type RenderContext } from "statosphere/render";
+import { $a, $bare, $c, $e, $given, $h, $held, $k, $n, $named, $q, $s, $t, $u, $which, type RenderContext } from "statosphere/render";
 import type { Children } from "statosphere";
 const $file = "input.tsx";
 
@@ -29,7 +29,7 @@ function Press({ as, children, ...rest }: { as?: typeof Button | "a"; href?: str
   $ctx.used($file);
   const Tag = as ?? Button;
   let times = 0;
-  return ($which(Tag, ["input.tsx#Button", "a"], $file, "25:10") === 0 ? $h($k(Tag, { ...rest, title: `${times}`, onClick: $given, children: children }, $load, $q($ctx, "aiqk", $file, [], [], $load))) : $h($e($n(Tag, ["a"], $file, "25:11"), $s("a", { ...rest, title: undefined, onClick: undefined }, $ctx, $file, 1056, "25:15"), $a("title", `${times}`), $c($ctx, "xorh", $file, [], [], $load), ">", $t(children))));
+  return ($which(Tag, ["input.tsx#Button", "a"], $file, "25:10") === 0 ? $h($k($held(Tag, $file, 1051, "25:10"), { ...rest, title: `${times}`, onClick: $given, children: children }, $load, $q($ctx, "aiqk", $file, [], [], $load))) : $h($e($n(Tag, ["a"], $file, "25:11"), $s("a", { ...rest, title: undefined, onClick: undefined }, $ctx, $file, 1056, "25:15"), $a("title", `${times}`), $c($ctx, "xorh", $file, [], [], $load), ">", $t(children))));
 }
 
 export function Filter($props: unknown, $ctx: RenderContext, $load?: string) {

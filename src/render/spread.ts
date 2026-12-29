@@ -1,15 +1,15 @@
 import { isUrlAttribute, newlineEaters, rawTextElements, spreadProblem, voidElements, writesFalse } from "../compiler/html-tables.ts";
 import { $a, $u } from "./attributes.ts";
-import { fileOf, type RenderContext } from "./context.ts";
+import type { RenderContext } from "./context.ts";
 import { $select, $textarea } from "./controls.ts";
 import { $given, refuseFunction } from "./handlers.ts";
-import { $nl, $t, join, type Part } from "./html.ts";
+import { $nl, $t, type HeldName, join, type Part } from "./html.ts";
 import { $d, type Island } from "./serialize.ts";
 
 type Given = Readonly<Record<string, unknown>>;
 
-function refuse(tag: string, name: string, reason: string, file: string, position: string): never {
-  throw new Error(`${file}:${position}: The spread on this \`<${tag}>\` holds ${name === "children" ? "" : "the attribute "}\`${name}\`. ${reason}.`);
+function refuse(tag: string, name: string, reason: string, file: string, position: string, held = false): never {
+  throw new Error(`${file}:${position}: ${held ? `This tag is written as \`<${tag}>\` and is given` : `The spread on this \`<${tag}>\` holds`} ${name === "children" ? "" : "the attribute "}\`${name}\`. ${reason}.`);
 }
 
 // The object of a spread, which must not hold an attribute that the browser writes from the state before it.
@@ -20,7 +20,7 @@ export function $without(given: Given | null | undefined, tag: string, names: re
   return given;
 }
 
-export function $s(tag: string, given: Given, ctx: RenderContext, file: string, start: number, position: string): string {
+export function $s(tag: string, given: Given, ctx: RenderContext, file: string, start: number, position: string, held = false): string {
   let text = "";
   let cased: Set<string> | undefined;
   for (const name of Object.keys(given)) {
@@ -30,10 +30,10 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
     if (value === $given) continue;
     if (/^on/i.test(name) && typeof value === "function") refuseFunction(name, file, position);
     const reason = spreadProblem(tag, name);
-    if (reason !== undefined) refuse(tag, name, reason, file, position);
+    if (reason !== undefined) refuse(tag, name, reason, file, position, held);
     const lower = name.toLowerCase();
     if (lower !== name) {
-      if (Object.hasOwn(given, lower) || cased?.has(lower) === true) refuse(tag, name, `The element has \`${lower}\` too, which is the same attribute in HTML`, file, position);
+      if (Object.hasOwn(given, lower) || cased?.has(lower) === true) refuse(tag, name, `The element has \`${lower}\` too, which is the same attribute in HTML`, file, position, held);
       cased = (cased ?? new Set()).add(lower);
     }
     text += isUrlAttribute(lower, tag) ? $u(lower, value, ctx, file, start, tag) : $a(name, value);
@@ -45,6 +45,8 @@ interface Own {
   data?: Island;
   value?: unknown;
   before?: string;
+  // The element is written for a tag that holds its name, so the author wrote no spread.
+  held?: true;
 }
 
 function contentOf(tag: string, children: Part, own: Own | undefined): Part {
@@ -57,18 +59,18 @@ function contentOf(tag: string, children: Part, own: Own | undefined): Part {
 export function $w(tag: string, given: Given, ctx: RenderContext, file: string, start: number, position: string, own: Own | undefined, ...after: readonly Part[]): Part {
   const children = $t(given.children);
   if (children !== "" && (voidElements.has(tag) || rawTextElements.has(tag))) {
-    refuse(tag, "children", voidElements.has(tag) ? "This element has no children" : "Its text is written inside it", file, position);
+    refuse(tag, "children", voidElements.has(tag) ? "This element has no children" : "Its text is written inside it", file, position, own?.held);
   }
   if (own !== undefined && "value" in own && tag === "textarea" && children !== "") {
-    refuse(tag, "children", "A `<textarea>` takes its text from `value` or from its children, not from both", file, position);
+    refuse(tag, "children", "A `<textarea>` takes its text from `value` or from its children, not from both", file, position, own.held);
   }
   const inner = contentOf(tag, children, own);
-  return join([$s(tag, given, ctx, file, start, position), ...after, ">", own?.data === undefined ? inner : $d(own.data, inner)]);
+  return join([$s(tag, given, ctx, file, start, position, own?.held), ...after, ">", own?.data === undefined ? inner : $d(own.data, inner)]);
 }
 
 // The element that a tag names where the build alone knows that it holds a name.
-export function $tag(tag: string, props: Given, ctx: RenderContext): Part {
+export function $tag({ name: tag, file, start, position }: HeldName, props: Given, ctx: RenderContext): Part {
   const { value, ...rest } = props;
-  const held = (tag === "select" || tag === "textarea") && value !== undefined;
-  return join([`<${tag}`, $w(tag, held ? rest : props, ctx, fileOf(ctx), 0, "1", held ? { value } : undefined), voidElements.has(tag) ? "" : `</${tag}>`]);
+  const isControl = (tag === "select" || tag === "textarea") && value !== undefined;
+  return join([`<${tag}`, $w(tag, isControl ? rest : props, ctx, file, start, position, isControl ? { value, held: true } : { held: true }), voidElements.has(tag) ? "" : `</${tag}>`]);
 }

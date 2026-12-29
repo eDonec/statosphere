@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { findComponents } from "../src/compiler/analyse/components.ts";
-import { fiveLetterIds, idOf, setIds } from "../src/compiler/analyse/ids.ts";
+import { longerIds, idOf, setIds } from "../src/compiler/analyse/ids.ts";
 import { throwRefusal } from "./helpers/refusal.ts";
 import { type AnalyseInput, analyse, noFailures, type Work } from "../src/compiler/analyse/index.ts";
 import { createQueries, type Queries } from "../src/compiler/ts/queries.ts";
@@ -882,6 +882,7 @@ function workOf(file: string, pageModule = false): Work {
     input: inputOf(file, pageModule),
     tags: [],
     fetched: undefined,
+    derive: new Set(),
     components: [],
     shared: new Map(),
     functions: new Set(),
@@ -1378,7 +1379,7 @@ describe("ids after a collision", () => {
   const entry = (key: string, name: string) => ({ key, id: idOf(key, 4), name, file: `${name}.tsx` });
 
   test("the colliding pair takes five letters and every other component keeps its four", () => {
-    const ids = fiveLetterIds([
+    const ids = longerIds([
       entry("components/c1000.tsx#C1000", "C1000"),
       entry("components/c1583.tsx#C1583", "C1583"),
       entry("components/counter.tsx#Counter", "Counter"),
@@ -1389,8 +1390,14 @@ describe("ids after a collision", () => {
     ]);
   });
 
+  test("a form that is still equal at five letters takes seven, since nobody can rename it", () => {
+    const [one, other] = ["item.tsx#Item$$7285", "item.tsx#Item$$7957"] as const;
+    const ids = longerIds([{ ...entry(one, "Item$$7285"), id: "abcd" }, { ...entry(other, "Item$$7957"), id: "abcd" }]);
+    assert.deepEqual([...ids], [[one, "ygbhwlw"], [other, "ygbhwbl"]]);
+  });
+
   test("two keys forced equal stop with an error that names both components", () => {
-    assert.throws(() => fiveLetterIds([entry("same.tsx#A", "A"), entry("same.tsx#A", "B")]), {
+    assert.throws(() => longerIds([entry("same.tsx#A", "A"), entry("same.tsx#A", "B")]), {
       message: `The components A in A.tsx and B in B.tsx have the same id, ${idOf("same.tsx#A", 5)}, even at five letters. Rename one of them.`,
     });
   });

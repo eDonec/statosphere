@@ -42,6 +42,10 @@ export interface Held {
   components: readonly Named[];
   elements: readonly string[];
   props: readonly string[];
+  // Every value it can have is one of those above, so it is never `undefined` unless a prop is.
+  sure: boolean;
+  // The components and elements stand for a prop that is not given, as a default or behind `??`.
+  spare: boolean;
 }
 
 // A prop of a component that is given something a tag can hold. The component is named by a tag, which may hold it too.
@@ -49,6 +53,8 @@ export interface Hand {
   to: Named;
   prop: string;
   held: Held;
+  // Where the tag that takes it starts.
+  at: number;
   // A spread of the props, which hands on every one but these.
   except?: readonly string[];
 }
@@ -68,6 +74,7 @@ export function heldBy(tree: SourceFile, given: Node): Held {
   const elements = new Set<string>();
   const props = new Set<string>();
   const seen = new Set<Node>();
+  let sure = true;
   const add = (found: Named): void => {
     components.set(JSON.stringify(found), found);
   };
@@ -75,6 +82,7 @@ export function heldBy(tree: SourceFile, given: Node): Held {
     const object = unwrapAll(node);
     const value = isIdentifier(object) ? initialOf(object) : object;
     const literal = value && unwrapAll(value);
+    sure = false;
     if (literal === undefined || !isObjectLiteralExpression(literal)) return;
     for (const entry of literal.properties) {
       const found = entryOf(entry);
@@ -92,9 +100,11 @@ export function heldBy(tree: SourceFile, given: Node): Held {
     seen.add(node);
     if (isStringLiteral(node)) {
       if (elementName.test(node.text)) elements.add(node.text);
+      else sure = false;
     } else if (isConditionalExpression(node)) [node.whenTrue, node.whenFalse].forEach(visit);
     else if (isBinaryExpression(node)) {
       const kind = node.operatorToken.kind;
+      sure = false;
       if (kind === SyntaxKind.BarBarToken || kind === SyntaxKind.QuestionQuestionToken) visit(node.left);
       if ([SyntaxKind.BarBarToken, SyntaxKind.QuestionQuestionToken, SyntaxKind.AmpersandAmpersandToken].includes(kind)) visit(node.right);
     } else if (isIdentifier(node)) {
@@ -105,6 +115,7 @@ export function heldBy(tree: SourceFile, given: Node): Held {
         const pattern = declaration.name;
         const element = isObjectBindingPattern(pattern) ? pattern.elements.find(({ name }) => name !== undefined && isIdentifier(name) && name.text === node.text) : undefined;
         if (element !== undefined && isBindingElement(element) && element.initializer !== undefined) visit(element.initializer);
+        else if (prop === undefined) sure = false;
         return;
       }
       const imported = declaration === undefined ? importedAs(tree, node.text) : undefined;
@@ -113,6 +124,7 @@ export function heldBy(tree: SourceFile, given: Node): Held {
       else {
         const value = initialOf(node);
         if (value !== undefined) visit(value);
+        else sure = false;
       }
     } else if (isPropertyAccessExpression(node)) {
       const prop = propAt(node);
@@ -121,11 +133,24 @@ export function heldBy(tree: SourceFile, given: Node): Held {
       if (prop !== undefined) props.add(prop);
       else if (space !== undefined) add({ specifier: space.specifier, name: node.name.text });
       else values(expression, node.name.text);
-    } else if (isElementAccessExpression(node)) values(node.expression);
+    } else {
+      sure = false;
+      if (isElementAccessExpression(node)) values(node.expression);
+    }
   };
   visit(given);
-  return { components: [...components.values()], elements: [...elements], props: [...props] };
+  return { components: [...components.values()], elements: [...elements], props: [...props], sure, spare: props.size === 1 && isSpare(given, initialOf) };
 }
+
+// Whether the text of a tag is a prop with a default: `as: Tag = Button`, or `as ?? Button`.
+function isSpare(given: Node, initialOf: (id: Node & { text: string }) => Node | undefined): boolean {
+  const node = unwrapAll(given);
+  if (isBinaryExpression(node)) return [SyntaxKind.BarBarToken, SyntaxKind.QuestionQuestionToken].includes(node.operatorToken.kind) && propAt(node.left) !== undefined;
+  if (propAt(node) !== undefined) return true;
+  const value = isIdentifier(node) ? initialOf(node) : undefined;
+  return value !== undefined && isSpare(value, initialOf);
+}
+
 
 const isEmpty = ({ components, elements, props }: Held): boolean => components.length + elements.length + props.length === 0;
 
@@ -139,17 +164,23 @@ export function handsOf(tree: SourceFile, opening: JsxTagged): Hand[] {
   return opening.attributes.properties.flatMap((attribute): Hand[] => {
     if (isJsxSpreadAttribute(attribute)) {
       const base = propsBase(attribute.expression);
-      return base === undefined ? [] : [{ to, prop: "", held: { components: [], elements: [], props: [] }, except: [...base.except, ...written] }];
+      return base === undefined ? [] : [{ to, prop: "", held: { components: [], elements: [], props: [], sure: false, spare: false }, at: opening.getStart(), except: [...base.except, ...written] }];
     }
     const value = isJsxAttribute(attribute) ? attributeValue(attribute) : undefined;
     if (value === undefined || !isJsxAttribute(attribute)) return [];
     const held = heldBy(tree, value);
-    return isEmpty(held) ? [] : [{ to, prop: jsxAttributeName(attribute), held }];
+    return isEmpty(held) ? [] : [{ to, prop: jsxAttributeName(attribute), held, at: opening.getStart() }];
   });
 }
 
 export function heldTagsIn(tree: SourceFile, root: Node): string[] {
   return [...new Set(jsxOpenings(root).filter((opening) => isHeldTag(tree, opening)).map(jsxTagName))];
+}
+
+// The values of the tags of one component, and where it has several, the places of those that a use gives together.
+export interface HeldValues<Value> {
+  tags: ReadonlyMap<string, readonly Value[]>;
+  together: readonly ReadonlyMap<string, number>[];
 }
 
 export interface Form<Leaf, Value> {
@@ -159,16 +190,22 @@ export interface Form<Leaf, Value> {
 
 // Each element a component may return, once for every value of the tags in it that are chosen in the build.
 // A tag that only ever holds names of elements needs no form for each: one element is written with the name it has.
-export function formsOf<Leaf, Value extends object>(leaves: readonly { leaf: Leaf; tags: readonly string[] }[], values: ReadonlyMap<string, readonly Value[]> | undefined): Form<Leaf, Value>[] {
-  return leaves.flatMap(({ leaf, tags }) =>
-    tags.reduce<Form<Leaf, Value>[]>(
-      (found, tag) => {
-        const held = values?.get(tag) ?? [];
-        return held.every((value) => "element" in value) ? found : held.flatMap((value) => found.map(({ picks }) => ({ leaf, picks: [...picks, { tag, value }] })));
-      },
-      [{ leaf, picks: [] }],
-    ),
-  );
+// Of several such tags, only the values that some use of the component gives together make a form.
+export function formsOf<Leaf, Value extends object>(leaves: readonly { leaf: Leaf; tags: readonly string[] }[], values: HeldValues<Value> | undefined): Form<Leaf, Value>[] {
+  return leaves.flatMap(({ leaf, tags }): Form<Leaf, Value>[] => {
+    const chosen = tags.filter((tag) => values?.tags.get(tag)?.some((value) => !("element" in value)) === true);
+    const valuesOf = (tag: string): readonly Value[] => values?.tags.get(tag) ?? [];
+    const [only] = chosen;
+    if (only === undefined) return [{ leaf, picks: [] }];
+    if (chosen.length === 1) return valuesOf(only).map((value) => ({ leaf, picks: [{ tag: only, value }] }));
+    const places = new Map((values?.together ?? []).flatMap((together) => {
+      const found = chosen.map((tag) => together.get(tag));
+      return found.includes(undefined) ? [] : [[found.join(), found as number[]] as const];
+    }));
+    const sorted = [...places.values()].sort((one, other) => one.reduce((order, place, index) => order || place - (other[index] ?? 0), 0));
+    if (sorted.length === 0) sorted.push(chosen.map(() => 0));
+    return sorted.map((found) => ({ leaf, picks: chosen.map((tag, index) => ({ tag, value: valuesOf(tag)[found[index] ?? 0] as Value })) }));
+  });
 }
 
 export function rootedLeaves(tree: SourceFile, leaves: readonly RootLeaf[]): { leaf: RootLeaf; tags: readonly string[] }[] {

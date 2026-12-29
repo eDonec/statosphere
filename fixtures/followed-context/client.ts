@@ -1,7 +1,7 @@
 import { push as $push, receive as $receive } from "stato:helper/props";
 import { consume as $consume, provide as $provide } from "stato:helper/context";
 export function $Progress($root) {
-  const [$p0, max] = JSON.parse($root.dataset.p);
+  const [$p0] = JSON.parse($root.dataset.p);
   let value = $p0;
   let $out = 0;
   const $flush = () => {
@@ -15,7 +15,6 @@ export function $Progress($root) {
   $provide($root, {
     qfqaof: {
       get value() { return value; },
-      get max() { return max; },
       $: [, $y0],
     },
   });
@@ -26,6 +25,7 @@ export function $Progress($root) {
 }
 
 export function $Percent($root) {
+  const [$p0] = JSON.parse($root.dataset.p);
   const bar = $consume($root, "qfqaof");
   const [, $y0] = bar.$;
   let $out = 0;
@@ -39,7 +39,7 @@ export function $Percent($root) {
   const $y1 = new Set();
   $provide($root, {
     jxhakv: {
-      get percent() { return (bar.value / bar.max) * 100; },
+      get percent() { return (bar.value / $p0) * 100; },
       $: [, $y1],
     },
   });

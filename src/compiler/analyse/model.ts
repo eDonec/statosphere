@@ -177,6 +177,8 @@ export interface Channel {
   // Of a consumer of such a context: where the build writes the fields it reads if the provider around it follows nothing.
   capture: number | undefined;
   writes: readonly { range: Range; field: string }[];
+  // The names that a pattern takes from the context, where they are read.
+  picked: readonly { range: Range; shorthand: boolean; field: string }[] | undefined;
 }
 
 // State that starts from what its control holds at attach, and the mask of the other controls, which are written then.

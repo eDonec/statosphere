@@ -56,14 +56,15 @@ import {
   valueImports,
   walk,
 } from "../ts/nodes.ts";
-import { consumedBy, type Fact, handlerImports, isFunctionFact, livenessOf, type SharedFact, shareable, sharedOf, usedAsShared } from "./facts.ts";
-import { type Hand, type Held, handsOf, heldBy, isHeldTag, type Named } from "./forms.ts";
+import { isFirstValue } from "./first.ts";
+import { consumedBy, type ContextRead, type Fact, fieldPlace, fieldRead, handlerImports, isFunctionFact, livenessOf, patternField, type SharedFact, shareable, sharedOf, usedAsShared } from "./facts.ts";
+import { type Hand, type Held, type HeldValues, handsOf, heldBy, isHeldTag, type Named } from "./forms.ts";
 import { links } from "./lists.ts";
 import { keepsInstance, rowRoot } from "./parts.ts";
 import { isWholeUse, takesUnnamed } from "./rows.ts";
 
 // Where a value may come from: state of the component, one of its props, or a name another module exports.
-type Origin = { kind: "state" } | { kind: "prop"; name: string } | { kind: "context"; name: string } | { kind: "import"; specifier: string; name: string };
+type Origin = { kind: "state"; fixed?: boolean } | { kind: "prop"; name: string } | { kind: "context"; name: string; fields?: readonly string[] } | { kind: "import"; specifier: string; name: string; fields?: readonly string[] };
 
 // `held` is a tag of the component it is written in, whose values are chosen in the build.
 export type Target = Named | { held: string } | { file: string; name: string };
@@ -72,6 +73,14 @@ export type Target = Named | { held: string } | { file: string; name: string };
 export type Candidate = { file: string; name: string } | { element: string };
 
 type SiteTags = ReadonlyMap<string, ReadonlyMap<string, ReadonlyMap<string, readonly Candidate[]>>>;
+
+// What one use gives to the props that reach a tag. A prop that is not here is not given, or not to be seen.
+type Given = ReadonlyMap<string, Candidate>;
+
+export function heldIn({ tags, together }: Pick<SitePasses, "tags" | "together">, file: string, name: string): HeldValues<Candidate> | undefined {
+  const held = tags.get(file)?.get(name);
+  return held && { tags: held, together: together.get(file)?.get(name) ?? [] };
+}
 
 export interface Pass {
   target: Target;
@@ -104,9 +113,9 @@ interface RootUse extends LiveUse {
 
 export interface LiveUse {
   live: boolean;
-  uses: readonly { specifier: string; name: string; consumed: boolean }[];
+  uses: readonly { specifier: string; name: string; fields: readonly string[] | undefined }[];
   // The contexts of its own module that it reads.
-  contexts: readonly string[];
+  contexts: readonly ContextRead[];
   handlers: readonly { specifier: string; name: string }[];
 }
 
@@ -141,15 +150,19 @@ export interface Provides {
   // Declared live in this module, which only its own tree tells.
   live: boolean;
   place: string;
-  value: readonly Origin[];
+  // What each field comes from; `*` is a value or a spread whose fields are not written out.
+  fields: readonly { name: string; from: readonly Origin[] }[];
   fixed: readonly string[];
 }
 
-// What the providers of a context do to it: `followed` is a context of the build with a value that follows state, `fixed` are the read-only fields.
+// What the providers of a context do to it: `followed` is a context of the build with a field that follows state, `fields` are those that do, each with the first place that makes it, and `fixed` are the read-only fields.
 export interface ContextMoves {
   followed: boolean;
   place: string;
+  fields: ReadonlyMap<string, string>;
   fixed: ReadonlyMap<string, string>;
+  // Fields that a provider gives state and no component reads.
+  unread: ReadonlySet<string>;
 }
 
 export interface SitePasses {
@@ -157,6 +170,8 @@ export interface SitePasses {
   contexts: ReadonlyMap<string, ReadonlyMap<string, ContextMoves>>;
   // Of the tags that are given state or a handler, or are the root of their component.
   tags: SiteTags;
+  // Of a component with several such tags, the values that some use gives them together, as places in `tags`.
+  together: ReadonlyMap<string, ReadonlyMap<string, readonly ReadonlyMap<string, number>[]>>;
 }
 
 // What a component is where a client-list row uses it.
@@ -263,6 +278,11 @@ function originsIn(tree: SourceFile, fn: ComponentFunction, inJsx = false): { of
     const key = element.propertyName ?? element.name;
     return key !== undefined && (isIdentifier(key) || isStringLiteral(key)) ? [{ kind: "prop", name: key.text }] : [];
   };
+  const fieldNamed = (name: Node, variable: Node): string => {
+    let element: Node = name.parent;
+    while (element.parent.parent !== variable) element = element.parent;
+    return isBindingElement(element) && isObjectBindingPattern(element.parent) ? patternField(element) : "*";
+  };
   const declaring = (name: Node): Node => {
     let node = name.parent;
     while (isBindingElement(node) || (!isVariableDeclaration(node) && !isParameterDeclaration(node) && !isFunction(node) && node.parent !== undefined && node !== fn)) node = node.parent;
@@ -273,6 +293,13 @@ function originsIn(tree: SourceFile, fn: ComponentFunction, inJsx = false): { of
     if (name === undefined) return outside(id);
     const declaration = declaring(name);
     if (declaration === parameter) return propOf(id, name);
+    const variable = isVariableDeclaration(declaration) ? declaration : undefined;
+    const used = variable?.initializer === undefined ? undefined : unwrap(variable.initializer);
+    const context = used !== undefined && runeOf(used) === "$use" && isCallExpression(used) ? used.arguments[0] : undefined;
+    if (variable !== undefined && context !== undefined && isIdentifier(context)) {
+      const fields = isIdentifier(variable.name) ? (fieldRead(id) ?? []) : [fieldNamed(name, variable)];
+      return outside(context).map((origin) => (origin.kind === "context" || origin.kind === "import" ? { ...origin, fields } : origin));
+    }
     if (seen.has(declaration)) return [];
     seen.add(declaration);
     if (isFunctionDeclaration(declaration)) return enter(declaration);
@@ -281,7 +308,9 @@ function originsIn(tree: SourceFile, fn: ComponentFunction, inJsx = false): { of
     const value = isVariableDeclaration(declaration) ? declaration.initializer : undefined;
     if (value === undefined) return [];
     const rune = runeOf(unwrap(value));
-    return rune === "$state" || rune === "$resource" ? [{ kind: "state" }] : enter(value);
+    // What nothing assigns keeps its first value, and so does a constant made from it.
+    if (rune === "$state") return [{ kind: "state", fixed: !inJsx && variable !== undefined && isFirstValue(variable) }];
+    return rune === "$resource" ? [{ kind: "state" }] : enter(value).filter((origin) => origin.kind !== "state" || origin.fixed !== true);
   };
   // An item comes from its list, and in a row of another list also from the browser, as that row does.
   const itemOf = (parameter: Node, seen: Set<Node>): Origin[] => {
@@ -499,7 +528,7 @@ function rootsOf(tree: SourceFile): Pick<ModulePasses, "roots" | "rootless" | "l
       contexts: contextsRead(tree, consumes),
       live: livenessOf(fn, local) !== "static" || [...used].some((read) => shared.own.has(aliasedName(tree, read))),
       handlers: handlerImports(tree, fn),
-      uses: importsOf(tree, used).map(({ read, ...entry }) => ({ ...entry, consumed: read.includes(".") || consumes.has(read) })),
+      uses: importsOf(tree, used).map(({ read, ...entry }) => ({ ...entry, fields: read.includes(".") ? ["*"] : consumes.get(read) && [...(consumes.get(read) ?? [])] })),
     };
     const key = name === "" ? "default" : name;
     lives.set(key, use);
@@ -516,11 +545,12 @@ function rootsOf(tree: SourceFile): Pick<ModulePasses, "roots" | "rootless" | "l
   return { roots, rootless, lives };
 }
 
-function contextsRead(tree: SourceFile, consumed: ReadonlySet<string>): string[] {
+function contextsRead(tree: SourceFile, consumed: ReturnType<typeof consumedBy>): ContextRead[] {
   const constants = new Map(moduleConstants(tree).map(({ name, value }) => [name, value]));
-  return [...consumed].map((name) => aliasedName(tree, name)).flatMap((name) => {
+  return [...consumed].flatMap(([read, fields]) => {
+    const name = aliasedName(tree, read);
     const value = constants.get(name);
-    return value !== undefined && sharedOf(value)?.kind === "context" ? [exportedAs(tree, name)] : [];
+    return value !== undefined && sharedOf(value)?.kind === "context" ? [{ name: exportedAs(tree, name), fields: [...fields] }] : [];
   });
 }
 
@@ -532,16 +562,21 @@ function providesOf(tree: SourceFile, file: string, fn: ComponentFunction, openi
     const given = attribute === undefined ? undefined : attributeValue(attribute);
     if (tag === undefined || !isIdentifier(tag) || given === undefined) return [];
     origins ??= originsIn(tree, fn);
-    const { isState } = origins;
+    const { isState, of } = origins;
     const value = unwrap(given);
     const name = aliasedName(tree, tag.text);
     const fixed = !isObjectLiteralExpression(value) ? [] : value.properties.flatMap((entry) => {
       const found = entryOf(entry);
       return found !== undefined && isIdentifier(found.name) && !isState(unwrap(found.value)) ? [found.name.text] : [];
     });
+    const from = (node: Node): Origin[] => of(node).filter((origin) => origin.kind !== "state" || origin.fixed !== true);
+    const fields = !isObjectLiteralExpression(value) ? [{ name: "*", from: from(given) }] : value.properties.map((entry) => {
+      const found = entryOf(entry);
+      return found === undefined || !isIdentifier(found.name) ? { name: "*", from: from(entry) } : { name: found.name.text, from: from(found.value) };
+    });
     const constant = moduleConstants(tree).find((found) => found.name === name)?.value;
     const shared = constant === undefined ? undefined : sharedOf(constant);
-    return [{ context: importedAs(tree, name) ?? { local: exportedAs(tree, name) }, live: shared?.kind === "context" && shared.live, place: placeOf(tree, file, opening, "value={…}"), value: origins.of(given), fixed }];
+    return [{ context: importedAs(tree, name) ?? { local: exportedAs(tree, name) }, live: shared?.kind === "context" && shared.live, place: placeOf(tree, file, opening, "value={…}"), fields, fixed }];
   });
 }
 
@@ -737,12 +772,8 @@ const isComponent = (candidate: Candidate): candidate is { file: string; name: s
 function followTags(modules: ReadonlyMap<string, ModulePasses>, find: Find): SiteTags {
   if ([...modules.values()].every(({ held }) => held.size === 0)) return new Map();
   const given = new Map<string, Map<string, Map<string, Candidate>>>();
-  const resolve = (file: string, named: Named): Candidate[] => {
-    if ("local" in named) return modules.get(file)?.takes.has(named.local) === true ? [{ file, name: named.local }] : [];
-    const fact = find(named.specifier, named.name, file);
-    return fact?.kind === "component" ? [{ file: fact.file, name: fact.name }] : [];
-  };
-  const own = (file: string, { components, elements }: Held): Candidate[] => [...components.flatMap((named) => resolve(file, named)), ...elements.map((element) => ({ element }))];
+  const resolve = (file: string, named: Named): Candidate[] => resolveNamed(modules, find, file, named);
+  const own = (file: string, held: Held): Candidate[] => namedBy(modules, find, file, held);
   const passed = (key: string, { props }: Held): Candidate[] => props.flatMap((prop) => [...(given.get(key)?.get(prop)?.values() ?? [])]);
   for (let changed = true; changed; ) {
     changed = false;
@@ -777,6 +808,96 @@ function followTags(modules: ReadonlyMap<string, ModulePasses>, find: Find): Sit
     return [tag, [...new Map([...own(file, held).map((candidate) => [JSON.stringify(candidate), candidate] as const), ...others]).values()]] as const;
   }))]))] as const])));
 }
+
+// Follows each use on its own through the components that pass a prop on, so that values which no use gives together make no form.
+function followTogether(modules: ReadonlyMap<string, ModulePasses>, find: Find, tags: SiteTags, needed: SiteTags): SitePasses["together"] {
+  const several = [...needed].flatMap(([file, components]) => [...components].flatMap(([name, held]) => (held.size > 1 ? [{ file, name, held }] : [])));
+  if (several.length === 0) return new Map();
+  const keyOf = (file: string, name: string): string => `${file}\n${name}`;
+  const targetsOf = (file: string, name: string, to: Named): string[] => {
+    const values = ("local" in to ? tags.get(file)?.get(name)?.get(to.local) : undefined) ?? resolveNamed(modules, find, file, to);
+    return values.filter(isComponent).map((value) => keyOf(value.file, value.name));
+  };
+  const uses = new Map<string, { file: string; hands: readonly Hand[]; targets: readonly string[] }[]>();
+  for (const [file, module] of modules) {
+    for (const [name, hands] of module.hands) {
+      const written = [...new Set(hands.map(({ at }) => at))].map((start) => hands.filter(({ at }) => at === start));
+      uses.set(keyOf(file, name), written.map((found) => ({ file, hands: found, targets: targetsOf(file, name, (found[0] as Hand).to) })));
+    }
+  }
+  const needs = new Map(several.map(({ file, name, held }) => [keyOf(file, name), new Set([...held.keys()].flatMap((tag) => modules.get(file)?.held.get(name)?.get(tag)?.props ?? []))]));
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const [key, found] of uses) {
+      const known = new Set(needs.get(key));
+      for (const { hands, targets } of found) {
+        for (const wanted of targets.flatMap((target) => needs.get(target) ?? [])) {
+          for (const { prop, held, except } of hands) {
+            if (except === undefined && wanted.has(prop)) for (const read of held.props) known.add(read);
+            else if (except !== undefined) for (const read of wanted) if (!except.includes(read)) known.add(read);
+          }
+        }
+      }
+      if (known.size === (needs.get(key)?.size ?? 0)) continue;
+      needs.set(key, known);
+      changed = true;
+    }
+  }
+  const valuesIn = (file: string, held: Held, given: Given): readonly (Candidate | undefined)[] => {
+    const passed = held.props.flatMap((prop) => given.get(prop) ?? []);
+    if (held.spare && passed.length > 0) return passed;
+    const values = [...namedBy(modules, find, file, held), ...passed];
+    const isWhole = held.sure && values.length > 0 && (held.spare || passed.length === held.props.length);
+    return isWhole ? values : [...values, undefined];
+  };
+  const reached = new Map<string, Map<string, Given>>();
+  const waiting: (readonly [string, Given])[] = [];
+  const reach = (key: string, given: Given): void => {
+    const known = reached.get(key) ?? new Map<string, Given>();
+    reached.set(key, known);
+    const id = JSON.stringify([...given].sort(([one], [other]) => (one < other ? -1 : 1)));
+    if (known.has(id)) return;
+    known.set(id, given);
+    waiting.push([key, given]);
+  };
+  for (const key of new Set([...uses.keys(), ...needs.keys()])) reach(key, new Map());
+  for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
+    const [key, given] = next;
+    for (const { file, hands, targets } of uses.get(key) ?? []) {
+      for (const target of new Set(targets)) {
+        const wanted = needs.get(target);
+        if (wanted === undefined) continue;
+        const spread = new Map(hands.flatMap(({ except }) => (except === undefined ? [] : [...given].filter(([prop]) => wanted.has(prop) && !except.includes(prop)))));
+        const choices = hands.filter(({ prop, except }) => except === undefined && wanted.has(prop)).map(({ prop, held }) => [prop, valuesIn(file, held, given)] as const);
+        for (const found of product(choices, spread)) reach(target, found);
+      }
+    }
+  }
+  const found = new Map<string, Map<string, readonly ReadonlyMap<string, number>[]>>();
+  for (const { file, name, held } of several) {
+    const together = new Map<string, ReadonlyMap<string, number>>();
+    const choices = [...held].map(([tag, values]) => ({ tag, text: modules.get(file)?.held.get(name)?.get(tag), places: new Map(values.map((value, place) => [JSON.stringify(value), place])) }));
+    for (const given of reached.get(keyOf(file, name))?.values() ?? []) {
+      const chosen = choices.map(({ tag, text, places }) => [tag, text === undefined ? [undefined] : valuesIn(file, text, given).map((value) => value && places.get(JSON.stringify(value)))] as const);
+      for (const places of product(chosen)) together.set(JSON.stringify([...places]), places);
+    }
+    const sorted = [...together].sort(([one], [other]) => (one < other ? -1 : 1)).map(([, places]) => places);
+    found.set(file, (found.get(file) ?? new Map<string, readonly ReadonlyMap<string, number>[]>()).set(name, sorted));
+  }
+  return found;
+}
+
+const product = <Value>(choices: readonly (readonly [string, readonly (Value | undefined)[]])[], from: ReadonlyMap<string, Value> = new Map()): ReadonlyMap<string, Value>[] =>
+  choices.reduce<ReadonlyMap<string, Value>[]>((found, [key, values]) => found.flatMap((known) => values.map((value) => (value === undefined ? known : new Map([...known, [key, value]])))), [from]);
+
+function resolveNamed(modules: ReadonlyMap<string, ModulePasses>, find: Find, file: string, named: Named): Candidate[] {
+  if ("local" in named) return modules.get(file)?.takes.has(named.local) === true ? [{ file, name: named.local }] : [];
+  const fact = find(named.specifier, named.name, file);
+  return fact?.kind === "component" ? [{ file: fact.file, name: fact.name }] : [];
+}
+
+const namedBy = (modules: ReadonlyMap<string, ModulePasses>, find: Find, file: string, { components, elements }: Held): Candidate[] =>
+  [...components.flatMap((named) => resolveNamed(modules, find, file, named)), ...elements.map((element) => ({ element }))];
 
 export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: Find): SitePasses {
   interface Edge extends Pass {
@@ -814,16 +935,33 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
   };
   for (const key of edges.keys()) visit(key);
 
-  const contexts = new Map<string, { file: string; name: string; followed: boolean; place: string; fixed: Map<string, string> }>();
+  const contexts = new Map<string, { file: string; name: string; followed: boolean; place: string; fields: Map<string, string>; fixed: Map<string, string>; unread: Set<string> }>();
   const contextOf = (file: string, target: Target): { file: string; name: string; built: boolean } | undefined => {
     if ("local" in target) return { file, name: target.local, built: true };
     if (!("specifier" in target)) return undefined;
     const fact = find(target.specifier, target.name, file);
     return fact?.kind === "context" ? { file: fact.file, name: fact.name, built: !fact.live } : undefined;
   };
-  const isFollowing = (file: string, target: Target): boolean => {
-    const found = contextOf(file, target);
-    return found !== undefined && contexts.get(keyOf(found.file, found.name))?.followed === true;
+  const isFollowing = (file: string, target: Target, fields: readonly string[]): boolean => {
+    const found = fields.length === 0 ? undefined : contextOf(file, target);
+    const moves = found && contexts.get(keyOf(found.file, found.name));
+    return fields.some((field) => fieldPlace(moves, field) !== undefined);
+  };
+  // A field that no component reads has nobody to follow it.
+  const wanted = new Map<string, Set<string>>();
+  for (const [file, { lives }] of modules) {
+    for (const { contexts: own, uses } of lives.values()) {
+      for (const [target, fields] of [...own.map(({ name, fields }) => [{ local: name }, fields] as const), ...uses.map(({ specifier, name, fields }) => [{ specifier, name }, fields ?? []] as const)]) {
+        const found = fields.length === 0 ? undefined : contextOf(file, target);
+        if (found === undefined) continue;
+        const key = keyOf(found.file, found.name);
+        wanted.set(key, new Set([...(wanted.get(key) ?? []), ...fields]));
+      }
+    }
+  }
+  const isWanted = ({ file, name }: { file: string; name: string }, field: string): boolean => {
+    const fields = wanted.get(keyOf(file, name));
+    return fields !== undefined && (field === "*" || fields.has("*") || fields.has(field));
   };
   const provided = [...modules].flatMap(([file, { provides }]) =>
     [...provides].flatMap(([name, found]) => found.flatMap((provider) => {
@@ -832,7 +970,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     })),
   );
   const movesOf = ({ file, name }: { file: string; name: string }, place: string) => {
-    const known = contexts.get(keyOf(file, name)) ?? { file, name, followed: false, place, fixed: new Map<string, string>() };
+    const known = contexts.get(keyOf(file, name)) ?? { file, name, followed: false, place, fields: new Map<string, string>(), fixed: new Map<string, string>(), unread: new Set<string>() };
     contexts.set(keyOf(file, name), known);
     return known;
   };
@@ -840,7 +978,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
   const follows = (key: string, file: string, origins: readonly Origin[], handler = false): boolean =>
     origins.some((origin) => {
       if (origin.kind === "state") return !handler;
-      if (origin.kind !== "prop" && isFollowing(file, origin.kind === "context" ? { local: origin.name } : origin)) return !handler;
+      if (origin.kind !== "prop" && isFollowing(file, origin.kind === "context" ? { local: origin.name } : origin, origin.fields ?? [])) return !handler;
       if (origin.kind === "context") return false;
       return origin.kind === "prop" ? live.get(key)?.get(origin.name)?.handler === handler : !handler && isLiveShared(find(origin.specifier, origin.name, file));
     });
@@ -861,9 +999,20 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
   for (let changed = true; changed; ) {
     changed = false;
     for (const { file, key, provider, context } of provided) {
-      if (!context.built || provider.live || isFollowing(file, provider.context) || !(follows(key, file, provider.value) || follows(key, file, provider.value, true))) continue;
-      Object.assign(movesOf(context, provider.place), { followed: true, place: provider.place });
-      changed = true;
+      if (!context.built || provider.live) continue;
+      for (const { name, from } of provider.fields) {
+        if (isFollowing(file, provider.context, [name]) || !(follows(key, file, from) || follows(key, file, from, true))) continue;
+        if (!isWanted(context, name)) {
+          movesOf(context, provider.place).unread.add(name);
+          continue;
+        }
+        const moves = movesOf(context, provider.place);
+        const given = from.flatMap((origin) => (origin.kind === "prop" ? (live.get(key)?.get(origin.name)?.place ?? []) : []))[0];
+        const place = given === undefined ? provider.place : `${provider.place}, which takes state from ${given}`;
+        if (!moves.followed) Object.assign(moves, { followed: true, place });
+        moves.fields.set(name, place);
+        changed = true;
+      }
     }
     for (const key of order) {
       for (const { file, to, prop, place, value, row, whole, inner, handler, functions = [], except, given, opening, tag: held } of edges.get(key) ?? []) {
@@ -895,7 +1044,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     }
   }
   const moves = new Map<string, Map<string, ContextMoves>>();
-  for (const { file, name, followed, place, fixed } of contexts.values()) moves.set(file, (moves.get(file) ?? new Map<string, ContextMoves>()).set(name, { followed, place, fixed }));
+  for (const { file, name, ...found } of contexts.values()) moves.set(file, (moves.get(file) ?? new Map<string, ContextMoves>()).set(name, found));
   const byFile = new Map<string, Map<string, ReadonlyMap<string, Follow>>>();
   for (const [key, props] of live) {
     const [file = "", name = ""] = key.split("\n");
@@ -904,5 +1053,5 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
   }
   for (const [file, { roots }] of modules) for (const [name, { targets }] of roots) for (const target of targets) if ("held" in target) chosen.add(`${keyOf(file, name)}\n${target.held}`);
   const needed = new Map([...tags].map(([file, components]) => [file, new Map([...components].map(([name, held]) => [name, new Map([...held].filter(([tag, values]) => values.length > 0 && chosen.has(`${keyOf(file, name)}\n${tag}`)))]))]));
-  return { live: byFile, contexts: moves, tags: needed };
+  return { live: byFile, contexts: moves, tags: needed, together: followTogether(modules, find, tags, needed) };
 }

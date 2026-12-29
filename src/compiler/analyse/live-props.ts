@@ -37,7 +37,7 @@ import { refuseBuildAttribute } from "./bindings.ts";
 import { failNames, isFailedTag } from "./failed.ts";
 import { attempt, type ComponentWork, guarded, leave, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
 import { factOf } from "./load.ts";
-import { type SharedFact, splitFollowed } from "./facts.ts";
+import { fieldPlace, type SharedFact, splitFollowed } from "./facts.ts";
 import type { StateVariable } from "./model.ts";
 import type { Follow } from "./passes.ts";
 import { isHostElement } from "./tags.ts";
@@ -58,13 +58,30 @@ export function explainFollowed(work: Work): Diagnostic[] {
   return work.diagnostics.map((diagnostic) => {
     if (diagnostic.file !== work.input.file || diagnostic.code === "SS1900") return diagnostic;
     const component = work.components.find(({ fn }) => fn.getStart() <= diagnostic.start && diagnostic.start < fn.end);
+    const read = component?.states.find(({ origin, name }) => origin === "context" && diagnostic.message.includes(`\`${name}\``));
+    const channel = read === undefined ? undefined : component?.channels.find(({ kind, followed, fields }) => kind === "context" && followed !== undefined && fields.some(({ state }) => state === read));
+    if (component !== undefined && read !== undefined && channel !== undefined && diagnostic.severity === "error") {
+      const field = read.name.slice(channel.name.length + 1);
+      const fact = work.shared.get(channel.context);
+      const place = (fact?.kind === "context" ? fieldPlace(fact.moves, field) : undefined) ?? channel.followed;
+      return withFirst({ ...diagnostic, message: `${diagnostic.message} The field \`${field}\` follows state because of ${place}.` }, component, channel.picked === undefined ? read.name : field);
+    }
     const given = component === undefined || diagnostic.severity !== "error" ? undefined : givenTo(work, component.fn);
     if (component === undefined || given === undefined) return diagnostic;
     const named = component.receives.find(({ state }) => state !== undefined && diagnostic.message.includes(`\`${state.name}\``))?.prop;
     const prop = named ?? (diagnostic.code === "SS1001" ? [...given.keys()][0] : undefined);
     const follow = prop === undefined ? undefined : given.get(prop);
-    return follow === undefined ? diagnostic : { ...diagnostic, message: `${diagnostic.message} The prop \`${prop}\` ${follow.handler ? "is a handler" : "follows state"}, because ${follow.place} passes it.` };
+    if (follow === undefined) return diagnostic;
+    const explained = { ...diagnostic, message: `${diagnostic.message} The prop \`${prop}\` ${follow.handler ? "is a handler" : "follows state"}, because ${follow.place} passes it.` };
+    const name = component.receives.find((entry) => entry.prop === named)?.state?.name;
+    return follow.handler || name === undefined ? explained : withFirst(explained, component, name);
   });
+}
+
+function withFirst(diagnostic: Diagnostic, component: ComponentWork, name: string): Diagnostic {
+  if (diagnostic.code !== "SS1104" && diagnostic.code !== "SS1105") return diagnostic;
+  const late = diagnostic.code === "SS1105" && component.late ? ` A constant is not followed on its own in \`${component.name}\`, because the build may render it in a branch that is hidden, before ${name} has a value.` : "";
+  return { ...diagnostic, message: `${diagnostic.message}${late}`, fix: `${diagnostic.fix}\nWhere the first value is enough, keep it and read that: \`let first = $state(${name});\`.` };
 }
 
 const isLive = ({ origin }: StateVariable): boolean => origin === "live";

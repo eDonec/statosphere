@@ -26,7 +26,7 @@ const refused: readonly (readonly [string, string, string])[] = [
 ];
 
 const reported: readonly (readonly [string, string, string])[] = [
-  ["a constant made from it", "export function Child({ n }: { n: number }) {\n  const twice = n * 2;\n  return <b>{twice}</b>;\n}\n", "SS1105"],
+  ["a constant made from it with `let`", "export function Child({ n }: { n: number }) {\n  let twice = n * 2;\n  return <b>{twice}</b>;\n}\n", "SS1105"],
   ["a statement that reads it", "export function Child({ n }: { n: number }) {\n  console.log(n);\n  return <b>{n}</b>;\n}\n", "SS1104"],
   ["no host element at its root", "export function Child({ n }: { n: number }) {\n  return <><b>{n}</b></>;\n}\n", "SS1001"],
 ];
@@ -53,6 +53,7 @@ const ways: readonly (readonly [string, string, boolean])[] = [
   ["a value of the build", box("<Leaf n={3} />"), false],
   ["a build-time context", box("<Leaf n={site} />", "const site = $use(Site);"), false],
   ["a constant of another module", box("<Leaf n={plain.size} />"), false],
+  ["a constant made from a prop nobody passes state to", box("<Leaf n={start} />", "const more = start + 1;", "{ start }: { start: number }"), false],
   ["a prop nobody passes state to", box("<Leaf n={start} />", "", "{ start }: { start: number }"), false],
   ["a parameter with the name of state", box("{[1, 2].map((count) => <Leaf n={count} />)}"), false],
   ["state in a row of a client list", box("<ul>{rows.map((row) => <li key={row.id}><Leaf n={row.id + count} /></li>)}</ul>"), false],
@@ -111,6 +112,7 @@ describe("what a live prop refuses", () => {
     test(`${name} names the parent that passes state`, () => {
       const { diagnostics } = emitter.emit(`reported/${index}/child.tsx`, { pageModule: false });
       assert.deepEqual(diagnostics.map((found) => found.code), [code]);
+      if (code !== "SS1001") assert.match(diagnostics[0]?.fix ?? "", /\nWhere the first value is enough, keep it and read that: `let first = \$state\(n\);`\.$/);
       assert.match(diagnostics[0]?.message ?? "", new RegExp(` The prop \`n\` follows state, because \`<Child n={…}>\` in reported/${index}/user\\.tsx:4:\\d+ passes it\\.$`));
     });
   });

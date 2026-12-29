@@ -19,7 +19,6 @@ import {
   isJsxSelfClosingElement,
   isJsxSpreadAttribute,
   isLiteralInitialiser,
-  isLiveSyntax,
   jsxOpenings,
   findJsxAttribute,
   jsxTagName,
@@ -38,6 +37,7 @@ import {
   unwrap,
   walk,
 } from "../ts/nodes.ts";
+import { isLiveNode } from "./first.ts";
 import { foreignElements, rawTextElements, voidElements } from "../html-tables.ts";
 import type { Type } from "../ts/queries.ts";
 import { holdsJsx } from "./classify.ts";
@@ -68,7 +68,7 @@ function isLive(work: Work, fn: ComponentFunction): boolean {
   let live = (givenTo(work, fn)?.size ?? 0) > 0 || usesShared(work, fn) || placeOf(work, fn)?.linked === true;
   ownNodes(fn, (node) => {
     if (live) return false;
-    if (isLiveSyntax(node, (opening) => isHostElement(work.tags, opening), work.functions)) live = true;
+    if (isLiveNode(node, (opening) => isHostElement(work.tags, opening), work.functions)) live = true;
     return undefined;
   });
   return live;
@@ -118,6 +118,7 @@ function emptySyntax(): ComponentSyntax {
     marked: new Map(),
     direct: new Set(),
     consumers: new Map(),
+    picked: new Set(),
     failed: new Set(),
   };
 }
@@ -160,7 +161,7 @@ function chooseForm(work: Work, component: ComponentWork): void {
 
 // A tag whose type allows a component too, and that no use gives one.
 function nameElements(work: Work, component: ComponentWork, leaf: Node): void {
-  const values = work.input.tags?.get(functionNameOf(component.fn) ?? "default");
+  const values = work.input.tags?.get(functionNameOf(component.fn) ?? "default")?.tags;
   for (const opening of jsxOpenings(leaf)) {
     const names = (values?.get(jsxTagName(opening)) ?? []).flatMap((value) => ("element" in value ? [value.element] : []));
     if (names.length === 0 || names.length !== values?.get(jsxTagName(opening))?.length) continue;
@@ -169,19 +170,6 @@ function nameElements(work: Work, component: ComponentWork, leaf: Node): void {
     work.tags = work.tags.map((use) => (use.opening === at ? { ...use, names: [...names].sort() } : use));
     checkMembers(work, opening);
   }
-}
-
-// Where one form has no element of its own, the site takes the component for one that has none.
-function checkMixed(work: Work, component: ComponentWork): void {
-  const { rootElement } = component.syntax;
-  if (!component.chosen || component.rootless || rootElement === undefined || placeOf(work, component.fn)?.rootless !== true) return;
-  reportForm(
-    work,
-    rootElement,
-    `An element that \`${component.name}\` returns in one case, where it returns a provider with several children in another,`,
-    "The instance lives on its element, or on a mark before the provider, and what a parent passes has to find it in one way.",
-    "Write the element in both cases, around the provider or as its only child: `<div><Menu.Provider value={…}>…</Menu.Provider></div>`.",
-  );
 }
 
 function checkRoot(work: Work, component: ComponentWork): void {
@@ -319,7 +307,6 @@ export function findComponents(work: Work): void {
   });
   for (const component of liveComponents(work)) {
     checkRoot(work, component);
-    checkMixed(work, component);
   }
 }
 

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { type Facts, findFact, type Links, linkFacts, moduleFacts, handedIn, tagValues } from "../../src/compiler/analyse/facts.ts";
 import { analyse } from "../../src/compiler/analyse/index.ts";
-import { type Followed, followPasses, modulePasses, type SitePasses } from "../../src/compiler/analyse/passes.ts";
+import { type Followed, followPasses, heldIn, modulePasses, type SitePasses } from "../../src/compiler/analyse/passes.ts";
 import { followPlaces, type Places } from "../../src/compiler/analyse/places.ts";
 import type { ModuleModel } from "../../src/compiler/analyse/model.ts";
 import type { Diagnostic } from "../../src/compiler/diagnostics/index.ts";
@@ -51,13 +51,13 @@ function fileOf(specifier: string, importer: string): string | undefined {
   return specifier.startsWith(".") && existsSync(path) ? path : undefined;
 }
 
-const linksOf = (session: Session) => (live: ReadonlyMap<string, Followed>, places: ReadonlyMap<string, Places> = new Map(), contexts: SitePasses["contexts"] = new Map(), tags: SitePasses["tags"] = new Map()): Links => ({
+const linksOf = (session: Session) => (live: ReadonlyMap<string, Followed>, places: ReadonlyMap<string, Places> = new Map(), contexts: SitePasses["contexts"] = new Map(), held: Pick<SitePasses, "tags" | "together"> = { tags: new Map(), together: new Map() }): Links => ({
   factsOf: (from) => moduleFacts(session.tree(from)),
   fileOf,
   followedOf: (file, component) => live.get(file)?.get(component),
   placeOf: (file, component) => places.get(file)?.get(component),
   movesOf: (file, context) => contexts.get(file)?.get(context),
-  tagsOf: (file, component) => tags.get(file)?.get(component),
+  tagsOf: (file, component) => heldIn(held, file, component),
 });
 
 export function siteIn(session: Session, root: string, files: readonly string[]): SitePasses & { places: ReadonlyMap<string, Places> } {
@@ -76,12 +76,13 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
   const session = openSession(join(root, "tsconfig.json"));
   const queries = createQueries(session);
   const linksTo = linksOf(session);
-  const { live: followed, places, contexts, tags } = siteIn(session, root, Object.keys(files));
+  const site = siteIn(session, root, Object.keys(files));
+  const { live: followed, places, contexts, tags } = site;
   const factsOf = (path: string): ReadonlyMap<string, Facts> =>
     new Map(
       runtimeImports(session.tree(path)).flatMap((specifier): [string, Facts][] => {
         const file = fileOf(specifier, path);
-        return file === undefined || !/\.tsx?$/.test(file) ? [] : [[specifier, linkFacts(file, linksTo(followed, places, contexts, tags))]];
+        return file === undefined || !/\.tsx?$/.test(file) ? [] : [[specifier, linkFacts(file, linksTo(followed, places, contexts, site))]];
       }),
     );
   return {
@@ -90,8 +91,8 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
       const tree = session.tree(join(root, path));
       const file = options?.file ?? path;
       const pageModule = options?.pageModule ?? true;
-      const values = tagValues(join(root, path), tags, linksTo(followed, places, contexts, tags));
-      const own = new Map([...(values ?? [])].map(([component, held]) => [component, new Map([...held].map(([tag, found]) => [tag, found.map((value) => ("fact" in value && value.fact.file === join(root, path) ? { fact: { ...value.fact, file: join(root, file) } } : value))]))]));
+      const values = tagValues(join(root, path), site, linksTo(followed, places, contexts, site));
+      const own = new Map([...(values ?? [])].map(([component, held]) => [component, { ...held, tags: new Map([...held.tags].map(([tag, found]) => [tag, found.map((value) => ("fact" in value && value.fact.file === join(root, path) ? { fact: { ...value.fact, file: join(root, file) } } : value))])) }]));
       const analysis = analyse({ file, root, srcDir: dirname(join(root, file)), tree, session, queries, pageModule, dev: options?.dev ?? false, rootLayout: options?.rootLayout ?? false, facts: factsOf(join(root, path)), followed: followed.get(join(root, path)), places: places.get(join(root, path)), contexts: contexts.get(join(root, path)), tags: own });
       const failed = analysis.diagnostics.some((d) => d.severity === "error");
       const model = failed ? undefined : analysis.model;

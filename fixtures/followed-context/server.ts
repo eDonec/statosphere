@@ -8,7 +8,7 @@ export const Share = $x("Share", "jxhakv", { percent: 0 });
 export function Progress({ value, max = 100, children }: { value: number; max?: number; children: Children }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
   return (
-    $o([Bar], $h("<div role=\"progressbar\"", $a("aria-valuenow", value), $own === undefined ? "" : $c($ctx, "tfay", $file, [value, max], [227, 410], $load), $own === undefined ? "" : " data-x=\"qfqaof\"", $own ?? "", ">", $p($ctx, Bar, { value, max }, $h($t(children)), $file, "9:8", $own === undefined), "</div>"))
+    $o([Bar], $h("<div role=\"progressbar\"", $a("aria-valuenow", value), $own === undefined ? "" : $c($ctx, "tfay", $file, [value], [227], $load), $own === undefined ? "" : " data-x=\"qfqaof\"", $own ?? "", ">", $p($ctx, Bar, { value, max }, $h($t(children)), $file, "9:8", $own === undefined), "</div>"))
   );
 }
 
@@ -16,7 +16,7 @@ export function Percent({ children }: { children: Children }, $ctx: RenderContex
   $ctx.used($file);
   const bar = $get($ctx, Bar, $file, 540, 549, "15:15");
   return (
-    $o([Share], $h("<p", $still ? "" : $c($ctx, "orhe", $file, [], [], $load), $still ? "" : " data-x=\"jxhakv\"", ">", $p($ctx, Share, { percent: (bar.value / bar.max) * 100 }, $h($t(children)), $file, "18:8", $still), "</p>"))
+    $o([Share], $h("<p", $still ? "" : $c($ctx, "orhe", $file, [bar?.max ?? null], [623], $load), $still ? "" : " data-x=\"jxhakv\"", ">", $p($ctx, Share, { percent: (bar.value / bar.max) * 100 }, $h($t(children)), $file, "18:8", $still), "</p>"))
   );
 }
 

@@ -5,7 +5,7 @@ export { $anchor, $f, $get, $o, $p, $rests, $x, createContext, finish, type Rend
 export { $select, $textarea } from "./controls.ts";
 export { $given, $takes } from "./handlers.ts";
 export { $head } from "./head.ts";
-export { $at, $bare, $e, $h, $j, $k, $m, $n, $named, $nl, $r, $t, $which, $y, Html, type Part, write } from "./html.ts";
+export { $apart, $at, $bare, $e, $h, $held, $j, $k, $m, $n, $named, $nl, $r, $t, $which, $y, Html, type Part, write } from "./html.ts";
 export { $list, $row, $rows } from "./list.ts";
 export { $s, $w, $without } from "./spread.ts";
 export { $reflects, $store } from "./store.ts";

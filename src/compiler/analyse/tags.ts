@@ -15,7 +15,6 @@ import {
   isJsxOpeningElement,
   isJsxSelfClosingElement,
   isJsxSpreadAttribute,
-  isLiveSyntax,
   isPropertyAccessExpression,
   isPropertyAssignment,
   type JsxTagged,
@@ -27,6 +26,7 @@ import {
   significant,
   walk,
 } from "../ts/nodes.ts";
+import { isLiveNode } from "./first.ts";
 import type { TagKind, Type } from "../ts/queries.ts";
 import { contains, liveComponents, reportAt, retryOnce, typesOf, type Work } from "./index.ts";
 import { isFailedTag } from "./failed.ts";
@@ -72,7 +72,7 @@ function mayBeLive({ input: { tree, followed, places }, shared }: Work): boolean
   let found = (followed?.size ?? 0) > 0 || (places?.size ?? 0) > 0 || [...shared.values()].some((fact) => fact.kind === "store" || fact.live);
   walk(tree, (node) => {
     if (found) return false;
-    if (isLiveSyntax(node, () => true)) found = true;
+    if (isLiveNode(node, () => true)) found = true;
     return undefined;
   });
   return found;

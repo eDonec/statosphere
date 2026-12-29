@@ -503,11 +503,18 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     // The first test of several forms refuses a value that none of them has, unless a second tag stands behind it.
     const first = forms.length > 1 && calls.length === 1 ? [] : calls;
     out.insert(`(${first.map(({ text }) => `${text}, `).join("")}`);
+    // Of two tags, each may hold a value that is known and that no use was seen to give beside the other.
+    const isOpen = calls.length > 1 && forms.length < calls.reduce((all, { keys }) => all * keys.length, 1);
     forms.forEach((form, at) => {
-      if (at < forms.length - 1) out.insert(`${form.picks.map(({ key }, index) => `${calls[index]?.text} === ${calls[index]?.keys.indexOf(key)}`).join(" && ")} ? `);
+      const isTested = isOpen || at < forms.length - 1;
+      if (isTested) out.insert(`${form.picks.map(({ key }, index) => `${calls[index]?.text} === ${calls[index]?.keys.indexOf(key)}`).join(" && ")} ? `);
       inForm(form, node);
-      if (at < forms.length - 1) out.insert(" : ");
+      if (isTested) out.insert(" : ");
     });
+    if (isOpen) {
+      e.helpers.add("$apart");
+      out.insert(`$apart({ ${(forms[0]?.picks ?? []).map(({ tag }) => `${literal(tag)}: ${tag}`).join(", ")} }, $file, ${positionOf(node)})`);
+    }
     out.insert(")");
   };
 

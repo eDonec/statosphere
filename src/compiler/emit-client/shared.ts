@@ -190,7 +190,10 @@ export function leaves(component: ComponentModel): string[] {
 }
 
 export function sharedRewrites(component: ComponentModel): Rewrite[] {
-  return component.channels.flatMap(({ writes }, at) => writes.map(({ range, field }): Rewrite => ({ ...range, write: (out) => out.insert(`$x${at}.${field}`, range.start) })));
+  return component.channels.flatMap(({ name, writes, picked = [] }, at) => [
+    ...writes.map(({ range, field }): Rewrite => ({ ...range, write: (out) => out.insert(`$x${at}.${field}`, range.start) })),
+    ...picked.map(({ range, shorthand, field }): Rewrite => ({ ...range, write: (out) => out.insert(`${shorthand ? `${field}: ` : ""}${name}.${field}`, range.start) })),
+  ]);
 }
 
 export function liveRewrites(component: ComponentModel): Rewrite[] {

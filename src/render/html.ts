@@ -113,7 +113,23 @@ export function $j(make: (ctx: RenderContext) => Html | Promise<Html>): Html {
   });
 }
 
-const elementName = /^[A-Za-z][A-Za-z0-9-]*$/;
+// In lower case alone, as the tables of elements and their attributes are.
+const elementName = /^[a-z][a-z0-9-]*$/;
+
+export interface HeldName {
+  readonly name: string;
+  readonly file: string;
+  readonly start: number;
+  readonly position: string;
+}
+
+// What a tag that is a name in the component holds: a component is called as it is, and the name of an element keeps the place of the tag.
+export function $held(tag: unknown, file: string, start: number, position: string): unknown {
+  if (typeof tag === "function") return tag;
+  if (typeof tag === "string" && elementName.test(tag)) return { name: tag, file, start, position } satisfies HeldName;
+  const given = typeof tag === "string" ? JSON.stringify(tag) : tag === null ? "null" : typeof tag === "object" ? "an object" : String(tag);
+  throw new Error(`${file}:${position}: This tag holds ${given}, and takes a component or the name of an HTML element in lower case.`);
+}
 
 export const $at = Symbol("the render context");
 
@@ -151,10 +167,16 @@ export function $which(tag: unknown, keys: readonly string[], file: string, posi
   throw new Error(`${file}:${position}: This tag holds ${given}. Client code of the component around it reaches the tag, so the compiler has to see each value where it is given. It has seen ${keys.map(nameOf).join(", ")}.`);
 }
 
+// Two tags of one component hold values that the compiler has seen, and never in one use.
+export function $apart(tags: Readonly<Record<string, unknown>>, file: string, position: string): never {
+  const held = Object.entries(tags).map(([tag, value]) => `\`${tag}\` holds ${typeof value === "function" ? `\`${value.name}\`` : JSON.stringify(value)}`);
+  throw new Error(`${file}:${position}: ${held.join(" and ")}, and the compiler has seen no use that gives them together. Client code of the component around these tags reaches them, so each use has to name the values where it gives them.`);
+}
+
 type Component = (props: object, ctx: RenderContext, load?: string, own?: string, fed?: boolean) => unknown;
 
 export function $k(tag: unknown, props: object, load?: string, own?: string | Outer, fed?: boolean): Part {
-  if (typeof tag === "string" && elementName.test(tag)) return (ctx, out) => add($tag(tag, props as Readonly<Record<string, unknown>>, ctx), ctx, out);
+  if (typeof tag === "object" && tag !== null) return (ctx, out) => add($tag(tag as HeldName, props as Readonly<Record<string, unknown>>, ctx), ctx, out);
   if (typeof tag !== "function") throw new Error(`A component in this markup is ${tag === null ? "null" : typeof tag}, not a function.`);
   return (at, out) => {
     const outer = typeof own === "object" ? own : undefined;

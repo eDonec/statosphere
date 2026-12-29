@@ -3,7 +3,6 @@ import ss1900 from "../diagnostics/ss1900.ts";
 import {
   isInterfaceDeclaration,
   isTypeAliasDeclaration,
-  type CallExpression,
   type ComponentFunction,
   declaredNames,
   type Expression,
@@ -87,7 +86,7 @@ import type {
   TagUse,
   Taken,
 } from "./model.ts";
-import { formName } from "./forms.ts";
+import { formName, type HeldValues } from "./forms.ts";
 import type { ContextMoves, Followed } from "./passes.ts";
 import type { Place, Places } from "./places.ts";
 import { failReact, findReact } from "./react.ts";
@@ -121,7 +120,7 @@ export interface AnalyseInput {
   tags?: ReadonlyMap<string, TagValues> | undefined;
 }
 
-export type TagValues = ReadonlyMap<string, readonly ({ element: string } | { fact: ComponentFact })[]>;
+export type TagValues = HeldValues<{ element: string } | { fact: ComponentFact }>;
 
 export interface Analysis {
   source: string;
@@ -218,7 +217,7 @@ export interface ComponentSyntax {
   returned: Node | undefined;
   rootElement: HostElement | undefined;
   initials: Map<StateVariable, Node>;
-  derivedCalls: Map<DerivedConstant, CallExpression>;
+  derivedCalls: Map<DerivedConstant, { readonly arguments: readonly Node[] }>;
   own: Map<number, Own>;
   bodyFunctions: BodyFunction[];
   handlers: HandlerSyntax[];
@@ -238,6 +237,8 @@ export interface ComponentSyntax {
   marked: Map<Node, number>;
   direct: Set<Handler>;
   consumers: Map<number, string>;
+  // Of `consumers`, the names that a pattern takes.
+  picked: Set<number>;
   failed: Set<Node>;
 }
 
@@ -318,6 +319,8 @@ export interface Work {
   // The form that this pass compiles, or the last one of a component with fewer, and what it leaves out.
   form: number;
   hidden: Set<Node>;
+  // Where the plain constants start that follow a live prop, and so are compiled as `$derived`. A pass that finds one more is run again.
+  derive: Set<number>;
   tags: readonly TagUse[];
   fetched: { generation: number; types: ReadonlyMap<Node, Type> } | undefined;
   components: ComponentWork[];
@@ -555,9 +558,18 @@ function typesStep(
 
 // The first pass compiles the first form of every component, and each further one the next form of those that have it.
 export function analyse(input: AnalyseInput): Analysis {
-  const first = analyseForm(input, 0, undefined);
+  const derive = new Set<number>();
+  for (;;) {
+    const known = derive.size;
+    const analysis = analyseForms(input, derive);
+    if (derive.size === known) return analysis;
+  }
+}
+
+function analyseForms(input: AnalyseInput, derive: Set<number>): Analysis {
+  const first = analyseForm(input, 0, undefined, derive);
   const passes = [first];
-  for (let form = 1; form < first.forms; form += 1) passes.push(analyseForm(input, form, first.fetched));
+  for (let form = 1; form < first.forms; form += 1) passes.push(analyseForm(input, form, first.fetched, derive));
   return passes.length === 1 ? first.analysis : merge(passes.map(({ analysis }) => analysis));
 }
 
@@ -589,10 +601,10 @@ function merge(passes: readonly Analysis[]): Analysis {
   };
 }
 
-function analyseForm(input: AnalyseInput, form: number, fetched: Work["fetched"]): { analysis: Analysis; forms: number; fetched: Work["fetched"] } {
+function analyseForm(input: AnalyseInput, form: number, fetched: Work["fetched"], derive: Set<number>): { analysis: Analysis; forms: number; fetched: Work["fetched"] } {
   const hidden = new Set<Node>();
   return hiding(hidden, () => {
-    const work = { ...startWork(input, form, hidden), fetched };
+    const work = { ...startWork(input, form, hidden), fetched, derive };
     return { analysis: analyseWork(work), fetched: work.fetched, forms: Math.max(1, ...work.components.map(({ forms }) => forms)) };
   });
 }
@@ -604,6 +616,7 @@ function startWork(input: AnalyseInput, form: number, hidden: Set<Node>): Work {
     hidden,
     tags: [],
     fetched: undefined,
+    derive: new Set(),
     components: [],
     shared: new Map(),
     functions: new Set(valueImports(input.tree).filter(({ specifier, name }) => isFunctionFact(input.facts?.get(specifier)?.get(name))).map(({ local }) => local)),

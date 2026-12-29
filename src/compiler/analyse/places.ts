@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import { isFunctionFact, makesLive, withMoves } from "./facts.ts";
+import { fieldPlace, isFunctionFact, makesLive, withMoves } from "./facts.ts";
 import { type Find, isWhole, type LiveUse, type ModulePasses, type SitePasses, type Slot, type Target, type Traits, type Tuck, type Use } from "./passes.ts";
 
 // How the site uses a component: as the root of a live component, or with live props where they may have no value at build.
@@ -95,13 +95,13 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
     const fact = find(target.specifier, target.name, file);
     return fact?.kind === "component" ? keyOf(fact.file, fact.name) : undefined;
   };
-  const isShared = (file: string, { specifier, name, consumed = true }: { specifier: string; name: string; consumed?: boolean }): boolean => {
+  const isShared = (file: string, { specifier, name, fields }: { specifier: string; name: string; fields?: readonly string[] | undefined }): boolean => {
     const fact = find(specifier, name, file);
-    return makesLive(fact?.kind === "context" ? withMoves(fact, contexts.get(fact.file)?.get(fact.name)) : fact, consumed);
+    return makesLive(fact?.kind === "context" ? withMoves(fact, contexts.get(fact.file)?.get(fact.name)) : fact, fields);
   };
-  const isFollowed = (file: string, name: string): boolean => contexts.get(file)?.get(name)?.followed === true;
+  const isFollowed = (file: string, { name, fields = [] }: { name: string; fields?: readonly string[] }): boolean => fields.some((field) => fieldPlace(contexts.get(file)?.get(name), field) !== undefined);
   const isMoving = (file: string, name: string, { when }: Pick<Tuck, "when">): boolean =>
-    when.some((origin) => origin.kind === "state" || (origin.kind === "context" ? isFollowed(file, origin.name) : (origin.kind === "prop" ? followed.get(file)?.get(name)?.get(origin.name)?.handler === false : isShared(file, origin))));
+    when.some((origin) => origin.kind === "state" || (origin.kind === "context" ? isFollowed(file, origin) : (origin.kind === "prop" ? followed.get(file)?.get(name)?.get(origin.name)?.handler === false : isShared(file, origin))));
   const inRow = (file: string, name: string, { row, ...use }: Pick<Use, "row" | "whole" | "inner">, to: string | undefined): boolean => isMoving(file, name, { when: row }) && (to === undefined || isWhole(modules, find, use, to));
   const inner = new Set<string>();
   const isLive = (file: string, name: string, { live, uses, handlers, contexts: read }: LiveUse): boolean =>

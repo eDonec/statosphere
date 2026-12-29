@@ -141,9 +141,9 @@ export function writeOuter(out: Splice, helpers: Set<string>, component: Compone
 }
 
 // The fields a reader needs where the provider around it follows nothing and so has no script.
-function writeResting(out: Splice, helpers: Set<string>, { name, context, fields }: Channel): void {
+function writeResting(out: Splice, helpers: Set<string>, { name, context, fields, picked }: Channel): void {
   helpers.add("$rests");
-  out.insert(`$rests($ctx, ${context}) ? { ${fields.map((field) => `${field.name}: ${name}?.${field.name}`).join(", ")} } : null`);
+  out.insert(`$rests($ctx, ${context}) ? { ${fields.map((field) => (picked === undefined ? `${field.name}: ${name}?.${field.name}` : field.name)).join(", ")} } : null`);
 }
 
 function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel, source: string, helper: "$c" | "$q"): void {

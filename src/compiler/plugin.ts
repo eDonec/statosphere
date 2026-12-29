@@ -12,7 +12,7 @@ import { type Fact, type Facts, findFact, handedIn, tagValues, type Links, linkF
 import { behaviourOf } from "./analyse/ids.ts";
 import { type Analysis, analyse, refusalOf } from "./analyse/index.ts";
 import { readsFacts } from "./analyse/load.ts";
-import { type Followed, followPasses, type ModulePasses, modulePasses, type SitePasses } from "./analyse/passes.ts";
+import { type Followed, followPasses, heldIn, type ModulePasses, modulePasses, type SitePasses } from "./analyse/passes.ts";
 import { followPlaces, type Places } from "./analyse/places.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
 import { corePrefix, devModule, emitClient } from "./emit-client/index.ts";
@@ -316,6 +316,7 @@ interface Site {
   places: ReadonlyMap<string, Places>;
   contexts: SitePasses["contexts"];
   tags: SitePasses["tags"];
+  together: SitePasses["together"];
 }
 
 function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
@@ -341,7 +342,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   };
 
   const fileOf = (specifier: string, importer: string): string | undefined => files.get(`${importer}\n${specifier}`);
-  const linksTo = ({ live, places, contexts, tags }: Site): Links => ({ factsOf, fileOf, followedOf: (file, name) => live.get(file)?.get(name), placeOf: (file, name) => places.get(file)?.get(name), movesOf: (file, name) => contexts.get(file)?.get(name), tagsOf: (file, name) => tags.get(file)?.get(name) });
+  const linksTo = ({ live, places, contexts, ...held }: Site): Links => ({ factsOf, fileOf, followedOf: (file, name) => live.get(file)?.get(name), placeOf: (file, name) => places.get(file)?.get(name), movesOf: (file, name) => contexts.get(file)?.get(name), tagsOf: (file, name) => heldIn(held, file, name) });
 
   const passesOf = async (path: string, isRead: (file: string) => boolean) => {
     const tree = session.tree(path);
@@ -376,7 +377,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
         reached.add(file);
       }
     }
-    const links = linksTo({ live: new Map(), places: new Map(), contexts: new Map(), tags: new Map() });
+    const links = linksTo({ live: new Map(), places: new Map(), contexts: new Map(), tags: new Map(), together: new Map() });
     const find = (specifier: string, name: string, importer: string): Fact | undefined => {
       const file = fileOf(specifier, importer);
       return file === undefined ? undefined : findFact(file, name, links);
@@ -411,9 +412,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     followed ??= findFollowed();
     const site = await followed;
     const { live, places, contexts, tags } = site;
-    const values = tagValues(path, tags, linksTo(site));
+    const values = tagValues(path, site, linksTo(site));
     const named = handedIn(path, tags);
-    const given = values === undefined && named.length === 0 ? "" : JSON.stringify([named, [...(values ?? [])].map(([component, held]) => [component, [...held]])]);
+    const given = values === undefined && named.length === 0 ? "" : JSON.stringify([named, [...(values ?? [])].map(([component, held]) => [component, [...held.tags], held.together.map((given) => [...given])])]);
     const own = live.get(path);
     const used = places.get(path);
     const followedBy = (imports: readonly string[]): string => {
@@ -428,7 +429,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
       });
       const moving = [...contexts].flatMap(([other, named]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...named].map(([context, { followed, fixed }]) => [context, followed, ...[...fixed.keys()].sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1))])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...named].map(([context, { fields, fixed, unread }]) => [context, [...fields.keys()].sort(), [...unread].sort(), ...[...fixed.keys()].sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1))])] : [];
       });
       return [...found.sort(), "", ...placed.sort(), "", ...moving.sort(), given].join("\n");
     };

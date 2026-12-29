@@ -57,7 +57,7 @@ export default function Root({ children }: LayoutProps) {
 - A value made from state is written `const x = $derived(…)`. A plain `const` that reads state is an error.
 - Runes such as `$state` are globals. Do not import them.
 - Attributes have their HTML names: `class`, `for`, `tabindex`. Handlers are camel case: `onClick`, `onInput`.
-- A component with state, a handler or an effect is live. It returns exactly one element, one component or one context provider, from one `return`, and is declared at the top level of its module.
+- A component with state, a handler or an effect is live. It returns exactly one element, one component or one context provider, or chooses between them by what the build knows, and is declared at the top level of its module.
 - Nothing is hydrated. A component that needs no script ships none.
 - An error has a code and a fix. `npx statosphere guide SS1102` explains one. The compiler refuses what it cannot compile well: use the form it suggests, not a cast or hand-written DOM code.
 

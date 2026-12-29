@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { after, describe, test } from "node:test";
 import { build } from "../src/build/index.ts";
 import { openEmitter } from "./helpers/emit.ts";
@@ -77,6 +77,17 @@ describe("a root chosen in the build", () => {
     await assert.rejects(built("form-name", app('<Tag as={String("xmp") as "a"}>x</Tag><Tag as="a">y</Tag>', "")), /This tag holds "xmp"\./);
   });
 
+  test("a name that is not in lower case, and one that is given what its element refuses, are errors at the tag", async () => {
+    for (const [index, [name, attributes, expected]] of ([
+      ["Object", 'data="javascript:x"', /app\.tsx:11:10: This tag holds "Object", and takes a component or the name of an HTML element in lower case\./],
+      ["SCRIPT", "", /app\.tsx:11:10: This tag holds "SCRIPT"/],
+      ["script", "", /app\.tsx:11:10: This tag is written as `<script>` and is given `children`\. Its text is written inside it\./],
+      ["b", 'onclick="x"', /app\.tsx:11:10: This tag is written as `<b>` and is given the attribute `onclick`\./],
+    ] as const).entries()) {
+      await assert.rejects(built(`form-upper-${index}`, app(`<Still as={String("${name}") as "a"} ${attributes}>x</Still>`)), expected);
+    }
+  });
+
   test("a name in a static component is written as that element, with every value escaped", async () => {
     const result = await built("form-still", app('<Still as="a" href={"javascript:x"} title={bad}>{bad}</Still><Still as="input" value={bad} disabled /><Still as="select" value="2"><option value="2">two</option></Still><Still>{bad}</Still>', "const bad = '\"><script>alert(1)</script>';\n"));
     assert.ok(result.ok);
@@ -89,9 +100,103 @@ describe("a root chosen in the build", () => {
     assert.match(html, /<b>&quot;&gt;&lt;script|<b>"&gt;&lt;script/);
   });
 
-  test("an element in one form and a provider of several children in another is refused", async () => {
+  test("an element in one form and a provider of several children in another compiles", async () => {
     const { diagnostics } = await built("form-mixed", "const Menu = $context.live<{ n: number }>();\nexport function App({ on = true }: { on?: boolean }) {\n  let n = $state(0);\n  return on ? <Menu.Provider value={{ n }}><b /><i /></Menu.Provider> : <p onClick={() => (n += 1)}>{n}</p>;\n}\n");
-    assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1900"]);
+    assert.deepEqual(diagnostics, []);
+  });
+
+  const several = (uses: string, count = 16): string => {
+    const names = ["Root", "Icon", "Third"].flatMap((name) => Array.from({ length: count }, (_, at) => `${name}${at}`));
+    return `import type { Children } from "statosphere";\ntype P = { children?: Children; class?: string; title?: string; onClick?: () => void };\ntype C = (props: P) => JSX.Element;\n${names.map((name) => `function ${name}(props: P) {\n  return <b data-name="${name}" {...props} />;\n}\n`).join("")}function Item({ as: Tag = Root0, icon: Icon = Icon0, third: Third = Third0, children }: { as?: C; icon?: C; third?: C; children?: Children }) {\n  let on = $state(false);\n  return <Tag title={on ? "on" : "off"} onClick={() => (on = !on)}><Icon class={on ? "a" : "b"} /><Third class={on ? "c" : "d"} />{children}</Tag>;\n}\nfunction Outer({ look, ...rest }: { look?: C; icon?: C; children?: Children }) {\n  return <Item as={look} {...rest} />;\n}\nconst pick = (tag: C): C => tag;\nexport function App() {\n  return <p>${uses}</p>;\n}\n`;
+  };
+  const formsIn = (name: string): number => {
+    const folder = `${repoRoot}/.tmp/composition-${name}/dist/_stato`;
+    const code = readdirSync(folder).filter((file) => file.endsWith(".js")).map((file) => readFileSync(`${folder}/${file}`, "utf8")).join("");
+    return code.split('"on"').length - 1;
+  };
+
+  test("three tags make a form for each use and not for each combination", async () => {
+    const uses = ["as", "icon", "third"].flatMap((prop, at) => Array.from({ length: 16 }, (_, index) => `<Item ${prop}={${["Root", "Icon", "Third"][at]}${index}} />`));
+    const result = await built("form-many", several(uses.join("")));
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(formsIn("form-many"), 46);
+  });
+
+  test("values that a component between passes on make the forms of its own uses", async () => {
+    const result = await built("form-between", several("<Outer look={Root1} icon={Icon1} /><Outer icon={Icon2} /><Item as={Root2} icon={Icon1} />", 3));
+    assert.deepEqual(result.diagnostics, []);
+    assert.deepEqual([...htmlOf("form-between").matchAll(/data-name="(\w+)"/g)].map(([, name]) => name), ["Root1", "Icon1", "Third0", "Root0", "Icon2", "Third0", "Root2", "Icon1", "Third0"]);
+  });
+
+  test("two known values that no use was seen to give together are an error that names both", async () => {
+    await assert.rejects(built("form-apart", several("<Item as={Root1} /><Item as={Root0} icon={Icon1} /><Item as={pick(Root1)} icon={Icon1} />", 2)), /app\.tsx:\d+:10: `Tag` holds `Root1` and `Icon` holds `Icon1` and `Third` holds `Third0`, and the compiler has seen no use that gives them together\./);
+  });
+});
+
+describe("a build-time context, field by field", () => {
+  const parts = `import type { Children } from "statosphere";
+const Bar = $context<{ value: number; label: string }>({ value: 0, label: "none" });
+const Slot = $context<{ attributes: { id?: string } } | null>(null);
+function Part({ attributes, children }: { attributes: { id?: string }; children?: Children }) {
+  return <Slot.Provider value={{ attributes }}>{children}</Slot.Provider>;
+}
+function Label({ children }: { children?: Children }) {
+  const bar = $use(Bar);
+  return <Part attributes={{ id: bar.label }}>{children}</Part>;
+}
+function Title({ children, ...props }: { children?: Children; class?: string }) {
+  const slot = $use(Slot);
+  return <h3 {...slot?.attributes} {...props}>{slot ? "in " : "out of "}{children}</h3>;
+}
+function Named() {
+  const { label } = $use(Bar);
+  return <i>{label}</i>;
+}
+function Progress({ value, children }: { value: number; children?: Children }) {
+  return <div role="progressbar" aria-valuenow={value}><Bar.Provider value={{ value, ...{ label: "bar" } }}>{children}</Bar.Provider></div>;
+}
+`;
+  const demo = "export function App() {\n  let value = $state(1);\n  return <div onClick={() => (value += 1)}><Progress value={value}><Label><Title>a slot</Title></Label><Named /></Progress><Title class=\"plain\">it</Title></div>;\n}\n";
+
+  test("a reader of a field that no provider makes follow stays static, and so does what it provides", async () => {
+    const result = await built("fields", `${parts.replace('...{ label: "bar" }', 'label: "bar"')}${demo}`);
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("fields"), /<h3 id="bar">in a slot<\/h3><i>bar<\/i><\/div><h3 class="plain">out of it<\/h3>/);
+  });
+
+  const read = (name: string, reader: string) => built(`fields-${name.replaceAll(" ", "-")}`, `${parts.replace('...{ label: "bar" }', 'label: "bar"')}function Reader() {\n  ${reader}\n}\n${demo.replace("<Named />", "<Reader />")}`);
+  const origin = /`<Bar\.Provider value=\{…\}>` in src\/app\.tsx:20:\d+, which takes state from `<Progress value=\{…\}>` in src\/app\.tsx:\d+/;
+
+  test("a name in a pattern follows its field, and one that follows nothing is a value of the build", async () => {
+    const result = await read("pattern", 'const { value, label } = $use(Bar);\n  const twice = value * 2;\n  return <i title={label} onClick={() => console.log({ value })}>{value}, {twice}</i>;');
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("fields-pattern"), /<i title="bar" data-c="[^>]*>.*1.*2.*<\/i>/);
+  });
+
+  for (const [name, reader, code, first] of [
+    ["another name", "const { value: now } = $use(Bar);\n  return <i>{now}</i>;", "SS1900", "`value: now` in a pattern on `$use(Bar)`, where `value` follows state"],
+    ["a default", "const { value = 4 } = $use(Bar);\n  return <i>{value}</i>;", "SS1900", "`value = 4` in a pattern on `$use(Bar)`, where `value` follows state"],
+    ["a rest", "const { label, ...rest } = $use(Bar);\n  return <i title={label}>{rest.value}</i>;", "SS1900", "`...rest` in a pattern on `$use(Bar)`, where a field follows state"],
+    ["the whole value", "const bar = $use(Bar);\n  return <i>{Object.keys(bar).length}</i>;", "SS1900", "A use of the context `bar` other than `bar.field`"],
+    ["a statement", 'const { value } = $use(Bar);\n  if (value > 1) console.log("big");\n  return <i>{value}</i>;', "SS1104", "This statement reads state `Bar.value`"],
+  ] as const) {
+    test(`${name} is refused where the field follows, and the message names the provider and the use that passes state`, async () => {
+      const { diagnostics } = await read(name, reader);
+      assert.deepEqual(diagnostics.map((found) => found.code), [code]);
+      assert.ok(diagnostics[0]?.message.startsWith(first), diagnostics[0]?.message);
+      assert.match(diagnostics[0]?.message ?? "", origin);
+    });
+  }
+
+  test("a statement that reads a field that follows nothing runs in the build, and so does one that reads a first value", async () => {
+    const result = await read("statements", 'const { value, label } = $use(Bar);\n  let first = $state(value);\n  if (!label || first > 100) throw new Error("no");\n  return <i title={label}>{value}</i>;');
+    assert.deepEqual(result.diagnostics, []);
+  });
+
+  test("a provider may be given state in a field that nobody reads", async () => {
+    const result = await built("fields-unread", `${parts.replace('...{ label: "bar" }', 'label: "bar"').replace("value: number; label", "value: number; more?: number; label")}function Own({ children }: { children?: Children }) {\n  let more = $state(1);\n  return <div onClick={() => (more += 1)}>{more}<Bar.Provider value={{ value: 1, more, label: "own" }}>{children}</Bar.Provider></div>;\n}\nexport function App() {\n  return <Own><Named /></Own>;\n}\n`);
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("fields-unread"), /<i>own<\/i>/);
   });
 });
 

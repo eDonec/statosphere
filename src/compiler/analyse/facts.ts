@@ -1,4 +1,14 @@
 import {
+  type BindingElement,
+  isStringLiteral,
+  isVariableDeclaration,
+  declarationAround,
+  isObjectBindingPattern,
+  isParenthesizedExpression,
+  isConditionalExpression,
+  isPrefixUnaryExpression,
+  isIfStatement,
+  isBinaryExpression,
   type ComponentFunction,
   componentFunctions,
   aliasedName,
@@ -17,7 +27,6 @@ import {
   isJsxAttribute,
   isJsxOpeningElement,
   isJsxSelfClosingElement,
-  isLiveSyntax,
   isPropertyAccessExpression,
   jsxOpenings,
   givesComponents,
@@ -38,9 +47,10 @@ import {
   valueImports,
   walk,
 } from "../ts/nodes.ts";
+import { isLiveNode } from "./first.ts";
 import { ownNodes } from "./components.ts";
-import { formsOf, handsOf, heldBy, isHeldTag, rootedLeaves } from "./forms.ts";
-import type { ContextMoves, Follow } from "./passes.ts";
+import { formsOf, handsOf, heldBy, type HeldValues, isHeldTag, rootedLeaves } from "./forms.ts";
+import type { ContextMoves, Follow, SitePasses } from "./passes.ts";
 import type { TagValues } from "./index.ts";
 import type { Place } from "./places.ts";
 import { namesFromReact } from "./react.ts";
@@ -105,7 +115,7 @@ interface Gives {
   from: readonly NamedImport[];
 }
 
-type OwnComponent = Omit<ComponentFact, "file" | "live" | "handlers" | "late" | "rootless" | "forms" | "ends" | "ids"> & Gives & { leaves?: readonly (readonly string[])[]; uses: readonly NamedImport[]; handlers: readonly NamedImport[]; consumes: readonly string[]; contexts: readonly string[] };
+type OwnComponent = Omit<ComponentFact, "file" | "live" | "handlers" | "late" | "rootless" | "forms" | "ends" | "ids"> & Gives & { leaves?: readonly (readonly string[])[]; uses: readonly NamedImport[]; handlers: readonly NamedImport[]; consumes: ReadonlyMap<string, readonly string[]>; contexts: readonly ContextRead[] };
 
 type Own = RefusedFact | FunctionFact | OwnComponent | (GivingFact & Gives) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
 
@@ -114,6 +124,11 @@ export interface ModuleFacts extends ExportEdges {
   uses: readonly string[];
   // The components that are not exported and that a tag of another module may hold.
   handed?: ReadonlyMap<string, Own>;
+}
+
+export interface ContextRead {
+  name: string;
+  fields: readonly string[];
 }
 
 interface Found {
@@ -159,15 +174,48 @@ export function usedAsShared(fn: ComponentFunction, candidates: ReadonlySet<stri
   return found;
 }
 
-// The names a component gives to `$use`.
-export function consumedBy(fn: ComponentFunction): ReadonlySet<string> {
-  const found = new Set<string>();
+// The contexts a component gives to `$use`, each with the fields it reads by `name.field` or a pattern. `*` is the whole value. A test of whether there is one reads no field.
+export function consumedBy(fn: ComponentFunction): ReadonlyMap<string, ReadonlySet<string>> {
+  const found = new Map<string, Set<string>>();
   walk(fn, (node) => {
     const [argument] = runeOf(node) === "$use" && isCallExpression(node) ? node.arguments : [];
-    if (argument !== undefined && isIdentifier(argument)) found.add(argument.text);
+    if (argument === undefined || !isIdentifier(argument)) return undefined;
+    const fields = found.get(argument.text) ?? new Set<string>();
+    found.set(argument.text, fields);
+    const name = isVariableDeclaration(node.parent) ? node.parent.name : undefined;
+    if (name !== undefined && isIdentifier(name)) {
+      for (const id of identifiersIn(fn)) if (id !== name && id.text === name.text && declarationAround(id) === node.parent) for (const field of fieldRead(id) ?? []) fields.add(field);
+    } else for (const field of name === undefined ? ["*"] : patternFields(name)) fields.add(field);
     return undefined;
   });
   return found;
+}
+
+export const patternFields = (name: Node): string[] => (isObjectBindingPattern(name) ? name.elements.map(patternField) : ["*"]);
+
+export function patternField({ propertyName, dotDotDotToken, name }: BindingElement): string {
+  const key = dotDotDotToken === undefined ? (propertyName ?? name) : undefined;
+  return key !== undefined && (isIdentifier(key) || isStringLiteral(key)) ? key.text : "*";
+}
+
+// The field that a name of a context value is read for, or none where it is only tested.
+export function fieldRead(id: Node): readonly string[] | undefined {
+  const { parent } = id;
+  if (isPropertyAccessExpression(parent) && parent.expression === id) return [parent.name.text];
+  return isTested(id) ? undefined : ["*"];
+}
+
+function isTested(node: Node): boolean {
+  const { parent } = node;
+  if (isParenthesizedExpression(parent)) return isTested(parent);
+  if (isConditionalExpression(parent)) return parent.condition === node;
+  if (isPrefixUnaryExpression(parent)) return parent.operator === SyntaxKind.ExclamationToken;
+  if (isIfStatement(parent)) return parent.expression === node;
+  if (!isBinaryExpression(parent)) return false;
+  const { kind } = parent.operatorToken;
+  if (kind === SyntaxKind.AmpersandAmpersandToken) return parent.left === node;
+  const isNothing = (other: Node): boolean => other.kind === SyntaxKind.NullKeyword || (isIdentifier(other) && other.text === "undefined");
+  return [SyntaxKind.EqualsEqualsToken, SyntaxKind.EqualsEqualsEqualsToken, SyntaxKind.ExclamationEqualsToken, SyntaxKind.ExclamationEqualsEqualsToken].includes(kind) && isNothing(parent.left === node ? parent.right : parent.left);
 }
 
 function isShadowed(root: Node, id: Node & { text: string }): boolean {
@@ -216,8 +264,8 @@ export function isLeaf(fn: ComponentFunction): boolean {
 export function livenessOf(fn: ComponentFunction, components: ReadonlyMap<string, unknown>): Liveness {
   let found: Liveness = "static";
   ownNodes(fn, (node) => {
-    if (isLiveSyntax(node, isHostTag)) found = "live";
-    else if (isLiveSyntax(node, (opening) => !components.has(jsxTagName(opening)))) found = "unknown";
+    if (isLiveNode(node, isHostTag)) found = "live";
+    else if (isLiveNode(node, (opening) => !components.has(jsxTagName(opening)))) found = "unknown";
     return found === "live" ? false : undefined;
   });
   return found;
@@ -227,8 +275,17 @@ const isBuilt = (fact: Own | Fact | undefined): boolean => fact?.kind === "conte
 
 export const isFollowed = (fact: Own | Fact | undefined): boolean => fact?.kind === "context" && "moves" in fact && fact.moves?.followed === true;
 
-// A context of the build that follows state makes its readers live, and only a value that follows makes a provider live.
-export const makesLive = (fact: Own | Fact | undefined, consumed: boolean): boolean => fact?.kind === "store" || (fact?.kind === "context" && fact.live && (consumed || !isFollowed(fact)));
+// The place whose value makes a field of a context follow state. The whole value follows where any field does.
+export const fieldPlace = (moves: ContextMoves | undefined, field: string): string | undefined => {
+  if (moves?.followed !== true) return undefined;
+  return moves.fields.get(field) ?? moves.fields.get("*") ?? (field === "*" ? moves.place : undefined);
+};
+
+// A context of the build makes a reader live where one of the fields it reads follows state, and only a value that follows makes a provider live.
+export const makesLive = (fact: Own | Fact | undefined, fields: Iterable<string> | undefined): boolean => {
+  if (fact?.kind !== "context" || !isFollowed(fact)) return fact?.kind === "store" || (fact?.kind === "context" && fact.live);
+  return [...(fields ?? [])].some((field) => fieldPlace("moves" in fact ? fact.moves : undefined, field) !== undefined);
+};
 
 export const isFunctionFact = (fact: Fact | undefined): boolean => fact?.kind === "function" || (fact?.kind === "giving" && fact.callable);
 
@@ -275,13 +332,14 @@ export function moduleFacts(tree: SourceFile): ModuleFacts {
   const ownFact = (fn: ComponentFunction): OwnComponent => {
     const used = usedAsShared(fn, candidates);
     const consumes = consumedBy(fn);
-    const shared = [...used].some((name) => makesLive(sharedAs(name), consumes.has(name)));
+    const shared = [...used].some((name) => makesLive(sharedAs(name), consumes.get(name)));
     const contexts = [...used].flatMap((name) => {
-      const own = consumes.has(name) ? sharedAs(name) : undefined;
-      return own?.kind === "context" ? [own.name] : [];
+      const fields = consumes.get(name);
+      const own = fields === undefined ? undefined : sharedAs(name);
+      return own?.kind === "context" ? [{ name: own.name, fields: [...(fields ?? [])] }] : [];
     });
     const leaves = rootedLeaves(tree, rootLeaves(fn)).map(({ tags }) => tags);
-    return { kind: "component", liveness: shared ? "live" : livenessOf(fn, local), shared, built: [...used].some((name) => isBuilt(sharedAs(name))), name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), uses: [...used].flatMap(importOf), consumes: [...consumes].map((name) => aliasedName(tree, name)), contexts, handlers: handlerImports(tree, fn), ...givesOf(fn), ...((leaves.length > 1 || leaves.some(({ length }) => length > 0)) && { leaves }) };
+    return { kind: "component", liveness: shared ? "live" : livenessOf(fn, local), shared, built: [...used].some((name) => isBuilt(sharedAs(name))), name: functionNameOf(fn) ?? "default", leaf: isLeaf(fn), uses: [...used].flatMap(importOf), consumes: new Map([...consumes].map(([name, fields]) => [aliasedName(tree, name), [...fields]])), contexts, handlers: handlerImports(tree, fn), ...givesOf(fn), ...((leaves.length > 1 || leaves.some(({ length }) => length > 0)) && { leaves }) };
   };
   const exported = exportedComponents(tree);
   for (const [name, fn] of exported) facts.set(name, ownFact(fn));
@@ -302,7 +360,7 @@ export interface Links {
   followedOf(file: string, component: string): ReadonlyMap<string, Follow> | undefined;
   placeOf?(file: string, component: string): Place | undefined;
   movesOf?(file: string, context: string): ContextMoves | undefined;
-  tagsOf?(file: string, component: string): ReadonlyMap<string, readonly object[]> | undefined;
+  tagsOf?(file: string, component: string): HeldValues<object> | undefined;
 }
 
 const keyOf = ({ from, name }: { from: string; name: string }): string => `${from}\n${name}`;
@@ -349,7 +407,7 @@ function finder({ factsOf, fileOf, followedOf, placeOf, movesOf, tagsOf }: Links
       const target = fileOf(specifier, from);
       return target !== undefined && matches(find(target, imported, new Set(seen))?.fact, local);
     };
-    const shared = fact.shared || fact.contexts.some((name) => movesOf?.(from, name)?.followed === true) || uses.some(reads((read, local) => makesLive(read, fact.consumes.includes(local))));
+    const shared = fact.shared || fact.contexts.some(({ name, fields }) => fields.some((field) => fieldPlace(movesOf?.(from, name), field) !== undefined)) || uses.some(reads((read, local) => makesLive(read, fact.consumes.get(local))));
     return { kind, live, handlers, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, rootless: place?.rootless === true, ends: place?.ends === true, ids: place?.ids === true, liveness: shared || fact.handlers.some(reads(isFunctionFact)) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness, ...(forms > 1 && { forms }) };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
@@ -396,7 +454,7 @@ export function linkFacts(file: string, links: Links): Facts {
 type SiteTags = ReadonlyMap<string, ReadonlyMap<string, ReadonlyMap<string, readonly ({ element: string } | { file: string; name: string })[]>>>;
 
 // The values of the tags of a module's components, with what is known of each component among them.
-export function tagValues(file: string, tags: SiteTags, links: Links): ReadonlyMap<string, TagValues> | undefined {
+export function tagValues(file: string, { tags, together }: Pick<SitePasses, "tags" | "together">, links: Links): ReadonlyMap<string, TagValues> | undefined {
   const components = tags.get(file);
   if (components === undefined) return undefined;
   const known = (value: { element: string } | { file: string; name: string }): ({ element: string } | { fact: ComponentFact })[] => {
@@ -404,7 +462,11 @@ export function tagValues(file: string, tags: SiteTags, links: Links): ReadonlyM
     const fact = factOfDeclared(value.file, value.name, links);
     return fact === undefined ? [] : [{ fact }];
   };
-  return new Map([...components].map(([name, held]) => [name, new Map([...held].map(([tag, values]) => [tag, values.flatMap(known)]))]));
+  return new Map([...components].map(([name, held]) => {
+    const places = new Map([...held].map(([tag, values]) => [tag, values.flatMap((value, place) => (known(value).length === 0 ? [] : [place]))]));
+    const found = (together.get(file)?.get(name) ?? []).map((given) => new Map([...given].map(([tag, place]) => [tag, places.get(tag)?.indexOf(place) ?? -1] as const).filter(([, place]) => place !== -1)));
+    return [name, { tags: new Map([...held].map(([tag, values]) => [tag, values.flatMap(known)])), together: found }];
+  }));
 }
 
 // The components of a module that a tag of a component may hold.

@@ -1,4 +1,4 @@
-import { $a, $at, $f, $get, $h, $head, $k, $p, $r, $s, $t, $x, $y, type RenderContext } from "statosphere/render";
+import { $a, $at, $f, $get, $h, $head, $held, $k, $p, $r, $s, $t, $x, $y, type RenderContext } from "statosphere/render";
 import { Head } from "statosphere";
 const $file = "input.tsx";
 
@@ -39,6 +39,6 @@ export default function Page($props: unknown, $ctx: RenderContext) {
     { id: "two", href: "javascript:alert(1)", name: "Two" },
   ]);
   return (
-    $h("<main>", $t(extras("red")), $k(Slot, { class: "list" }), $t(mark), "</main>")
+    $h("<main>", $t(extras("red")), $k($held(Slot, $file, 1031, "50:7"), { class: "list" }), $t(mark), "</main>")
   );
 }
