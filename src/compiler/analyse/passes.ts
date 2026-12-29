@@ -926,9 +926,12 @@ function asksOf(tree: SourceFile, fn: ComponentFunction): Ask[] {
     const from = isBuiltChild(node) && all.every(({ kind }) => kind !== "state") ? all.filter((origin) => origin.kind !== "prop" || origin.name !== "children") : all;
     if (from.some(({ kind }) => kind !== "state")) found.push({ always, beside, provides: isJsxAttribute(node.parent?.parent) && jsxAttributeName(node.parent.parent) === "value" && providedContext(node.parent.parent.parent.parent as JsxTagged) !== undefined, from });
   };
-  // A control, a row and a side that the component's own state shows are written before a push can bring anything.
+  // A control, a row and a side that the component's own state shows are written before a push can bring anything. So is a component that it gives its state too.
   const isBeside = (node: Node): boolean => {
     const attribute = isJsxAttribute(node.parent) ? node.parent : undefined;
+    const opening = attribute?.parent.parent as JsxTagged | undefined;
+    const beside = opening === undefined || isHostTag(opening) ? [] : opening.attributes.properties.flatMap((other) => (other !== attribute && isJsxAttribute(other) ? (attributeValue(other) ?? []) : []));
+    if (beside.some((value) => of(value).some(({ kind }) => kind === "state"))) return true;
     if (attribute !== undefined && isControl(jsxTagName(attribute.parent.parent as JsxTagged), jsxAttributeName(attribute))) return true;
     for (let outer = node.parent; outer !== fn; outer = outer.parent) if (isJsxExpression(outer) && outer.expression !== undefined && of(outer.expression).some(({ kind }) => kind === "state")) return true;
     return false;
