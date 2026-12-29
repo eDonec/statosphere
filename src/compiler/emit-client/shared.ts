@@ -1,3 +1,4 @@
+import { isPushed } from "../analyse/flush.ts";
 import type { Channel, ChannelField, ClientList, ComponentModel, FlushBlock, RowPart, StateVariable } from "../analyse/model.ts";
 import { hasInstances } from "../analyse/rows.ts";
 import { sendsOf } from "../analyse/shared.ts";
@@ -269,7 +270,7 @@ function writeStarts(out: Splice, component: ComponentModel, source: string, dep
 
 export function writeReceive(out: Splice, component: ComponentModel, source: string): void {
   const { receives } = component;
-  if (receives.every(({ state }) => state === undefined)) return;
+  if (!isPushed(component)) return;
   const inPlace = receivesInPlace(component);
   const two = indent.repeat(2);
   const last = receives.reduce((found, { state }, slot) => (state === undefined ? found : slot), 0);

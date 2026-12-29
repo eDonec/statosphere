@@ -1,4 +1,4 @@
-export { $a, $u, $url } from "./attributes.ts";
+export { $a, $u, $url, $words } from "./attributes.ts";
 export { $use, BehaviourReference } from "./behaviour.ts";
 export { $b } from "./branch.ts";
 export { $anchor, $both, $f, $fills, $get, $inner, $late, $lend, $loose, $member, $o, $p, $plain, $rests, $x, createContext, finish, type RenderContext } from "./context.ts";

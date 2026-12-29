@@ -2,7 +2,7 @@ import type { DiagnosticDefinition } from "./index.ts";
 
 export type TagProblem =
   | { kind: "type"; type: string }
-  | { kind: "names"; first: string; second: string; subject: string };
+  | { kind: "names"; first: string; second: string; subject: string; slot?: true };
 
 const ss1013 = {
   code: "SS1013",
@@ -14,7 +14,9 @@ const ss1013 = {
   fix: (tag: string, problem: TagProblem) =>
     problem.kind === "type"
       ? `Give \`${tag}\` a type that lists the element names it can hold, such as \`"h1" | "h2"\`, or the type of one component.`
-      : `Leave \`"${problem.first}"\` or \`"${problem.second}"\` out of the type of \`${tag}\`, or write \`<${problem.first}>\` and \`<${problem.second}>\` as two elements and choose between them.`,
+      : problem.slot === true
+        ? `Give \`<${tag}>\` elements of one kind, and write a second component for the other: one with \`<Slot of={render ?? <${problem.first} />} …>\` and one with \`<Slot of={render ?? <${problem.second} />} …>\`.`
+        : `Leave \`"${problem.first}"\` or \`"${problem.second}"\` out of the type of \`${tag}\`, or write \`<${problem.first}>\` and \`<${problem.second}>\` as two elements and choose between them.`,
 } satisfies DiagnosticDefinition<[tag: string, problem: TagProblem]>;
 
 export default ss1013;

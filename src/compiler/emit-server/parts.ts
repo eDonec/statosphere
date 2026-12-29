@@ -35,6 +35,7 @@ const nothing: LiveParts = {
   branch: () => undefined,
   isInRow: () => false,
   urlsOf: () => [],
+  unmixed: () => [],
   isBinding: (expression) => isFilled(expression) && !isStyle(expression),
   calledAt: () => undefined,
   mark: () => undefined,

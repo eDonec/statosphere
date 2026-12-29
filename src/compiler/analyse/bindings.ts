@@ -4,6 +4,7 @@ import ss1030 from "../diagnostics/ss1030.ts";
 import { ariaProperties, booleanAttributes, isReserved, isMediaUrl, isUrlAttribute, reflectedProperties, scriptUrls } from "../html-tables.ts";
 import type { Type } from "../ts/queries.ts";
 import {
+  partsOf,
   ownName,
   slotUses,
   type Expression,
@@ -50,7 +51,7 @@ import { checkListPosition, checkRowControl, isRowText } from "./lists.ts";
 import { isHtml } from "./markers.ts";
 import { listsIn } from "./rows.ts";
 import type { Mix, Binding, BindingTarget, ClassEntry, Shape, StateVariable } from "./model.ts";
-import { mixOf, ownOf, isCalled, isState, passedTo } from "./live-props.ts";
+import { givenTo, isPassedOn, mixOf, ownOf, isCalled, isState, passedTo } from "./live-props.ts";
 import { stateOf } from "./resource.ts";
 import { holdBindings, refuseFileValue } from "./spreads.ts";
 import { hostNames, isHostElement, oneAnswer } from "./tags.ts";
@@ -150,8 +151,22 @@ function classEntries(work: Work, value: Node): ClassEntry[] | undefined {
   });
 }
 
-function add(component: ComponentWork, nodes: Node[], found: BindingSyntax, target: BindingTarget, value: Node, mask: number, { called, mix }: { called?: true | string | undefined; mix?: Mix | undefined } = {}): void {
-  const binding: Binding = { element: -1, target, expression: rangeOf(value), shape: "general", mask, ...(found.written !== undefined && { unless: rangeOf(found.written.test) }), ...(called !== undefined && { called }), ...(mix !== undefined && { mix }) };
+// The words of a class or a style that has to be one text, where they are written out.
+function wordsOf(work: Work, name: string, value: Node): Binding["words"] {
+  const inner = unwrap(value);
+  if (partsOf(name)[0] === "class") {
+    const entries = classEntries(work, inner);
+    return entries && { style: false, entries };
+  }
+  if (!isObjectLiteralExpression(inner)) return undefined;
+  return { style: true, entries: inner.properties.map((entry) => {
+    const { key, value: given } = keyedValue(entry) ?? refuseStyle(work, entry);
+    return { name: key, value: rangeOf(given) };
+  }) };
+}
+
+function add(component: ComponentWork, nodes: Node[], found: BindingSyntax, target: BindingTarget, value: Node, mask: number, { called, mix, words }: { called?: true | string | undefined; mix?: Mix | undefined; words?: Binding["words"] } = {}): void {
+  const binding: Binding = { element: -1, target, expression: rangeOf(value), shape: "general", mask, ...(found.written !== undefined && { unless: rangeOf(found.written.test) }), ...(called !== undefined && { called }), ...(mix !== undefined && { mix }), ...(words !== undefined && { words }) };
   (found.inRow?.model.bindings ?? component.bindings).push(binding);
   component.syntax.bindingFor.set(binding, { ...found, value });
   nodes.push(value);
@@ -164,6 +179,8 @@ function addPass(work: Work, component: ComponentWork, names: Names, nodes: Node
   const isExpression = (entry: JsxAttribute): boolean => entry.initializer !== undefined && isJsxExpression(entry.initializer);
   const opening = attribute.parent.parent as JsxTagged;
   const called = calledIn(work, component, opening);
+  const name = jsxAttributeName(attribute);
+  const isText = factOf(work, opening)?.texts.includes(name) === true;
   const isFirst = given.find(({ entry }) => isExpression(entry))?.entry === attribute;
   const mark = isCalled(work, attribute) ? (readMask(component, names, value) === 0 ? "void 0" : "{}") : undefined;
   for (const { entry, slot } of given) {
@@ -171,7 +188,7 @@ function addPass(work: Work, component: ComponentWork, names: Names, nodes: Node
     const pushed = entry === attribute && mark === undefined ? pushedName(work, component, names, attribute) : undefined;
     // The same function again would not count as a change.
     const text = pushed === undefined || pushed.reads === 0 ? mark : `(...$given) => ${pushed.name}(...$given)`;
-    if (entry === attribute) add(component, nodes, found, { kind: "pass", slot, text: mix === undefined ? text : undefined, ...(hidden !== undefined && { hidden }) }, value, found.reads, { called, mix });
+    if (entry === attribute) add(component, nodes, found, { kind: "pass", slot, text: mix === undefined ? text : undefined, ...(hidden !== undefined && { hidden }) }, value, found.reads, { called, mix, words: isText || mix?.join !== undefined ? wordsOf(work, name, value) : undefined });
     else if (isFirst && !isExpression(entry)) {
       const binding: Binding = { element: -1, target: { kind: "pass", slot, text: mix === undefined ? literalText(entry) : undefined }, expression: rangeOf(entry), shape: "general", mask: found.reads, ...(mix !== undefined && { mix: { ...mix, value: literalText(entry) } }) };
       (found.inRow?.model.bindings ?? component.bindings).push(binding);
@@ -297,13 +314,14 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         const given = ownOf(component, opening);
         const own = given?.states.get(name);
         const mix = given === undefined ? undefined : mixOf(component, given, name);
-        if (mix !== undefined && (control || (lower === "style" && isObjectLiteralExpression(unwrap(value))))) {
+        if (given !== undefined && mix === undefined) component.unmixed.push({ at: opening.getStart(), name });
+        if (mix !== undefined && control) {
           refuse(
             work,
             parent,
             `\`${name}\` on \`<${jsxTagName(opening)}>\`, whose element has a \`${name}\` that follows state${passedTo(work, component.fn, ownName(name, slotUses.get(opening)?.prop ?? "")) || ","}`,
-            control ? "What the visitor enters is written back to one state." : "The names in an object are bound one by one, and a style given as a text is written whole.",
-            control ? `Leave \`${name}\` out on one of the two.` : `Write the style as a text here: \`style={\`color: \${…}\`}\`.`,
+            "What the visitor enters is written back to one state.",
+            `Leave \`${name}\` out on one of the two.`,
           );
         }
         if (control) {
@@ -340,10 +358,10 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
           const entries = classEntries(work, inner);
           const target: BindingTarget = entries === undefined ? { kind: "class", form: "string" } : { kind: "class", form: "literal", entries };
           add(component, nodes, found, target, value, found.reads | (own === undefined ? 0 : 1 << own.bit), { mix });
-        } else if (lower === "style" && isObjectLiteralExpression(inner)) {
+        } else if (lower === "style" && mix === undefined && isObjectLiteralExpression(inner)) {
           styleEntries(work, component, names, nodes, found, inner);
         } else if (lower === "style") {
-          add(component, nodes, found, { kind: "style", form: "string" }, value, found.reads | (own === undefined ? 0 : 1 << own.bit), { mix });
+          add(component, nodes, found, { kind: "style", form: "string" }, value, found.reads | (own === undefined ? 0 : 1 << own.bit), { mix, words: wordsOf(work, "style", value) });
         } else {
           add(component, nodes, found, { kind: "attribute", name }, value, found.reads | (own === undefined ? 0 : 1 << own.bit), { mix });
         }
@@ -396,7 +414,7 @@ function causeOf(work: Work, component: ComponentWork, { mask }: Binding): strin
   return `, because it follows \`${state.name}\`${prop === undefined ? "" : passedTo(work, component.fn, prop).replace(/,$/, "")}`;
 }
 
-export function setShapes(work: Work, types: ReadonlyMap<Node, Type>): void {
+export function setShapes(work: Work, types: ReadonlyMap<Node, Type>, names: Names): void {
   for (const component of rootedComponents(work)) {
     const root = component.syntax.rootElement as HostElement;
     for (const [binding, found] of component.syntax.bindingFor) attempt(() => {
@@ -428,12 +446,23 @@ export function setShapes(work: Work, types: ReadonlyMap<Node, Type>): void {
         );
       }
       const optional = binding.mix !== undefined || (shape === "general" && type !== undefined && work.input.queries.plain(type));
+      const attribute = target.kind === "pass" && held === undefined ? found.expression.parent : undefined;
+      if (attribute !== undefined && isJsxAttribute(attribute) && binding.words === undefined && (given === undefined || !work.input.queries.plain(given)) && !isPassedOn(names, node) && factOf(work, attribute.parent.parent as JsxTagged)?.texts.includes(jsxAttributeName(attribute)) === true) {
+        const [name] = partsOf(jsxAttributeName(attribute));
+        refuse(
+          work,
+          node,
+          `A \`${name}\` for an element that \`<Slot>\` writes, whose value is no text and whose names are not written out,`,
+          "The browser puts what follows state on the element as one text, and it cannot see the names in this value.",
+          name === "class" ? 'Write the names in place, `class={{ open: count > 0 }}`, or give a string, `class={open ? "menu open" : "menu"}`.' : "Write the properties in place, `style={{ width: `${size}px` }}`, or give a string.",
+        );
+      }
       if (target.kind === "class" && target.form === "string" && shape !== "string" && !optional) refuseClass(work, node);
       if (target.kind === "style" && target.form === "string" && shape !== "string" && !optional) refuseStyle(work, node);
       if (target.kind === "attribute") {
         const { parent } = found.expression;
         const opening = (held === undefined ? parent.parent.parent : parent.parent) as JsxTagged;
-        if (held !== undefined && binding.mix === undefined && !slotUses.has(opening) && /^(class|style)$/i.test(held.prop) && (type === undefined || !work.input.queries.plain(type))) {
+        if (held !== undefined && binding.mix === undefined && !slotUses.has(opening) && givenTo(work, component.fn)?.get(held.prop)?.text !== true && /^(class|style)$/i.test(held.prop) && (type === undefined || !work.input.queries.plain(type))) {
           refuse(
             work,
             node,

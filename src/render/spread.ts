@@ -10,6 +10,9 @@ import { $d, type Island } from "./serialize.ts";
 
 type Given = Readonly<Record<string, unknown>>;
 
+// What an element given as a prop has of its own, which `<Slot>` alone writes.
+const isOfGiven = (name: string): boolean => /^[^/]+\/[\w$/-]+$/.test(name);
+
 function refuse(tag: string, name: string, reason: string, file: string, position: string, held = false): never {
   throw new Error(`${file}:${position}: ${held ? `This tag is written as \`<${tag}>\` and is given` : `The spread on this \`<${tag}>\` holds`} ${name === "children" ? "" : "the attribute "}\`${name}\`. ${reason}.`);
 }
@@ -28,7 +31,7 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
   let behaviour: string | undefined;
   for (const name of Object.keys(given)) {
     const value = given[name];
-    if (value === null || value === undefined || name === "children" || name === "key" || (name === "value" && valueElements.has(tag))) continue;
+    if (value === null || value === undefined || name === "children" || name === "key" || isOfGiven(name) || (name === "value" && valueElements.has(tag))) continue;
     if (value === false && !writesFalse(name)) continue;
     if (value === $given) continue;
     if (name === "use") {

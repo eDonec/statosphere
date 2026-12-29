@@ -36,6 +36,9 @@ export function styleText(value: unknown): string {
     .join(";");
 }
 
+// A class or a style as the browser keeps it, which joins it to others or puts it back.
+export const $words = (value: unknown, style: boolean): unknown => (typeof value !== "object" || value === null ? value : style ? styleText(value) : classList(value));
+
 export function $a(name: string, value: unknown): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "string" && name === "class") return write(name, value);

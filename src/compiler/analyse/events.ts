@@ -1,6 +1,7 @@
 import ss1200 from "../diagnostics/ss1200.ts";
 import { firedEvents, nonBubblingEvents, passiveEvents } from "../html-tables.ts";
 import {
+  slotUses,
   sourceName,
   type ArrowFunction,
   attributeValue,
@@ -390,6 +391,16 @@ export function findGiven(work: Work, names: Names): void {
         if (!givenIn(work, attribute).written && (fact !== undefined || !givenIn(work, attribute).props.some(isFollowed))) return;
         const tag = jsxTagName(opening);
         if (fact === undefined) refuseUnknownTag(work, attribute, opening, "A handler passed to");
+        const slot = slotUses.get(opening);
+        if (slot !== undefined) {
+          refuse(
+            work,
+            attribute,
+            `\`${prop}\` on \`<${tag}>\`, which is given a component that does not take it,`,
+            "The handler is put on the element by the component that writes it.",
+            `Let the component that is given as \`${slot.prop ?? "of"}\` take the rest of its props and put them on its element: \`({ children, ...rest }) => <button type="button" {...rest}>{children}</button>\`.`,
+          );
+        }
         refuse(
           work,
           attribute,

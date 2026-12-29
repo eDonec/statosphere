@@ -433,7 +433,7 @@ const keyOfElement = ({ propertyName, name }: BindingElement): string | undefine
   return key !== undefined && (isIdentifier(key) || isStringLiteral(key)) ? key.text : undefined;
 };
 
-// Under which name a spread hands a prop on. What a given element has of its own travels as `title.render`, where `render` is the prop that holds the element.
+// Under which name a spread hands a prop on. What a given element has of its own travels as `title/render`, which no attribute can be called, where `render` is the prop that holds the element.
 export interface Renaming {
   from?: string;
   to?: string;
@@ -441,12 +441,16 @@ export interface Renaming {
   plain?: true;
 }
 
-export const ownName = (name: string, prop: string): string => `${name}.${prop}`;
+export const ownName = (name: string, prop: string): string => `${name}/${prop}`;
+
+export const isOwnName = (name: string): boolean => name.includes("/");
+
+export const partsOf = (name: string): readonly [string, ...string[]] => name.split("/") as [string, ...string[]];
 
 export function renamed(name: string, by: Renaming | undefined): string | undefined {
   if (by === undefined) return name;
-  if (by.plain === true) return name.includes(".") ? undefined : name;
-  const end = by.from === undefined ? "" : `.${by.from}`;
+  if (by.plain === true) return isOwnName(name) ? undefined : name;
+  const end = by.from === undefined ? "" : `/${by.from}`;
   if (!name.endsWith(end)) return undefined;
   const base = name.slice(0, name.length - end.length);
   return by.to === undefined ? base : ownName(base, by.to);

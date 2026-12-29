@@ -3,6 +3,7 @@ import type { Diagnostic } from "../diagnostics/index.ts";
 import ss1131 from "../diagnostics/ss1131.ts";
 import ss1141 from "../diagnostics/ss1141.ts";
 import {
+  partsOf,
   attributeValue,
   calledTags,
   groups,
@@ -340,9 +341,10 @@ export function readLiveProps(work: Work): void {
         ...(reached?.get(name)?.settled === true && { settled: true }),
         ...(reached?.get(name)?.moves === true && { called: true }),
       };
+      const held = { ...(reached?.get(name)?.echo === true && { kept: true as const }), ...(reached?.get(name)?.text === true && { text: partsOf(name)[0] as "class" | "style" }) };
       if (base !== undefined) {
         state.local = `$l_${name.replace(/[^\w$]/g, "_")}`;
-        component.receives.push({ state, prop: name, fallback: undefined, reads: [] });
+        component.receives.push({ state, prop: name, ...held, fallback: undefined, reads: [] });
         component.states.push(state);
         continue;
       }
@@ -370,7 +372,7 @@ export function readLiveProps(work: Work): void {
       state.name = (element.name as { text: string }).text;
       state.declaration = rangeOf(element);
       component.states.push(state);
-      component.receives.push({ state, prop: name, fallback: element.initializer === undefined ? undefined : rangeOf(element.initializer), reads: [] });
+      component.receives.push({ state, prop: name, ...held, fallback: element.initializer === undefined ? undefined : rangeOf(element.initializer), reads: [] });
       component.syntax.own.set(element.getStart(), { kind: "state", state });
     }
   });
@@ -572,7 +574,9 @@ export function passOf(work: Work, component: ComponentWork, opening: JsxTagged,
     }),
     mixes: own === undefined ? undefined : fact.live.map((name) => {
       const isBoth = attributes.some((attribute) => jsxAttributeName(attribute) === name) || others.some(({ states }) => states.has(name));
-      return isBoth ? mixOf(component, own, name) : undefined;
+      const mix = isBoth ? mixOf(component, own, name) : undefined;
+      if (isBoth && mix === undefined && (reading.some((attribute) => jsxAttributeName(attribute) === name) || others.some(({ states }) => states.has(name)))) component.unmixed.push({ at: opening.getStart(), name });
+      return mix;
     }),
     reads: own === undefined ? 0 : fact.live.reduce((mask, name) => mask | (1 << (own.states.get(name)?.bit ?? 31)), 0) & ~(1 << 31),
   };
@@ -603,7 +607,7 @@ export function isGeneric(work: Work, value: Node): boolean {
 }
 
 // A live prop or a field that is passed on as it is was judged where it was given.
-function isPassedOn(names: Names, node: Node): boolean {
+export function isPassedOn(names: Names, node: Node): boolean {
   const inner = unwrap(node);
   const own = names.get(isPropertyAccessExpression(inner) ? inner.expression : inner)?.own;
   return own?.kind === "state" && (own.state.origin === "live" || own.state.origin === "context");

@@ -546,7 +546,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       });
       const found = [...live].flatMap(([other, components]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...components].map(([component, props]) => [component, ...[...props].map(([prop, { handler, moves, given, settled, echo }]) => [prop, handler, moves === true, settled, echo === true, ...[...given].sort()])])])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...components].map(([component, props]) => [component, ...[...props].map(([prop, { handler, moves, given, settled, echo, text }]) => [prop, handler, moves === true, settled, echo === true, text === true, ...[...given].sort()])])])] : [];
       });
       const moving = [...contexts].flatMap(([other, named]) => {
         const name = toRootPath(root, other);

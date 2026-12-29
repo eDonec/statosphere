@@ -304,6 +304,7 @@ export interface ComponentWork {
   first: number;
   flush: FlushPlan;
   receives: Received[];
+  unmixed: { at: number; name: string }[];
   takes: TakenWork[];
   unforced: readonly string[];
   built: BuiltCall[];
@@ -611,7 +612,7 @@ function typesStep(
     checkPassed(work, types, names);
     refuseUnfollowed(work, types, unfollowed);
     noteUntold(work, types, told);
-    setShapes(work, types);
+    setShapes(work, types, names);
     setKeyFixes(work, types);
     setFresh(work, provided, types);
     if (hasErrors(work)) return;

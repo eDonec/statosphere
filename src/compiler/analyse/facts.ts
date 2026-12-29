@@ -69,10 +69,10 @@ import type { TagValues } from "./index.ts";
 import type { Place } from "./places.ts";
 import { namesFromReact } from "./react.ts";
 
-export function splitFollowed(followed: ReadonlyMap<string, Follow> | undefined): { live: string[]; handlers: string[]; hidden?: string } {
+export function splitFollowed(followed: ReadonlyMap<string, Follow> | undefined): { live: string[]; handlers: string[]; texts: string[]; hidden?: string } {
   const named = (wanted: (follow: Follow) => boolean): string[] => [...(followed ?? [])].flatMap(([prop, follow]) => (wanted(follow) ? [prop] : []));
   const hidden = followed?.get("hidden");
-  return { live: named(followsState), handlers: named(({ handler }) => handler), ...(hidden?.handler === false && { hidden: hidden.place }) };
+  return { live: named(followsState), handlers: named(({ handler }) => handler), texts: named(({ text }) => text === true), ...(hidden?.handler === false && { hidden: hidden.place }) };
 }
 
 export type Liveness = "live" | "static" | "unknown";
@@ -84,6 +84,8 @@ export interface ComponentFact {
   // The use that gives it a `hidden` from state.
   hidden?: string;
   handlers: readonly string[];
+  // The classes and styles that a use has to give as a text.
+  texts: readonly string[];
   file: string;
   name: string;
   leaf: boolean;
@@ -153,7 +155,7 @@ interface Gives {
   from: readonly NamedImport[];
 }
 
-type OwnComponent = Omit<ComponentFact, "calls" | "file" | "live" | "handlers" | "late" | "rootless" | "again" | "forms" | "ends" | "ids" | "asked" | "always" | "runs"> & Gives & { leaves?: readonly (readonly string[])[]; uses: readonly NamedImport[]; handlers: readonly NamedImport[]; consumes: ReadonlyMap<string, readonly string[]>; contexts: readonly ContextRead[] };
+type OwnComponent = Omit<ComponentFact, "calls" | "file" | "live" | "handlers" | "texts" | "late" | "rootless" | "again" | "forms" | "ends" | "ids" | "asked" | "always" | "runs"> & Gives & { leaves?: readonly (readonly string[])[]; uses: readonly NamedImport[]; handlers: readonly NamedImport[]; consumes: ReadonlyMap<string, readonly string[]>; contexts: readonly ContextRead[] };
 
 type Own = RefusedFact | (Omit<FunctionFact, "makes"> & { makes?: string }) | OwnComponent | (FunctionsFact & { imports: readonly NamedImport[] }) | (Omit<GivingFact, "makes"> & Gives & { makes?: string; imports?: readonly NamedImport[] }) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
 

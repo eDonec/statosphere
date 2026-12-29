@@ -290,6 +290,7 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
     isInRow: (conditional) => inRows.includes(conditional),
     urlsOf: (spread: Node) => bindings.flatMap(({ held, target, expression }) => (held !== undefined && target.kind === "url" && isAt(spread, expression) ? [held] : [])),
     calledAt: (expression: Node) => bindings.find((binding) => binding.held === undefined && isAt(expression, binding.expression))?.called,
+    unmixed: (opening: JsxTagged) => [...new Set(live.flatMap(({ unmixed }) => unmixed.flatMap(({ at, name }) => (at === opening.getStart() ? [name] : []))))].sort(),
     isBinding: (expression: Node) => bound.some((range) => isAt(expression, range)),
     mark: (marker: number, side: Node) => {
       const component = ownerOf(side);

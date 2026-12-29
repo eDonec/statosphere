@@ -122,6 +122,8 @@ export interface LiveParts {
   branch(expression: Node): Conditional | undefined;
   isInRow(conditional: Conditional): boolean;
   isBinding(expression: Node): boolean;
+  // What a `<Slot>` changes in the browser, where the compiler sees none of it on the element.
+  unmixed(opening: JsxTagged): readonly string[];
   // Whether the child is given a function that the build calls with the value: always, or by this test.
   calledAt(expression: Node): true | string | undefined;
   urlsOf(spread: Node): readonly { prop: string; text: string }[];
@@ -582,7 +584,8 @@ function writeSpread(e: ServerEmit, tag: string, spread: Node, given: readonly (
 function writeMerge(e: ServerEmit, slot: SlotUse, opening: JsxTagged): void {
   e.out.insert(`, ${slot.base ?? "undefined"}, ${slot.prop === undefined ? "undefined" : literal(slot.prop)}, `);
   e.emitNode(slot.value);
-  e.out.insert(`, $file, ${positionOf(opening)})`);
+  const unmixed = e.live?.unmixed(opening) ?? [];
+  e.out.insert(`, $file, ${positionOf(opening)}${unmixed.length === 0 ? "" : `, ${JSON.stringify(unmixed)}`})`);
 }
 
 // The attributes of a `<Slot>` whose element is no component, under those that the element has of its own.

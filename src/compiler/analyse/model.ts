@@ -125,6 +125,8 @@ export interface ComponentModel {
   // The bit that has only the rows filled that need a pass at the start, where the bits of their list would write a prop that has not arrived.
   first: number;
   receives: readonly Received[];
+  // What a `<Slot>` changes in the browser with no value of the given element beside it, by where its opening starts.
+  unmixed: readonly { at: number; name: string }[];
   takes: readonly Taken[];
   // Props that the browser calls only in a use that passes something.
   unforced: readonly string[];
@@ -194,6 +196,10 @@ export interface TagPick {
 export interface Received {
   state: StateVariable | undefined;
   prop?: string;
+  // No use gives it state, so it keeps its first value.
+  kept?: true;
+  // As in `Follow`.
+  text?: "class" | "style";
   fallback: Range | undefined;
   reads: Range[];
 }
@@ -548,6 +554,8 @@ export interface Binding {
   // The condition by which the build may have written this text itself.
   unless?: Range;
   mix?: Mix;
+  // An object or an array of class names or style properties, of which the browser makes one text.
+  words?: { style: boolean; entries: readonly ClassEntry[] };
 }
 
 // What a given element has of its own under the same name. It wins, or for a class or a style given as text stands beside the other.

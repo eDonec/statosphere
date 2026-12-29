@@ -1,4 +1,10 @@
 import {
+  isExportDeclaration,
+  isExportSpecifier,
+  isImportDeclaration,
+  isImportSpecifier,
+  isNamedExports,
+  isNamespaceImport,
   isBinaryExpression,
   isBindingElement,
   isCallExpression,
@@ -185,11 +191,47 @@ function misplaced(fn: Node, prop: string): SlotProblem[] {
 
 const equalities: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.EqualsEqualsToken, SyntaxKind.EqualsEqualsEqualsToken, SyntaxKind.ExclamationEqualsToken, SyntaxKind.ExclamationEqualsEqualsToken]);
 
+// `Slot` is known by its import, so it goes by no other way.
+function handedOn(tree: SourceFile): SlotProblem[] {
+  const problem = (node: Node, what: string): SlotProblem => ({
+    node,
+    what,
+    why: "`<Slot>` is compiled where it is written, and the compiler knows it by its import from `statosphere`.",
+    fix: 'Write `import { Slot } from "statosphere";` in the module that writes `<Slot>`.',
+  });
+  const locals = tree.statements.flatMap((statement): { name: string; whole: boolean }[] => {
+    if (!isImportDeclaration(statement) || !isStringLiteral(statement.moduleSpecifier) || statement.moduleSpecifier.text !== "statosphere") return [];
+    const bindings = statement.importClause?.namedBindings;
+    if (bindings === undefined) return [];
+    if (isNamespaceImport(bindings)) return [{ name: bindings.name.text, whole: true }];
+    return bindings.elements.flatMap(({ name, propertyName }) => ((propertyName ?? name).text === "Slot" ? [{ name: name.text, whole: false }] : []));
+  });
+  const exported = tree.statements.flatMap((statement): SlotProblem[] => {
+    if (!isExportDeclaration(statement) || statement.isTypeOnly || statement.exportClause === undefined || !isNamedExports(statement.exportClause)) return [];
+    const { moduleSpecifier } = statement;
+    if (moduleSpecifier !== undefined && (!isStringLiteral(moduleSpecifier) || moduleSpecifier.text !== "statosphere")) return [];
+    return statement.exportClause.elements.flatMap((one) => {
+      const local = (one.propertyName ?? one.name).text;
+      const isSlot = moduleSpecifier === undefined ? locals.some(({ name, whole }) => !whole && name === local) : local === "Slot";
+      return isSlot ? [problem(one, "`Slot`, exported by a module of the site,")] : [];
+    });
+  });
+  const isLocal = (id: Node, whole: boolean): boolean => isModuleName(id) && locals.some((local) => local.whole === whole && local.name === id.getText());
+  const used = identifiersIn(tree).flatMap((id): SlotProblem[] => {
+    const { parent } = id;
+    if (isPropertyAccessExpression(parent) && parent.expression === id && parent.name.text === "Slot" && !isJsxClosingElement(parent.parent) && isLocal(id, true)) return [problem(parent, `\`${parent.getText()}\``)];
+    if (isJsxOpeningElement(parent) || isJsxSelfClosingElement(parent) || isJsxClosingElement(parent) || isImportSpecifier(parent) || isExportSpecifier(parent) || !isLocal(id, false)) return [];
+    return [problem(id, "`Slot` used as a value")];
+  });
+  return [...exported, ...used];
+}
+
 // `<Slot of={render} title="a">` is `<render title="a" {...what the given element has}>` for every stage.
 export function showSlots(tree: SourceFile): void {
   if (!/\bSlot\b/.test(tree.text) || !/["']statosphere["']/.test(tree.text)) return;
   const problems: SlotProblem[] = [];
   slotProblems.set(tree, problems);
+  problems.push(...handedOn(tree));
   for (const opening of jsxOpenings(tree)) {
     if (!isIdentifier(opening.tagName)) continue;
     const imported = importedAs(tree, opening.tagName.text);
@@ -269,7 +311,7 @@ export const holdsMarkup = (given: Node): boolean => {
   return isElement(node) || isJsxFragment(node);
 };
 
-// `render={<Button size="sm" />}` is `render={Button} size.render="sm"` for every stage.
+// `render={<Button size="sm" />}` is `render={Button} size/render="sm"` for every stage.
 function giveElement(tree: SourceFile, opening: JsxTagged, attributeGiven: JsxAttribute, undo: (() => void)[], problems: SlotProblem[]): void {
   const prop = jsxAttributeName(attributeGiven);
   const given = attributeValue(attributeGiven);
@@ -282,8 +324,10 @@ function giveElement(tree: SourceFile, opening: JsxTagged, attributeGiven: JsxAt
       node: given,
       what: `${isJsxFragment(node) ? "A fragment" : isChoice ? "A choice of elements" : `\`${given.getText()}\`, a name for an element,`} given as \`${prop}\` to \`<${jsxTagName(opening)}>\`, which adds to the element,`,
       why: `The compiler reads the tag and the attributes of that element where it is given.`,
-      fix: isChoice && isConditionalExpression(node) ? `Choose around the component: \`${node.condition.getText()} ? <${jsxTagName(opening)} ${prop}={${node.whenTrue.getText()}} … /> : …\`.` : `Write one element in its place: \`${prop}={<a href="/x" />}\`.`,
+      fix: isChoice && isConditionalExpression(node) ? `Choose around the component: \`${node.condition.getText()} ? <${jsxTagName(opening)} ${prop}={${node.whenTrue.getText()}} … /> : <${jsxTagName(opening)} ${prop}={${node.whenFalse.getText()}} … />\`.` : `Write one element in its place: \`${prop}={<a href="/x" />}\`.`,
     });
+    // Without the element, what it reads is not reported a second time in other words.
+    undo.push(setProperties(opening.attributes, opening.attributes.properties.filter((one) => one !== attributeGiven)));
     return;
   }
   const inner = openingOf(node);

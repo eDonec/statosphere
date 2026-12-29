@@ -45,12 +45,28 @@ export function writeValue(out: Splice, component: ComponentModel, source: strin
     out.insert(binding.held.local);
     return;
   }
-  if (target.kind !== "class" || target.form !== "literal") {
+  if (binding.words?.style === true) {
+    // An element of its own takes the properties, so a value can end none of them.
+    out.insert("(($i) => { ");
+    for (const { name = "", value } of binding.words.entries) {
+      const [before = "", ...after] = bindingStatement({ kind: "style", form: "literal", property: name }, "general", true, "$i", valueSlot, false).split(valueSlot);
+      out.insert(before);
+      for (const part of after) {
+        copyCode(out, component, source, value);
+        out.insert(part);
+      }
+      out.insert(after.at(-1)?.endsWith("}") === true ? " " : "; ");
+    }
+    out.insert("return $i.style.cssText; })(new Image())");
+    return;
+  }
+  const entries = binding.words?.entries ?? (target.kind === "class" && target.form === "literal" ? target.entries : undefined);
+  if (entries === undefined) {
     copyCode(out, component, source, binding.expression);
     return;
   }
   out.insert("[");
-  target.entries.forEach((entry, at) => {
+  entries.forEach((entry, at) => {
     if (at > 0) out.insert(", ");
     if (entry.name === undefined) {
       copyCode(out, component, source, entry.value);

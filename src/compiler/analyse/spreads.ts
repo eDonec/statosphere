@@ -1,5 +1,5 @@
 import { isMediaUrl, isUrlAttribute, scriptUrls, spreadProblem } from "../html-tables.ts";
-import { isIdentifier, isJsxAttribute, isJsxExpression, isJsxSelfClosingElement, isJsxSpreadAttribute, isObjectLiteralExpression, type JsxAttribute, type JsxSpreadAttribute, type JsxTagged, jsxAttributeName, jsxOpenings, jsxTagName, type Node, NodeFlags, unwrap, walk } from "../ts/nodes.ts";
+import { isOwnName, isIdentifier, isJsxAttribute, isJsxExpression, isJsxSelfClosingElement, isJsxSpreadAttribute, isObjectLiteralExpression, type JsxAttribute, type JsxSpreadAttribute, type JsxTagged, jsxAttributeName, jsxOpenings, jsxTagName, type Node, NodeFlags, unwrap, walk } from "../ts/nodes.ts";
 import { keyedValue } from "./bindings.ts";
 import { declaredAt, type Names } from "./captures.ts";
 import { failFunctions, outsideReturn, readMask } from "./classify.ts";
@@ -110,7 +110,7 @@ export function holdBindings(work: Work, component: ComponentWork): Node[] {
       }
       for (const [prop, state] of held.states) {
         // What the element in the element has of its own is no attribute of this one.
-        if (own !== undefined && prop.includes(".")) continue;
+        if (own !== undefined && isOwnName(prop)) continue;
         const others = isOwn ? properties.map((other) => (other === spread ? undefined : heldBy(component, other)?.states.get(prop))).find((found) => found !== undefined) : undefined;
         const same = properties.filter(isJsxAttribute).find((attribute) => jsxAttributeName(attribute).toLowerCase() === prop.toLowerCase());
         if (others !== undefined && same === undefined) continue;
@@ -123,6 +123,7 @@ export function holdBindings(work: Work, component: ComponentWork): Node[] {
         if (same !== undefined) checkBefore(work, component, same, [held.spread]);
         const target = same === undefined ? targetOf(work, component, opening, held.spread, prop) : undefined;
         const mixed = isOwn ? undefined : own?.states.get(prop);
+        if (target !== undefined && own !== undefined && !isOwn && mixed === undefined) component.unmixed.push({ at: opening.getStart(), name: prop });
         if (target !== undefined) hold(component, held, element, target, state, prop, (1 << state.bit) | (mixed === undefined ? 0 : 1 << mixed.bit), undefined, own === undefined || isOwn ? undefined : mixOf(component, own, prop));
       }
       nodes.push(held.spread.expression);

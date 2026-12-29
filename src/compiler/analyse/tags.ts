@@ -50,7 +50,7 @@ export function isHostElement(tags: readonly TagUse[], opening: JsxTagged): bool
 function reportTag(work: Work, opening: JsxTagged, problem: TagProblem): void {
   const start = opening.tagName.getStart();
   if (work.diagnostics.some((d) => d.code === ss1013.code && d.start === start)) return;
-  reportAt(work, ss1013, opening.tagName, jsxTagName(opening), problem);
+  reportAt(work, ss1013, opening.tagName, jsxTagName(opening), problem.kind === "names" && slotUses.has(opening) ? { ...problem, slot: true } : problem);
 }
 
 // The answer of `rule` for every name a host element can have, or undefined once SS1013 is reported.

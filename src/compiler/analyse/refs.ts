@@ -2,6 +2,7 @@ import ss1110 from "../diagnostics/ss1110.ts";
 import ss1111 from "../diagnostics/ss1111.ts";
 import ss1112 from "../diagnostics/ss1112.ts";
 import {
+  partsOf,
   type CallExpression,
   type Identifier,
   identifiersIn,
@@ -80,7 +81,7 @@ export function readRefs(work: Work): void {
   walk(work.input.tree, guarded((node) => {
     if (!isJsxAttribute(node)) return undefined;
     const opening = node.parent.parent as JsxTagged;
-    const [name, ...props] = jsxAttributeName(node).split(".");
+    const [name, ...props] = partsOf(jsxAttributeName(node));
     if (name !== "ref") return undefined;
     if (!isHostElement(work.tags, opening)) {
       if (isFailedTag(work, opening)) return undefined;

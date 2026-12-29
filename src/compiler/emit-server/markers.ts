@@ -242,12 +242,16 @@ function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel,
     const isHeld = held !== undefined && source.slice(capture.expression.start, capture.expression.end) !== held.text;
     const absent = capture.absent === true && !capture.optional ? " ?? null" : "";
     const sent = component.late ? component.receives.findIndex((received) => received.state === state) : -1;
+    const text = component.receives.find((received) => received.state === state)?.text;
+    const read = isHeld ? held.text : state.name;
+    if (text !== undefined) helpers.add("$words");
+    const value = text === undefined ? read : `$words(${read}, ${text === "style"})`;
     const waits = !isHeld && component.starts.includes(state);
     if (waits) out.insert("$got ? ");
     else if (!isHeld && sent >= 0 && sent <= maxSent) out.insert(`$got & ${sentBit(sent)} ? null : `);
     if (capture.optional) openMaybe(out, helpers);
-    if (isHeld) out.insert(capture.optional ? held.text : `${held.text} ?? null`);
-    else out.insert(waits && !capture.optional ? `[${state.name}${absent}]` : `${state.name}${absent}`, capture.expression.start);
+    if (isHeld) out.insert(capture.optional ? value : `${value} ?? null`);
+    else out.insert(waits && !capture.optional ? `[${value}${absent}]` : `${value}${absent}`, capture.expression.start);
     if (capture.optional) closeMaybe(out, capture.open);
     if (waits) out.insert(" : null");
   });

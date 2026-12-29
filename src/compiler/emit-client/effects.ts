@@ -1,3 +1,4 @@
+import { isPushed } from "../analyse/flush.ts";
 import type { ClientBody, ComponentModel, Effect, Range } from "../analyse/model.ts";
 import type { Splice } from "../splice.ts";
 import { copyCode, indent, type Rewrite, trimBlock } from "./attach.ts";
@@ -18,7 +19,7 @@ export function isReentrant(component: ComponentModel): boolean {
 // Whether a flush may happen before step 7 of the attach order.
 export function isGated(component: ComponentModel): boolean {
   if (!hasEffectsInFlush(component)) return false;
-  return component.row || hasControls(component) || component.receives.length > 0 || sharedReads(component).length > 0 || holdsInstances(component) || component.handlers.some((handler) => handler.fired !== undefined) || component.clients.some((client) => client.calls || client.assigns !== 0);
+  return component.row || hasControls(component) || isPushed(component) || sharedReads(component).length > 0 || holdsInstances(component) || component.handlers.some((handler) => handler.fired !== undefined) || component.clients.some((client) => client.calls || client.assigns !== 0);
 }
 
 export function effectMask(component: ComponentModel): number {

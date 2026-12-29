@@ -296,6 +296,7 @@ export function findComponents(work: Work): void {
       first: 0,
       flush: { blocks: [], reentrant: false },
       receives: [],
+      unmixed: [],
       takes: [],
       unforced: placeOf(work, node)?.asked.filter((prop) => placeOf(work, node)?.always.includes(prop) === false) ?? [],
       built: [],

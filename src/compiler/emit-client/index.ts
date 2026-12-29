@@ -1,3 +1,4 @@
+import { isPushed } from "../analyse/flush.ts";
 import type { ComponentModel, ModuleModel } from "../analyse/model.ts";
 import { listsIn } from "../analyse/rows.ts";
 import { type CopiedRange, createSplice } from "../splice.ts";
@@ -75,7 +76,7 @@ export function emitClient(input: EmitClientInput): EmitClientResult {
   if (split !== undefined && live[0] !== undefined) out.insert(splitImports(input, live[0]));
   const channels = live.flatMap((component) => component.channels);
   const provides = channels.some(({ kind }) => kind === "provider");
-  out.insert(helperImport("props", { push: bindings.some(({ target }) => target.kind === "pass"), receive: live.some(({ receives }) => receives.some(({ state }) => state !== undefined)) }));
+  out.insert(helperImport("props", { push: bindings.some(({ target }) => target.kind === "pass"), receive: live.some(isPushed) }));
   out.insert(helperImport("turn", { turn: live.some(takesTurns) }));
   out.insert(helperImport("deep", { deep: live.some(({ deep }) => deep) }));
   out.insert(helperImport("rows", { drop: lists.some(({ ends }) => ends), fresh: lists.some(({ ids }) => ids) }));

@@ -11,7 +11,7 @@ interface SlotProps {
 }
 
 export function Slot(_props: SlotProps): Html {
-  throw new Error("<Slot> is compiled away; it cannot be called as a function.");
+  throw new Error("<Slot> is compiled away; it cannot be called as a function. Write `import { Slot } from \"statosphere\";` in the module that writes it.");
 }
 
 // The element that a component writes where it is given none: its tag, and the attributes that `<Slot>` adds to.
@@ -30,8 +30,8 @@ export const tagOf = (value: unknown): unknown => (value instanceof Own ? value.
 
 // The props of a given element under the names it has them by, or for the prop that the next component calls `to`.
 export function $as(given: Props | null | undefined, from: string | undefined, to: string | undefined): Props {
-  const end = from === undefined ? "" : `.${from}`;
-  return Object.fromEntries(Object.entries(given ?? {}).flatMap(([name, value]) => (name.endsWith(end) ? [[`${name.slice(0, name.length - end.length)}${to === undefined ? "" : `.${to}`}`, value]] : [])));
+  const end = from === undefined ? "" : `/${from}`;
+  return Object.fromEntries(Object.entries(given ?? {}).flatMap(([name, value]) => (name.endsWith(end) ? [[`${name.slice(0, name.length - end.length)}${to === undefined ? "" : `/${to}`}`, value]] : [])));
 }
 
 const isNone = (value: unknown): boolean => value === undefined || value === null || value === false || value === "";
@@ -42,14 +42,18 @@ function joined(one: unknown, other: unknown, textOf: (value: unknown) => string
 }
 
 // What `<Slot>` writes: what it has itself, under what the given element has of its own.
-export function $slot(added: Props, given: Props | undefined, prop: string | undefined, value: unknown, file: string, position: string): Props {
+export function $slot(added: Props, given: Props | undefined, prop: string | undefined, value: unknown, file: string, position: string, unmixed: readonly string[] = []): Props {
   const own = { ...(value instanceof Own ? value.props : {}), ...(prop === undefined ? {} : $as(given, prop, undefined)) };
-  const all: Record<string, unknown> = Object.fromEntries(Object.entries(added).filter(([name]) => !name.includes(".")));
+  const all: Record<string, unknown> = Object.fromEntries(Object.entries(added).filter(([name, one]) => !name.includes("/") && !(name === prop && one === given?.[name])));
   if (own.use !== undefined && own.use !== null && all.use !== undefined && all.use !== null) {
     throw new Error(`${file}:${position}: Both the element in \`${prop ?? "of"}\` and this \`<Slot>\` have a behaviour in \`use\`, and an element has one. Leave \`use\` out on one of them, or write one behaviour that starts both.`);
   }
   for (const [name, one] of Object.entries(own)) {
-    if (one === undefined || (name === "children" && one === null)) continue;
+    if (one === undefined || one === null) continue;
+    if (unmixed.includes(name)) {
+      const isSpare = value instanceof Own && value.props[name] === one;
+      throw new Error(`${file}:${position}: This \`<Slot>\` changes \`${name}\` in the browser, and the element ${isSpare ? "after `??`" : `in \`${prop ?? "of"}\``} has a \`${name}\` of its own, ${isSpare ? "which only the build knows. Write it on `<Slot>`, with what changes there" : `which comes by a spread. The browser does not see that object. Write \`${name}={…}\` on the element in place of it, or leave it out of the object`}.`);
+    }
     if (name === "class") all.class = joined(one, all.class, classList, " ");
     else if (name === "style") all.style = joined(all.style, one, styleText, ";");
     else all[name] = one;

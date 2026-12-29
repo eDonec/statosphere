@@ -5,6 +5,7 @@ import ss1301 from "../diagnostics/ss1301.ts";
 import ss1310, { type RowProblem } from "../diagnostics/ss1310.ts";
 import { decodeReferences, voidElements } from "../html-tables.ts";
 import {
+  slotUses,
   type ArrowFunction,
   attributeValue,
   type CallExpression,
@@ -518,6 +519,7 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
       attribute(node);
       return false;
     }
+    if (isJsxSpreadAttribute(node) && slotUses.has(node.parent.parent)) refuse(work, node.parent.parent, "`<Slot>` in a client-list row", "The browser makes the rows, and what a component is given is known only to the build.", "Write the component that has the `<Slot>` in the row, and give it the element there: `<li key={item.id}><Item render={<a href={item.href} />}>{item.name}</Item></li>`.");
     if (isJsxSpreadAttribute(node)) refuse(work, node, "A spread attribute in a client-list row", "The browser makes the rows, and the compiler writes one statement for each attribute it can see.", `Write out the attributes that \`${node.getText()}\` holds, such as \`title={item.title}\`.`);
     if (isJsxExpression(node)) {
       if (node.expression === undefined || isLiteralInitialiser(unwrap(node.expression))) return false;
