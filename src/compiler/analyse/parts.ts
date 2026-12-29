@@ -130,12 +130,12 @@ export function rowRoot(fn: ComponentFunction): HostElement | undefined {
   return fits ? root : undefined;
 }
 
-export function elementOfComponent(work: Work, fact: ComponentFact | undefined): { element: HostElement; tree: SourceFile; file: string } | undefined {
+export function elementOfComponent(work: Work, fact: ComponentFact | undefined): { element: HostElement; tree: SourceFile; file: string; fn: ComponentFunction } | undefined {
   if (fact === undefined) return undefined;
   const { tree, file, fn } = declarationOf(work, fact);
   const result = fn === undefined ? undefined : onlyResult(fn);
   const root = result === undefined ? undefined : unwrapAll(result);
-  return root !== undefined && (isJsxElement(root) || isJsxSelfClosingElement(root)) && isHostTag(openingOf(root)) ? { element: root, tree, file } : undefined;
+  return fn !== undefined && root !== undefined && (isJsxElement(root) || isJsxSelfClosingElement(root)) && isHostTag(openingOf(root)) ? { element: root, tree, file, fn } : undefined;
 }
 
 function onlyResult({ body }: ComponentFunction): Node | undefined {

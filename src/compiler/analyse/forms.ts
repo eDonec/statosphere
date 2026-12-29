@@ -155,18 +155,28 @@ function isSpare(given: Node, initialOf: (id: Node & { text: string }) => Node |
 
 
 // The props a use has to give for the build to reach this place: `render` in `render ? <Part … /> : …`.
-export function propsNeeded(fn: Node, place: Node): string[] {
-  const found = new Set<string>();
+export const propsNeeded = (fn: Node, place: Node): string[] => [...new Set(testsAt(fn, place).flatMap(({ prop, is, spare }) => (is === "yes" && !spare ? [prop] : [])))];
+
+// What a prop has to be for a value to be chosen: one that counts as true, one that does not, given at all, or not given.
+export interface PropTest {
+  prop: string;
+  is: "yes" | "no" | "given" | "absent";
+  // It has a default, which stands for one that is not given.
+  spare: boolean;
+}
+
+export function testsAt(fn: Node, place: Node): PropTest[] {
+  const found: PropTest[] = [];
   for (let node = place; node !== fn && node.parent !== undefined; node = node.parent) {
     const { parent } = node;
     if (isConditionalExpression(parent) && parent.condition !== node) trueWhen(parent.condition, parent.whenTrue === node, found);
     if (isIfStatement(parent) && parent.expression !== node) trueWhen(parent.expression, parent.thenStatement === node, found);
     if (isBinaryExpression(parent) && parent.right === node && parent.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken) trueWhen(parent.left, true, found);
   }
-  return [...found];
+  return found;
 }
 
-function trueWhen(test: Node, holds: boolean, found: Set<string>): void {
+export function trueWhen(test: Node, holds: boolean, found: PropTest[]): void {
   const node = unwrapAll(test);
   if (isPrefixUnaryExpression(node) && node.operator === SyntaxKind.ExclamationToken) {
     trueWhen(node.operand, !holds, found);
@@ -177,11 +187,11 @@ function trueWhen(test: Node, holds: boolean, found: Set<string>): void {
     trueWhen(node.right, holds, found);
     return;
   }
-  const prop = holds ? propAt(node) : undefined;
-  if (prop !== undefined && !hasDefault(node)) found.add(prop);
+  const prop = propAt(node);
+  if (prop !== undefined) found.push({ prop, is: holds ? "yes" : "no", spare: hasDefault(node) });
 }
 
-function hasDefault(node: Node): boolean {
+export function hasDefault(node: Node): boolean {
   const parameter = isIdentifier(node) ? declarationAround(node) : undefined;
   if (parameter === undefined || !isParameterDeclaration(parameter) || !isObjectBindingPattern(parameter.name)) return parameter !== undefined && isParameterDeclaration(parameter) && parameter.initializer !== undefined;
   return parameter.initializer !== undefined || parameter.name.elements.some(({ name, initializer }) => initializer !== undefined && name !== undefined && isIdentifier(name) && name.text === (node as { text?: string }).text);

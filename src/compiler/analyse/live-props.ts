@@ -378,6 +378,7 @@ export function checkLiveProps(work: Work, names: Names): void {
 }
 
 export interface PassSyntax {
+  hidden: number | undefined;
   attributes: readonly (JsxAttribute | StateVariable | undefined)[];
 }
 
@@ -449,6 +450,7 @@ export function passOf(work: Work, component: ComponentWork, opening: JsxTagged,
     }
   }
   return {
+    hidden: component.syntax.hiding.has(opening) ? fact.live.indexOf("hidden") : undefined,
     attributes: fact.live.map((name) => {
       const written = attributes.find((attribute) => jsxAttributeName(attribute) === name);
       if (written !== undefined) checkBefore(work, component, written, spreads);
@@ -558,7 +560,7 @@ function nameOf(component: ComponentWork, names: Names, state: StateVariable): N
 // The form has nothing that the browser runs. Another form of the same component may.
 function isIdle({ core, rootless, bindings, handlers, conditionals, projections, lists, effects, clients, resources, refs, channels, syntax }: ComponentWork): boolean {
   const live = [bindings, handlers, conditionals, projections, lists, effects, clients, resources, syntax.gives];
-  return core?.live !== true && !rootless && live.every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0) && channels.every(({ kind }) => kind !== "provider");
+  return core?.live !== true && (!rootless || syntax.apart) && live.every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0) && channels.every(({ kind }) => kind !== "provider");
 }
 
 export function setPassive(work: Work): void {
@@ -572,6 +574,7 @@ export function setPassive(work: Work): void {
     }
     const follows = channels.filter(({ followed }) => followed !== undefined);
     component.idle = component.chosen && isIdle(component);
+    if (component.idle) component.rootless = false;
     component.passive = !component.idle && receives.length + takes.length + follows.length > 0 && states.every((state) => isLive(state) || follows.some(({ fields }) => fields.some((field) => field.state === state))) && follows.length === channels.length && component.syntax.provided.every(({ value }) => !holdsFunction(value)) && handlers.every(({ source, idle }) => source.kind === "given" || idle === true) && component.syntax.gives.every(({ attribute }) => !handlerIn(attribute, work.functions).written) && [effects, clients, resources].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0) && listsIn(component).every(({ parts }) => parts.every(({ instance, hears }) => !instance && !hears));
     // With a second source, an instance may run although the provider around it follows nothing.
     if (!component.passive || receives.length + takes.length > 0 || follows.filter(({ kind }) => kind === "context").length > 1) continue;

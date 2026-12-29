@@ -49,6 +49,22 @@ export function Menu({ label, children }: { label: string; children?: Children }
 }
 `;
 
+// A use that hides a row from state, on a page of its own.
+export const hidden = `import { Table, TableBody, TableCell, TableRow } from "../components/parts.tsx";
+
+function Hidden() {
+  let shut = $state(false);
+  return (
+    <div>
+      <button type="button" onClick={() => (shut = !shut)}>Turn</button>
+      <Table><TableBody><TableRow hidden={shut}><TableCell>Row</TableCell></TableRow></TableBody></Table>
+    </div>
+  );
+}
+
+export default () => <main><Hidden /></main>;
+`;
+
 export const tabs = `import type { Children } from "statosphere";
 
 const Picked = $context.live<{ picked: string; asked: string }>();

@@ -51,7 +51,7 @@ export function PopContent({ children }: { children: Children }) {
 
 ## Values that a page may control
 
-You cannot know whether a page passes a constant or its state. Write the component once, as above: a `const` made from a prop, and a field of the context, follow the state of the uses that give some. The other uses stay static.
+You cannot know whether a page passes a constant or its state. Write the component once, as above: a `const` made from a prop, and a field of the context, follow the state of the uses that give some, also in a row of a list that reads the item. The other uses stay static.
 
 - Parts read `const pop = $use(PopContext)` and `pop.open`, or `const { open } = $use(PopContext)`. For a field that follows, a pattern has plain names only, and `{ ...pop.attributes }` as a spread is refused: write the attributes out.
 - For the first value only, `let first = $state(open ?? defaultOpen);` and never assign it. It costs nothing where no client code reads it, and `use={spin.with({ first })}` takes it. In a branch or a row, compute from it with `$derived`.

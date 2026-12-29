@@ -167,6 +167,10 @@ export function rootPart(out: Splice, helpers: Set<string>, component: Component
 export function writeOuter(out: Splice, helpers: Set<string>, component: ComponentModel, source: string, passes: boolean): void {
   helpers.add("$q");
   if (component.passive) out.insert(`${stillTest(component)} ? undefined : `);
+  if (component.link) {
+    helpers.add("$inner");
+    out.insert("!$inner($ctx) ? undefined : ");
+  }
   if (passes) {
     helpers.add("$passes");
     out.insert("$passes(");

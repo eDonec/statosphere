@@ -157,13 +157,14 @@ function add(component: ComponentWork, nodes: Node[], found: BindingSyntax, targ
 
 function addPass(work: Work, component: ComponentWork, nodes: Node[], found: BindingSyntax, attribute: JsxAttribute, value: Node): void {
   const attributes = found.pass?.attributes ?? [];
+  const hidden = found.pass?.hidden;
   const given = attributes.flatMap((entry, slot) => (entry === undefined || isState(entry) ? [] : [{ entry, slot }]));
   const isExpression = (entry: JsxAttribute): boolean => entry.initializer !== undefined && isJsxExpression(entry.initializer);
   const opening = attribute.parent.parent as JsxTagged;
   const called = calledIn(work, component, opening);
   const isFirst = given.find(({ entry }) => isExpression(entry))?.entry === attribute;
   for (const { entry, slot } of given) {
-    if (entry === attribute) add(component, nodes, found, { kind: "pass", slot, text: undefined }, value, found.reads, called);
+    if (entry === attribute) add(component, nodes, found, { kind: "pass", slot, text: undefined, ...(hidden !== undefined && { hidden }) }, value, found.reads, called);
     else if (isFirst && !isExpression(entry)) {
       const binding: Binding = { element: -1, target: { kind: "pass", slot, text: literalText(entry) }, expression: rangeOf(entry), shape: "general", mask: found.reads };
       (found.inRow?.model.bindings ?? component.bindings).push(binding);
