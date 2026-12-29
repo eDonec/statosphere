@@ -25,12 +25,22 @@ function isPlainObject(value: object): boolean {
   return prototype === Object.prototype || prototype === null;
 }
 
+type Open = readonly [prop: string, place: string | undefined];
+
+const given = new WeakMap<object, readonly [file: string, start: number]>();
+
+// Notes the use that gives a value which JSON may not hold.
+export function $from<Value>(value: Value, file: string, start: number): Value {
+  if (typeof value === "object" && value !== null) given.set(value, [file, start]);
+  return value;
+}
+
 // A value that may be `undefined`, which JSON cannot say: `[]`, or the value in an array.
 class Maybe {
   readonly value: unknown;
-  readonly open: readonly [prop: string, place: string] | undefined;
+  readonly open: Open | undefined;
 
-  constructor(value: unknown, open?: readonly [prop: string, place: string]) {
+  constructor(value: unknown, open?: Open) {
     this.value = value;
     this.open = open;
   }
@@ -40,7 +50,7 @@ class Maybe {
   }
 }
 
-export const $maybe = (value: unknown, prop?: string, place?: string): Maybe => new Maybe(value, prop === undefined || place === undefined ? undefined : [prop, place]);
+export const $maybe = (value: unknown, prop?: string, place?: string): Maybe => new Maybe(value, prop === undefined ? undefined : [prop, place]);
 
 function walkValue(value: unknown, path: string, property: boolean): Refused | undefined {
   if (value === null || typeof value === "string" || typeof value === "boolean") return undefined;
@@ -76,11 +86,12 @@ export function serialiseAll(ctx: RenderContext, values: readonly unknown[], fil
     if (found === undefined) return;
     ok = false;
     const open = value instanceof Maybe ? value.open : undefined;
-    const at = offsets[index] ?? 0;
+    const use = value instanceof Maybe && typeof value.value === "object" && value.value !== null ? given.get(value.value) : undefined;
+    const [from, at] = use ?? [file, offsets[index] ?? 0];
     stateOf(ctx).diagnostics.push({
       code: ss2020.code,
       severity: ss2020.severity,
-      file,
+      file: from,
       start: at,
       end: at,
       message: ss2020.message(found.found, found.bad, nameIn(ctx), open),

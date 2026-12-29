@@ -49,7 +49,7 @@ import {
   namespaceImports,
   type Node,
   optionalPropAt,
-  mayBeFunction,
+  mayBeUntold,
   propsBase,
   providedContext,
   providedElement,
@@ -917,12 +917,14 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
   return { ...rootsOf(tree), components, asks, leads: [...leads], takes, tucks, slots, uses, traits, controls, provides, held, hands, loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports], doubts: doubtsOf(tree) };
 }
 
+const isDoubt = (value: Node | undefined): boolean => value !== undefined && mayBeUntold(value);
+
 function doubtsOf(tree: SourceFile): { target: Target; prop: string }[] {
   return jsxOpenings(tree).flatMap((opening) => {
     if (isHostTag(opening)) return [];
     const props = opening.attributes.properties.flatMap((attribute) => {
       if (isJsxSpreadAttribute(attribute)) return propsBase(attribute.expression) === undefined ? ["*"] : [];
-      return isJsxAttribute(attribute) && functionIn(attributeValue(attribute), undefined).rest.some(mayBeFunction) ? [jsxAttributeName(attribute)] : [];
+      return isJsxAttribute(attribute) && isDoubt(attributeValue(attribute)) ? [jsxAttributeName(attribute)] : [];
     });
     return props.length === 0 ? [] : targetsOf(tree, undefined, opening).flatMap((target) => (target === undefined ? [] : props.map((prop) => ({ target, prop }))));
   });

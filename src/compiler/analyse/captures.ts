@@ -8,6 +8,8 @@ import ss1133 from "../diagnostics/ss1133.ts";
 import { isChanged } from "./state.ts";
 import ss1134 from "../diagnostics/ss1134.ts";
 import {
+  genericProps,
+  propAt,
   isShorthandRead,
   type ArrowFunction,
   callsAtLoad,
@@ -936,11 +938,12 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
         capture.optional = true;
         continue;
       }
-      const open = type !== undefined && queries.open(type) ? component.receives.find(({ state }) => state !== undefined && component.syntax.initials.get(state) === node)?.prop : undefined;
+      const received = component.receives.find(({ state }) => state !== undefined && component.syntax.initials.get(state) === node)?.prop;
+      const named = received ?? (capture.scope === "instance" ? propAt(node) : undefined);
+      const open = type !== undefined && named !== undefined && queries.open(type, genericProps(component.fn).includes(named)) ? named : undefined;
       if (open !== undefined) {
         capture.optional = true;
-        const place = givenTo(work, component.fn)?.get(open)?.place;
-        if (place !== undefined) capture.open = { prop: open, place };
+        capture.open = { prop: open, place: received === undefined ? undefined : givenTo(work, component.fn)?.get(open)?.place };
         component.syntax.unbounded = true;
         continue;
       }

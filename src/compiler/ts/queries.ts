@@ -39,7 +39,8 @@ export interface Queries {
   // Whether the type says nothing: `any`, or an error type.
   loose(type: Type): boolean;
   // `unknown`, or arrays of it.
-  open(type: Type): boolean;
+  // With `generic`, of a type parameter too.
+  open(type: Type, generic?: boolean): boolean;
   // A function that may be absent.
   maybeCallable(type: Type): boolean;
   holdsHtml(type: Type): boolean;
@@ -239,10 +240,11 @@ export function createQueries(session: Session): Queries {
       current();
       return callableType(type);
     },
-    open(type) {
+    open(type, generic = false) {
       current();
-      const isOpenArray = (inner: Type): boolean => inner.isObjectType() && ((element) => element !== undefined && (element.flags & TypeFlags.Unknown) !== 0)(about(inner).elements?.[0]) && about(inner).elements?.length === 1;
-      if ((type.flags & TypeFlags.Union) === 0) return (type.flags & TypeFlags.Unknown) !== 0 || isOpenArray(type);
+      const isOpen = (inner: Type): boolean => (inner.flags & TypeFlags.Unknown) !== 0 || (generic && inner.isTypeParameter());
+      const isOpenArray = (inner: Type): boolean => (generic && inner.isTypeParameter()) || (inner.isObjectType() && ((element) => element !== undefined && isOpen(element))(about(inner).elements?.[0]) && about(inner).elements?.length === 1);
+      if ((type.flags & TypeFlags.Union) === 0) return isOpen(type) || isOpenArray(type);
       const present = (about(type).members ?? []).filter(({ flags }) => (flags & (TypeFlags.Null | TypeFlags.Undefined)) === 0);
       return present.length > 0 && present.every(isOpenArray);
     },

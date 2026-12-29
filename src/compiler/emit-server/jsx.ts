@@ -75,6 +75,7 @@ export interface ServerEmit {
   // Of a provider of a context that follows state elsewhere: when its own value stays as the build wrote it.
   stillOf(opening: JsxTagged): string | undefined;
   functions: ReadonlySet<string>;
+  untold: readonly number[];
 }
 
 export type Piece = string | (() => void);
@@ -754,6 +755,7 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
     } else {
       e.out.insert(`${propertyKey(jsxAttributeName(attribute))}: `);
       const { written, functions } = handlerIn(attribute, e.functions);
+      const given = attributeValue(attribute);
       if (written) {
         e.helpers.add("$given");
         if (e.live?.isSettled(attribute) === true) {
@@ -765,6 +767,11 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
         e.out.insert("$gives(");
         writeValue(e, attribute);
         e.out.insert(")");
+      } else if (given !== undefined && e.untold.includes(given.getStart())) {
+        e.helpers.add("$from");
+        e.out.insert("$from(");
+        writeValue(e, attribute);
+        e.out.insert(`, $file, ${given.getStart()})`);
       } else writeValue(e, attribute);
     }
   }

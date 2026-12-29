@@ -25,6 +25,8 @@ export interface ModuleModel {
   functions: readonly string[];
   // Where a row that writes a component in place gives it a function, which the build may call as well.
   rowGives: readonly number[];
+  // Where the values start that a use gives a prop declared `unknown`, and that JSON may not hold.
+  untold: readonly number[];
   stores: readonly StoreModel[];
   contexts: readonly ContextModel[];
   // The types this module declares, which tell the dev client whether a value from before an edit still fits.
@@ -491,8 +493,8 @@ export interface Capture {
   pick: { each: boolean; fields: Fields } | undefined;
   // It may be `undefined`, so it is written in an array of its own.
   optional: boolean;
-  // Of a prop declared `unknown`: its name, and the use that makes it follow state.
-  open?: { prop: string; place: string };
+  // Of a prop declared `unknown`: its name, and the use that makes it follow state if there is one.
+  open?: { prop: string; place: string | undefined };
   // An expression the build evaluates: client code reads it under a generated name.
   built: boolean;
   // A use may give no value, which is written as `null`.

@@ -895,7 +895,7 @@ function workOf(file: string, pageModule = false): Work {
     derive: new Set(), needs: new Map(),
     components: [],
     shared: new Map(),
-    functions: new Set(),
+    functions: new Set(), untold: [],
     refAttributes: [],
     diagnostics: [],
     form: 0,
