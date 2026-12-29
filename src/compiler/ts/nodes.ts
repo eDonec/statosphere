@@ -1625,13 +1625,8 @@ function isDeclaredName(id: Identifier): boolean {
   return false;
 }
 
-const declared = new WeakMap<Node, readonly Identifier[]>();
-
-export function declaredNames(root: Node): readonly Identifier[] {
-  const known = declared.get(root);
-  if (known !== undefined) return known;
+export const declaredNames = keeping((root: Node): readonly Identifier[] => {
   const found: Identifier[] = [];
-  declared.set(root, found);
   walk(root, (node) => {
     const base = classExtendsExpression(node);
     if (base !== undefined) found.push(...declaredNames(base));
@@ -1640,7 +1635,7 @@ export function declaredNames(root: Node): readonly Identifier[] {
     return undefined;
   });
   return found;
-}
+});
 
 export function namesReadInHead(fn: ComponentFunction): ReadonlySet<string> {
   const names = new Set<string>();
