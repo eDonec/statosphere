@@ -139,3 +139,53 @@ ${shapes.map((name) => `      <ul class="${name}">{items.map((item) => ${row(nam
 });
 
 export const asRow = (name: string): string => useOf(name, "item.text").replace(" label", " key={item.id} label");
+
+// Components that only return the one that reads the prop, by where they stand: what is in the row, and whether that is the row itself.
+const returning: Readonly<Record<string, (props: string) => string>> = {
+  Named: (props) => `<li key={item.id}><Named ${props} /></li>`,
+  Spread: (props) => `<li key={item.id}><Spread ${props} /></li>`,
+  Two: (props) => `<li key={item.id}><Two ${props} /></li>`,
+  OtherFile: (props) => `<li key={item.id}><OtherFile ${props} /></li>`,
+  Itself: (props) => `<Itself key={item.id} ${props} />`,
+  Side: (props) => `<li key={item.id}>{on && <Named ${props} />}</li>`,
+  Packaged: (props) => `<li key={item.id}><Packaged ${props} /></li>`,
+};
+
+export const returned: readonly string[] = Object.keys(returning);
+
+const reader = (name: string, tag = "input"): string => `export function ${name}({ id, start }: Props) {
+  const first = start.toUpperCase();
+  return ${tag === "input" ? "<input id={id} value={first} />" : "<li><input id={id} value={first} /></li>"};
+}`;
+const props = "type Props = { id: string; start: string };";
+
+export const returnedFiles: Record<string, string> = {
+  "node_modules/fields/package.json": JSON.stringify({ name: "fields", type: "module", exports: "./index.tsx", statosphere: true }),
+  "node_modules/fields/index.tsx": `${props}\n${reader("Inner")}\nexport function Packaged({ id, start }: Props) { return <Inner id={id} start={start} />; }\n`,
+  "src/components/field.tsx": `${props}\n${reader("Field")}\n${reader("Row", "li")}\n`,
+  "src/components/around.tsx": `import { Field, Row } from "./field";
+${props}
+${reader("Near")}
+export function Named({ id, start }: Props) { return <Near id={id} start={start} />; }
+export function Spread(props: Props) { return <Near {...props} />; }
+export function Two({ id, start }: Props) { return <Named id={id} start={start} />; }
+export function OtherFile({ id, start }: Props) { return <Field id={id} start={start} />; }
+export function Itself({ id, start }: Props) { return <Row id={id} start={start} />; }
+`,
+  "src/components/app.tsx": `import { Itself, Named, OtherFile, Spread, Two } from "./around";
+import { Packaged } from "fields";
+export function App() {
+  let items = $state([{ id: "a", text: "one" }, { id: "b", text: "two" }]);
+  let on = $state(false);
+  return (
+    <section>
+${Object.entries(returning).map(([name, row]) => `      <ul class="${name}">{items.map((item) => ${row(`id={"${name}-" + item.id} start={item.text}`)})}</ul>`).join("\n")}
+      <button type="button" class="on" onClick={() => (on = true)}>On</button>
+      <button type="button" class="change" onClick={() => (items = items.map((item) => ({ ...item, text: "new" })))}>Change</button>
+      <button type="button" class="add" onClick={() => (items = [...items, { id: "c", text: "three" }])}>Add</button>
+    </section>
+  );
+}
+`,
+  "src/pages/index.tsx": 'import { App } from "../components/app";\nexport default () => <main><App /></main>;\n',
+};

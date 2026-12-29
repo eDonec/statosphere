@@ -5,7 +5,7 @@ import { after, describe, test } from "node:test";
 import { build } from "../src/build/index.ts";
 import { main } from "../src/cli/main.ts";
 import { devFiles } from "./helpers/dev-site.ts";
-import { asRow, filesOf, rows, shapeFiles, shapes } from "./helpers/row-props.ts";
+import { asRow, filesOf, returned, returnedFiles, rows, shapeFiles, shapes } from "./helpers/row-props.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
 const made: string[] = [];
@@ -138,4 +138,16 @@ export const Else = ({ children }: { children?: Children }) => children ?? <span
     assert.deepEqual(await check(root), { code: 0, text: "" });
     assert.deepEqual((await build({ root })).diagnostics, []);
   });
+});
+
+test("a component that only returns the one that reads the prop hands on that a new row has no value yet", async () => {
+  const root = written("row-props-returned", returnedFiles);
+  assert.deepEqual(await check(root), { code: 0, text: "" });
+  assert.deepEqual((await build({ root })).diagnostics, []);
+  const page = readFileSync(join(root, "dist", "index.html"), "utf8");
+  for (const name of returned) {
+    const list = new RegExp(`<ul class="${name}">.*?</ul>`).exec(page)?.[0] ?? "";
+    assert.equal(list.includes('value="ONE"'), name !== "Side", name);
+    assert.match(list, /<template data-t="[^"]*"><li.* data-p-\w+="\[null\]"/, `${name}: the row to come waits for its value`);
+  }
 });

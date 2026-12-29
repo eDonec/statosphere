@@ -3,7 +3,7 @@ import { build } from "../../src/build/index.ts";
 import { startStaticServer, type StaticServer } from "../../src/dev/static.ts";
 import { type DevProject, openDev } from "../helpers/dev.ts";
 import { devFiles } from "../helpers/dev-site.ts";
-import { filesOf, rows, shapeFiles, shapes } from "../helpers/row-props.ts";
+import { filesOf, returned, returnedFiles, rows, shapeFiles, shapes } from "../helpers/row-props.ts";
 import { removeSite, writeSite } from "../helpers/site.ts";
 
 const all = Object.values(rows).filter(({ refused }) => refused === undefined);
@@ -130,6 +130,38 @@ for (const kind of ["build", "dev"] as const) {
       expect(await ids()).toEqual(["a1 a1", "a2 a2", "a3 a3"]);
       await page.locator("#on").click();
       expect(await ids()).toEqual(first);
+    } finally {
+      await server.close();
+      removeSite(site);
+    }
+  });
+}
+
+for (const kind of ["build", "dev"] as const) {
+  test(`a component that only returns the one that reads the prop follows its item, in a ${kind}`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", ({ message }) => errors.push(message));
+    const site = `row-returned-${kind}-${process.pid}`;
+    const root = writeSite(site, { ...devFiles, ...returnedFiles });
+    if (kind === "build") expect((await build({ root })).diagnostics).toEqual([]);
+    const server = kind === "dev" ? await openDev(root) : await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
+    try {
+      await page.goto(server.url);
+      await expect(page.locator("section")).toHaveAttribute("data-enhanced", "");
+      const see = async (values: readonly string[]): Promise<void> => {
+        for (const name of returned) {
+          const inputs = page.locator(`.${name} input`);
+          await expect(inputs).toHaveCount(values.length);
+          expect(await page.evaluate<string[]>(`[...document.querySelectorAll('.${name} input')].map((one) => one.id + ' ' + one.value)`), name).toEqual(values.map((value, at) => `${name}-${"abc"[at]} ${value}`));
+        }
+      };
+      await page.locator(".on").click();
+      await see(["ONE", "TWO"]);
+      await page.locator(".add").click();
+      await see(["ONE", "TWO", "THREE"]);
+      await page.locator(".change").click();
+      await see(["NEW", "NEW", "NEW"]);
+      expect(errors).toEqual([]);
     } finally {
       await server.close();
       removeSite(site);
