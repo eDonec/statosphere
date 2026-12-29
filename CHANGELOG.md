@@ -2,6 +2,13 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- A picture, font or other file of an installed package can be imported: `import sans from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2"`. The build stopped with "Unknown file extension".
+- A component is compiled the same whether a page imports it or a module that a plugin of `esbuildPlugins` writes, such as a map of examples. A handler or a value from state given to a component behind such a module was `SS1900` in a build and in dev, and accepted by `stato check`. In dev, a change to a file in the plugin's `watchFiles` or `watchDirs` writes the module again.
+- A module that a plugin writes may hold JSX and runes, for example an `onLoad` that makes a component of each `.mdx` file. It stopped with "React is not defined" or "$state is not defined". An error in one names the module and the plugin and shows the line the plugin wrote.
+- A package that a library of the workspace imports is found from the library, as Node does. It was looked up from the site, so with pnpm the build stopped with "Cannot find package". One that is not installed for the library, such as a peer dependency of a linked library, is still found from the site.
+
 ## 0.6.0 (2026-12-29)
 
 - A row of a list held in state may hold what a component holds elsewhere: components with children, spreads and handlers, components in components, conditions, `$ref`, `$id` and `$client`, and a row may be such a component. `SS1311` is retired.
@@ -25,10 +32,6 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - With `urls: "file"`, a link to a file such as `/feed.xml` or `/docs/start.md` is kept where a page like `[slug].tsx` could have that address. It became `/feed.xml.html`.
 - `.md` files are served as `text/markdown`.
 - A build writes its files several at a time.
-- A picture, font or other file of an installed package can be imported: `import sans from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2"`. The build stopped with "Unknown file extension".
-- A component is compiled the same whether a page imports it or a module that a plugin of `esbuildPlugins` writes, such as a map of examples. A handler or a value from state given to a component behind such a module was `SS1900` in a build and in dev, and accepted by `stato check`. In dev, a change to a file in the plugin's `watchFiles` or `watchDirs` writes the module again.
-- A module that a plugin writes may hold JSX and runes, for example an `onLoad` that makes a component of each `.mdx` file. It stopped with "React is not defined" or "$state is not defined". An error in one names the module and the plugin and shows the line the plugin wrote.
-- A package that a library of the workspace imports is found from the library, as Node does. It was looked up from the site, so with pnpm the build stopped with "Cannot find package". One that is not installed for the library, such as a peer dependency of a linked library, is still found from the site.
 
 ## 0.4.0 (2026-12-28)
 
