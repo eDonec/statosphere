@@ -5,7 +5,7 @@ const $file = "input.tsx";
 const Tabs = $x("Tabs", "dyurzr");
 const Level = $x("Level", undefined, 1);
 
-export function TabGroup({ first, children }: { first: string; children: Children }, $ctx: RenderContext, $load?: string, $data = $island("auto")) {
+export function TabGroup({ first, children }: { first: string; children: Children }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   let tab = first;
   return (
@@ -13,7 +13,7 @@ export function TabGroup({ first, children }: { first: string; children: Childre
   );
 }
 
-export function Tab({ name }: { name: string }, $ctx: RenderContext, $load?: string, $own?: string, $data = $island("auto")) {
+export function Tab({ name }: { name: string }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   const tabs = $get($ctx, Tabs, $file, 596, 606, "21:16");
   return $h("<button type=\"button\"", $a("aria-selected", tabs.tab === name), $own === "" ? "" : $c($ctx, "olbh", $file, [name], [667], $load, $data), ">", $d($data, $t(name)), "</button>");

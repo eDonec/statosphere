@@ -108,9 +108,10 @@ test("text in the `<style>` of a row part is left to the browser", () => {
   assert.doesNotMatch(emit("row-style.tsx").server.code, /data-t.*width:/);
 });
 
-test("a row part whose parents the HTML parser would add is refused", () => {
-  assert.throws(() => refuse("table.tsx"), /`<tr>` that is not in a `<tbody>`, a `<thead>` or a `<tfoot>`/);
-  assert.deepEqual(emit("tbody.tsx").diagnostics, []);
+test("a component whose parents the HTML parser would add is found by its markers, not by its place", () => {
+  assert.deepEqual([emit("table.tsx").diagnostics, emit("tbody.tsx").diagnostics], [[], []]);
+  assert.match(emit("table.tsx").client?.code ?? "", /\$push\(/);
+  assert.doesNotMatch(emit("tbody.tsx").client?.code ?? "", /\$push\(/);
 });
 
 describe("a store in a module with no live component", () => {

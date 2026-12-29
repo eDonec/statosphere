@@ -1,3 +1,4 @@
+import { branchForm } from "../analyse/branches.ts";
 import { resultOf } from "../analyse/lists.ts";
 import type { ClientList, Projection } from "../analyse/model.ts";
 import { type ArrowFunction, type CallExpression, type FunctionExpression, type Node, type PropertyAccessExpression, unwrapAll } from "../ts/nodes.ts";
@@ -41,8 +42,23 @@ export function writeRows(e: ServerEmit, expression: Node, list: ClientList): vo
   const callback = unwrapAll(site.arguments[0] as Node) as ArrowFunction | FunctionExpression;
   inSide(e, "on", () => e.emitNode(callback));
   e.out.insert(", ");
+  const outer = e.skeleton;
   e.skeleton = true;
-  inSide(e, "off", () => emitJsx(e, unwrapAll(resultOf(callback) as Node) as JsxNode));
-  e.skeleton = false;
+  const result = resultOf(callback) as Node;
+  const rows = list.shapes.length === 0 ? [unwrapAll(result) as JsxNode] : (branchForm(result)?.sides ?? []);
+  if (rows.length > 1) e.out.insert("[");
+  rows.forEach((row, at) => {
+    if (at > 0) e.out.insert(", ");
+    inSide(e, "off", () => emitJsx(e, row));
+  });
+  if (rows.length > 1) e.out.insert("]");
+  e.skeleton = outer;
+  const forms = [list, ...list.shapes];
+  const once = forms.filter(({ places }) => places).flatMap(({ elements, conditionals, lists, root }) => {
+    const sides = conditionals.flatMap((conditional) => conditional.sides.map(({ marker }) => marker));
+    return [...elements.map(({ marker }) => marker).filter((marker) => marker !== root), ...lists.map(({ marker }) => marker)].filter((marker) => sides.includes(marker) || lists.some((inner) => inner.marker === marker) || e.live?.isMarked(marker, site));
+  });
+  const ids = forms.some((form) => form.ids);
+  if (once.length > 0 || ids) e.out.insert(`, [${once.map((marker) => literal(e.live?.markerOf(marker, site) ?? "")).join(", ")}]${ids ? ", true" : ""}`);
   e.out.insert(")");
 }

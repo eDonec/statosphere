@@ -1,6 +1,6 @@
 import { basename } from "node:path";
-import { type Fact, isFunctionFact, makesLive, withMoves } from "./facts.ts";
-import type { LiveUse, ModulePasses, SitePasses, Slot, Target, Tuck } from "./passes.ts";
+import { isFunctionFact, makesLive, withMoves } from "./facts.ts";
+import { type Find, isWhole, type LiveUse, type ModulePasses, type SitePasses, type Slot, type Target, type Traits, type Tuck, type Use } from "./passes.ts";
 
 // How the site uses a component: as the root of a live component, or with live props where they may have no value at build.
 export interface Place {
@@ -16,11 +16,14 @@ export interface Place {
   hideable: boolean;
   // It writes no element that could be its root.
   rootless: boolean;
+  // It may stand whole in a row of a client list, at any depth, and leave the page for good with it.
+  rowed: boolean;
+  // Something in it has to end then, and something in it asks for an id.
+  ends: boolean;
+  ids: boolean;
 }
 
 export type Places = ReadonlyMap<string, Place>;
-
-type Find = (specifier: string, name: string, importer: string) => Fact | undefined;
 
 const keyOf = (file: string, name: string): string => `${file}\n${name}`;
 
@@ -97,6 +100,9 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
     return makesLive(fact?.kind === "context" ? withMoves(fact, contexts.get(fact.file)?.get(fact.name)) : fact, consumed);
   };
   const isFollowed = (file: string, name: string): boolean => contexts.get(file)?.get(name)?.followed === true;
+  const isMoving = (file: string, name: string, { when }: Pick<Tuck, "when">): boolean =>
+    when.some((origin) => origin.kind === "state" || (origin.kind === "context" ? isFollowed(file, origin.name) : (origin.kind === "prop" ? followed.get(file)?.get(name)?.get(origin.name)?.handler === false : isShared(file, origin))));
+  const inRow = (file: string, name: string, { row, ...use }: Pick<Use, "row" | "whole" | "inner">, to: string | undefined): boolean => isMoving(file, name, { when: row }) && (to === undefined || isWhole(modules, find, use, to));
   const inner = new Set<string>();
   const isLive = (file: string, name: string, { live, uses, handlers, contexts: read }: LiveUse): boolean =>
     live || read.some((context) => isFollowed(file, context)) || followed.get(file)?.has(name) === true || uses.some((use) => isShared(file, use)) || handlers.some(({ specifier, name }) => isFunctionFact(find(specifier, name, file)));
@@ -123,7 +129,7 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
       if (isLive(file, name, use)) for (const to of found) inner.add(to);
     }
     for (const [name, found] of module.components) {
-      for (const { target, prop, except, hidden } of found) {
+      for (const { target, prop, except, hidden, row, whole, inner: nested } of found) {
         const to = targetOf(file, target);
         if (to === undefined) continue;
         const [toFile = "", toName = ""] = to.split("\n");
@@ -131,7 +137,7 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
         if (live.length === 0) continue;
         const key = keyOf(file, name);
         passes.set(key, [...(passes.get(key) ?? []), { to, hidden }]);
-        if (hidden) late.add(to);
+        if (hidden || inRow(file, name, { row, whole, inner: nested }, to)) late.add(to);
       }
     }
   }
@@ -140,28 +146,42 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
     for (const to of roots.get(key) ?? []) inner.add(to);
   }
   for (const key of late) for (const { to } of passes.get(key) ?? []) late.add(to);
-  const isMoving = (file: string, name: string, { when }: Pick<Tuck, "when">): boolean =>
-    when.some((origin) => origin.kind === "state" || (origin.kind === "context" ? isFollowed(file, origin.name) : (origin.kind === "prop" ? followed.get(file)?.get(name)?.get(origin.name)?.handler === false : isShared(file, origin))));
   const { deep, holds, known, isTucked, tucksPages } = followSlots(modules, targetOf, isMoving);
   const hideable = new Set<string>(tucksPages ? known : []);
   const renders = new Map<string, (string | undefined)[]>();
   const named = [...modules].flatMap(([file, { values }]) => values.flatMap((value) => targetOf(file, value) ?? []));
-  const hide = (to: string | undefined): void => {
-    for (const key of to === undefined ? named : [to]) hideable.add(key);
+  const mark = (into: Set<string>, to: string | undefined): void => {
+    for (const key of to === undefined ? named : [to]) into.add(key);
   };
+  const hide = (to: string | undefined): void => mark(hideable, to);
+  const rowed = new Set<string>();
   for (const [file, module] of modules) {
     for (const target of module.loose) hide(target && targetOf(file, target));
     for (const [name, found] of module.uses) {
       const resolved = found.map((use) => ({ ...use, to: use.target && targetOf(file, use.target) }));
       renders.set(keyOf(file, name), resolved.map(({ to }) => to));
       for (const { to, when, within } of resolved) if (isMoving(file, name, { when }) || within.some(({ target, prop }) => isTucked(target && targetOf(file, target), prop))) hide(to);
+      for (const { to, ...use } of resolved) if (inRow(file, name, use, to)) mark(rowed, to);
     }
   }
   for (const key of hideable) for (const to of renders.get(key) ?? []) hide(to);
+  for (const key of rowed) for (const to of renders.get(key) ?? []) mark(rowed, to);
+  // What holds of a component holds of each one that renders it.
+  const reach = (holds: (file: string, name: string) => boolean): Set<string> => {
+    const found = new Set([...rowed].filter((key) => holds(...(key.split("\n") as [string, string]))));
+    for (let size = -1; size !== found.size; ) {
+      size = found.size;
+      for (const key of rowed) if (renders.get(key)?.some((to) => to === undefined || found.has(to)) === true) found.add(key);
+    }
+    return found;
+  };
+  const traitsOf = (file: string, name: string): Traits | undefined => modules.get(file)?.traits.get(name);
+  const ends = reach((file, name) => traitsOf(file, name)?.ends === true || traitsOf(file, name)?.uses.some((use) => isShared(file, use)) === true || modules.get(file)?.lives.get(name)?.contexts.some((context) => isFollowed(file, context)) === true);
+  const ids = reach((file, name) => traitsOf(file, name)?.ids === true);
   const byFile = new Map<string, Map<string, Place>>();
-  for (const key of new Set([...inner, ...late, ...deep, ...holds, ...rootless, ...[...hideable].filter((key) => modules.get(key.split("\n")[0] ?? "")?.effects === true)])) {
+  for (const key of new Set([...inner, ...late, ...deep, ...holds, ...rootless, ...ends, ...ids, ...[...hideable].filter((key) => modules.get(key.split("\n")[0] ?? "")?.effects === true)])) {
     const [file = "", name = ""] = key.split("\n");
-    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), rootless: rootless.has(key) }));
+    byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), rootless: rootless.has(key), rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key) }));
   }
   return byFile;
 }

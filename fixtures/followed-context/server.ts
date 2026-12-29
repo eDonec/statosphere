@@ -12,7 +12,7 @@ export function Progress({ value, max = 100, children }: { value: number; max?: 
   );
 }
 
-export function Percent({ children }: { children: Children }, $ctx: RenderContext, $load?: string, $still = $rests($ctx, Bar)) {
+export function Percent({ children }: { children: Children }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $still = $rests($ctx, Bar)) {
   $ctx.used($file);
   const bar = $get($ctx, Bar, $file, 540, 549, "15:15");
   return (
@@ -20,7 +20,7 @@ export function Percent({ children }: { children: Children }, $ctx: RenderContex
   );
 }
 
-export function Value($props: unknown, $ctx: RenderContext, $load?: string, $still = $rests($ctx, Share)) {
+export function Value($props: unknown, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $still = $rests($ctx, Share)) {
   $ctx.used($file);
   const share = $get($ctx, Share, $file, 728, 739, "24:17");
   return $h("<span", $still ? "" : $c($ctx, "oxqo", $file, [], [], $load), ">", $t(share.percent), "</span>");

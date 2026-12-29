@@ -14,8 +14,10 @@ export interface Lookups {
 }
 
 // The nearest conditional around an element that has zero or several copies.
-export function copiesAround(component: ComponentModel, marker: number): Conditional | undefined {
-  for (let side = sideOf(component, marker); side !== undefined; ) {
+export const copiesAround = (component: ComponentModel, marker: number): Conditional | undefined => copiesIn(component, sideOf(component, marker));
+
+export function copiesIn(component: ComponentModel, scope: number | undefined): Conditional | undefined {
+  for (let side = scope; side !== undefined; ) {
     const conditional = conditionalOf(component, side);
     if (conditional?.each === "many") return conditional;
     side = conditional?.scope;
@@ -154,7 +156,9 @@ export function writeLookupsIn(look: Lookups, scope: number | undefined, depth: 
   const order = (item: MarkedElement | Conditional | ClientList): number => ("marker" in item ? item.marker : firstMarker(item));
   for (const item of items.sort((a, b) => order(a) - order(b))) {
     if ("source" in item) {
-      out.insert(`${depth}const $t${item.marker} = ${search(component, scope, templateSelector(component, item.marker), false)};\n`);
+      const several = item.each === "many";
+      out.insert(`${depth}const $t${item.marker} = ${search(component, scope, templateSelector(component, item.marker), several)};\n`);
+      if (listed.has(item.marker)) out.insert(`${depth}$l${item.marker}.push(${several ? "..." : ""}$t${item.marker});\n`);
     } else if ("marker" in item) {
       const name = lookupName(item.marker);
       const many = item.each === "many";

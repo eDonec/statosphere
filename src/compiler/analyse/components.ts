@@ -303,6 +303,8 @@ export function findComponents(work: Work): void {
       chosen: false,
       idle: false,
       bare: [],
+      place: part === undefined ? placeOf(work, node) : undefined,
+      ends: false,
       starts: [],
       fed: [],
       mixed: false,

@@ -427,18 +427,21 @@ them and answers three requests:
 
 | Request             | Returns                                                                |
 | ------------------- | ---------------------------------------------------------------------- |
-| `paths(route)`      | The route's list of `{ params, props }`                                |
+| `paths(route)`      | The params of each entry; the worker keeps the `props`                 |
 | `render(page)`      | The page's HTML and a usage record                                     |
-| `renderFile(route)` | The text or bytes of a non-HTML route such as a sitemap                |
+| `renderFile(file)`  | The text or bytes of one file of a non-HTML route such as a sitemap    |
 
 A worker holds no site-wide knowledge of its own, so two things reach it in
 messages. The `load` request carries the site's `site`, `base` and `urls`
 values, which the URL helper needs during render. The `renderFile` request
 carries the list of every built page, which SPEC.md 6.5 passes to the route's
-function as `routes`. The main process builds that list from the `paths`
-answers of all workers, in route order and then in `paths` order, and sends
-`renderFile` requests only after every `paths` request has been answered. A
-non-HTML route can therefore render in any worker.
+function as `routes`, with the first file each worker renders. The main process
+builds that list from the `paths` answers of all workers, in route order and
+then in `paths` order, and sends `renderFile` requests only after every `paths`
+request has been answered. A non-HTML route with no param can therefore render
+in any worker. One with params renders its files in the worker that ran its
+`paths`, as a dynamic page does, because the `props` stay there and are passed
+by reference.
 
 The **usage record** is everything the main process needs to finish the page:
 which live components rendered and with which load strategy, which stylesheet
@@ -646,7 +649,7 @@ SPEC.md is edited to match in M0.
 | 7.6: `$id()` gives `s1`, `s2`, … "in document order"                 | Document order is the order in which the ids first appear in the page's HTML. An id that is never written into the page is numbered after those that are, in call order |
 | 6.1: the output column covers `urls: "directory"` only               | Gains a column for `urls: "file"`: `index.html`, `about.html`, `blog/index.html`, `blog/<slug>.html`, `docs/<a>/<b>.html`, `404.html`, and non-HTML routes unchanged. A page link is rewritten to `/` plus that file name, so `/` becomes `/index.html` and `/blog/` becomes `/blog/index.html`. A query string and a fragment are kept |
 | 6.2: the build percent-encodes a param "in file names and links"     | A file name holds the param as written; only links are percent-encoded. A file server decodes the request path before it looks the file up, so an encoded file name would never be found |
-| 6.2, 20: `SS2003` is two `paths` entries with the same params        | `SS2003` also covers a page of a dynamic route whose output file is the output file of another page          |
+| 6.2, 20: `SS2003` is two `paths` entries with the same params        | `SS2003` also covers a page or a file whose output file is the output file of another route. Paths that differ only in case are one output file |
 | 6.1, 20: `SS2001`, "the same route"                                  | Two files have the same route when their route patterns are equal once every param name is replaced by one placeholder: `about.tsx` and `about/index.tsx`, or `[slug].tsx` and `[id].tsx` in one folder |
 | 6.3, 20: `SS2004`, a root layout that "renders no" `<html>`, `<head>` or `<body>` | The three elements must be written in the root layout file itself, with `<html>` as the outermost element. A `<head>` rendered by a component the layout calls is `SS2004` |
 | 6.6: an internal link must match a "route, public file or redirect"  | It must match a page, any other file the build writes (a non-HTML route, a file under `assetsDir`, `404.html`), a public file or a redirect. The query string and the fragment are removed before the comparison, and a fragment is not checked |
@@ -1442,7 +1445,7 @@ export type Request =
   | { id: number; kind: "load"; url: string; site: SiteInfo }
   | { id: number; kind: "paths"; route: string }
   | { id: number; kind: "render"; route: string; index: number }
-  | { id: number; kind: "renderFile"; route: string; pages: readonly BuiltPage[] };
+  | { id: number; kind: "renderFile"; route: string; index: number; pages?: readonly BuiltPage[] };
 /** The config values render needs inside a worker. */
 export interface SiteInfo { site: string; base: string; urls: "directory" | "file"; assetsDir: string; routes: readonly Route[]; }
 /** One entry of the `routes` list a non-HTML route receives (SPEC.md 6.5). */
@@ -1460,7 +1463,7 @@ export type Response =
   | { id: number; ok: true; kind: "render"; html: string; usage: Usage }
   | { id: number; ok: true; kind: "renderFile"; body: string | Uint8Array }
   | { id: number; ok: false; error: WorkerError };
-/** `import` imports a render entry ahead of its `load` and changes nothing else. `load` gives the file URL of the newest render entry and the site values; later requests use both. `index` in a render request is the position of the page in its route's `paths` result. `pages` lists every built page in route order, then `paths` order; the worker passes it to the route's function as `routes`, with `site` from the `load` request. */
+/** `import` imports a render entry ahead of its `load` and changes nothing else. `load` gives the file URL of the newest render entry and the site values; later requests use both. `index` in a `render` or `renderFile` request is the position of the page or file in its route's `paths` result. `pages` lists every built page in route order, then `paths` order; it comes with the first `renderFile` of each worker, which keeps it and passes it to the route's function as `routes`, with `site` from the `load` request. */
 export interface Usage {
   components: readonly { id: string; load: string }[];
   stylesheets: readonly string[];
@@ -1681,7 +1684,7 @@ export interface Route {
 export function pageUrl(route: Route, params: Readonly<Record<string, string>>, urls: "directory" | "file"): string;
 /** The output file of that page, relative to `outDir`. */
 export function outputFile(route: Route, params: Readonly<Record<string, string>>, urls: "directory" | "file"): string;
-/** The page route and params a URL path (no `base`, no query, no fragment) belongs to, or `undefined`. Static segments match exactly, `[name]` one segment, `[...name]` one or more. Used by `$u` for the `.html` rewrite. */
+/** The page route and params a URL path (no `base`, no query, no fragment) belongs to, or `undefined`. Static segments match exactly, `[name]` one segment, `[...name]` one or more, at any place of the pattern. Used by `$u` for the `.html` rewrite. */
 export function matchRoute(routes: readonly Route[], path: string): { route: Route; params: Record<string, string> } | undefined;
 
 // src/router/discover.ts
@@ -2022,7 +2025,7 @@ the place where they are written.
 | `src/compiler/analyse/places.ts`       | M14 | Where the site uses a component: as the root of a live one, or with live props in a side of a branch, or with elements in a side of another one, over all the modules the pages reach |
 | `src/compiler/analyse/react.ts`        | M15 | Finds the names of React in a module: `SS1020` |
 | `src/compiler/analyse/context.ts`      | M6 | `$context`, `$context.live`, `$use`; the provider rule (`SS1400`) is in `analyse/shared.ts` |
-| `src/compiler/analyse/parts.ts`        | M6 | A component as part of a client-list row, or as the row of a list: the model of its row variant, whether it keeps an instance, and what a row refuses in it; detects `SS1311` |
+| `src/compiler/analyse/parts.ts`        | M6 | A component as part of a client-list row, or as the row of a list: the model of its row variant, whether it keeps an instance, and what a row refuses in it |
 | `src/compiler/analyse/stores.ts`       | M6 | `$store` declarations and their options, the `key` rule (`SS1420`)                                      |
 | `src/compiler/analyse/forms.ts`        | after M15 | The forms of a component that chooses its root in the build, and the values a tag can hold |
 | `src/compiler/analyse/shared.ts`       | M6 | The fields of stores and live contexts a component reads and assigns, as state variables, and its channels |
@@ -2065,7 +2068,7 @@ milestone that implements the rule.
 | M2        | 4001, 4003, 4004                                                                                         |
 | M3        | 1013, 1110, 1111, 1112, 1120, 1150, 1210, 1410, 4002                                                           |
 | M4        | 1130, 1142, 1300, 1301, 2040, 3020, 3030                                                                 |
-| M5        | 1310, 1311, 1312, 4005, 4006                                                                             |
+| M5        | 1310, 4005, 4006                                                                                         |
 | M6        | 1141, 1400, 1420, 2030, 2050                                                                       |
 | M7        | 2060, 3010 (`SS2070` is removed with `stato deploy`)                                                     |
 | M15       | 1020, 1151, 1900 |
@@ -2087,8 +2090,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `analyse/events.ts`                      | 1200                                       |
 | `analyse/load.ts`                        | 1210, 1410                                 |
 | `analyse/tags.ts`                        | 1013                                       |
-| `analyse/lists.ts`                       | 1300, 1301, 1310, 1312                     |
-| `analyse/parts.ts`                       | 1311                                       |
+| `analyse/lists.ts`                       | 1300, 1301, 1310                           |
 | `analyse/controls.ts`                    | 1142                                       |
 | `analyse/live-props.ts`                  | 1141                                       |
 | `analyse/shared.ts`                      | 1400                                       |
@@ -2280,7 +2282,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/helpers/attach.ts` | M4 | Attaches the expected `client.ts` of a fixture to its `page.html` in a browser page, for `reactivity.spec.ts` and `lists.spec.ts` |
 | `test/browser/lists.spec.ts` | M4 | Attaches the expected `client.ts` of `projection`, `data-island`, `capture-narrowing` and `control-binding` to their `page.html` and drives filters, sorts, static siblings and restored controls |
 | `test/browser/shop.spec.ts` | M5 | The product list on both hosts: refetch, reorder with the focus kept, hostile API data, and no script |
-| `test/client-lists.test.ts` | M5 | Client lists by name: the model of a list and its row, every refusal with its place, `SS1310` to `SS1312`, and the emitted fill, key and handler code. Added in M5 because `test/analyse.test.ts` holds analyse by stage and a list crosses all of them |
+| `test/client-lists.test.ts` | M5 | Client lists by name: the model of a list and its row, every refusal with its place, `SS1310`, and the emitted fill, key and handler code. Added in M5 because `test/analyse.test.ts` holds analyse by stage and a list crosses all of them |
 | `test/resource.test.ts` | M5 | `$resource` by name: its three bits, every refusal with its place, the build form and the emitted request code. Added in M5 for the same reason |
 | `test/browser/client-lists.spec.ts` | M5 | A small site built for real: rows added, removed, moved and refilled, branches in rows, the focus kept, hostile values in items. Added in M5 because `lists.spec.ts` attaches fixture output and a client list needs the bundled `reconcile` |
 | `test/browser/resource.spec.ts` | M5 | A small site built for real: the first request, `loading` and `error`, an aborted request, `when: "manual"`, a fetcher that reads state. Added in M5 because the requests need a served site |

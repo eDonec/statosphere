@@ -10,7 +10,7 @@ const ss1300 = {
   fix: (_found: string, isComponent: boolean) =>
     isComponent
       ? "Return one host element from the component, or write the element in the callback and put the component inside it: `<li key={item.id}>…</li>`."
-      : "Return one host element with a `key` from the callback, and put the rest inside it: `<li key={item.id}>…</li>`.",
+      : "Return one host element with a `key` from the callback, and put the rest inside it: `<li key={item.id}>…</li>`. A list held in state may choose between elements, `item.done ? <li key={item.id}>…</li> : <p key={item.id}>…</p>`; to leave an item out, filter the list before `.map()`.",
 } satisfies DiagnosticDefinition<[found: string, isComponent: boolean]>;
 
 export default ss1300;

@@ -10,6 +10,28 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A live component may choose what it returns by a condition the build knows: `return render ? <Slot render={render} /> : <span {...props} />`, an early `return null`, several `return`s. Each is compiled for itself, and a use in which nothing is live ships no script. It was `SS1001` or `SS1900`.
 - A tag that a parent chooses works in a live component: `as: Tag = Button` with components, and `as ?? Button` where `as` may be `"a"` too. It was `SS1001`, `SS1013` or, with a cast, an error of the render.
 - An only child that is one expression reaches the component as its value, as with `children={…}`: a string can be split, a function called, and `null`, `""` and `false` tested. Literal text alone is a string. It was always markup, so a function printed its source. A component that tests `children` now sees `<FieldError>{undefined}</FieldError>` as empty.
+- A component whose root is a live component, with captured values and markup around its children, stopped the build with `Cannot create property 'write' on string ' '`.
+- A row of a list held in state that is several elements, given by the component that is the row, is an error. The page was built, and its rows broke. A function of the parent that is called in such a row, `{children(item)}`, is one `SS1310` that says how to write it.
+
+## 0.6.0 (2026-12-29)
+
+- A row of a list held in state may hold what a component holds elsewhere: components with children, spreads and handlers, components in components, conditions, `$ref`, `$id` and `$client`, and a row may be such a component. `SS1311` is retired.
+- A row may hold a list, at any depth, and each outer row keeps the inner rows by their keys. `SS1312` is retired.
+- A row may be a condition with an element, and a key, on every side.
+- A list may stand in the children of a component, `<Card>{items.map(…)}</Card>`, in a prop that holds JSX, and in a branch in either. It was `SS1900`. This holds for a list in state and for one the build renders, also where the component returns another component.
+- Handlers of the same event may stand around and inside each other in a row, with `stopPropagation`. A handler of a row may be `Capture`, a name or a `refresh`.
+- An attribute bound to state may stand before a spread, `<div data-align={align} {...props}>`. The build stops when the object holds the same attribute. A URL, a `value` or a `checked` still goes after the spread.
+- What client code reads may be six levels of arrays and objects deep. It was three, and `SS1131` for messages that hold parts.
+
+## 0.5.0 (2026-12-28)
+
+- A file that is no page takes a `[param]`: `src/pages/docs/[...path].md.ts` and `src/pages/r/[style]/[item].json.ts` build one file for each entry of their `paths`, under the rules and with the errors of a page. The function gets `params` and `props` beside `routes` and `site`. Until now the build wrote one file whose name held the brackets.
+- A `.ts` file with a param and no second ending, such as `[...path].ts`, is no route. It stopped the build with an error.
+- A catch-all may stand before other parts of a route: `docs/[...path]/edit.tsx` and `docs/[...path]/meta.json.ts`. They were built, but `stato dev` answered 404, and with `urls: "file"` a link to them led nowhere.
+- Two pages or files whose output paths differ only in case, `r/Button.json` and `r/button.json`, are `SS2003` on every system. Windows and macOS kept one of the two. The error is also given when two routes with no param write one file, such as `about.tsx` and `about/index.html.ts`.
+- With `urls: "file"`, a link to a file such as `/feed.xml` or `/docs/start.md` is kept where a page like `[slug].tsx` could have that address. It became `/feed.xml.html`.
+- `.md` files are served as `text/markdown`.
+- A build writes its files several at a time.
 
 ## 0.4.0 (2026-12-28)
 

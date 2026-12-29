@@ -67,6 +67,7 @@ function asWorkerError(error: unknown, context: string): WorkerError {
 function serve(port: MessagePort): void {
   const store = createPathsStore();
   let loaded: { entry: RenderEntry; site: SiteInfo } | undefined;
+  let built: readonly BuiltPage[] = [];
   let folder: string | undefined;
 
   const importEntry = (url: string): Promise<unknown> => {
@@ -132,13 +133,24 @@ function serve(port: MessagePort): void {
     }
   };
 
-  const renderFile = async (pattern: string, pages: readonly BuiltPage[]) => {
+  const renderFile = async (pattern: string, index: number) => {
     const { route, modules, site } = routeOf(pattern);
-    const body = await componentOf(modules.module, route.file)({ routes: pages, site: site.site });
+    const entry = route.params.length === 0 ? { params: {}, props: undefined } : store.entry(pattern, modules.module, index);
+    if (entry === undefined) throw new Error(`The route \`${pattern}\` has no file ${index}; \`paths\` must run first in this worker.`);
+    let routes: BuiltPage[] | undefined;
+    const body = await componentOf(modules.module, route.file)({
+      params: entry.params,
+      props: entry.props,
+      get routes() {
+        routes ??= built.map((page) => ({ ...page, params: { ...page.params } }));
+        return routes;
+      },
+      site: site.site,
+    });
     if (typeof body !== "string" && !(body instanceof Uint8Array)) {
       throw new SiteError(`The default export of \`${route.file}\` must return a string or a Uint8Array.`);
     }
-    return body;
+    return typeof body === "string" || body.byteLength === body.buffer.byteLength ? body : new Uint8Array(body);
   };
 
   const contextOf = (request: Request): string => {
@@ -146,9 +158,9 @@ function serve(port: MessagePort): void {
     const route = loaded?.site.routes.find((candidate) => candidate.pattern === request.route);
     const named = route === undefined ? `\`${request.route}\`` : `\`${route.pattern}\` (${route.file})`;
     if (request.kind === "paths") return `\`paths\` of the route ${named} failed`;
-    if (request.kind === "render" && route !== undefined && loaded !== undefined) {
+    if (route !== undefined && loaded !== undefined && (request.kind === "render" || route.params.length > 0)) {
       const entry = store.entry(request.route, loaded.entry[request.route]?.module ?? {}, request.index);
-      if (entry !== undefined) return `Rendering the page ${pageUrl(route, entry.params, loaded.site.urls)} of the route ${named} failed`;
+      if (entry !== undefined) return `Rendering the ${request.kind === "render" ? "page" : "file"} ${pageUrl(route, entry.params, loaded.site.urls)} of the route ${named} failed`;
     }
     return `Rendering the route ${named} failed`;
   };
@@ -177,7 +189,8 @@ function serve(port: MessagePort): void {
         return { id, ok: true, kind: "render", html, usage: { ...usage, inline: inlineHashes(inline), captureGzipBytes: captureText === "" ? 0 : gzipBytes(captureText) } };
       }
       case "renderFile":
-        return { id, ok: true, kind: "renderFile", body: await renderFile(request.route, request.pages) };
+        built = request.pages ?? built;
+        return { id, ok: true, kind: "renderFile", body: await renderFile(request.route, request.index) };
     }
   };
 

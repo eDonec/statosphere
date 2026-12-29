@@ -11,11 +11,10 @@ export function $Bar($root) {
 }
 
 export function $Slides($root) {
-  const [titles, $p1] = JSON.parse($root.dataset.p ?? [...$root.querySelectorAll("[data-d]")].at(-1).textContent);
+  const [titles, $p1] = JSON.parse($root.dataset.p ?? $root.querySelector("[data-d]").textContent);
   let at = 0;
-  const $own = ($el) => $el.closest("[data-c=vads]") === $root;
-  const $e0 = [...$root.querySelectorAll("[data-r=vads0]")].find($own);
-  const $e1 = [...$root.querySelectorAll("[data-r=vads1]")].find($own);
+  const $e0 = $root.querySelector("[data-r=vads0]");
+  const $e1 = $root.querySelector("[data-r=vads1]");
   const $flush = () => {
     $e0.textContent = titles[at];
     $e1.textContent = $p1[at]?.text;
@@ -28,8 +27,7 @@ export function $Slides($root) {
 
 export function $Rows($root) {
   let at = 0;
-  const $own = ($el) => $el.closest("[data-c=rkjr]") === $root;
-  const $e0 = [...$root.querySelectorAll("[data-r=rkjr0]")].filter($own);
+  const $e0 = $root.querySelectorAll("[data-r=rkjr0]");
   const $flush = () => {
     $e0.forEach(($el) => {
       const [$p0_0] = JSON.parse($el.dataset.v);
@@ -37,7 +35,7 @@ export function $Rows($root) {
     });
   };
   $root.addEventListener("click", ($ev) => {
-    const $hit = $ev.composedPath().find(($el) => $el.matches?.("[data-r=rkjr0]") && $own($el));
+    const $hit = $ev.target.closest("[data-r=rkjr0]");
     if ($hit) {
       (at += 1);
       $flush();

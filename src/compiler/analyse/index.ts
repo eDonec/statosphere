@@ -88,7 +88,7 @@ import type {
 } from "./model.ts";
 import { formName } from "./forms.ts";
 import type { ContextMoves, Followed } from "./passes.ts";
-import type { Places } from "./places.ts";
+import type { Place, Places } from "./places.ts";
 import { failReact, findReact } from "./react.ts";
 import { placeRefs, placeStaticRefs, readRefs } from "./refs.ts";
 import { resolveMembers, type ResourceWork } from "./resource.ts";
@@ -168,6 +168,7 @@ export interface PassedSyntax {
   reads: number;
   pass: PassSyntax;
   held: HeldProps;
+  inRow: ClientListForm | undefined;
 }
 
 export interface GivenSyntax {
@@ -289,6 +290,8 @@ export interface ComponentWork {
   chosen: boolean;
   idle: boolean;
   bare: { range: Range; guard: boolean; empty: boolean }[];
+  place: Place | undefined;
+  ends: boolean;
   starts: StateVariable[];
   fed: number[];
   mixed: boolean;

@@ -11,6 +11,8 @@ Routes, pages from data, nested layouts, head tags, links, redirects, 404, feeds
 | `docs/[...path].tsx` | `/docs/<a>/<b>/` |
 | `404.tsx` | The page for an unknown address |
 | `sitemap.xml.ts`, `feed.json.ts` | `/sitemap.xml`, `/feed.json` |
+| `films/[slug].json.ts` | `/films/<slug>.json`, one file for each entry of `paths` |
+| `docs/[...path].md.ts` | `/docs/<a>/<b>.md` |
 | `_layout.tsx` | Wraps the pages of its folder and below |
 
 A page file exports its component as `default`. Keep components, data and tests out of `src/pages/`: every file there is a page.
@@ -112,8 +114,8 @@ export default function Films() {
 export default () => <h1>Festival</h1>;
 ```
 
-- `paths` may be `async`. A dynamic page needs it (`SS2002`), and no two entries may have the same params (`SS2003`).
-- A param of `[...path]` is a text with slashes: `{ path: "guide/start" }`.
+- `paths` may be `async`. A dynamic page needs it (`SS2002`), and no two entries may have the same params or addresses that differ only in case (`SS2003`).
+- A param of `[...path]` is a text with slashes: `{ path: "guide/start" }`. More may follow it: `docs/[...path]/edit.tsx` is `/docs/guide/start/edit/`.
 - A page without `paths` types its props as `PageProps` and uses `url`.
 
 ## Head
@@ -149,7 +151,19 @@ import { films } from "../data/films";
 export default () => JSON.stringify(films);
 ```
 
-Such a file may be `async`. Its name takes no `[param]`.
+Such a file may be `async`. A `[param]` in its name gives one file for each entry of `paths`, under the rules of a page. The function gets `params` and `props` beside `routes` and `site`.
+
+```ts src/pages/films/[slug].json.ts
+import { type Film, films } from "../../data/films";
+
+export const paths = () => films.map((film) => ({ params: { slug: film.slug }, props: { film } }));
+
+export default ({ props }: { props: { film: Film } }) => JSON.stringify(props.film);
+```
+
+- The param is a folder, or the whole name before the ending: `r/[style]/[item].json.ts`. In `og-[slug].png.ts` it is plain text: use `og/[slug].png.ts`.
+- For a picture, return its bytes as a `Uint8Array`.
+- `routes` lists pages only. A link to such a file is checked like any other.
 
 ## Languages
 

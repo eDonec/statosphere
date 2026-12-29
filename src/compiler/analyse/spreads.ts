@@ -5,6 +5,7 @@ import { failFunctions, outsideReturn, readMask } from "./classify.ts";
 import { inputType, isControl } from "./controls.ts";
 import { attempt, type ComponentWork, contains, guarded, liveComponents, rangeOf, refuse, reportForm, type Work } from "./index.ts";
 import { checkBefore, heldBy, type HeldProps, isState, passedTo } from "./live-props.ts";
+import type { ClientListForm } from "./lists.ts";
 import type { Binding, BindingTarget, StateVariable } from "./model.ts";
 import { literalText } from "./parts.ts";
 import { hostNames, insideHead, isHostElement, oneAnswer } from "./tags.ts";
@@ -68,27 +69,27 @@ export function refuseFileValue(work: Work, at: Node): never {
   return refuse(work, at, "`value` bound to state on a file input, which a page may not set,", "The browser lets only the visitor choose a file.", "Remove `value`, and read the choice in a handler: `onChange={(e) => (file = e.currentTarget.files?.[0]?.name ?? \"\")}`.");
 }
 
-function hold(component: ComponentWork, held: HeldProps, element: Node, target: BindingTarget, state: StateVariable, prop: string, reads: number): void {
+function hold(component: ComponentWork, held: HeldProps, element: Node, target: BindingTarget, state: StateVariable, prop: string, reads: number, inRow?: ClientListForm): void {
   const { spread, base } = held;
   const text = /^[A-Za-z_$][\w$]*$/.test(prop) ? `${base}.${prop}` : `${base}[${JSON.stringify(prop)}]`;
   const binding: Binding = { element: -1, target, expression: rangeOf(spread.expression), shape: "general", mask: reads, held: { prop, text, local: state.local as string } };
-  component.bindings.push(binding);
-  component.syntax.bindingFor.set(binding, { expression: spread, element, reads, value: spread.expression, control: target.kind === "property" });
+  (inRow?.model.bindings ?? component.bindings).push(binding);
+  component.syntax.bindingFor.set(binding, { expression: spread, element, reads, value: spread.expression, control: target.kind === "property", ...(inRow && { inRow }) });
 }
 
 // A spread of the props is one binding for each live prop it holds. Returns the nodes whose types tell the shapes.
 export function holdBindings(work: Work, component: ComponentWork): Node[] {
   const { syntax } = component;
   const nodes: Node[] = [];
-  for (const { element, reads, pass, held } of syntax.passes) {
+  for (const { element, reads, pass, held, inRow } of syntax.passes) {
     const isExpression = (entry: JsxAttribute): boolean => entry.initializer !== undefined && isJsxExpression(entry.initializer);
     const isAlone = !pass.attributes.some((entry) => entry !== undefined && !isState(entry) && isExpression(entry));
     pass.attributes.forEach((entry, slot) => {
-      if (isState(entry)) hold(component, held, element, { kind: "pass", slot, text: undefined }, entry, component.receives.find(({ state }) => state === entry)?.prop ?? "", reads);
+      if (isState(entry)) hold(component, held, element, { kind: "pass", slot, text: undefined }, entry, component.receives.find(({ state }) => state === entry)?.prop ?? "", reads, inRow);
       else if (entry !== undefined && isAlone) {
         const binding: Binding = { element: -1, target: { kind: "pass", slot, text: literalText(entry) }, expression: rangeOf(entry), shape: "general", mask: reads };
-        component.bindings.push(binding);
-        syntax.bindingFor.set(binding, { expression: held.spread, element, reads, value: entry });
+        (inRow?.model.bindings ?? component.bindings).push(binding);
+        syntax.bindingFor.set(binding, { expression: held.spread, element, reads, value: entry, ...(inRow && { inRow }) });
       }
     });
   }
@@ -125,6 +126,11 @@ export function holdBindings(work: Work, component: ComponentWork): Node[] {
   return nodes;
 }
 
+function isPlainOn(work: Work, opening: JsxTagged, name: string): boolean {
+  const tags = hostNames(work.tags, opening);
+  return tags?.every((tag) => !isUrlAttribute(name, tag) && !isControl(tag, name)) === true;
+}
+
 export function checkSpreads(work: Work, names: Names): void {
   for (const component of liveComponents(work)) {
     walk(component.fn, guarded((node) => {
@@ -137,8 +143,8 @@ export function checkSpreads(work: Work, names: Names): void {
       for (const attribute of (node.parent.parent as JsxTagged).attributes.properties) {
         if (attribute.getStart() > node.getStart()) break;
         const bound = component.syntax.bindings.some(({ expression }) => (expression.parent as Node) === attribute);
-        if (isJsxAttribute(attribute) && bound) {
-          reportForm(work, attribute, "An attribute bound to state before a spread, which could replace it,", "Only the build knows whether the object holds an attribute of the same name.", `Write it after the spread: \`${node.getText()} ${attribute.getText()}\`.`);
+        if (isJsxAttribute(attribute) && bound && !isPlainOn(work, node.parent.parent as JsxTagged, jsxAttributeName(attribute).toLowerCase())) {
+          reportForm(work, attribute, "A URL, a `value` or a `checked` bound to state before a spread, which could replace it,", "The browser checks or keeps the value of such an attribute by rules of its own, which an object does not follow.", `Write it after the spread: \`${node.getText()} ${attribute.getText()}\`.`);
         }
       }
       return undefined;

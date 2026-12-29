@@ -42,6 +42,7 @@ import { attempt, type BindingSyntax, type ComponentWork, type HostElement, rang
 import { failedIn, readsFailed } from "./failed.ts";
 import { checkListPosition, checkRowControl, isRowText } from "./lists.ts";
 import { isHtml } from "./markers.ts";
+import { listsIn } from "./rows.ts";
 import type { Binding, BindingTarget, ClassEntry, Shape } from "./model.ts";
 import { isState, passedTo } from "./live-props.ts";
 import { stateOf } from "./resource.ts";
@@ -139,8 +140,9 @@ function addPass(component: ComponentWork, nodes: Node[], found: BindingSyntax, 
   for (const { entry, slot } of given) {
     if (entry === attribute) add(component, nodes, found, { kind: "pass", slot, text: undefined }, value, found.reads);
     else if (isFirst && !isExpression(entry)) {
-      component.bindings.push({ element: -1, target: { kind: "pass", slot, text: literalText(entry) }, expression: rangeOf(entry), shape: "general", mask: found.reads });
-      component.syntax.bindingFor.set(component.bindings.at(-1) as Binding, { ...found, value: entry });
+      const binding: Binding = { element: -1, target: { kind: "pass", slot, text: literalText(entry) }, expression: rangeOf(entry), shape: "general", mask: found.reads };
+      (found.inRow?.model.bindings ?? component.bindings).push(binding);
+      component.syntax.bindingFor.set(binding, { ...found, value: entry });
     }
   }
 }
@@ -200,7 +202,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         return;
       }
       if (found.list !== undefined || found.clientList !== undefined) {
-        checkListPosition(work, component, expression, found.list === undefined ? "A client list" : "A projection");
+        checkListPosition(work, component, expression, found.list === undefined ? "A client list" : "A projection", found.inRow?.row);
         return;
       }
       if (found.key === true) return;
@@ -293,7 +295,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
     });
     nodes.push(...holdBindings(work, component));
     component.bindings.sort((a, b) => a.expression.start - b.expression.start);
-    for (const { bindings } of component.lists) bindings.sort((a, b) => placeInFlush(component, a) - placeInFlush(component, b));
+    for (const { bindings } of listsIn(component)) bindings.sort((a, b) => placeInFlush(component, a) - placeInFlush(component, b));
   }
   return nodes;
 }

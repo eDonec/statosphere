@@ -215,3 +215,60 @@ describe("a live component in a branch", () => {
     assert.deepEqual(whole.diagnostics, []);
   });
 });
+
+describe("what a caller gives a component", () => {
+  const imported = 'import type { Children } from "statosphere";\n';
+
+  test("reaches it in its place, beside the data that the component keeps itself", async () => {
+    const box = `${imported}function Box({ children, name }: { children: Children; name: string }) {\n  return <form onChange={() => console.log(name)}><p>Before</p>{children}</form>;\n}\nfunction Item(props: { onClick?: () => void }) {\n  return <button type="button" {...props} />;\n}\nexport function App() {\n  return <Box name="a"><Item onClick={() => console.log(1)} /></Box>;\n}\n`;
+    assert.deepEqual((await built("own-data", box)).diagnostics, []);
+    assert.match(htmlOf("own-data"), /<form data-p-\w+="\[&quot;a&quot;\]" data-c="\w+" data-b="\w+"><p>Before<\/p><button type="button" data-c="\w+" data-o="\w+"><\/button><\/form>/);
+  });
+
+  test("is not taken for the answer that nothing it follows can change", async () => {
+    const said = `${imported}const Size = $context({ size: "none" });\nexport function Group({ children }: { children?: Children }) {\n  let size = $state("s");\n  return <div onClick={() => (size = "l")}><Size.Provider value={{ size }}>{children}</Size.Provider></div>;\n}\nfunction Said() {\n  const { size } = { size: "x" };\n  const group = $use(Size);\n  return <b title={size}>{group.size}</b>;\n}\nfunction Outer() {\n  $effect(() => { document.title = "on"; });\n  return <Said />;\n}\nexport const App = () => <Group><Outer /></Group>;\n`;
+    assert.deepEqual((await built("own-still", said)).diagnostics, []);
+    assert.match(htmlOf("own-still"), /<b title="x" data-c="\w+" data-b="\w+">s<\/b>/);
+  });
+});
+
+describe("the parts of a library in the rows of a list held in state", () => {
+  const list = (row: string, parts: string): string => `import type { Children } from "statosphere";\n${parts}\nexport function App() {\n  let items = $state([{ id: "a" }]);\n  return <ul onClick={() => (items = [])}>{${row}}</ul>;\n}\n`;
+  const provider = "const Row = $context.live<{ id: string }>();\nfunction Fold({ id, children }: { id: string; children?: Children }) {\n  return <Row.Provider value={{ id }}>{children}</Row.Provider>;\n}\n";
+  const given = (rows: string): string =>
+    `import type { Children } from "statosphere";\nfunction List({ items, children }: { items: { id: string }[]; children: (item: { id: string }) => Children }) {\n  return <ul>{items.map((item) => ${rows})}</ul>;\n}\nexport function App() {\n  let items = $state([{ id: "a" }]);\n  return <main onClick={() => (items = [])}><List items={items}>{(item) => <li key={item.id}>{item.id}</li>}</List></main>;\n}\n`;
+  const codesOf = async (name: string, source: string): Promise<string[]> => (await built(name, source)).diagnostics.map(({ code, message }) => `${code} ${message.split("\n")[0]}`);
+
+  test("a component with no element of its own is refused as the row, and may stand in it", async () => {
+    assert.deepEqual(await codesOf("row-provider", list("items.map((item) => <Fold key={item.id} id={item.id}><li>{item.id}</li></Fold>)", provider)), ["SS1300 A row of this list is the component `<Fold>`, and the compiler cannot see that it always returns one host element."]);
+    assert.deepEqual(await codesOf("row-in-provider", list("items.map((item) => <li key={item.id}><Fold id={item.id}><b>{item.id}</b></Fold></li>)", provider)), []);
+  });
+
+  test("a component that is the row and gives back several elements is an error of the build", async () => {
+    const wrap = "const Wrap = ({ children }: { children?: Children }) => <>{children}</>;\n";
+    await assert.rejects(built("row-several", list("items.map((item) => <Wrap key={item.id}><li>{item.id}</li><li>2</li></Wrap>)", wrap)), /has rows that are 2 elements, given by the component that is the row\. The browser shows and moves a row as one element/);
+    assert.deepEqual(await codesOf("row-one", list("items.map((item) => <Wrap key={item.id}><li>{item.id}</li></Wrap>)", wrap)), []);
+  });
+
+  for (const [name, rows] of [["in", "<li key={item.id}>{children(item)}</li>"], ["as", "children(item)"]] as const) {
+    test(`a function of the parent called ${name} the row is one error, with the form that works`, async () => {
+      const { diagnostics } = await built(`row-function-${name}`, given(rows));
+      assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1310"]);
+      assert.match(diagnostics[0]?.message ?? "", /^`children\(item\)` in a row of this list calls a function that the parent gives/);
+      assert.match(diagnostics[0]?.fix ?? "", /Let the parent make the rows and give them as the children/);
+    });
+  }
+
+  test("a reader of a context that follows state is let go with its row", () => {
+    const source = `import type { Children } from "statosphere";\nconst Size = $context({ size: "none" });\nfunction Group({ children }: { children?: Children }) {\n  let size = $state("s");\n  return <div onClick={() => (size = "l")}><Size.Provider value={{ size }}>{children}</Size.Provider></div>;\n}\nfunction Sized({ id }: { id: string }) {\n  const group = $use(Size);\n  return <i data-size={group.size}>{id}</i>;\n}\nexport function App() {\n  let items = $state([{ id: "a" }]);\n  return <main><Group><ul>{items.map((item) => <li key={item.id}><Sized id={item.id} /></li>)}</ul></Group><button onClick={() => (items = [])}>x</button></main>;\n}\n`;
+    const emitter = openEmitter("composition-ends", { "index.tsx": source });
+    try {
+      const { client } = emitter.emit("index.tsx", { pageModule: false });
+      assert.match(client?.code ?? "", /\$root\.\$end = \(\) => \{\n {4}\$y\d\.delete\(\$flush\);/);
+      assert.match(client?.code ?? "", /\$r\.parentNode \|\| \(\$w0\.delete\(\$r\), \$drop\(\$r\)\)/);
+    } finally {
+      emitter.close();
+      removeSite("composition-ends");
+    }
+  });
+});

@@ -42,6 +42,7 @@ import type { StateVariable } from "./model.ts";
 import type { Follow } from "./passes.ts";
 import { isHostElement } from "./tags.ts";
 import { isStarted, keepsInstance, rowRoot } from "./parts.ts";
+import { listsIn } from "./rows.ts";
 import { accessOf } from "./state.ts";
 
 export const givenTo = (work: Work, fn: ComponentFunction): ReadonlyMap<string, Follow> | undefined => work.input.followed?.get(functionNameOf(fn) ?? "default");
@@ -427,8 +428,13 @@ function isIdle({ core, rootless, bindings, handlers, conditionals, projections,
 
 export function setPassive(work: Work): void {
   for (const component of liveComponents(work)) {
-    component.inRows = (keepsInstance(component.fn) || component.channels.length > 0) && !("what" in rowRoot(component.fn)) && !readsBuiltContext(work, component.fn);
+    component.inRows = (keepsInstance(component.fn) || component.channels.length > 0) && rowRoot(component.fn) !== undefined && !readsBuiltContext(work, component.fn);
     const { receives, takes, states, handlers, effects, clients, projections, lists, refs, resources, channels } = component;
+    component.ends = component.place?.rowed === true && effects.length + resources.length + channels.length > 0;
+    for (const list of work.input.part === undefined ? listsIn(component) : []) {
+      const { marker } = list;
+      list.keeps = list.lists.length > 0 || component.gives.some((given) => given.list === marker) || handlers.some((handler) => handler.list === marker && !handler.delegated);
+    }
     const follows = channels.filter(({ followed }) => followed !== undefined);
     component.idle = component.chosen && isIdle(component);
     component.passive = !component.idle && (component.core === undefined || component.chosen) && receives.length + takes.length + follows.length > 0 && states.every((state) => isLive(state) || follows.some(({ fields }) => fields.some((field) => field.state === state))) && follows.length === channels.length && component.syntax.provided.every(({ value }) => !holdsFunction(value)) && handlers.every(({ source }) => source.kind === "given") && component.syntax.gives.every(({ attribute }) => !handlerIn(attribute, work.functions).written) && [effects, clients, projections, lists, resources].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0);

@@ -2,7 +2,7 @@ import type { DiagnosticDefinition } from "./index.ts";
 
 const inside = (chain: string, path: string, inner: string | undefined): string => {
   if (path === "") return "";
-  return inner === undefined ? ` \`${chain}${path}\` is a fourth level of arrays and objects, and three can be written.` : ` \`${chain}${path}\` has the type \`${inner}\`.`;
+  return inner === undefined ? ` \`${chain}${path}\` is a seventh level of arrays and objects, and six can be written.` : ` \`${chain}${path}\` has the type \`${inner}\`.`;
 };
 
 const ss1131 = {

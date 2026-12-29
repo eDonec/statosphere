@@ -79,6 +79,26 @@ export function stillParameter(forms: readonly ComponentModel[]): string {
   return `, $still = ${[...(found.some(isOwned) ? ["$own === undefined"] : []), ...tests].join(" && ")}`;
 }
 
+// What a caller may give a component after its props and the context, in the order `$k` passes it on.
+const given = { $load: "$load?: string", $own: "$own?: string", $got: "$got = true" } as const;
+const givenNames = Object.keys(given) as (keyof typeof given)[];
+
+// A caller gives any of them, whatever the component asks for, so a parameter of the component's own stands behind them all.
+export function parametersOf(forms: readonly ComponentModel[], own: string): string {
+  const last = own !== "" || forms.some(({ late }) => late) ? "$got" : forms.some((component) => isOwned(component) || component.inRows) ? "$own" : "$load";
+  return `$ctx: RenderContext, ${givenNames.slice(0, givenNames.indexOf(last) + 1).map((name) => given[name]).join(", ")}${own}`;
+}
+
+export function writeArguments(out: Splice, values: Readonly<Partial<Record<keyof typeof given, () => void>>>): void {
+  const last = givenNames.findLastIndex((name) => values[name] !== undefined);
+  for (const name of givenNames.slice(0, last + 1)) {
+    out.insert(", ");
+    const write = values[name];
+    if (write === undefined) out.insert("undefined");
+    else write();
+  }
+}
+
 function unmarkedTest(component: ComponentModel): string | undefined {
   if (component.passive) return stillTest(component);
   return component.inRows ? '$own === ""' : undefined;
@@ -116,6 +136,7 @@ export function writeOuter(out: Splice, helpers: Set<string>, component: Compone
   const owned = component.receives.length + component.takes.length > 0;
   if (ids.length > 0 || owned) out.insert(`, ${literal(ids.join(" "))}`);
   if (owned) out.insert(", $own");
+  if (component.island === "late") out.insert(`${ids.length > 0 || owned ? "" : ', ""'}${owned ? "" : ', ""'}, $data`);
   out.insert(")");
 }
 
@@ -142,5 +163,5 @@ function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel,
     else if (state !== undefined) out.insert(state.name, capture.expression.start);
     else writeCapture(out, helpers, source, capture);
   });
-  out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}], $load${component.island === "never" ? "" : ", $data"}`);
+  out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}], $load${component.island === "never" || component.island === "late" ? "" : ", $data"}`);
 }

@@ -1,4 +1,4 @@
-import type { ClientList, ComponentModel, Handler, Range } from "../analyse/model.ts";
+import type { ClientList, ComponentModel, Given, Handler, Range } from "../analyse/model.ts";
 import { passiveEvents } from "../html-tables.ts";
 import type { Splice } from "../splice.ts";
 import { anyMarker, copyCode, elementOf, givenRead, indent, lookupName, markerSelector, type Rewrite, readsLoop, searchedNode, trimBlock, writeLoopLocals } from "./attach.ts";
@@ -200,35 +200,50 @@ function writeDirect(out: Splice, component: ComponentModel, source: string, han
   out.insert(many ? ");\n" : ";\n");
 }
 
+export function writeRowListener(out: Splice, component: ComponentModel, source: string, handler: Handler, target: string, depth: string): void {
+  if (handler.fired !== undefined) {
+    writeFired(out, component, source, handler, true, target, depth);
+    return;
+  }
+  out.insert(depth);
+  writeListener(out, component, source, handler, true, target, depth);
+  out.insert(";\n");
+}
+
 // Leaves on the root of each component the handlers this one gives it, before that component attaches when both load at once.
 export function writeGiven(out: Splice, component: ComponentModel, source: string, flush: boolean): void {
-  const elements = [...new Set(component.gives.map(({ element }) => element))].sort((a, b) => a - b);
+  const gives = component.gives.filter(({ list }) => list === undefined);
+  const elements = [...new Set(gives.map(({ element }) => element))].sort((a, b) => a - b);
   for (const element of elements) {
-    const group = component.gives.filter((given) => given.element === element);
+    const group = gives.filter((given) => given.element === element);
     const target = element === -1 ? "$core" : listName(component, element);
     const many = elementOf(component, element)?.count === "many";
     const depth = many ? indent.repeat(2) : indent;
     const el = many ? "$el" : target;
     if (many) out.insert(`${indent}${target}.forEach(($el) => {\n`);
     writeLoopLocals(out, component, source, element, el, group.map(({ value }) => value), depth);
-    out.insert(`${depth}${el}.$given = {\n`);
-    for (const given of group) {
-      const inside = depth + indent;
-      const from = given.source;
-      if (from.kind === "refresh") {
-        out.insert(`${inside}${propertyName(given.prop)}: () => {\n`);
-        writeRun(out, inside + indent, flush, false, false, (inner) => out.insert(`${inner}$rf_${from.resource}();\n`));
-        out.insert(`${inside}},\n`);
-        continue;
-      }
-      out.insert(from.kind === "function" ? `${inside}${propertyName(given.prop)}: ` : `${inside}get ${propertyName(given.prop)}() { return `);
-      if (from.kind === "given") out.insert(givenRead(component, from.prop));
-      else copyCode(out, component, source, given.value);
-      out.insert(from.kind === "function" ? ",\n" : "; },\n");
-    }
-    out.insert(`${depth}};\n`);
+    writeGivenTo(out, component, source, group, el, depth, flush);
     if (many) out.insert(`${indent}});\n`);
   }
+}
+
+export function writeGivenTo(out: Splice, component: ComponentModel, source: string, group: readonly Given[], el: string, depth: string, flush: boolean): void {
+  out.insert(`${depth}${el}.$given = {\n`);
+  for (const given of group) {
+    const inside = depth + indent;
+    const from = given.source;
+    if (from.kind === "refresh") {
+      out.insert(`${inside}${propertyName(given.prop)}: () => {\n`);
+      writeRun(out, inside + indent, flush, false, false, (inner) => out.insert(`${inner}$rf_${from.resource}();\n`));
+      out.insert(`${inside}},\n`);
+      continue;
+    }
+    out.insert(from.kind === "function" ? `${inside}${propertyName(given.prop)}: ` : `${inside}get ${propertyName(given.prop)}() { return `);
+    if (from.kind === "given") out.insert(givenRead(component, from.prop));
+    else copyCode(out, component, source, given.value);
+    out.insert(from.kind === "function" ? ",\n" : "; },\n");
+  }
+  out.insert(`${depth}};\n`);
 }
 
 function writeFire(out: Splice): void {
@@ -286,7 +301,7 @@ export function writeListeners(out: Splice, component: ComponentModel, source: s
   const written = new Set<string>();
   for (const handler of component.handlers) {
     if (!handler.delegated) {
-      writeDirect(out, component, source, handler, flush);
+      if (handler.list === undefined) writeDirect(out, component, source, handler, flush);
     } else if (!component.row && !written.has(handler.event)) {
       written.add(handler.event);
       writeDelegated(out, component, source, handler.event, flush);

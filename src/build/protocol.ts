@@ -6,7 +6,7 @@ export type Request =
   | { id: number; kind: "load"; url: string; site: SiteInfo }
   | { id: number; kind: "paths"; route: string }
   | { id: number; kind: "render"; route: string; index: number }
-  | { id: number; kind: "renderFile"; route: string; pages: readonly BuiltPage[] };
+  | { id: number; kind: "renderFile"; route: string; index: number; pages?: readonly BuiltPage[] };
 
 export interface SiteInfo {
   site: string;

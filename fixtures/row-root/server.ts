@@ -18,7 +18,7 @@ function Name({ todo, strong }: { todo: Todo; strong: boolean }, $ctx: RenderCon
   return $h("<tr", $a("class", { strong }), "><td>", $t(todo.title), "</td></tr>");
 }
 
-export function Todos({ start }: { start: Todo[] }, $ctx: RenderContext, $load?: string, $data = $island("auto")) {
+export function Todos({ start }: { start: Todo[] }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   let todos = start;
   let strong = false;
@@ -27,7 +27,7 @@ export function Todos({ start }: { start: Todo[] }, $ctx: RenderContext, $load?:
   );
 }
 
-export function Search({ all }: { all: Todo[] }, $ctx: RenderContext, $load?: string, $data = $island("always")) {
+export function Search({ all }: { all: Todo[] }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("always")) {
   $ctx.used($file);
   let query = "";
   return (

@@ -1,6 +1,7 @@
 import { sideOf } from "../analyse/branches.ts";
 import type { ClientList, ComponentModel, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
 import { isPassed, isSideComponent, markerOf } from "../analyse/ids.ts";
+import { listsIn } from "../analyse/rows.ts";
 import { isWithin, rangeOf, refusalOf } from "../analyse/index.ts";
 import { initialOf } from "../analyse/resource.ts";
 import type { Diagnostic } from "../diagnostics/index.ts";
@@ -37,7 +38,7 @@ import {
 import { writeRowBranch } from "./branches.ts";
 import { headTargets } from "./head.ts";
 import { emitJsx, guardOf, emitTop, type LiveParts, literal, type Piece, positionOf, propertyKey, type ServerEmit, type SideState } from "./jsx.ts";
-import { isOwned, markerParts, ownTest, rootPart, writeOuter, stillParameter, stillTest } from "./markers.ts";
+import { isOwned, markerParts, ownTest, parametersOf, rootPart, writeOuter, stillParameter, stillTest } from "./markers.ts";
 
 export interface EmitServerInput {
   file: string;
@@ -62,7 +63,7 @@ export interface EmitServerResult {
 // The state that has no value yet where the build renders the component before its live props have one.
 const lateMask = ({ receives, starts }: ComponentModel): number => [...receives.map(({ state }) => state), ...starts].reduce((all, state) => (state === undefined ? all : all | (1 << state.bit)), 0);
 
-const data = (island: string | undefined): string => (island === undefined || island === "never" ? "" : `, $data = $island(${literal(island)})`);
+const data = (island: string | undefined): string => (island === undefined || island === "never" ? "" : `, $data = $island(${literal(island === "late" ? "always" : island)})`);
 
 const lifecycleRunes: ReadonlySet<string | undefined> = new Set(["$effect", "$client"]);
 
@@ -122,8 +123,8 @@ function indentBefore(source: string, offset: number): string | undefined {
 
 const isAt = (node: Node, range: Range): boolean => node.getStart() === range.start && node.end === range.end;
 
-function isFoundByMarker({ handlers }: ComponentModel, list: ClientList, marker: number): boolean {
-  return handlers.some(({ element }) => element === marker) || (marker !== list.root && sideOf(list, marker) !== marker);
+function isFoundByMarker(component: ComponentModel, list: ClientList, marker: number): boolean {
+  return isPassed(component, marker) || component.handlers.some(({ element, delegated }) => delegated && element === marker) || (marker !== list.root && sideOf(list, marker) !== marker);
 }
 
 function liveParts(components: readonly ComponentModel[], out: Splice, helpers: Set<string>, source: string): LiveParts | undefined {
@@ -131,17 +132,17 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
   const idle = new Set(components.filter((component) => component.idle && isOwned(component)).map(({ root }) => root.start));
   if (live.length + idle.size === 0) return undefined;
   const roots = new Map<number, ComponentModel>(live.map((component) => [component.root.start, component]));
-  const elementsOf = (component: ComponentModel): MarkedElement[] => [...component.elements, ...component.lists.flatMap(({ elements }) => elements)];
+  const elementsOf = (component: ComponentModel): MarkedElement[] => [...component.elements, ...listsIn(component).flatMap(({ elements }) => elements)];
   const marked = new Map<number, [ComponentModel, MarkedElement]>(
     live.flatMap((component) =>
-      [...component.elements, ...component.lists.flatMap((list) => list.elements.filter(({ marker }) => isFoundByMarker(component, list, marker)))].map(
+      [...component.elements, ...listsIn(component).flatMap((list) => list.elements.filter(({ marker }) => isFoundByMarker(component, list, marker)))].map(
         (element): [number, [ComponentModel, MarkedElement]] => [element.opening.start, [component, element]],
       ),
     ),
   );
-  const bindings = live.flatMap((component) => [...component.bindings, ...component.lists.flatMap((list) => list.bindings)]);
+  const bindings = live.flatMap((component) => [...component.bindings, ...listsIn(component).flatMap((list) => list.bindings)]);
   const bound = bindings.filter(({ held }) => held === undefined).map(({ expression }) => expression);
-  const inRows = live.flatMap(({ lists }) => lists).flatMap(({ conditionals }) => conditionals);
+  const inRows = live.flatMap((component) => listsIn(component)).flatMap(({ conditionals }) => conditionals);
   const ownerAt = (node: Node): ComponentModel | undefined => {
     const at = node.getStart();
     return live.find(({ root }) => root.start <= at && at < root.end);
@@ -182,7 +183,7 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
     inRow(opening: JsxTagged) {
       const at = opening.getStart();
       for (const component of live) {
-        for (const list of component.lists) {
+        for (const list of listsIn(component)) {
           const element = list.elements.find((found) => found.opening.start === at);
           const part = list.parts.find(({ marker }) => marker === element?.marker);
           if (element !== undefined && part !== undefined) return { part, mark: marked.has(at) ? markerParts(out, helpers, component, element, source) : [] };
@@ -201,7 +202,7 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
       const component = ownerAt(node);
       return component?.passive === true ? stillTest(component) : undefined;
     },
-    island: (opening: JsxTagged) => (roots.get(opening.getStart())?.island ?? "never") !== "never",
+    island: (opening: JsxTagged) => !["never", "late"].includes(roots.get(opening.getStart())?.island ?? "never"),
     provided(node: Node): readonly string[] {
       const root = roots.get(node.getStart());
       return root === undefined || !isAt(node, root.root) ? [] : root.channels.filter(({ kind, around }) => kind === "provider" && !around).map(({ name }) => name);
@@ -214,9 +215,10 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
       }
       return undefined;
     },
-    clientList: (expression: Node) => live.flatMap(({ lists }) => lists).find(({ site }) => isAt(unwrapAll(expression), site)),
+    clientList: (expression: Node) => live.flatMap((component) => listsIn(component)).find(({ site }) => isAt(unwrapAll(expression), site)),
     isRow: (element: Node, side: SideState) =>
-      live.some(({ projections, lists }) => projections.some(({ row }) => isAt(element, row)) || (side !== "off" && lists.some(({ row }) => isAt(element, row)))),
+      live.some((component) => component.projections.some(({ row }) => isAt(element, row)) || (side !== "off" && listsIn(component).some(({ row }) => isAt(element, row)))),
+    shapeOf: (element: Node) => live.flatMap((component) => listsIn(component)).flatMap(({ row, shapes }) => (shapes.length === 0 ? [] : [[row, ...shapes.map((shape) => shape.row)].findIndex((range) => isAt(element, range))])).find((at) => at >= 0),
     wrapper(expression: Node): readonly Piece[] | undefined {
       const found = marked.get(expression.getStart());
       return found?.[1].wrapper === true ? markerParts(out, helpers, found[0], found[1], source) : undefined;
@@ -227,13 +229,13 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
     isBinding: (expression: Node) => bound.some((range) => isAt(expression, range)),
     mark: (marker: number, side: Node) => {
       const component = ownerOf(side);
-      if (isPassed(component, marker)) return undefined;
-      return markerParts(out, helpers, component, component.elements.find((element) => element.marker === marker) as MarkedElement, source);
+      const element = component.elements.find((found) => found.marker === marker);
+      return element === undefined || isPassed(component, marker) ? undefined : markerParts(out, helpers, component, element, source);
     },
     last: (side: Node) =>
       Math.max(
         ...elementsOf(ownerOf(side)).filter(({ opening }) => side.getStart() <= opening.start && opening.start < side.end).map(({ marker }) => marker),
-        ...ownerOf(side).lists.filter(({ site }) => side.getStart() <= site.start && site.start < side.end).map(({ marker }) => marker),
+        ...listsIn(ownerOf(side)).filter(({ site }) => side.getStart() <= site.start && site.start < side.end).map(({ marker }) => marker),
       ),
     late(node: Node): boolean {
       const component = ownerAt(node);
@@ -250,11 +252,14 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
     fed(opening: JsxTagged) {
       const at = opening.getStart();
       const component = live.find(({ fed }) => fed.includes(at));
-      const passed = component?.bindings.filter(({ element, target }) => target.kind === "pass" && component.elements.find(({ marker }) => marker === element)?.opening.start === at) ?? [];
-      if (component === undefined || passed.length === 0) return undefined;
+      if (component === undefined) return undefined;
+      const marker = elementsOf(component).find(({ opening }) => opening.start === at)?.marker;
+      const passed = [component, ...listsIn(component)].flatMap((list) => list.bindings).filter(({ element, target }) => target.kind === "pass" && element === marker);
+      if (passed.length === 0) return undefined;
       return component.late && passed.some(({ mask }) => (mask & lateMask(component)) !== 0) ? "late" : "known";
     },
     markerOf: (marker: number, side: Node) => markerOf(ownerOf(side), marker),
+    isMarked: (marker: number, side: Node) => listsIn(ownerOf(side)).some((list) => list.elements.some((element) => element.marker === marker && isFoundByMarker(ownerOf(side), list, marker))),
   };
 }
 
@@ -293,10 +298,9 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   let resting = false;
   for (const fn of components) {
     const forms = formsAt.get(fn.getStart()) ?? [];
-    const own = forms.some((component) => isOwned(component) || component.inRows) ? `, $own?: string${forms.some(({ late }) => late) ? ", $got = true" : ""}` : "";
     const still = stillParameter(forms);
     if (still !== "") resting = true;
-    const context = forms.length === 0 ? "$ctx: RenderContext" : `$ctx: RenderContext, $load?: string${own}${data(forms.find(({ island }) => island !== "never")?.island)}${still}`;
+    const context = forms.length === 0 ? "$ctx: RenderContext" : parametersOf(forms, `${data(forms.find(({ island }) => island !== "never")?.island)}${still}`);
     const params = fn.parameters;
     const first = params[0];
     if (first?.dotDotDotToken !== undefined) {

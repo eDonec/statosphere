@@ -46,6 +46,7 @@ import {
 } from "../ts/nodes.ts";
 import { writeBranch } from "./branches.ts";
 import { writeList, writeRows } from "./lists.ts";
+import { writeArguments } from "./markers.ts";
 import { writeSkeleton } from "./parts.ts";
 import { headToken } from "../../render/tokens.ts";
 import { type HeadKey, type HeadTarget, headKey } from "./head.ts";
@@ -94,6 +95,8 @@ export interface LiveParts {
   projection(expression: Node): [Projection, number] | undefined;
   clientList(expression: Node): ClientList | undefined;
   isRow(element: Node, side: SideState): boolean;
+  // The place of a row among the elements a row of its list can be.
+  shapeOf(element: Node): number | undefined;
   wrapper(expression: Node): readonly Piece[] | undefined;
   branch(expression: Node): Conditional | undefined;
   isInRow(conditional: Conditional): boolean;
@@ -107,6 +110,8 @@ export interface LiveParts {
   fed(opening: JsxTagged): "late" | "known" | undefined;
   last(side: Node): number;
   markerOf(marker: number, side: Node): string;
+  // Whether an element of a row has its marker in the HTML.
+  isMarked(marker: number, side: Node): boolean;
 }
 
 // What the build knows of the side being written: shown, left out of the page, or decided by `$on` at render.
@@ -200,8 +205,10 @@ function writeJsx(e: ServerEmit, node: JsxNode, first: readonly Piece[]): void {
   const key = !isJsxFragment(node) && e.live?.isRow(node, e.side) === true ? findJsxAttribute(openingOf(node), "key") : undefined;
   if (key !== undefined) {
     e.helpers.add("$row");
-    e.out.insert("$row(");
+    const shape = e.live?.shapeOf(node);
+    e.out.insert(shape === undefined ? "$row(" : `$row("${shape}:" + (`);
     writeValue(e, key);
+    if (shape !== undefined) e.out.insert(")");
     e.out.insert(", ");
   }
   const anchor = e.live?.anchor(node);
@@ -489,12 +496,19 @@ function constantAttribute(name: string, value: string | true): string {
 
 // Attributes before the last spread go into its object, where a later one wins; the names written after it are taken out.
 function writeSpread(e: ServerEmit, tag: string, spread: Node, given: readonly (JsxAttribute | JsxSpreadAttribute)[], names: readonly string[]): void {
+  const isBound = (property: JsxAttribute | JsxSpreadAttribute): boolean => {
+    const value = isJsxAttribute(property) && property.initializer !== undefined && isJsxExpression(property.initializer) ? property.initializer.expression : undefined;
+    return value !== undefined && e.live?.isBinding(value) === true;
+  };
   e.out.insert(`${literal(tag)}, { `);
-  given.forEach((property, index) => {
+  given.filter((property) => e.side !== "off" || !isBound(property)).forEach((property, index) => {
     if (index > 0) e.out.insert(", ");
     if (isJsxSpreadAttribute(property)) {
-      e.out.insert("...");
+      const names = given.slice(0, given.indexOf(property)).filter(isJsxAttribute).filter(isBound).map(jsxAttributeName);
+      if (names.length > 0) e.helpers.add("$without");
+      e.out.insert(names.length > 0 ? "...$without(" : "...");
       e.emitNode(property.expression);
+      if (names.length > 0) e.out.insert(`, ${literal(tag)}, [${names.map(literal).join(", ")}], $file, ${positionOf(property)})`);
     } else {
       checkName(e, property);
       e.out.insert(`${propertyKey(jsxAttributeName(property))}: `);
@@ -678,28 +692,22 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
     writeGivenChildren(e, children);
   }
   e.out.insert(count === 0 ? "}" : " }");
-  if (load !== undefined) {
-    e.out.insert(", ");
-    writeLoad(e, load);
-  }
-  if (inRow) e.out.insert(', undefined, ""');
   const core = e.live?.core(opening);
-  if (core !== undefined) {
-    e.out.insert(", $load, ");
-    core();
-  }
   const own = e.live?.own(opening);
-  if (own !== undefined) e.out.insert(`${load === undefined ? ", undefined, " : ", "}${own.test}`);
-  own?.pieces.forEach((piece, index) => {
-    if (index > 0) e.out.insert(" + ");
-    if (typeof piece === "string") e.out.insert(literal(piece));
-    else piece();
-  });
   const fed = fedText(e, opening);
-  if (fed !== undefined) {
-    const given = own !== undefined || core !== undefined ? 2 : load !== undefined ? 1 : 0;
-    e.out.insert(`${", undefined".repeat(2 - given)}, ${fed}`);
-  }
+  const writeOwn = (): void => {
+    e.out.insert(own?.test ?? "");
+    own?.pieces.forEach((piece, index) => {
+      if (index > 0) e.out.insert(" + ");
+      if (typeof piece === "string") e.out.insert(literal(piece));
+      else piece();
+    });
+  };
+  writeArguments(e.out, {
+    ...(load !== undefined ? { $load: () => writeLoad(e, load) } : core !== undefined && { $load: () => e.out.insert("$load") }),
+    ...(inRow ? { $own: () => e.out.insert('""') } : (core !== undefined ? { $own: core } : own !== undefined && { $own: writeOwn })),
+    ...(fed !== undefined && { $got: () => e.out.insert(fed) }),
+  });
   e.out.insert(")");
 }
 

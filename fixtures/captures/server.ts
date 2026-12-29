@@ -12,7 +12,7 @@ export function Captures({ p, user, whole, items, extra, start }: {
   items: Row[];
   extra: { note: string } | null;
   start: string;
-}, $ctx: RenderContext, $load?: string, $data = $island("auto")) {
+}, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
   let msg = start;
   let count = 0;

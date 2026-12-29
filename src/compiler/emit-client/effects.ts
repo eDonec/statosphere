@@ -38,7 +38,7 @@ interface Result {
 }
 
 function resultOf(component: ComponentModel, entry: Effect, name: string, kept: boolean): Result | undefined {
-  return entry.cleanup !== "none" && (kept || component.removable || pauses(component)) ? { name, entry } : undefined;
+  return entry.cleanup !== "none" && (kept || component.removable || component.ends || pauses(component)) ? { name, entry } : undefined;
 }
 
 function results(component: ComponentModel): Result[] {
@@ -175,6 +175,19 @@ export function writeStops(out: Splice, component: ComponentModel, depth: string
   for (const leave of leaves(component)) out.insert(`${depth}${leave}\n`);
   for (const { name } of component.resources) out.insert(`${depth}$rc_${name} = $rc_${name}?.abort();\n`);
   for (const result of results(component)) out.insert(`${depth}${cleanupCall(result)}\n`);
+}
+
+// What the row of a client list that holds this instance calls when it leaves for good. Components that share a root call each other.
+export function writeEnd(out: Splice, component: ComponentModel): void {
+  if (!component.ends) return;
+  const depth = indent.repeat(2);
+  const shares = component.inner || component.core?.live === true;
+  if (shares) out.insert(`${indent}const $also = $root.$end;\n`);
+  out.insert(`${indent}$root.$end = () => {\n${isReentrant(component) ? `${depth}$busy = 1;\n` : ""}`);
+  if (shares) out.insert(`${depth}$also?.();\n`);
+  writeStops(out, component, depth);
+  for (const { marker } of component.lists.filter(hasStarted)) out.insert(`${depth}$kept${marker}.forEach(($r) => $safe($r));\n`);
+  out.insert(`${indent}};\n`);
 }
 
 export function writeDispose(out: Splice, component: ComponentModel): void {

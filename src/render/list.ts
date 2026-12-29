@@ -1,7 +1,7 @@
-import type { RenderContext } from "./context.ts";
-import { escapeAttribute, type Html, join, later, map, type Part } from "./html.ts";
+import { inTemplate, nameIn, type RenderContext, stateOf, templateOf } from "./context.ts";
+import { add, escapeAttribute, type Html, join, later, map, type Part } from "./html.ts";
 import { checkCount, checkKeys, type ListPlace } from "./keys.ts";
-import { scan } from "./scan.ts";
+import { type Scan, scan } from "./scan.ts";
 import type { Island } from "./serialize.ts";
 
 export interface Row {
@@ -54,6 +54,42 @@ export function $list<T>(
   );
 }
 
+function writeTemplate({ ctx, file, start, end }: ListPlace, skeleton: readonly Html[], once: readonly string[], ids: boolean): Part {
+  const part = join(skeleton.map(({ html }) => html));
+  const place = `${file}:${start}`;
+  const fail = (what: string, fix: string): never => {
+    throw new Error(`${file}: the list of \`<${nameIn(ctx)}>\` at ${start}-${end} ${what} ${fix}`);
+  };
+  const checkRow = ({ top, loose }: Scan): void => {
+    if (skeleton.length === 1 && (top.length !== 1 || loose)) {
+      fail(`has rows that are ${loose ? "text" : top.length === 0 ? "nothing" : `${top.length} elements`}, given by the component that is the row.`, "The browser shows and moves a row as one element: write that element in the callback, `<li key={item.id}>…</li>`, and the component inside it.");
+    }
+  };
+  if (typeof part === "string") {
+    checkRow(scan(part));
+    return part;
+  }
+  const checked = map(part, (html) => {
+    const found = scan(html);
+    checkRow(found);
+    const { tags } = found;
+    if (tags.some(({ attributes }) => attributes.has("data-c"))) stateOf(ctx).branches = true;
+    for (const marker of once) {
+      const written = (...names: readonly string[]): number => tags.filter(({ attributes }) => names.some((name) => attributes.get(name) === marker)).length;
+      const count = written("data-t") || written("data-r", "data-o");
+      if (count !== 1) {
+        fail(`gives a component an element that the row changes, and the component writes it ${count === 0 ? "nowhere" : `${count} times`}.`, "It has one place in the row: write `{children}`, or the prop that holds it, once.");
+      }
+    }
+    return html;
+  });
+  return (at, out) => {
+    const lists = templateOf(at)?.lists ?? [];
+    if (lists.includes(place)) fail("has rows that hold the component itself, so its row template would have no end.", "Write the inner level as a list in the row, or give each level a component of its own.");
+    add(checked, inTemplate(at, { lists: [...lists, place], ids }), out);
+  };
+}
+
 export function $rows<T>(
   ctx: RenderContext,
   file: string,
@@ -62,14 +98,18 @@ export function $rows<T>(
   marker: string,
   items: readonly T[] | null | undefined,
   row: (item: T, index: number) => Row | Promise<Row>,
-  skeleton: Html,
+  skeleton: Html | readonly Html[],
+  once: readonly string[] = [],
+  ids = false,
 ): Part {
+  const place: ListPlace = { ctx, file, start, end };
+  const template = writeTemplate(place, [skeleton].flat(), once, ids);
   return whenReady(
     (items ?? []).map((item, index) => row(item, index)),
     (rows) => {
-      checkKeys({ ctx, file, start, end }, undefined, rows.map(({ key }) => key));
+      checkKeys(place, undefined, rows.map(({ key }) => key));
       const written = rows.map(({ key, html }) => withAttribute(html, `data-k="${escapeAttribute(String(key))}"`));
-      return join([...written, `<template data-t="${marker}">`, skeleton.html, "</template>"]);
+      return join([...written, `<template data-t="${marker}">`, template, "</template>"]);
     },
   );
 }
