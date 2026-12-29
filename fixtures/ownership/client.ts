@@ -30,7 +30,7 @@ export function $Tally($root) {
   const $e2 = $root.querySelectorAll("[data-r=jwke2]");
   const $flush = () => {
     $e2.forEach(($el) => {
-      $el.textContent = count;
+      ($el.lastChild || $el).textContent = count;
     });
   };
   $root.addEventListener("click", ($ev) => {

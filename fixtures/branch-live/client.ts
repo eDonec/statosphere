@@ -11,12 +11,15 @@ export function $Card($root) {
   const $e2 = $t2.content.firstElementChild;
   let $on2 = false;
   const $e3 = $e2.querySelector("[data-r=sljv3]");
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
     if ($mask & 1) {
       $e0.setAttribute("title", name.trim());
-      $e0.textContent = (name.toUpperCase());
+      $text($e0, (name.toUpperCase()));
     }
     if ($mask & 4) {
       $e1.textContent = open ? "Less" : "More";
@@ -30,7 +33,7 @@ export function $Card($root) {
     }
     if ($on2) {
       if ($m2 & 2) {
-        $e3.textContent = visits.toFixed(0);
+        $text($e3, visits.toFixed(0));
       }
     }
   };
@@ -94,7 +97,7 @@ export function $Account($root) {
       if (!!(visits > 1) !== $on4) ($on4 = !$on4) ? $t4.replaceWith($e4) : $e4.replaceWith($t4);
       if ($on4) {
         $e5.forEach(($el) => {
-          $el.textContent = visits;
+          ($el.lastChild || $el).textContent = visits;
         });
       }
     }

@@ -187,6 +187,13 @@ function checkScript(work: Work, expression: JsxExpression): void {
   }
 }
 
+function isEdited(expression: Node): boolean {
+  for (let current = expression.parent; current !== undefined && !isSourceFile(current); current = current.parent) {
+    if (isJsxElement(current) && current.openingElement.attributes.properties.some((attribute) => isJsxAttribute(attribute) && jsxAttributeName(attribute) === "contenteditable")) return true;
+  }
+  return false;
+}
+
 function insideHead(work: Work, expression: Node, heads: ReadonlySet<string>): boolean {
   for (let current = expression.parent; current !== undefined && !isSourceFile(current); current = current.parent) {
     if (isJsxElement(current) && !isHostElement(work.tags, current.openingElement) && heads.has(jsxTagName(current.openingElement))) return true;
@@ -306,7 +313,7 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         }
         found.element = expression;
       }
-      add(component, nodes, found, { kind: "text" }, value, found.reads);
+      add(component, nodes, found, { kind: "text", ...(isEdited(expression) && { edited: true }) }, value, found.reads);
     });
     nodes.push(...holdBindings(work, component));
     component.bindings.sort((a, b) => a.expression.start - b.expression.start);

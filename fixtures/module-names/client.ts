@@ -31,7 +31,7 @@ export function $Rows($root) {
   const $flush = () => {
     $e0.forEach(($el) => {
       const [$p0_0] = JSON.parse($el.dataset.v);
-      $el.textContent = $p0_0[at]?.file;
+      ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $p0_0[at]?.file;
     });
   };
   $root.addEventListener("click", ($ev) => {
