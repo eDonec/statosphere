@@ -54,7 +54,7 @@ import {
 import type { DeclarationSite } from "../ts/session.ts";
 import { type BranchForm, branchForms, conditionsOf } from "./branches.ts";
 import { awaitIn, type NameInfo, type Names } from "./captures.ts";
-import { orderedStyle } from "./bindings.ts";
+import { styleGroups } from "./bindings.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import type { LifecycleSyntax } from "./effects.ts";
 import {
@@ -474,7 +474,7 @@ function styleParts(work: Work, component: ComponentWork, names: Names, expressi
   if (!isObjectLiteralExpression(value)) return undefined;
   const values = value.properties.map((entry) => entryOf(entry)?.value).filter((entry) => entry !== undefined);
   const moves = (entry: Node): boolean => readMask(component, names, entry) !== 0;
-  return values.length === value.properties.length ? (orderedStyle(work, value, moves)?.map((entry) => entry.value) ?? values.filter(moves)) : undefined;
+  return values.length === value.properties.length ? styleGroups(work, value, moves).flatMap(({ entries, ordered }) => entries.map((entry) => entry.value).filter((entry) => ordered || moves(entry))) : undefined;
 }
 
 function isBindingEntry(work: Work, entry: Node): boolean {

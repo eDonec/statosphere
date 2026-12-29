@@ -40,7 +40,7 @@ import { isFunctionLike } from "./components.ts";
 import { factOf } from "./load.ts";
 import { checkBranchPosition } from "./branches.ts";
 import type { Names } from "./captures.ts";
-import { callsMask, maskOf, readMask } from "./classify.ts";
+import { readMask } from "./classify.ts";
 import { inputType, isControl, isOptional } from "./controls.ts";
 import { placeInFlush } from "./flush.ts";
 import { attempt, type BindingSyntax, type ComponentWork, type HostElement, rangeOf, refuse, reportAt, reportForm, retryOnce, rootedComponents, typesOf, type Work } from "./index.ts";
@@ -193,34 +193,41 @@ function calledIn(work: Work, component: ComponentWork, opening: JsxTagged): tru
   return tests.length === 0 ? undefined : tests.map((test) => `typeof ${test} === "function"`).join(" || ");
 }
 
-// The entries that move, and those that share a side with one, where writing one alone would leave the page with the wrong one of two.
-export function orderedStyle(work: Work, object: ObjectLiteralExpression, moves: (value: Node) => boolean): { key: string; value: Node }[] | undefined {
-  const entries = object.properties.flatMap((entry) => keyedValue(entry) ?? []);
-  const moving = new Set(entries.filter(({ value }) => moves(value)));
-  const pairs = moving.size === 0 ? [] : entries.flatMap((first, at) => entries.slice(at + 1).flatMap((then) => ((moving.has(first) || moving.has(then)) && styleNamesMeet(first.key, then.key) ? [[first, then] as const] : [])));
-  const giving = pairs.filter(([first]) => !moving.has(first) && !/!\s*important/i.test(first.value.getText())).map(([, then]) => then.value);
-  const always = new Set<Node>();
-  if (giving.length > 0) retryOnce(work, () => {
-    const types = typesOf(work, giving);
-    work.input.queries.prime(giving.map((node) => types.get(node) as Type));
-    for (const node of giving) if (/^(string|number)$/.test(work.input.queries.shape(types.get(node) as Type))) always.add(node);
-  });
-  const kept = new Set(pairs.filter(([first, then]) => moving.has(first) || !always.has(then.value)).flat());
-  return kept.size === 0 ? undefined : entries.filter((entry) => moving.has(entry) || kept.has(entry));
+interface StyleGroup {
+  entries: readonly { key: string; value: Node }[];
+  // Writing one of them alone could leave the element with the wrong one of two.
+  ordered: boolean;
 }
 
-function styleEntries(work: Work, component: ComponentWork, names: Names, nodes: Node[], found: BindingSyntax, value: ObjectLiteralExpression): void {
-  const moves = (entry: Node): boolean => (found.inRow === undefined ? readMask(component, names, entry) !== 0 : !isLiteralInitialiser(unwrap(entry)));
-  const ordered = orderedStyle(work, value, moves);
-  if (ordered !== undefined) {
-    add(component, nodes, found, { kind: "style", form: "ordered", entries: ordered.map(({ key: property, value: entry }) => ({ property, value: rangeOf(entry), mask: readMask(component, names, entry) })) }, value, found.reads);
-    return;
+// The entries by the sides they share, those that nothing moves left out.
+export function styleGroups(work: Work, object: ObjectLiteralExpression, moves: (value: Node) => boolean): StyleGroup[] {
+  const entries = object.properties.flatMap((entry) => keyedValue(entry) ?? []);
+  const moving = new Set(entries.filter(({ value }) => moves(value)));
+  if (moving.size === 0) return [];
+  let groups: (typeof entries)[] = [];
+  for (const entry of entries) {
+    const met = groups.filter((group) => group.some(({ key }) => styleNamesMeet(key, entry.key)));
+    groups = [...groups.filter((group) => !met.includes(group)), [...met.flat(), entry]];
   }
-  for (const entry of value.properties) {
-    const { key: property, value: initialiser } = keyedValue(entry) ?? refuseStyle(work, entry);
-    const read = maskOf(component, names, initialiser);
-    const mask = read.reads | callsMask(read.calls, "reads");
-    if (found.inRow === undefined ? mask !== 0 : !isLiteralInitialiser(unwrap(initialiser))) add(component, nodes, found, { kind: "style", form: "literal", property }, initialiser, mask);
+  const found = groups.filter((group) => group.some((entry) => moving.has(entry))).map((group) => entries.filter((entry) => group.includes(entry)));
+  const pairs = found.map((group) => group.flatMap((first, at) => group.slice(at + 1).flatMap((then) => ((moving.has(first) || moving.has(then)) && styleNamesMeet(first.key, then.key) ? [[first, then] as const] : []))));
+  const overFixed = pairs.flat().filter(([first]) => !moving.has(first) && !/!\s*important/i.test(first.value.getText())).map(([, then]) => then.value);
+  const always = new Set<Node>();
+  if (overFixed.length > 0) retryOnce(work, () => {
+    const types = typesOf(work, overFixed);
+    work.input.queries.prime(overFixed.map((node) => types.get(node) as Type));
+    for (const node of overFixed) if (/^(string|number)$/.test(work.input.queries.shape(types.get(node) as Type))) always.add(node);
+  });
+  return found.map((group, at) => ({ entries: group, ordered: pairs[at]?.some(([first, then]) => moving.has(first) || !always.has(then.value)) === true }));
+}
+
+function styleEntries(work: Work, component: ComponentWork, names: Names, nodes: Node[], found: BindingSyntax, object: ObjectLiteralExpression): void {
+  for (const entry of object.properties) if (keyedValue(entry) === undefined) refuseStyle(work, entry);
+  const moves = (entry: Node): boolean => (found.inRow === undefined ? readMask(component, names, entry) !== 0 : !isLiteralInitialiser(unwrap(entry)));
+  for (const { entries, ordered } of styleGroups(work, object, moves)) {
+    const written = entries.map(({ key: property, value }) => ({ property, value, mask: readMask(component, names, value) }));
+    if (ordered) add(component, nodes, found, { kind: "style", form: "ordered", entries: written.map((entry) => ({ ...entry, value: rangeOf(entry.value) })) }, object, written.reduce((all, { mask }) => all | mask, 0));
+    else for (const { property, value, mask } of written) if (moves(value)) add(component, nodes, found, { kind: "style", form: "literal", property }, value, mask);
   }
 }
 
