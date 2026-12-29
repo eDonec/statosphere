@@ -116,7 +116,7 @@ const givenNames = Object.keys(given) as (keyof typeof given)[];
 
 // A caller gives any of them, whatever the component asks for, so a parameter of the component's own stands behind them all.
 export function parametersOf(forms: readonly ComponentModel[], own: string): string {
-  const last = own !== "" || forms.some(({ late }) => late) ? "$got" : forms.some((component) => isOwned(component) || component.inRows) ? "$own" : "$load";
+  const last = own !== "" || forms.some(({ late }) => late) ? "$got" : forms.some((component) => isOwned(component) || component.inRows || component.passive) ? "$own" : "$load";
   return `$ctx: RenderContext, ${givenNames.slice(0, givenNames.indexOf(last) + 1).map((name) => given[name]).join(", ")}${own}`;
 }
 

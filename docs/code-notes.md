@@ -498,7 +498,7 @@ Terms are defined in `SPEC.md` section 3.
 
 ### Children
 
-- What a caller gives a component after the props is one list, `$load`, `$own`, `$got`, in `emit-server/markers.ts`: `parametersOf` writes the header from it and `writeArguments` the call. A caller does not know what the component asks for, so a parameter that the component gives itself, `$data` or `$still`, stands behind all three.
+- What a caller gives a component after the props is one list, `$load`, `$own`, `$got`, in `emit-server/markers.ts`: `parametersOf` writes the header from it and `writeArguments` the call. A caller does not know what the component asks for, so a parameter that the component gives itself, `$data` or `$still`, stands behind all three. `$own` is declared for a passive component too, also one that is given nothing itself: `stillTest` reads it.
 - `writeGivenChildren` in `emit-server/jsx.ts` gives an only child as its value. What the browser writes too, a binding, a branch or a list, stays markup, because its markers are part of it.
 - `stringOf` compares the text it would give, escaped again, with the text as written. They differ for a reference such as `&nbsp;`, and then the child stays markup, so the HTML of a page keeps its bytes.
 
@@ -1157,9 +1157,9 @@ Terms are defined in `SPEC.md` section 3.
   Enforced by `runeCalls` over every `.js` file of the output (`test/invariants.test.ts`), where the compiler's own helper names are minified away; guarded by the guard case beside it.
   Exceptions: none.
   Source: SPEC 13.3 and 16.4.
-- No module of client code that the compiler writes reads or assigns a name that it neither declares nor imports, and that is no global of the browser.
+- No module that the compiler writes reads or assigns a name that it neither declares nor imports, and that is no global of the browser.
   Why: an emitter that writes a name under one condition and declares it under another gives a page that stops with `$out is not defined`, only where both meet. The fixture of either condition alone is right, and the type check of the site does not see the output.
-  Enforced by `freeNames` (`test/helpers/free-names.ts`) over every script of the output and the client code of every fixture (`test/invariants.test.ts`), and by `close` of `openEmitter` over all that a test had emitted, in dev and for a late part too; guarded by the guard case beside the first. `close` also gives it the names that each source declares, so a lost `history` is seen where the author wrote `const history = $resource(…)`; over the built output, which has no source beside it, it is not. It strips the types with esbuild and asks `tsc` for the names it cannot find, against a fixed list of globals and not the DOM library. That library has `name`, `event`, `open` and `status`, which would hide a lost variable. A global that is missing in the list is added to it when generated code or a fixture starts to use it.
+  Enforced by `freeNames` (`test/helpers/free-names.ts`) over every script of the output and the client code of every fixture (`test/invariants.test.ts`), and by `close` of `openEmitter` over all that a test had emitted, in dev and for a late part too, the text for the server included; guarded by the guard case beside the first. `close` also gives it the names that each source declares, so a lost `history` is seen where the author wrote `const history = $resource(…)`; over the built output, which has no source beside it, it is not. It strips the types with esbuild and asks `tsc` for the names it cannot find, against a fixed list of globals and not the DOM library. That library has `name`, `event`, `open` and `status`, which would hide a lost variable. A global that is missing in the list is added to it when generated code or a fixture starts to use it.
   Exceptions: `test/all-errors.test.ts` closes the session itself, since its modules import from modules that are refused.
   Source: SPEC 16.4 and 23.2.
 - The first value of a state, a prop or a channel is read from the page under the number at which the server writes that value.

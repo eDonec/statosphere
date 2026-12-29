@@ -115,6 +115,27 @@ describe("a component as the root of a live component", () => {
   });
 });
 
+describe("a component that a live one returns, where only what it returns is live", () => {
+  const button = "const Button = ({ off }: { off?: boolean }) => <button disabled={off}>a</button>;\n";
+  const shown = '<i title={own ? "off" : "on"}>x</i>';
+  for (const [name, pick] of [
+    ["a prop under another name with a default", `function Pick({ off: own = false, wide }: { off?: boolean; wide?: boolean }) { return wide ? <Button /> : ${shown}; }`],
+    ["a field of a context", `const Kind = $context({ off: false });\nfunction Pick({ wide }: { wide?: boolean }) { const { off: own } = $use(Kind); return wide ? <Button /> : ${shown}; }`],
+    ["the rest of its props", 'function Pick({ wide, ...own }: { wide?: boolean; title?: string }) { return wide ? <Button /> : <i title="on" {...own}>x</i>; }'],
+  ] as const) {
+    test(`is written with ${name}`, async () => {
+      const source = `${button}${pick}
+function Out({ wide }: { wide?: boolean }) { $effect(() => void document.title); return <Pick wide={wide} />; }
+function Lit() { let off = $state(false); return <p onClick={() => (off = !off)}><Button off={off} /></p>; }
+export const App = () => <div><Out wide /><Out /><Pick wide /><Pick /><Lit /></div>;
+`;
+      const site = `chosen-${name.replaceAll(" ", "-")}`;
+      assert.deepEqual((await built(site, source)).diagnostics, []);
+      assert.match(htmlOf(site), /<div><button data-c="\w+" data-b="\w+ \w+">a<\/button><i title="on" data-c="\w+">x<\/i><button>a<\/button><i title="on">x<\/i><p /);
+    });
+  }
+});
+
 describe("a function that gives the root", () => {
   const parts = 'import type { Children } from "statosphere";\ntype Rest = JSX.IntrinsicElements["button"];\ntype Render = (props: Rest) => JSX.Element;\nexport function Trigger({ render, children, ...rest }: { render: Render; children?: Children; title?: string }) {\n  let open = $state(false);\n  return render({ ...rest, "aria-expanded": open, onClick: () => (open = !open), children });\n}\n';
   const box = (use: string, before = "", more = ""): string => `${parts}${more}export function App({ label = "x" }: { label?: string }) {\n  let busy = $state(false);\n  ${before}\n  return <div>${use}<b onClick={() => (busy = !busy)}>{busy ? 1 : 2}</b></div>;\n}\n`;
