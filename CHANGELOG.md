@@ -12,6 +12,10 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - An attribute bound to state may stand before a spread, `<div data-align={align} {...props}>`. The build stops when the object holds the same attribute. A URL, a `value` or a `checked` still goes after the spread.
 - What client code reads may be six levels of arrays and objects deep. It was three, and `SS1131` for messages that hold parts.
 
+## 0.5.1 (2026-12-29)
+
+- Source without semicolons compiles to what it means. Where only a line break ended a statement, code the compiler wrote on the next line could join it: `a = 2` and then `b = 2`, both state, became a call that threw in the browser, with no error in the build. The same happened to a state read, a destructuring write or a derived value at the start of a line, and in the build to the statement before a removed `$effect` or `$client`. Source with semicolons compiles to the same bytes as before.
+
 ## 0.5.0 (2026-12-28)
 
 - A file that is no page takes a `[param]`: `src/pages/docs/[...path].md.ts` and `src/pages/r/[style]/[item].json.ts` build one file for each entry of their `paths`, under the rules and with the errors of a page. The function gets `params` and `props` beside `routes` and `site`. Until now the build wrote one file whose name held the brackets.
