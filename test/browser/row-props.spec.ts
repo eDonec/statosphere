@@ -106,8 +106,8 @@ const named = `function Named({ id }: { id?: string }) {
 }
 export function App() {
   let on = $state(false);
-  let items = $state([{ id: 1 }]);
-  return <div><button id="add" type="button" onClick={() => { items = [...items, { id: items.length + 1 }]; }}>add</button><button id="on" type="button" onClick={() => { on = !on; }}>on</button>{items.map((item) => <Named key={item.id} id={on ? "a" + item.id : undefined} />)}</div>;
+  let items = $state([{ id: 1 }, { id: 2 }]);
+  return <div><Named /><button id="drop" type="button" onClick={() => { items = items.slice(1); }}>drop</button><button id="clear" type="button" onClick={() => { items = []; }}>clear</button><button id="add" type="button" onClick={() => { items = [...items, { id: (items.at(-1)?.id ?? 0) + 1 }]; }}>add</button><button id="on" type="button" onClick={() => { on = !on; }}>on</button>{items.map((item) => <Named key={item.id} id={on ? "a" + item.id : undefined} />)}</div>;
 }
 `;
 
@@ -122,14 +122,26 @@ for (const kind of ["build", "dev"] as const) {
       const ids = (): Promise<string[]> => page.locator("label").evaluateAll((labels) => labels.map((label) => `${label.getAttribute("for")} ${label.firstElementChild?.id}`));
       await page.locator("#add").click();
       await page.locator("#add").click();
-      const first = await ids();
-      expect(first).toHaveLength(3);
-      expect(new Set(first).size).toBe(3);
-      for (const pair of first) expect(pair).toMatch(/^(\S+) \1$/);
+      const alone = async (count: number): Promise<string[]> => {
+        const found = await ids();
+        expect(found).toHaveLength(count);
+        expect(new Set(found).size).toBe(count);
+        for (const pair of found) expect(pair).toMatch(/^(\S+) \1$/);
+        return found;
+      };
+      const first = await alone(5);
       await page.locator("#on").click();
-      expect(await ids()).toEqual(["a1 a1", "a2 a2", "a3 a3"]);
+      expect(await ids()).toEqual([first[0], "a1 a1", "a2 a2", "a3 a3", "a4 a4"]);
       await page.locator("#on").click();
       expect(await ids()).toEqual(first);
+      await page.locator("#drop").click();
+      await page.locator("#add").click();
+      expect((await alone(5)).slice(0, 4)).toEqual([first[0], ...first.slice(2)]);
+      await page.locator("#clear").click();
+      await alone(1);
+      await page.locator("#add").click();
+      await page.locator("#add").click();
+      await alone(3);
     } finally {
       await server.close();
       removeSite(site);
