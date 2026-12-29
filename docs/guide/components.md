@@ -1,10 +1,10 @@
 # Components for others to use
 
-What a component that a page puts together may return and take: roots without an element, values that a page controls, parts that take another element.
+What a component for others may return and take: roots without an element, values that a page controls, another element.
 
 ## A root with no element
 
-A component whose parts the page writes itself, such as `<Pop>` with `<PopTrigger>` and `<PopContent>`, returns a context provider. It adds no element.
+A component whose parts the page writes itself, such as `<Pop>` with `<PopTrigger>` and `<PopContent>`, returns a context provider.
 
 ```tsx src/components/pop.tsx
 import type { Children } from "statosphere";
@@ -114,7 +114,7 @@ export function Toggle({ as: Tag = Button, children }: { as?: typeof Button | "a
 }
 ```
 
-Write the value where it is given, `as={Card}` or `as="a"`: the compiler looks for it in the source. A function works too: `return render({ ...rest, "aria-pressed": on, children })`, given as `render={(props) => <a {...props} />}`.
+Write the value where it is given, `as={Card}` or `as="a"`: the compiler looks for it in the source. Or a function: `return render({ ...rest, "aria-pressed": on, children })`, given as `render={(props) => <a {...props} />}`.
 
 ## Add to an element that the user gives
 
@@ -131,4 +131,4 @@ export function Toggle({ render, children, ...rest }: Given) {
 export const Bold = () => <Toggle render={<a href="#bold" class="link" />}>Bold</Toggle>;
 ```
 
-`<Slot>` writes the given element with what it has itself. Classes and styles are joined and both handlers run, the one of the element first; any other attribute of the element wins. Take `...rest` and hand it on, also in a component that passes `render` to another: what the element has comes with it.
+`<Slot>` writes the given element with what it has itself. Classes and styles are joined, both handlers run, that of the element first, and any other attribute of it wins. A component with `render` hands `...rest` on, which brings what the element has.

@@ -13,7 +13,8 @@ function nameOf(value: unknown): string {
   if (value === undefined) return "undefined";
   if (typeof value === "number") return Object.is(value, -0) ? "-0" : String(value);
   if (typeof value === "bigint") return `${value}n`;
-  if (typeof value === "function") return "a function";
+  // A function that a use writes for a prop has the name of that prop, and of a given element `textOf.render`.
+  if (typeof value === "function") return value.name === "" ? "a function" : `the function \`${value.name.split(".")[0]}\``;
   if (typeof value === "symbol") return "a symbol";
   if (value === null || typeof value === "boolean") return String(value);
   const name = (value as object).constructor?.name;

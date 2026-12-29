@@ -216,4 +216,16 @@ export function Live() {
   it("refuses a component that stands twice on one element with itself on it", async () => {
     await rejects(mainOf(siteOf(live, page(`<Part render={<Part render={<Part render={<a href="#x" />} />} />}>a</Part>`))), /`Part` stands twice on one element/);
   });
+
+  it("names the function of a given element that reads state, where the part has state of its own", async () => {
+    const parts = `${live}
+export function Shown({ value, textOf, children, ...rest }: { value: number; textOf: (value: number) => string } & Props) { return <button type="button" data-text={textOf(value)} {...rest}>{children}</button>; }
+export function Demo() { let unit = $state("px"); return <p><i onClick={() => (unit = "em")} /><Part render={<Shown value={1} textOf={(value) => value + unit} />}>x</Part></p>; }`;
+    const files = { ...siteOf(parts, ""), "src/pages/index.tsx": `import { Demo } from "../parts.tsx";\n${page("<Demo />")}` };
+    await built(files, (_root, found) => {
+      deepEqual(found.map(({ code }) => code), ["SS2020"]);
+      equal(found[0]?.message, "The value captured here is not JSON: found the function `textOf`.\nThe script of `Part` takes the first value of each use from the page, which cannot hold a function.");
+      match(found[0]?.fix ?? "", /^Call `textOf` where it is given/);
+    });
+  });
 });
