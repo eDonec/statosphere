@@ -170,23 +170,9 @@ function isForBuild(component: ComponentWork, names: Names, root: Node, seen = n
   });
 }
 
-// Of a function under another name than `on*`: the build and the browser both call it.
-function checkFunction(work: Work, component: ComponentWork, names: Names, attribute: JsxAttribute, value: Node): void {
+function checkFunction(work: Work, attribute: JsxAttribute): void {
   const opening = attribute.parent.parent as JsxTagged;
   const [tag, prop] = [jsxTagName(opening), jsxAttributeName(attribute)];
-  const inner = unwrap(value);
-  const own = isIdentifier(inner) ? names.get(inner)?.own : undefined;
-  const body = own?.kind === "function" ? own.fn.fn : value;
-  const read = identifiersIn(body).find((id) => names.get(id)?.class === "row")?.text;
-  if (read !== undefined) {
-    refuse(
-      work,
-      value,
-      `A function that reads the item of a row, given as \`${prop}\` to \`<${tag}>\`,`,
-      `\`${tag}\` writes a value that it makes with \`${prop}\`, and would not hear that \`${read}\` has changed.`,
-      `Give the value beside it, \`${/^[\w$]+$/.test(read) ? read : "value"}={${read}}\`, and let \`${tag}\` hand it to the function as one more argument.`,
-    );
-  }
   const load = findJsxAttribute(opening, "load");
   const strategy = load === undefined ? undefined : attributeValue(load);
   if (strategy !== undefined && isStringLiteral(strategy) && strategy.text === "eager") {
@@ -252,7 +238,7 @@ export function findGiven(work: Work, names: Names): void {
       const resource = refreshOf(names, inner);
       const isFunction = isArrowFunction(inner) || isFunctionExpression(inner) || (isIdentifier(inner) && givenIn(work, attribute).functions.includes(inner));
       const source: Given["source"] = resource !== undefined ? { kind: "refresh", resource: resource.name } : isFunction ? { kind: "function" } : { kind: "expression", settled: isSettled(work, names, attribute, value) };
-      if (!isHandlerName(prop)) checkFunction(work, component, names, attribute, value);
+      if (!isHandlerName(prop)) checkFunction(work, attribute);
       const isOnlyClient = isCalled(work, attribute) && !isForBuild(component, names, value);
       add(opening, { element: -1, list: undefined, prop, value: rangeOf(value), source, ...(isOnlyClient && { client: true as const }) });
     });

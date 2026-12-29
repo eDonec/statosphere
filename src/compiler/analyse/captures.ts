@@ -17,7 +17,6 @@ import {
   isElementAccessExpression,
   isCallExpression,
   isIdentifier,
-  isHandlerProp,
   isImportDeclaration,
   isShorthandPropertyAssignment,
   optionalPropAt,

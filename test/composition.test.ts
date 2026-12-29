@@ -595,9 +595,15 @@ describe("an only child", () => {
     assert.doesNotMatch(html, /<script|<img/);
   });
 
-  test("a function that reads state is refused between the tags, with the form that works", async () => {
+  test("a function that reads state, between the tags, is the attribute `children`", async () => {
     const { diagnostics } = await built("child-function", 'function Value({ children }: { children: (n: number) => string }) {\n  return <p>{children(5)}</p>;\n}\nexport function App() {\n  let n = $state(0);\n  return <div onClick={() => (n += 1)}><Value>{(v) => v + "," + n}</Value><Value children={(v) => v + "," + n} /></div>;\n}\n');
-    assert.deepEqual(diagnostics.map(({ code, message }) => [code, message.split("\n")[0]]), [["SS1900", "A function that reads state, written between the tags, is not supported."]]);
+    assert.deepEqual(diagnostics, []);
+    assert.equal(htmlOf("child-function").match(/>5,0<\/p>/g)?.length, 2);
+  });
+
+  test("one that reads state and makes JSX is refused there", async () => {
+    const { diagnostics } = await built("child-function-jsx", 'function Value({ children }: { children: (n: number) => JSX.Element }) {\n  return <p>{children(5)}</p>;\n}\nexport function App() {\n  let n = $state(0);\n  return <div onClick={() => (n += 1)}><Value>{(v) => <b>{v + n}</b>}</Value></div>;\n}\n');
+    assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1900"]);
   });
 });
 

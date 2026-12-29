@@ -87,7 +87,7 @@ export function Picker() {
 ```
 
 - The child calls it in its own handler or effect, puts it on an element (`onClick={onClose}`) or passes it on. It takes no default value: write `onPick?.(value)`.
-- A function under another name, such as `format={(n) => n + unit}`, is called by the build and, where client code needs it, by the browser. It may read values of the build, but no state (`SS1900`): give that value beside it, as one more prop, and pass it to the function. It takes no default: write `(format ?? plain)(value)`.
+- A function under another name, such as `format={(n) => n + unit}`, is called by the build and, where client code needs it, by the browser. It may read state, and what the component shows with it then follows that state. One that changes state is never called by the build: use it in a handler or an effect. It takes no default: write `(format ?? plain)(value)`.
 - A row of a list held in state gives handlers to its components too, and they read the item of the row: `npx statosphere guide lists`.
 
 ## Events of your own

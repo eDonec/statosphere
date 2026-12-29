@@ -462,6 +462,16 @@ export function passOf(work: Work, component: ComponentWork, opening: JsxTagged,
   }
   for (const attribute of reading) {
     const name = jsxAttributeName(attribute);
+    const given = givenIn(work, attribute);
+    if (isCalled(work, attribute) && !given.written && !given.props.some((prop) => givenTo(work, component.fn)?.get(prop)?.handler === true)) {
+      refuse(
+        work,
+        attribute,
+        `State that is no function, passed as \`${name}\` to \`<${tag}>\`, which another use gives a function,`,
+        "The browser gets a function and a value by different ways, and what follows state here has to be one of the two in the whole site.",
+        `Give a function here too: \`${name}={() => ${attributeValue(attribute)?.getText() ?? ""}}\`.`,
+      );
+    }
     if (!fact.live.includes(name)) {
       const value = attribute.initializer?.getText() ?? "";
       refuse(

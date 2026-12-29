@@ -1,4 +1,4 @@
-import { deepEqual, equal, match } from "node:assert/strict";
+import { deepEqual, equal, match, rejects } from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -42,13 +42,32 @@ describe("a function that a page gives to a component", () => {
     equal(/<script|data-/.test(html.slice(html.indexOf("<main"), html.indexOf("</main>"))), false);
   });
 
-  it("is refused where it reads state, at the place that gives it", async () => {
-    for (const read of ["mark", "wide"]) {
-      const { result } = await built(`state-${read}`, only('<button type="button" onClick={() => { one = { code: "FR", name: "France" }; mark += "!"; }}>x</button><Direct value={one} textOf={(it) => MARK + it.name} />'.replace("MARK", read), 'let one = $state(all[0] as Country); let mark = $state("-"); const wide = $derived(mark + mark);'));
-      deepEqual(result.diagnostics.map(({ code, file }) => `${code} ${file}`), ["SS1900 src/pages/index.tsx"]);
-      match(result.diagnostics[0]?.message ?? "", /^A function that reads state, given as `textOf` to `<Direct>`,? /);
-      match(result.diagnostics[0]?.fix ?? "", /beside it/);
+  it("may read state, also where the component calls it in the build only", async () => {
+    const state = 'let mark = $state("-"); const wide = $derived(mark + mark);';
+    for (const [name, use] of [["state", "textOf={(it) => mark + it.name}"], ["derived", "textOf={(it) => wide + it.name}"]] as const) {
+      const { result, html, scripts } = await built(`reads-${name}`, only(`<button type="button" onClick={() => (mark += "!")}>x</button><Still value={all[0] as Country} ${use} />`, state));
+      deepEqual(result.diagnostics, []);
+      match(html, new RegExp(`class="still"[^>]*>${name === "state" ? "-" : "--"}United States</b>`));
+      match(scripts.join(""), /\$given/);
     }
+  });
+
+  it("is not called by the build where it changes state, which says so when a component does", async () => {
+    const use = (tag: string): Record<string, string> => only(`<button type="button" onClick={() => (one = "a")}>{one}</button><${tag} value={all[0] as Country} textOf={(it) => { one = it.name; return it.name; }} />`, 'let one = $state("");');
+    const { result, html } = await built("changes-handler", use("Told"));
+    deepEqual(result.diagnostics, []);
+    match(html, /class="told"/);
+    await rejects(built("changes-render", use("Still")), /The build called a handler that a component is given\..* or one that changes state, runs in the browser only/);
+  });
+
+  it("is refused beside a value that follows state in another use, with the form that works", async () => {
+    const flag = "function Flag({ off }: { off?: boolean | ((n: number) => boolean) }) { let n = $state(1); return <b title={String(typeof off === \"function\" ? off(n) : off)} onClick={() => (n += 1)}>{n}</b>; }";
+    const fixed = await built("mixed", only("<Flag off={(n) => n > 1} /><Flag off /><Flag />", "", flag));
+    deepEqual(fixed.result.diagnostics, []);
+    deepEqual(fixed.html.match(/<b title="\w+"/g), ['<b title="false"', '<b title="true"', '<b title="undefined"']);
+    const { result } = await built("mixed-state", only('<button type="button" onClick={() => (on = !on)}>x</button><Flag off={(n) => n > 1} /><Flag off={on} />', "let on = $state(false);", flag));
+    deepEqual(result.diagnostics.map(({ code, message }) => `${code} ${message.split("\n")[0]}`), ["SS1900 State that is no function, passed as `off` to `<Flag>`, which another use gives a function, is not supported."]);
+    match(result.diagnostics[0]?.fix ?? "", /`off=\{\(\) => on\}`/);
   });
 
   it("is refused where the browser cannot run it", async () => {
@@ -60,9 +79,8 @@ describe("a function that a page gives to a component", () => {
   const moving = '<button type="button" onClick={() => (one = { code: "FR", name: "France" })}>x</button>';
   const state = "let one = $state(all[0] as Country);";
 
-  it("is refused where it changes state, where a call gives it, and with a start before the one that gives it", async () => {
+  it("is refused where a call gives it, and with a start before the one that gives it", async () => {
     const refused: readonly [string, string, RegExp, RegExp][] = [
-      ["changes", '<Direct value={one} textOf={(it) => { one = it; return it.name; }} />', /^A function that changes state, given as `textOf` to `<Direct>`,/, /`onTextOf`/],
       ["call", "<Direct value={one} textOf={write(1)} /><Direct value={one} textOf={nameOf} />", /^A call in the place of the function `textOf` of `<Direct>`,/, /textOf=\{\(value\) => …\}/],
       ["eager", '<Direct value={one} load="eager" textOf={nameOf} />', /^`load="eager"` on `<Direct>`,/, /Leave `load` out/],
     ];
