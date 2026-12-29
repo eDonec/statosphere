@@ -47,7 +47,7 @@ function writeSide(ctx: RenderContext, file: string, at: string, side: Side, on:
   if (part === "marker" && !holds) {
     throw new Error(`${file}:${at}: \`<${side.name}>\` is a branch of a condition on state and holds an element that another component changes, given in a way the compiler does not follow. Give it as JSX in the children or an attribute of this component.`);
   }
-  if (found.tags.some(({ attributes }) => attributes.has("data-c") && (!on || attributes.has("data-l")))) stateOf(ctx).branches = true;
+  if (found.tags.some(({ attributes }) => attributes.has("data-c") && (!on || [...attributes.keys()].some((name) => /^data-l(-|$)/.test(name))))) stateOf(ctx).branches = true;
   let text = html;
   const root = found.top[0];
   if (side.mark !== undefined && root !== undefined && shape === undefined && (part === undefined || holds)) {

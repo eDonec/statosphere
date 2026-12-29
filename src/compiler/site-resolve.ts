@@ -35,9 +35,14 @@ export interface ImporterAddress {
 export class Asking {
   readonly pluginData: unknown;
   constructor(pluginData: unknown) {
-    this.pluginData = pluginData;
+    this.pluginData = pluginData instanceof Asking ? pluginData.pluginData : pluginData;
   }
 }
+
+// Asks for what a module exports again, and gets the answer and the errors that its own import would.
+export class Following extends Asking {}
+
+export const isAskedAgain = (pluginData: unknown): boolean => pluginData instanceof Asking && !(pluginData instanceof Following);
 
 export type ScriptLoader = Extract<Loader, "js" | "jsx" | "ts" | "tsx">;
 

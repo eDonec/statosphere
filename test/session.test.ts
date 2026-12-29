@@ -142,6 +142,7 @@ describe("TypeScript session", () => {
       assert.equal(typeOf(module, "given"), "boolean");
 
       assert.ok(compiler);
+      compiler.ref();
       const ended = once(compiler, "exit");
       compiler.kill("SIGKILL");
       await ended;

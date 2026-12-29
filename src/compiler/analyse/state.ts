@@ -67,7 +67,7 @@ export function keyword(declaration: VariableDeclaration): "let" | "const" | "ot
   return "other";
 }
 
-function derivedNames(work: Work, declaration: VariableDeclaration): { names: string[]; accessors: string[]; at: Node[] } {
+export function derivedNames(work: Work, declaration: VariableDeclaration): { names: string[]; accessors: string[]; at: Node[] } {
   const pattern = declaration.name;
   if (isIdentifier(pattern)) return { names: [pattern.text], accessors: [""], at: [declaration] };
   const names: string[] = [];
@@ -187,6 +187,9 @@ export function readState(work: Work): void {
         mask: 0,
         inlined: false,
         shared: [],
+        kept: false,
+        outside: [],
+        mixed: [],
         reads: [],
       };
       component.derived.push(derived);

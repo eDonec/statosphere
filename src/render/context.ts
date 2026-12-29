@@ -120,6 +120,9 @@ class PageContext {
   readonly instances: Captured[] = [];
   // Whether a side of a branch holds a root that starts when the page shows it.
   branches = false;
+  // The behaviours of the page, and whether one is on the root of a live component.
+  readonly behaviours = new Set<string>();
+  shared = false;
   holes: Set<string> | undefined;
   readonly inline: { scripts: string[]; styles: string[] } = { scripts: [], styles: [] };
 
@@ -316,6 +319,7 @@ export function finish(ctx: RenderContext, html: string, idPrefix = "s"): Finish
     usage: {
       components: components.flatMap(([id, { loads }]) => [...loads].sort(compare).map((load) => ({ id, load }))),
       branches: page.branches,
+      shared: page.shared,
       stylesheets: [...page.stylesheets].sort(compare),
       head: resolve(head),
       reflected: [...page.reflected].sort(compare),

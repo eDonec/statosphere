@@ -13,6 +13,7 @@ const nothing: LiveParts = {
   after: () => [],
   core: () => undefined,
   skipsHandlers: () => true,
+  rootOf: () => undefined,
   island: () => false,
   isSettled: () => false,
   own: () => undefined,
