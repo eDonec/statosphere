@@ -122,6 +122,7 @@ function emptySyntax(): ComponentSyntax {
     marked: new Map(),
     direct: new Set(),
     consumers: new Map(),
+    fieldUses: new Map(),
     picked: new Map(),
     failed: new Set(),
   };

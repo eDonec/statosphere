@@ -188,8 +188,11 @@ export function writeOuter(out: Splice, helpers: Set<string>, component: Compone
 function writeResting(out: Splice, helpers: Set<string>, { name, context, fields, picked }: Channel): void {
   helpers.add("$rests");
   const entryFor = (field: ChannelField): string => {
-    const local = picked?.find((taken) => taken.field === field.name)?.local ?? field.name;
-    const read = picked === undefined ? `${name}?.${field.name}` : local;
+    const taken = picked?.filter((one) => one.field === field.name) ?? [];
+    const local = taken.find((one) => one.local !== undefined)?.local;
+    const [call] = taken;
+    if (local === undefined && call !== undefined) helpers.add("$get");
+    const read = picked === undefined ? `${name}?.${field.name}` : (local ?? (call === undefined ? field.name : `$get($ctx, ${context}, $file, ${call.range.start}, ${call.range.end}, "")?.${field.name}`));
     if (field.called === undefined) return read === field.name ? read : `${field.name}: ${read}`;
     helpers.add("$plain");
     return `${field.name}: $plain($ctx, ${read}, $file, ${field.called.start}, ${literal(context)}, ${literal(field.name)}, ${literal(field.called.place)})`;

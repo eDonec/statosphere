@@ -299,6 +299,24 @@ export function wrapped(node: Node): Node {
   return outer;
 }
 
+// `$use(Name)` as a `const` may hold it: whole, or followed by names of fields, of which `field` is the first.
+export function usedOf(value: Node | undefined): { call: CallExpression; field: string | undefined } | undefined {
+  let field: string | undefined;
+  let node = value === undefined ? undefined : unwrapAll(value);
+  while (node !== undefined && isPropertyAccessExpression(node)) {
+    field = node.name.text;
+    node = unwrapAll(node.expression);
+  }
+  return node !== undefined && isCallExpression(node) && runeOf(node) === "$use" ? { call: node, field } : undefined;
+}
+
+// What holds a call of `$use` and the fields read from it.
+export function holderOf(call: Node): Node {
+  let outer = wrapped(call);
+  while (isPropertyAccessExpression(outer.parent) && outer.parent.expression === outer) outer = wrapped(outer.parent);
+  return outer.parent;
+}
+
 export function entryOf(entry: Node): { name: Node; value: Node } | undefined {
   if (isPropertyAssignment(entry)) return { name: entry.name, value: entry.initializer };
   return isShorthandPropertyAssignment(entry) ? { name: entry.name, value: entry.name } : undefined;

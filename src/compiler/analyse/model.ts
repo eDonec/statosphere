@@ -310,12 +310,12 @@ export interface StateVariable {
   absent?: true;
 }
 
-// A read of `local`, which a pattern takes from `field`, with the text of its default.
+// A read of `local`, which a pattern takes from `field`, with the text of its default. With no `local` it is the call in `$use(Name).field`.
 export interface Picked {
   range: Range;
   shorthand: boolean;
   field: string;
-  local: string;
+  local: string | undefined;
   fallback: string | undefined;
 }
 

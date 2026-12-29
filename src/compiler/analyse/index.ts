@@ -254,6 +254,8 @@ export interface ComponentSyntax {
   direct: Set<Handler>;
   consumers: Map<number, string>;
   // Of `consumers`, the names that a pattern takes.
+  // Each `$use(Name).field…` that follows, with the field.
+  fieldUses: Map<Node, string>;
   picked: Map<number, { field: string; fallback: string | undefined }>;
   failed: Set<Node>;
 }

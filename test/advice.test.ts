@@ -127,6 +127,14 @@ const cases: readonly (Advice & { page: string })[] = [
     applied: [chosen('(on ? label : undefined) ?? ""')],
   },
   {
+    name: "a number that may be nothing",
+    code: "SS1900",
+    fix: /, `\{String\(\(on \? 1 : undefined\) \?\? ""\)\}` where that is a number,/,
+    page: page("<Page />"),
+    refused: chosen("on ? 1 : undefined"),
+    applied: [chosen('String((on ? 1 : undefined) ?? "")')],
+  },
+  {
     name: "a value of an unknown type",
     code: "SS1131",
     fix: /^Say what `value` is with a type that JSON can hold, such as `string` or `string \| null`, in the place of `unknown`\.$/,
