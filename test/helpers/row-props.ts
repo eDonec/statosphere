@@ -233,3 +233,45 @@ export const kept = more.id;
 
 export const rowOfChosen = (name: string): string => (name === "Unsettled" ? '<Row key={id} render={more.render} id={"Unsettled-" + id}>{id}</Row>' : `<${name} key={id} id={"${name}-" + id}>{id}</${name}>`);
 export const givenBeside = '<div class="beside"><Row id="s" render={<b>x</b>}>s</Row><Early id="t" render={<b>y</b>}>t</Early><Clicked id="u" render={<b>z</b>}>u</Clicked></div>';
+
+const handing = `import type { Children } from "statosphere";
+const Slot = $context<{ name: string; children?: Children } | null>(null);
+type Render = JSX.Element | ((props: { children?: Children }) => JSX.Element);
+export interface TriggerProps { render?: Render; children?: Children; onMouseDown?: (event: MouseEvent) => void }
+function Part({ render, name, children }: { render: Render; name: string; children?: Children }) {
+  return typeof render === "function" ? <Slot.Provider value={null}>{render({ children })}</Slot.Provider> : <Offered name={name} content={children} render={render} />;
+}
+function Offered({ name, content, render }: { name: string; content?: Children; render: JSX.Element }) {
+  return <Slot.Provider value={{ name, children: content }}>{render}<Checked name={name} /></Slot.Provider>;
+}
+function Checked({ name }: { name: string }) {
+  if (name === "") throw new Error("no name");
+  return null;
+}
+function ButtonPart({ render, name, children, ...props }: TriggerProps & { name: string }) {
+  const slot = $use(Slot);
+  return render ? <Part render={render} name={name} children={children} /> : <button type="button" class={name} {...props}><Slot.Provider value={null}>{children ?? slot?.children}</Slot.Provider></button>;
+}
+export function Trigger(props: TriggerProps) {
+  return <ButtonPart name="trigger" {...props} />;
+}
+`;
+
+// A component that hands on to one with several results, in a side of a condition, where only other uses give the prop that chooses them.
+export const handedElsewhere: Readonly<Record<string, { beside?: string; page?: string }>> = {
+  "nowhere": {},
+  "on another page": { page: "<Trigger render={<b>given</b>}>x</Trigger>" },
+  "beside it": { beside: "<Trigger render={<b>given</b>}>x</Trigger>" },
+};
+export const handedFiles = ({ beside = "", page = "" }: { beside?: string; page?: string }): Record<string, string> => ({
+  "src/components/trigger.tsx": handing,
+  "src/components/app.tsx": `import { Trigger } from "./trigger";
+export function App() {
+  let shown = $state(true);
+  let hits = $state(0);
+  return <section><button type="button" class="toggle" onClick={() => (shown = !shown)}>Toggle</button><output>{hits}</output><div class="side">{shown && <Trigger onMouseDown={() => (hits += 1)}>Goes</Trigger>}</div>${beside}</section>;
+}
+`,
+  "src/pages/index.tsx": 'import { App } from "../components/app";\nexport default () => <main><App /></main>;\n',
+  "src/pages/other.tsx": `import { Trigger } from "../components/trigger";\nexport default () => <main><Trigger>plain</Trigger>${page}</main>;\n`,
+});

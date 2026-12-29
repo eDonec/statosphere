@@ -130,7 +130,7 @@ function followControls(modules: ReadonlyMap<string, ModulePasses>, targetOf: (f
   return found;
 }
 
-export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Find, { live: followed, contexts, tags, isNeverGiven }: SitePasses & Pick<Reached, "isNeverGiven">): ReadonlyMap<string, Places> {
+export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Find, { live: followed, contexts, tags, neverGiven }: SitePasses & Reached): ReadonlyMap<string, Places> {
   const modules = withTags(given, tags);
   const targetOf = (file: string, target: Target): string | undefined => {
     if ("local" in target) return keyOf(file, target.local);
@@ -149,8 +149,9 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
     when.some((origin) => origin.kind === "state" || (origin.kind === "context" ? isFollowed(file, origin) : (origin.kind === "prop" ? followed.get(file)?.get(name)?.get(origin.name)?.handler === false && !isFixedTest(origin, followed.get(file)?.get(name)?.get(origin.name)) : isShared(file, origin))));
   const inRow = (file: string, name: string, { row, ...use }: Pick<Use, "row" | "whole" | "inner">, to: string | undefined): boolean => isMoving(file, name, { when: row }) && (to === undefined || isWhole(modules, find, use, to));
   const inner = new Set<string>();
-  const isLive = (file: string, name: string, { live, uses, handlers, contexts: read }: LiveUse): boolean =>
-    live || read.some((context) => isFollowed(file, context)) || followed.get(file)?.has(name) === true || uses.some((use) => isShared(file, use)) || handlers.some(({ specifier, name }) => isFunctionFact(find(specifier, name, file)));
+  const hasOwn = (file: string, { live, uses, handlers, contexts: read }: LiveUse): boolean =>
+    live || read.some((context) => isFollowed(file, context)) || uses.some((use) => isShared(file, use)) || handlers.some(({ specifier, name }) => isFunctionFact(find(specifier, name, file)));
+  const isLive = (file: string, name: string, use: LiveUse): boolean => followed.get(file)?.has(name) === true || hasOwn(file, use);
   // A static one passes its children on, and may well give the one element that its parent shares.
   const rootless = new Set([...modules].flatMap(([file, module]) => [...module.rootless].flatMap(([name, use]) => (isLive(file, name, use) ? [keyOf(file, name)] : []))));
   const returned = [...modules].flatMap(([file, module]) => [...module.roots].flatMap(([name, { targets }]) => targets.map((target) => ({ key: keyOf(file, name), to: targetOf(file, target) }))));
@@ -191,6 +192,14 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   const through = new Map<string, Set<number>>();
   // The components whose element another one never takes for its own, as pairs of the two.
   const parted = new Set<string>();
+  const isNeverGiven = neverGiven((key) => {
+    const [file = "", name = ""] = key.split("\n");
+    const module = modules.get(file);
+    const use = module?.lives.get(name);
+    // In a row, one that keeps an instance has it in every use.
+    const { instance = false, built = false } = module?.traits.get(name) ?? {};
+    return (use !== undefined && hasOwn(file, use)) || (instance && !built);
+  });
   const knownOf = (key: string): Known => (prop) => (isNeverGiven(key, prop) ? "absent" : undefined);
   const canBe = (key: string, tests: readonly PropTest[], known: Known = () => undefined): boolean => tests.every((test) => meets(test, (prop) => known(prop) ?? knownOf(key)(prop)) !== false);
   const addSeveral = (key: string, found: Several): void => {

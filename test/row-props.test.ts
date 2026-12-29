@@ -5,7 +5,7 @@ import { after, describe, test } from "node:test";
 import { build } from "../src/build/index.ts";
 import { main } from "../src/cli/main.ts";
 import { devFiles } from "./helpers/dev-site.ts";
-import { asRow, chosenAway, chosenFiles, chosenRows, filesOf, givenBeside, returned, returnedFiles, rowOfChosen, rows, shapeFiles, shapes } from "./helpers/row-props.ts";
+import { asRow, chosenAway, chosenFiles, chosenRows, filesOf, givenBeside, handedElsewhere, handedFiles, returned, returnedFiles, rowOfChosen, rows, shapeFiles, shapes } from "./helpers/row-props.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
 const made: string[] = [];
@@ -173,6 +173,17 @@ describe("a row whose component returns several elements only where it is given 
       const { diagnostics } = await build({ root: written("row-props-chosen-away", chosenFiles([row])) });
       assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1300"]);
       assert.match(diagnostics[0]?.message ?? "", message);
+    });
+  }
+});
+
+describe("a side whose component hands on to one that returns several elements only where it is given a prop", { concurrency: false }, () => {
+  for (const [name, given] of Object.entries(handedElsewhere)) {
+    test(`builds where this use gives none and the prop is given ${name}`, async () => {
+      const root = written("row-props-handed", handedFiles(given));
+      assert.deepEqual(await check(root), { code: 0, text: "" });
+      assert.deepEqual((await build({ root })).diagnostics, []);
+      assert.match(readFileSync(join(root, "dist", "index.html"), "utf8"), /<div class="side"><button type="button" class="trigger"[^>]*>Goes<\/button><\/div>/);
     });
   }
 });
