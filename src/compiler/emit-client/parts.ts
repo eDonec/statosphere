@@ -1,4 +1,5 @@
 import type { ClientList, ComponentModel, ModuleModel, RowPart } from "../analyse/model.ts";
+import { listsIn } from "../analyse/rows.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import { copyCode, indent, writeClientFunctions, writeDerived, writeDrops, writeState } from "./attach.ts";
 import { urlCheck } from "./bindings.ts";
@@ -15,7 +16,7 @@ export const partPrefix = "stato:part/";
 
 export function partImports(components: readonly ComponentModel[]): string {
   const parts = new Map<string, RowPart>();
-  for (const part of components.flatMap(({ lists }) => lists).flatMap((list) => list.parts)) parts.set(part.tag, part);
+  for (const part of components.flatMap((component) => listsIn(component)).flatMap((list) => list.parts)) parts.set(part.tag, part);
   return [...parts.values()]
     .map((part) => ({ ...part, heard: part.hears ? `, $on_${part.name}${hearName(part) === `$on_${part.name}` ? "" : ` as ${hearName(part)}`}` : "" }))
     .map(({ local, name, file, heard }) => `import { $${name}${local === `$${name}` ? "" : ` as ${local}`}${heard} } from ${JSON.stringify(`${partPrefix}${file}#${name}`)};\n`)

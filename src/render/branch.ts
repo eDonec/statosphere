@@ -24,14 +24,13 @@ function shapeOf({ top, loose, closed }: Scan): string | undefined {
 
 const isRootOf = (id: string) => ({ attributes }: Tag): boolean => attributes.get("data-c") === id || attributes.get("data-b")?.split(" ").includes(id) === true;
 
-function foreignPart({ tags }: Scan, side: Side, standing: boolean): "root" | "marker" | undefined {
+function foreignPart({ tags }: Scan, side: Side): "marker" | undefined {
   const owner = side.marker.replace(/[0-9]+$/, "");
   const first = Number(side.marker.slice(owner.length));
   const isOwn = (value: string): boolean => {
     const number = value.slice(owner.length);
     return value.startsWith(owner) && /^[0-9]+$/.test(number) && first <= Number(number) && Number(number) <= side.last;
   };
-  if (standing && tags.some(({ attributes }) => attributes.has("data-c"))) return "root";
   const isFound = ({ attributes, within }: Tag): boolean =>
     ["data-r", "data-t", "data-o"].every((name) => {
       const marker = attributes.get(name);
@@ -43,9 +42,8 @@ function foreignPart({ tags }: Scan, side: Side, standing: boolean): "root" | "m
 function writeSide(ctx: RenderContext, file: string, at: string, side: Side, on: boolean, standing: boolean, holds: boolean, html: string): string {
   const found = scan(html);
   const shape = shapeOf(found);
-  const part = foreignPart(found, side, standing);
+  const part = foreignPart(found, side);
   if (shape !== undefined) reportOnce(ctx, { code: ss1120.code, severity: "error", file, start: side.start, end: side.end, message: ss1120.message(side.name, shape), fix: ss1120.fix(side.name, shape) });
-  if (part === "root") throw new Error(`${file}:${at}: \`<${side.name}>\` is a branch in a row of a client list and holds a live component that the row was not made with. Write the component in the row itself.`);
   if (part === "marker" && !holds) {
     throw new Error(`${file}:${at}: \`<${side.name}>\` is a branch of a condition on state and holds an element that another component changes, given in a way the compiler does not follow. Give it as JSX in the children or an attribute of this component.`);
   }

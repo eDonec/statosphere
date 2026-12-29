@@ -76,6 +76,7 @@ import { type ClientListForm, clientListForm, isChain, listForm } from "./lists.
 import { partForm } from "./parts.ts";
 import { heldBy, isGiven, isState, passOf } from "./live-props.ts";
 import { loadingMask } from "./resource.ts";
+import { listsIn } from "./rows.ts";
 import { isProviderValue } from "./shared.ts";
 import { accessOf, derivedNames, keyword } from "./state.ts";
 import { isHostElement } from "./tags.ts";
@@ -660,7 +661,7 @@ export function setInlined(work: Work, names: Names): void {
       const element =
         component.bindings.find(({ expression }) => isRead(expression))?.element ??
         component.conditionals.find(({ test }) => conditionsOf(test).some(isRead))?.sides[0]?.marker;
-      const once = element === undefined ? component.projections.some(({ list }) => isRead(list)) || component.lists.some(({ source }) => isRead(source)) : !hasLoopLocals(component, element);
+      const once = element === undefined ? component.projections.some(({ list }) => isRead(list)) || listsIn(component).some(({ source }) => isRead(source)) : !hasLoopLocals(component, element);
       const argument = component.syntax.derivedCalls.get(derived)?.arguments[0];
       const repeats = argument !== undefined && computes(argument) && runs.of(derived).flush >= enough;
       if (isChain(component, names, derived)) {
@@ -786,7 +787,7 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
       const given = pass.attributes.filter((entry) => entry !== undefined);
       const reads = given.reduce((mask, entry) => mask | (isState(entry) ? 1 << entry.bit : maskIn(entry)), 0);
       const held = opening.attributes.properties.map((spread) => heldBy(component, spread)).find((found) => found !== undefined);
-      if (held !== undefined) syntax.passes.push({ element, reads, pass, held });
+      if (held !== undefined) syntax.passes.push({ element, reads, pass, held, inRow: undefined });
       for (const attribute of given) {
         if (isState(attribute)) continue;
         const expression = attribute.initializer;

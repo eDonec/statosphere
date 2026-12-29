@@ -87,6 +87,8 @@ export function $island(mode: Island["mode"]): Island {
   return { mode, positions: [], write: (html) => html };
 }
 
+const withPlaces = (json: string, { positions }: Island): string => `${[json.slice(0, -1), ...positions.map((places) => JSON.stringify(places))].join(",")}]`;
+
 export function $d(data: Island, ...children: readonly Part[]): Part {
   return map(join(children), (html) => data.write(html));
 }
@@ -170,20 +172,24 @@ function shareRoot(ctx: RenderContext, opening: string, id: string, attributes: 
 function innerAttributes(ctx: RenderContext, { inner }: Outer, id: string, json: string | undefined, file: string, at: number): string {
   inner.push(id);
   stateOf(ctx).shares(id);
-  if (json === undefined) return "";
-  const written = ` ${innerCaptures(id)}="${escapeAttribute(json)}"`;
+  return json === undefined ? "" : captured(ctx, innerCaptures(id), id, json, file, at);
+}
+
+function captured(ctx: RenderContext, attribute: string, id: string, json: string, file: string, at: number): string {
+  const written = ` ${attribute}="${escapeAttribute(json)}"`;
   stateOf(ctx).captured(id, json, written);
   measure(ctx, file, at, json);
   return written;
 }
 
-export function $q(ctx: RenderContext, id: string, file: string, values: readonly unknown[], offsets: readonly number[], load?: string, provides = "", own = ""): Outer {
+export function $q(ctx: RenderContext, id: string, file: string, values: readonly unknown[], offsets: readonly number[], load?: string, provides = "", own = "", data?: Island): Outer {
   const json = values.length === 0 ? undefined : serialiseAll(ctx, values, file, offsets);
   const at = offsets[0] ?? 0;
   const outer = outerOf(ctx);
   const component = nameIn(ctx);
   const inner = outer?.inner ?? [];
-  const attributes = outer === undefined ? rootAttributes(ctx, id, json, load, file, at) : innerAttributes(ctx, outer, id, json, file, at);
+  const ready = data === undefined ? json : undefined;
+  const attributes = outer === undefined ? rootAttributes(ctx, id, ready, load, file, at) : innerAttributes(ctx, outer, id, ready, file, at);
   return {
     id: outer?.id ?? id,
     inner,
@@ -202,7 +208,8 @@ export function $q(ctx: RenderContext, id: string, file: string, values: readonl
       if (provides !== "" && tag.attributes.has("data-x")) return fail("and both provide a live context. An element holds the contexts of one component, so write one around it.");
       const shared = outer === undefined && inner.length > 0 ? ` data-b="${inner.join(" ")}"` : "";
       const opening = html.slice(0, tag.end).trimEnd();
-      return `${held === undefined ? opening : shareRoot(ctx, opening, held, tag.attributes)}${attributes}${shared}${provides === "" ? "" : ` data-x="${provides}"`}${own}${html.slice(tag.end)}`;
+      const late = data === undefined || json === undefined ? "" : captured(ctx, outer === undefined ? "data-p" : innerCaptures(id), id, withPlaces(json, data), file, at);
+      return `${held === undefined ? opening : shareRoot(ctx, opening, held, tag.attributes)}${attributes}${late}${shared}${provides === "" ? "" : ` data-x="${provides}"`}${own}${html.slice(tag.end)}`;
     },
   };
 }
@@ -225,7 +232,7 @@ export function $c(
   }
   measure(ctx, file, at, json);
   data.write = (html) => {
-    const text = `${[json.slice(0, -1), ...data.positions.map((places) => JSON.stringify(places))].join(",")}]`;
+    const text = withPlaces(json, data);
     const written = `<script type="application/json" data-d>${inert(text.replaceAll("<", "\\u003c"), "\\ue000")}</script>`;
     stateOf(ctx).captured(id, text, written);
     return html + written;

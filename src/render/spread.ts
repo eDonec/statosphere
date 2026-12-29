@@ -14,6 +14,14 @@ function refuse(tag: string, name: string, reason: string, file: string, positio
   throw new Error(`${file}:${position}: The spread on this \`<${tag}>\` holds ${name === "children" ? "" : "the attribute "}\`${name}\`. ${reason}.`);
 }
 
+// The object of a spread, which must not hold an attribute that the browser writes from the state before it.
+export function $without(given: Given | null | undefined, tag: string, names: readonly string[], file: string, position: string): Given | null | undefined {
+  const lower = names.map((name) => name.toLowerCase());
+  const found = Object.keys(given ?? {}).find((name) => lower.includes(name.toLowerCase()));
+  if (found !== undefined) refuse(tag, found, "The element binds that attribute to state before the spread, and the browser would write it over this value. Write the attribute after the spread, or leave it out of the object", file, position);
+  return given;
+}
+
 export function $s(tag: string, given: Given, ctx: RenderContext, file: string, start: number, position: string, own?: Own): string {
   let text = "";
   let cased: Set<string> | undefined;

@@ -16,7 +16,7 @@ const strategies: readonly { name: string; code(load: LoadConfig): string }[] = 
   {
     name: "visible",
     code: ({ visibleMargin }) =>
-      `Q("[data-l^=v]",r=>new IntersectionObserver((s,o)=>s.some(e=>e.isIntersecting)&&(o.disconnect(),F(r)),{rootMargin:${scriptString(visibleMargin)}}).observe(r));`,
+      `Q("[data-l^=v]",r=>new IntersectionObserver((s,o)=>s.some(e=>e.isIntersecting)&&F(r,o.disconnect()),{rootMargin:${scriptString(visibleMargin)}}).observe(r));`,
   },
   {
     name: "idle",
@@ -25,11 +25,11 @@ const strategies: readonly { name: string; code(load: LoadConfig): string }[] = 
   {
     name: "interact",
     code: () =>
-      'Q("[data-l^=in]",r=>{let n;["pointerenter","focusin","touchstart"].map(t=>r.addEventListener(t,()=>n||(n=F(r)),{once:true}))});',
+      'Q("[data-l^=in]",r=>(n=>["pointerenter","focusin","touchstart"].map(t=>r.addEventListener(t,()=>n=n||F(r),{once:1})))());',
   },
   {
     name: "media",
-    code: () => 'Q("[data-l^=m]",r=>{const q=matchMedia(r.dataset.l.slice(6));(q.onchange=()=>q.matches&&(q.onchange=null,F(r)))()});',
+    code: () => 'Q("[data-l^=m]",r=>(q=>(q.onchange=()=>q.matches&&F(r,q.onchange=0))())(matchMedia(r.dataset.l.slice(6))));',
   },
 ];
 

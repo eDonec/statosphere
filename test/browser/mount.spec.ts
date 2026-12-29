@@ -172,6 +172,28 @@ test.describe("an update", () => {
   });
 });
 
+test.describe("rows of a mount", () => {
+  test("a row made of components starts, follows its item and ends with its row or with the mount", async ({ page }) => {
+    await run(page, 'globalThis.log = []; mounts.push(await show("Lines", { start: ["ab"] }), await show("Lines", { start: ["ab"] }, document.querySelector("#other")))');
+    await page.locator("#at .more").click();
+    const lines = page.locator("#at .lines > .frame");
+    await expect(lines.locator(".open")).toHaveText(["c", "ab", "d", "e"]);
+    await expect(lines.locator("kbd")).toHaveText(["c", "a", "b", "d", "e"]);
+    expect(await lines.evaluateAll((all) => all.map((line) => line.getAttribute("data-tone")))).toEqual(["high", "high", "high", "high"]);
+    expect(await page.locator("kbd .frame").evaluateAll((all) => all.map((line) => line.getAttribute("data-tone")))).toEqual(["c", "a", "b", "d", "e", "a", "b"]);
+    const ids = await page.locator(".lines section").evaluateAll((all) => all.map(({ id }) => id));
+    expect(new Set(ids).size).toBe(5);
+    await lines.nth(2).locator(".open").click();
+    await expect(lines.nth(2).locator("i")).toHaveText("d");
+    await run(page, "globalThis.log.length = 0");
+    await lines.nth(2).locator(".drop").click();
+    await expect(lines).toHaveCount(3);
+    expect(await run(page, "return globalThis.log")).toEqual([`end ${ids[2]}`]);
+    await run(page, "globalThis.log.length = 0; mounts[0].dispose()");
+    expect((await run<string[]>(page, "return globalThis.log")).sort()).toEqual([ids[0], ids[1], ids[3]].map((id) => `end ${id}`).sort());
+  });
+});
+
 test.describe("a mount that is removed", () => {
   test("runs the cleanups and undoes timers and listeners, as one whose HTML changed does", async ({ page }) => {
     await run(page, 'mounts.push(await show("Ticker", { name: "a" })); await show("Marked", { text: "m" }, document.querySelector("#other")).then((m) => mounts.push(m))');

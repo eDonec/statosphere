@@ -2026,7 +2026,7 @@ the place where they are written.
 | `src/compiler/analyse/places.ts`       | M14 | Where the site uses a component: as the root of a live one, or with live props in a side of a branch, or with elements in a side of another one, over all the modules the pages reach |
 | `src/compiler/analyse/react.ts`        | M15 | Finds the names of React in a module: `SS1020` |
 | `src/compiler/analyse/context.ts`      | M6 | `$context`, `$context.live`, `$use` and the provider rule (`SS1400`)                                    |
-| `src/compiler/analyse/parts.ts`        | M6 | A component as part of a client-list row, or as the row of a list: the model of its row variant, whether it keeps an instance, and what a row refuses in it; detects `SS1311` |
+| `src/compiler/analyse/parts.ts`        | M6 | A component as part of a client-list row, or as the row of a list: the model of its row variant, whether it keeps an instance, and what a row refuses in it |
 | `src/compiler/analyse/stores.ts`       | M6 | `$store` declarations and their options, the `key` rule (`SS1420`)                                      |
 | `src/compiler/analyse/shared.ts`       | M6 | The fields of stores and live contexts a component reads and assigns, as state variables, and its channels |
 
@@ -2068,7 +2068,7 @@ milestone that implements the rule.
 | M2        | 4001, 4003, 4004                                                                                         |
 | M3        | 1013, 1110, 1111, 1112, 1120, 1150, 1210, 1410 (retired after 0.5.0), 4002                                                           |
 | M4        | 1130, 1142, 1300, 1301, 2040, 3020, 3030                                                                 |
-| M5        | 1310, 1311, 1312, 4005, 4006                                                                             |
+| M5        | 1310, 4005, 4006                                                                                         |
 | M6        | 1141, 1400, 1420, 2030, 2050                                                                       |
 | M7        | 2060, 3010 (`SS2070` is removed with `stato deploy`)                                                     |
 | M15       | 1020, 1151, 1900 |
@@ -2090,8 +2090,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `analyse/events.ts`                      | 1200                                       |
 | `analyse/load.ts`                        | 1210 |
 | `analyse/tags.ts`                        | 1013                                       |
-| `analyse/lists.ts`                       | 1300, 1301, 1310, 1312                     |
-| `analyse/parts.ts`                       | 1311                                       |
+| `analyse/lists.ts`                       | 1300, 1301, 1310                           |
 | `analyse/controls.ts`                    | 1142                                       |
 | `analyse/live-props.ts`                  | 1141                                       |
 | `analyse/context.ts`                     | 1400                                       |
@@ -2283,7 +2282,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/helpers/attach.ts` | M4 | Attaches the expected `client.ts` of a fixture to its `page.html` in a browser page, for `reactivity.spec.ts` and `lists.spec.ts` |
 | `test/browser/lists.spec.ts` | M4 | Attaches the expected `client.ts` of `projection`, `data-island`, `capture-narrowing` and `control-binding` to their `page.html` and drives filters, sorts, static siblings and restored controls |
 | `test/browser/shop.spec.ts` | M5 | The product list on both hosts: refetch, reorder with the focus kept, hostile API data, and no script |
-| `test/client-lists.test.ts` | M5 | Client lists by name: the model of a list and its row, every refusal with its place, `SS1310` to `SS1312`, and the emitted fill, key and handler code. Added in M5 because `test/analyse.test.ts` holds analyse by stage and a list crosses all of them |
+| `test/client-lists.test.ts` | M5 | Client lists by name: the model of a list and its row, every refusal with its place, `SS1310`, and the emitted fill, key and handler code. Added in M5 because `test/analyse.test.ts` holds analyse by stage and a list crosses all of them |
 | `test/resource.test.ts` | M5 | `$resource` by name: its three bits, every refusal with its place, the build form and the emitted request code. Added in M5 for the same reason |
 | `test/browser/client-lists.spec.ts` | M5 | A small site built for real: rows added, removed, moved and refilled, branches in rows, the focus kept, hostile values in items. Added in M5 because `lists.spec.ts` attaches fixture output and a client list needs the bundled `reconcile` |
 | `test/browser/resource.spec.ts` | M5 | A small site built for real: the first request, `loading` and `error`, an aborted request, `when: "manual"`, a fetcher that reads state. Added in M5 because the requests need a served site |

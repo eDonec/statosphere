@@ -356,7 +356,7 @@ describe("TypeScript session, names and type walks", () => {
     "const top = 1;",
     "enum Colour { Red, Green }",
     "class Box { x = 1 }",
-    "interface Deep { a: { b: { c: { d: string } } } }",
+    "interface Deep { a: { b: { c: { d: { e: { f: { g: string } } } } } } }",
     "interface Shapes {",
     "  user: { name: string } | null;",
     "  items: string[];",

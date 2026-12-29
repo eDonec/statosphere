@@ -105,6 +105,7 @@ export function writeOuter(out: Splice, helpers: Set<string>, component: Compone
   const owned = component.receives.length + component.takes.length > 0;
   if (ids.length > 0 || owned) out.insert(`, ${literal(ids.join(" "))}`);
   if (owned) out.insert(", $own");
+  if (component.island === "late") out.insert(`${ids.length > 0 || owned ? "" : ', ""'}${owned ? "" : ', ""'}, $data`);
   out.insert(")");
 }
 
@@ -120,5 +121,5 @@ function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel,
     else if (state !== undefined) out.insert(state.name, capture.expression.start);
     else writeCapture(out, helpers, source, capture);
   });
-  out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}], $load${component.island === "never" ? "" : ", $data"}`);
+  out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}], $load${component.island === "never" || component.island === "late" ? "" : ", $data"}`);
 }

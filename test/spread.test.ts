@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import type { SiteInfo } from "../src/build/protocol.ts";
-import { $c, $given, $h, $island, $s, $t, $w, createContext, write } from "../src/render/index.ts";
+import { $c, $given, $h, $island, $s, $t, $w, $without, createContext, write } from "../src/render/index.ts";
 import { stateOf } from "../src/render/context.ts";
 import { openEmitter } from "./helpers/emit.ts";
 
@@ -32,6 +32,15 @@ describe("the attributes of a spread", () => {
     const ctx = createContext(site);
     spread("a", { href: "/x/" }, ctx);
     assert.deepEqual(stateOf(ctx).links, [{ href: "/x/", attribute: "href", file: "a.tsx", start: 9 }]);
+  });
+
+  test("refuse a name that state writes before them", () => {
+    const given = { id: "a" };
+    assert.equal($without(given, "div", ["title"], "a.tsx", "2:3"), given);
+    assert.equal($without(undefined, "div", ["title"], "a.tsx", "2:3"), undefined);
+    for (const name of ["title", "Title"]) {
+      assert.throws(() => $without({ [name]: "x" }, "div", ["title"], "a.tsx", "2:3"), new RegExp(`^Error: a\\.tsx:2:3: The spread on this \`<div>\` holds the attribute \`${name}\`\\. The element binds that attribute to state before the spread`));
+    }
   });
 
   for (const [name, tag, given, expected] of [
@@ -96,9 +105,9 @@ const refused: readonly (readonly [string, string, string])[] = [
   ["a spread that reads state through a function", live("<p {...given()} />", "const given = () => ({ title: String(n) });"), "A spread attribute that reads state"],
   ["a spread that reads a derived constant", live("<p {...given} />", "const given = $derived({ title: String(n) });"), "A spread attribute that reads state"],
   ["a behaviour that reads state, in a spread", live("<p {...{ use: given(n) }} />", "const given = (at: number) => at as never;"), "A spread attribute that reads state"],
-  ["a binding before a spread", live("<p title={String(n)} {...rest} />"), "An attribute bound to state before a spread, which could replace it,"],
+  ["a URL bound before a spread", live("<a href={n + \"/\"} {...rest} />"), "A URL, a `value` or a `checked` bound to state before a spread, which could replace it,"],
+  ["a control bound before a spread", live("<input value={String(n)} {...rest} />"), "A URL, a `value` or a `checked` bound to state before a spread, which could replace it,"],
   ["a spread in a client-list row", live("<ul>{rows.map((row) => <li key={row.id}><b {...row}>x</b></li>)}</ul>"), "A spread attribute in a client-list row"],
-  ["a spread in a component of a client-list row", live("<ul>{rows.map((row) => <Item key={row.id} id={row.id} />)}</ul>"), "A spread attribute in the component `Item`, which a client-list row uses,"],
   ["a spread on the row of a projection", live("<ul>{list.filter((i) => i.id !== String(n)).map((i) => <li key={i.id} {...i}>x</li>)}</ul>"), "A spread attribute on the row of a projection"],
   ["a spread on the component of a projection's row", live("<ul>{list.filter((i) => i.id !== String(n)).map((i) => <Item key={i.id} id={i.id} />)}</ul>"), "A spread attribute on the element of `<Item>` as the row of a projection"],
   ["a spread on an entry of the head", 'import { Head } from "statosphere";\nexport function Box(rest: { name?: string }) {\n  return <Head><meta {...rest} /></Head>;\n}\n', "A spread attribute on an entry of `<Head>`, whose name decides what it replaces,"],
@@ -106,6 +115,8 @@ const refused: readonly (readonly [string, string, string])[] = [
 
 const emitter = openEmitter("spread-unit", {
   ...Object.fromEntries(refused.map(([, source], index) => [`refused/${index}.tsx`, source])),
+  "row.tsx": live("<ul>{rows.map((row) => <Item key={row.id} id={row.id} />)}</ul>"),
+  "before.tsx": live("<p data-n={n} {...list[0]} title={String(n)} {...rest}>x</p>"),
   "react.tsx": 'export function Box(rest: object) {\n  return <p className="a" {...rest} htmlFor="b" />;\n}\n',
   "outside.tsx": "const rest = { id: \"a\" };\nexport const top = <p {...rest} />;\n",
   "held.tsx": 'export function Select({ value, ...rest }: { value: string; name?: string }) {\n  return <select value={value} {...rest} />;\n}\n',
@@ -125,6 +136,19 @@ describe("a spread in the compiler", () => {
       assert.throws(() => emitter.refuse(`refused/${index}.tsx`), (error: Error) => error.message.includes(`: ${what} is not supported.`) || assert.fail(error.message));
     });
   }
+
+  test("may stand in a component of a client-list row, which passes it each name", () => {
+    const { client, diagnostics } = emitter.emit("row.tsx");
+    assert.deepEqual(diagnostics, []);
+    assert.match(client?.code ?? "", /\$push\(\$row, \[row\.id\]\)/);
+  });
+
+  test("may follow an attribute bound to state, whose name the build then looks for in it", () => {
+    const { client, diagnostics, server } = emitter.emit("before.tsx");
+    assert.deepEqual(diagnostics, []);
+    assert.match(server.code, /"data-n": n, \.\.\.\$without\(list\[0\], "p", \["data-n"\], \$file, "\d+:\d+"\), title: String\(n\), \.\.\.\$without\(rest, "p", \["data-n", "title"\]/);
+    assert.match(client?.code ?? "", /setAttribute\("data-n", n\)/);
+  });
 
   test("reports a React name written beside it, before or after", () => {
     assert.deepEqual(emitter.emit("react.tsx").diagnostics.map(({ code }) => code), ["SS1010", "SS1010"]);

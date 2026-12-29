@@ -57,19 +57,27 @@ export interface Outer {
   place(html: string, name: string): string;
 }
 
+// The row template that a component is written for: the lists around it, by their place in the source, and whether its new rows get ids.
+export interface Template {
+  readonly lists: readonly string[];
+  readonly ids: boolean;
+}
+
 class Frame implements RenderContext {
   readonly page: PageContext;
   readonly names: Names | undefined;
   readonly load: string | undefined;
   readonly provided: Provided | undefined;
   readonly outer: Outer | undefined;
+  readonly template: Template | undefined;
 
-  constructor(page: PageContext, names?: Names, load?: string, provided?: Provided, outer?: Outer) {
+  constructor(page: PageContext, names?: Names, load?: string, provided?: Provided, outer?: Outer, template?: Template) {
     this.page = page;
     this.names = names;
     this.load = load;
     this.provided = provided;
     this.outer = outer;
+    this.template = template;
   }
 
   get site(): SiteInfo {
@@ -77,7 +85,10 @@ class Frame implements RenderContext {
   }
 
   id(): string {
-    return this.page.id();
+    if (this.template?.ids === false) {
+      throw new Error(`\`<${this.names?.name}>\` calls \`$id\` in a row of a client list and is given to the row in a way the compiler does not follow. Write the component in the row itself.`);
+    }
+    return this.page.id() + "-r0_".repeat(this.template?.lists.length ?? 0);
   }
 
   used(file: string): void {
@@ -191,13 +202,20 @@ export const nameIn = (ctx: RenderContext): string => frameOf(ctx).names?.name ?
 export const outerOf = (ctx: RenderContext): Outer | undefined => frameOf(ctx).outer;
 
 export function enter(ctx: RenderContext, name: string, load: string | undefined, outer?: Outer): RenderContext {
-  const { page, names, provided } = frameOf(ctx);
-  return new Frame(page, { name, above: names }, load, provided, outer);
+  const { page, names, provided, template } = frameOf(ctx);
+  return new Frame(page, { name, above: names }, load, provided, outer, template);
 }
 
 function provide(ctx: RenderContext, given: Omit<Provided, "above">): RenderContext {
+  const { page, names, load, provided, template } = frameOf(ctx);
+  return new Frame(page, names, load, { ...given, above: provided }, undefined, template);
+}
+
+export const templateOf = (ctx: RenderContext): Template | undefined => frameOf(ctx).template;
+
+export function inTemplate(ctx: RenderContext, template: Template): RenderContext {
   const { page, names, load, provided } = frameOf(ctx);
-  return new Frame(page, names, load, { ...given, above: provided });
+  return new Frame(page, names, load, provided, undefined, template);
 }
 
 function contextOf(value: unknown, what: string, file: string, position: string): Context {

@@ -1,5 +1,6 @@
 import { sideOf } from "./branches.ts";
 import { type ComponentWork, liveComponents, type Work } from "./index.ts";
+import { listsIn } from "./rows.ts";
 import type { Binding, ConditionalBlock, FlushBlock } from "./model.ts";
 
 // The events Chromium fires in the middle of moving an element that has focus.
@@ -71,9 +72,9 @@ export function planFlush(work: Work): void {
     const reentrant = movesRunHandlers(component);
     const selects = component.lists.some(({ given, mask }) => (mask & ~given) !== 0);
     const masked = masks.size > 1 || reentrant || selects || (component.receives.length > 0 && !component.passive) || component.effects.some((effect) => effect.mask !== 0) || component.derived.some(({ mixed }) => mixed.length > 0);
-    for (const list of component.lists) {
-      const { elements, bindings, conditionals } = list;
-      list.fill = blocksOf({ elements, bindings, conditionals, projections: [], lists: [], syntax: component.syntax }, undefined, false);
+    for (const list of listsIn(component)) {
+      const { elements, bindings, conditionals, lists } = list;
+      list.fill = blocksOf({ elements, bindings, conditionals, projections: [], lists, syntax: component.syntax }, undefined, false);
     }
     component.flush = work.input.part === undefined ? { blocks: blocksOf(component, undefined, masked), reentrant } : { blocks: [], reentrant: false };
   }
