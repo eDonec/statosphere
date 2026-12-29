@@ -144,6 +144,8 @@ test("a check hides an error of the author's expression and reports one of the e
       const run = (write) => $same(document.createElement("p"), "none", 0, write);
       run(() => null.field);
       run(() => missing);
+      run(() => $shop.label);
+      run(() => $("section"));
       run(() => { $text(); const $text = 0; });
     })`);
     await expect.poll(() => errors.length).toBe(1);

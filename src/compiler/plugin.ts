@@ -17,7 +17,7 @@ import { followPlaces, type Places } from "./analyse/places.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
 import { corePrefix, devModule, emitClient } from "./emit-client/index.ts";
 import { emitPart, partPrefix } from "./emit-client/parts.ts";
-import { type ClientModule, setupReexports } from "./reexports.ts";
+import { type ClientModule, hasVariant, setupReexports } from "./reexports.ts";
 import { emitServer } from "./emit-server/index.ts";
 import { besideImporter, createPluginModules, folderOf, markWritten, type PluginModules, placeOf } from "./plugin-modules.ts";
 import { Asking, isAskedAgain, type ModuleAddress, type SiteResolve } from "./site-resolve.ts";
@@ -959,7 +959,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     const analysis = options.models().get(file) ?? analyseStores(file, path);
     if (analysis === undefined) return undefined;
     const { model, source } = analysis;
-    if (model.stores.length === 0 && !model.components.some((component) => component.live)) return undefined;
+    if (!hasVariant(model)) return undefined;
     let contents = emitted.get(analysis);
     if (contents === undefined) {
       const { code, ranges } = emitClient({ sourceText: source, model });
@@ -970,6 +970,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   };
 
   setupReexports(build, {
+    errorSource: importErrorSource,
     moduleAt({ path: given, namespace }): ClientModule | undefined {
       const isPart = namespace === "stato" && given.startsWith("written-part/");
       const path = isPart ? resolve(root, given.slice("written-part/".length).split("#")[0] ?? "") : placeOf(root, { path: given, namespace, suffix: "" });
