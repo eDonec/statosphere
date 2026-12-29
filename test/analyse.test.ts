@@ -6,6 +6,7 @@ import { findComponents } from "../src/compiler/analyse/components.ts";
 import { longerIds, idOf, setIds } from "../src/compiler/analyse/ids.ts";
 import { throwRefusal } from "./helpers/refusal.ts";
 import { type AnalyseInput, analyse, noFailures, type Work } from "../src/compiler/analyse/index.ts";
+import { isSourceFile, type Node } from "../src/compiler/ts/nodes.ts";
 import { createQueries, type Queries } from "../src/compiler/ts/queries.ts";
 import { openSession, startApi } from "../src/compiler/ts/session.ts";
 import { emitterTsconfig, siteIn } from "./helpers/emit.ts";
@@ -896,6 +897,7 @@ function workOf(file: string, pageModule = false): Work {
     input: inputOf(file, pageModule),
     tags: [],
     fetched: undefined,
+    always: undefined,
     derive: new Set(), needs: new Map(),
     components: [],
     shared: new Map(),
@@ -1156,6 +1158,19 @@ test("the types behind the keys that SS1301 suggests are asked for together, not
 
 test("styles that may lose an entry are asked about in one request, however many there are", () => {
   assert.equal(requestsFor("styles-three", "getTypeAtLocations"), 1);
+});
+
+test("styles that may lose an entry cost one walk over the module, however many there are", (t) => {
+  const tree = session.tree(join(root, "styles-one/input.tsx"));
+  let owner = tree as unknown as { forEachChild: (...given: unknown[]) => unknown };
+  while (!Object.hasOwn(owner, "forEachChild")) owner = Object.getPrototypeOf(owner);
+  const walks = t.mock.method(owner, "forEachChild");
+  const walksFor = (name: string): number => {
+    walks.mock.resetCalls();
+    requestsFor(name);
+    return walks.mock.calls.filter(({ this: node }) => isSourceFile(node as Node)).length;
+  };
+  assert.equal(walksFor("styles-three"), walksFor("styles-one"));
 });
 
 function requestsFor(name: string, method?: string): number {

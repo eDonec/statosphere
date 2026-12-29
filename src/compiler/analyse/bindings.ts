@@ -227,6 +227,20 @@ function laterValues(work: Work): Node[] {
   return found;
 }
 
+// Those of them that always have a value which is not important, asked for once for the whole module.
+function alwaysThere(work: Work): ReadonlySet<Node> {
+  const { queries, session } = work.input;
+  const known = work.always;
+  if (known?.generation === session.generation()) return known.values;
+  const all = laterValues(work);
+  const types = typesOf(work, all);
+  queries.prime(all.map((node) => types.get(node) as Type));
+  const isThere = (type: Type): boolean => queries.shape(type) === "number" || queries.literals(type)?.every((text) => text.trim() !== "" && !important.test(text)) === true;
+  const values = new Set(all.filter((node) => isThere(types.get(node) as Type)));
+  work.always = { generation: session.generation(), values };
+  return values;
+}
+
 // The entries by the sides they share, those that nothing moves left out.
 export function styleGroups(work: Work, object: ObjectLiteralExpression, moves: (value: Node) => boolean): StyleGroup[] {
   const entries = keyedEntries(object);
@@ -244,14 +258,8 @@ export function styleGroups(work: Work, object: ObjectLiteralExpression, moves: 
   const always = new Set(overFixed.filter(hasText));
   const asked = overFixed.filter((value) => !always.has(value));
   if (asked.length > 0) retryOnce(work, () => {
-    const all = laterValues(work);
-    const types = typesOf(work, asked, () => all);
-    const { queries } = work.input;
-    queries.prime(all.flatMap((node) => types.get(node) ?? []));
-    for (const node of asked) {
-      const type = types.get(node) as Type;
-      if (queries.shape(type) === "number" || queries.literals(type)?.every((text) => text.trim() !== "" && !important.test(text)) === true) always.add(node);
-    }
+    const there = alwaysThere(work);
+    for (const node of asked) if (there.has(node)) always.add(node);
   });
   return found.map((group, at) => ({ entries: group, ordered: pairs[at]?.some(([first, then]) => moving.has(first) || !always.has(then.value)) === true }));
 }

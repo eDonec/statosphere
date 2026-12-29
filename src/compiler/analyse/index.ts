@@ -343,6 +343,8 @@ export interface Work {
   derive: Set<number>;
   tags: readonly TagUse[];
   fetched: { generation: number; types: ReadonlyMap<Node, Type> } | undefined;
+  // Of the values in styles that may be written alone after a fixed entry, those that are there each time.
+  always: { generation: number; values: ReadonlySet<Node> } | undefined;
   components: ComponentWork[];
   shared: ReadonlyMap<string, SharedFact>;
   functions: ReadonlySet<string>;
@@ -641,6 +643,7 @@ function startWork(input: AnalyseInput, form: number, hidden: Set<Node>): Work {
     needs: new Map(),
     tags: [],
     fetched: undefined,
+    always: undefined,
     derive: new Set(),
     components: [],
     shared: new Map(),
