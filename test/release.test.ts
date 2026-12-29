@@ -115,3 +115,12 @@ test("every diagnostic links to a page of its own on the site of the package", (
   const links = [...definitions.keys()].map((code) => new URL(docsLink(code)));
   assert.ok(links.every(({ hostname }) => hostname === site));
 });
+
+describe("the image of the browser tests", () => {
+  test("has the version of Playwright that is installed, which finds its browsers in no other", () => {
+    const lock = JSON.parse(readFileSync(join(repoRoot, "package-lock.json"), "utf8")) as { packages: Record<string, { version: string }> };
+    const images = [...readFileSync(join(repoRoot, ".github", "workflows", "ci.yml"), "utf8").matchAll(/mcr\.microsoft\.com\/playwright:v([\d.]+)-/g)].map((match) => match[1]);
+    assert.ok(images.length > 0);
+    assert.deepEqual(new Set(images), new Set([lock.packages["node_modules/@playwright/test"]?.version]));
+  });
+});
