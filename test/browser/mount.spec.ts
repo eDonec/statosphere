@@ -58,6 +58,25 @@ test.describe("what a mount shows", () => {
     expect(asked).not.toContain("/never.png");
   });
 
+  test("what is typed before the scripts of a mount arrive is kept, and reaches the state", async ({ page }) => {
+    let release = (): void => {};
+    const held = new Promise<void>((done) => {
+      release = done;
+    });
+    await page.route(/\/blocks\/.*\.js/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await run(page, 'void show("Draft", {})');
+    await page.locator(".draft input").fill("early");
+    await expect(page.locator(".draft output")).toHaveText("");
+    release();
+    await expect(page.locator(".draft output")).toHaveText("early");
+    await expect(page.locator(".draft input")).toHaveValue("early");
+    await page.locator(".draft input").pressSequentially("!");
+    await expect(page.locator(".draft output")).toHaveText("early!");
+  });
+
   test("a component under a context gets it, whichever chunk comes first", async ({ page }) => {
     await page.route(/shared_tonebox/, async (route) => {
       await new Promise((done) => setTimeout(done, 200));

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
+import { repoRoot } from "./site.ts";
 
 export interface Harness {
   log: string[];
@@ -8,7 +9,7 @@ export interface Harness {
   dispatchEvent(event: unknown): boolean;
 }
 
-const fixture = (name: string, file: string): string => readFileSync(join(import.meta.dirname, "..", "..", "fixtures", name, file), "utf8");
+const fixture = (name: string, file: string): string => readFileSync(join(repoRoot, "fixtures", name, file), "utf8");
 
 export async function attach(
   page: Page,
@@ -21,14 +22,21 @@ export async function attach(
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setContent(`<!doctype html><title>${name}</title><body>${fixture(name, "page.html")}</body>`, { waitUntil });
   await before();
-  const { transform } = await import("esbuild");
-  const source = fixture(name, "client.ts").replace(/^import .*$/m, "").replaceAll("export function", "function");
-  const { code } = await transform(source, { loader: "ts" });
+  const { build } = await import("esbuild");
+  const { outputFiles } = await build({
+    stdin: { contents: fixture(name, "client.ts").replaceAll(/^import .* from "\.\/.*$/gm, ""), loader: "ts" },
+    bundle: true,
+    write: false,
+    format: "iife",
+    globalName: "$module",
+    plugins: [{ name: "helpers", setup: ({ onResolve }) => onResolve({ filter: /^stato:helper\// }, ({ path }) => ({ path: join(repoRoot, "src", "client", `${path.slice("stato:helper/".length)}.ts`) })) }],
+  });
+  const code = outputFiles[0]?.text;
   await page.evaluate(
     ({ code, components }) => {
       const scope = globalThis as unknown as Harness & { document: { querySelector(s: string): unknown } };
       scope.log = [];
-      const names = Object.values(components).map((component) => `$${component}`);
+      const names = Object.values(components).map((component) => `$module.$${component}`);
       const attached = new Function(
         "report",
         "fetch",

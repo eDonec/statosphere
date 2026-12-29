@@ -93,6 +93,8 @@ export interface ComponentModel {
   holds: boolean;
   // It may stand in a side at any depth, or in a component that does, so its effects stop while it is out of the page.
   hideable: boolean;
+  // Its rows may be in the page when its script runs.
+  filled: boolean;
   // It may stand in a row of a client list and holds work that ends with the row.
   ends: boolean;
   // The state whose first value is read from a live prop, so the browser computes it where the build had none.
@@ -150,6 +152,17 @@ export interface Channel {
 export interface Controls {
   reads: readonly ControlRead[];
   written: number;
+  meets: readonly Meeting[];
+  // The components that have to know when this one has started, by their markers.
+  wakes: readonly number[];
+}
+
+// A control that is written, and the handlers on it that take what a visitor did before the script.
+export interface Meeting {
+  binding: Binding;
+  // The control may be a radio button, which waits for the others of its group.
+  radio: boolean;
+  handlers: readonly Handler[];
 }
 
 export interface ControlRead {

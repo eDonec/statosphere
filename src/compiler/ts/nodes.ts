@@ -1000,8 +1000,13 @@ function isDeclaredName(id: Identifier): boolean {
   return false;
 }
 
-export function declaredNames(root: Node): Identifier[] {
+const declared = new WeakMap<Node, readonly Identifier[]>();
+
+export function declaredNames(root: Node): readonly Identifier[] {
+  const known = declared.get(root);
+  if (known !== undefined) return known;
   const found: Identifier[] = [];
+  declared.set(root, found);
   walk(root, (node) => {
     const base = classExtendsExpression(node);
     if (base !== undefined) found.push(...declaredNames(base));

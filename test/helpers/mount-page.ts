@@ -54,6 +54,13 @@ export function Counter({ label, start = 0 }: { label: string; start?: number })
   let n = $state(start);
   return <button class="counter" aria-label={label} title={n > 2 ? logo : "low"} onClick={() => n++}>{n}</button>;
 }
+export function Draft() {
+  let text = $state("");
+  return <p class="draft"><Typed value={text} onInput={(e) => (text = e.currentTarget.value)} /><output>{text}</output></p>;
+}
+export function Typed(props: { value?: string; onInput?: (e: InputEvent & { currentTarget: HTMLInputElement }) => void }) {
+  return <input {...props} />;
+}
 export function Reveal({ name }: { name: string }) {
   let open = $state(false);
   let last = $state(name);

@@ -86,7 +86,7 @@ export function Order() {
 
 - State bound to `value` is a string or a number, to `checked` a boolean (`SS1142`).
 - A component may take an optional `value` or `checked` and give it to its control as it is, alone or in a spread. A use without one leaves the control to the visitor. State that becomes `undefined` does too, so the last text or tick stays; `""` or `false` empties it.
-- A value the browser restores after a reload is read back into the state.
+- A value typed before the script starts, or restored by the browser, is read back into the state. Where the value is a prop or an expression, `onInput` or `onChange` runs once for it.
 
 ## Props that follow state
 

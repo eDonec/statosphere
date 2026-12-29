@@ -43,7 +43,6 @@ import {
   rootTagOf,
   runeOf,
   runtimeImports,
-  scopeOf,
   type SourceFile,
   SyntaxKind,
   unwrap,
@@ -56,6 +55,7 @@ import { type Fact, handlerImports, isFunctionFact, livenessOf, type SharedFact,
 import { links } from "./lists.ts";
 import { keepsInstance, rowRoot } from "./parts.ts";
 import { isWholeUse, takesUnnamed } from "./rows.ts";
+import { declarationsIn, emptyStart, rowsAround, type StoreField } from "./starts.ts";
 
 // Where a value may come from: state of the component, one of its props, or a name another module exports.
 type Origin = { kind: "state" } | { kind: "prop"; name: string } | { kind: "import"; specifier: string; name: string };
@@ -117,6 +117,8 @@ export interface Use {
   row: readonly Origin[];
   whole: boolean;
   inner: boolean;
+  // Whether the build renders no such row, for each list around it.
+  empty: readonly (boolean | StoreField)[];
   within: readonly { target: Target | undefined; prop: string }[];
 }
 
@@ -150,6 +152,8 @@ export interface ModulePasses {
   takes: ReadonlyMap<string, readonly string[] | undefined>;
   // For each component, the props it gives to a form control as they are, each with the attribute. A spread may hold both.
   controls: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  // The components that may hold a control with a handler for what is typed.
+  early: ReadonlySet<string>;
   imports: readonly string[];
 }
 
@@ -174,21 +178,11 @@ function placeOf(tree: SourceFile, file: string, opening: JsxTagged, given: stri
 
 function originsIn(tree: SourceFile, fn: ComponentFunction, inJsx = false): { of(node: Node): Origin[]; listOf(node: Node): Origin[]; isFunctionName(node: Node): boolean } {
   const parameter = fn.parameters[0];
-  const declared = new Map<string, Identifier[]>();
-  for (const id of declaredNames(fn)) declared.set(id.text, [...(declared.get(id.text) ?? []), id]);
   const constants = new Map(moduleConstants(tree).map(({ name, value }) => [name, value]));
   const imports = valueImports(tree);
   const namespaces = namespaceImports(tree);
 
-  const declarationOf = (id: Identifier): Node | undefined => {
-    let found: { name: Identifier; scope: Node } | undefined;
-    for (const name of declared.get(id.text) ?? []) {
-      const scope = scopeOf(name);
-      if (id.getStart() < scope.getStart() || scope.end < id.end) continue;
-      if (found === undefined || scope.getStart() >= found.scope.getStart()) found = { name, scope };
-    }
-    return found?.name;
-  };
+  const declarationOf = declarationsIn(fn);
   const memberOf = (id: Identifier): string | undefined => (isPropertyAccessExpression(id.parent) && id.parent.expression === id ? id.parent.name.text : undefined);
   const outside = (id: Identifier): Origin[] => {
     const name = aliasedName(tree, id.text);
@@ -363,6 +357,15 @@ function controlsOf(tree: SourceFile, fn: ComponentFunction): Map<string, string
   return found;
 }
 
+// An element that may get a `value` or `checked`, and a handler for its change.
+function hearsControl(tree: SourceFile, fn: ComponentFunction): boolean {
+  return jsxOpenings(fn).some((opening) => {
+    const names = opening.attributes.properties.map((property) => (isJsxAttribute(property) ? jsxAttributeName(property) : isJsxSpreadAttribute(property) && propsBase(property.expression) !== undefined ? "*" : ""));
+    if (!names.some((name) => /^(?:value|checked|\*)$/i.test(name)) || !names.some((name) => /^(?:on(?:input|change)(?:capture)?|\*)$/i.test(name))) return false;
+    return isHostTag(opening) ? isControl(jsxTagName(opening), "value") : tagValue(tree, fn, opening) !== undefined;
+  });
+}
+
 // The components a tag that is no component's own name may stand for: those its initialiser names, none for a host tag, undefined where it has none.
 function heldTags(tree: SourceFile, fn: ComponentFunction, opening: JsxTagged): Target[] | undefined {
   const value = tagValue(tree, fn, opening);
@@ -400,6 +403,7 @@ function targetsOf(tree: SourceFile, fn: ComponentFunction | undefined, opening:
 
 function usesOf(tree: SourceFile, fn: ComponentFunction, openings: readonly JsxTagged[]): Use[] {
   const { of, listOf } = originsIn(tree, fn);
+  const startOf = emptyStart(tree, fn);
   const names = identifiersIn(fn);
   const around = (node: Node, seen: Set<Node>): Pick<Use, "when" | "within"> => {
     if (seen.has(node)) return { when: [], within: [] };
@@ -428,9 +432,11 @@ function usesOf(tree: SourceFile, fn: ComponentFunction, openings: readonly JsxT
     const targets = targetsOf(tree, fn, opening);
     if (targets.length === 0) return [];
     const { parent } = opening;
-    const row = rowsAround(fn, opening).flatMap(listOf);
+    const sources = rowsAround(fn, opening);
+    const row = sources.flatMap(listOf);
+    const empty = sources.map(startOf);
     const found = around(isJsxElement(parent) && parent.openingElement === opening ? parent : opening, new Set());
-    return targets.map((target) => ({ target, row, whole: row.length > 0 && isWholeUse(opening), inner: isInner(fn, opening), ...found }));
+    return targets.map((target) => ({ target, row, whole: row.length > 0 && isWholeUse(opening), inner: isInner(fn, opening), empty, ...found }));
   });
 }
 
@@ -485,16 +491,6 @@ function rootsOf(tree: SourceFile): Map<string, RootUse> {
 function sharedIn(tree: SourceFile): { own: Set<string>; candidates: Set<string> } {
   const own = new Set(moduleConstants(tree).filter(({ value }) => isLiveShared(sharedOf(value) as SharedFact | undefined)).map(({ name }) => name));
   return { own, candidates: new Set([...shareable(tree), ...own]) };
-}
-
-// The sources of the lists whose rows hold this node.
-function rowsAround(fn: ComponentFunction, node: Node): Node[] {
-  const found: Node[] = [];
-  for (let outer: Node = node; outer !== fn; outer = outer.parent) {
-    const { parent } = outer;
-    if (isCallExpression(parent) && mapCallbackOf(parent) === outer && isPropertyAccessExpression(parent.expression)) found.push(parent.expression.expression);
-  }
-  return found;
 }
 
 const isInner = (fn: ComponentFunction, node: Node): boolean => rowsAround(fn, node).length > 1;
@@ -612,6 +608,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
   const uses = new Map<string, readonly Use[]>();
   const traits = new Map<string, Traits>();
   const controls = new Map<string, ReadonlyMap<string, string>>();
+  const early = new Set<string>();
   const traitOf = traitsOf(tree);
   walk(tree, (node) => {
     if (!isComponentFunction(node, { pageModule: true })) return undefined;
@@ -627,6 +624,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
     traits.set(own, traitOf(node));
     const controlled = parameter === undefined ? undefined : controlsOf(tree, node);
     if (controlled !== undefined && controlled.size > 0) controls.set(own, controlled);
+    if (hearsControl(tree, node)) early.add(own);
     const tucked = parameter === undefined ? [] : tucksOf(tree, node);
     if (tucked.length > 0) tucks.set(own, tucked);
     const placed = slotsOf(tree, node, placing.get(node) ?? []);
@@ -649,7 +647,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
       return undefined;
     });
   }
-  return { roots: rootsOf(tree), components, takes, tucks, slots, uses, traits, controls, loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports] };
+  return { roots: rootsOf(tree), components, takes, tucks, slots, uses, traits, controls, early, loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports] };
 }
 
 export type Find = (specifier: string, name: string, importer: string) => Fact | undefined;

@@ -1,6 +1,11 @@
 import {
   type ComponentFunction,
   componentFunctions,
+  entryOf,
+  isArrayLiteralExpression,
+  isIdentifier,
+  isObjectLiteralExpression,
+  unwrapAll,
   aliasedName,
   type ExportEdges,
   exportEdges,
@@ -62,9 +67,17 @@ export interface ComponentFact {
   // What a row that holds it whole has to do for it.
   ends: boolean;
   ids: boolean;
+  early: boolean;
 }
 
-export type SharedFact = { kind: "context"; live: boolean; file: string; name: string } | { kind: "store"; reflects: boolean };
+// `empty` are the fields that start as an empty array.
+interface StoreFact {
+  kind: "store";
+  reflects: boolean;
+  empty: readonly string[];
+}
+
+export type SharedFact = { kind: "context"; live: boolean; file: string; name: string } | StoreFact;
 
 export interface GivingFact {
   kind: "giving";
@@ -89,7 +102,7 @@ interface Gives {
   from: readonly NamedImport[];
 }
 
-type Own = RefusedFact | FunctionFact | (Omit<ComponentFact, "file" | "live" | "handlers" | "late" | "ends" | "ids"> & Gives & { uses: readonly NamedImport[]; handlers: readonly NamedImport[] }) | (GivingFact & Gives) | { kind: "context"; live: boolean; name: string } | { kind: "store"; reflects: boolean };
+type Own = RefusedFact | FunctionFact | (Omit<ComponentFact, "file" | "live" | "handlers" | "late" | "ends" | "ids" | "early"> & Gives & { uses: readonly NamedImport[]; handlers: readonly NamedImport[] }) | (GivingFact & Gives) | { kind: "context"; live: boolean; name: string } | StoreFact;
 
 export interface ModuleFacts extends ExportEdges {
   facts: ReadonlyMap<string, Own>;
@@ -107,11 +120,21 @@ interface Located {
   own: Own | undefined;
 }
 
-export function sharedOf(value: Node): { kind: "context"; live: boolean } | { kind: "store"; reflects: boolean } | undefined {
+function emptyFields(initial: Node | undefined): string[] {
+  const object = initial === undefined ? undefined : unwrapAll(initial);
+  if (object === undefined || !isObjectLiteralExpression(object)) return [];
+  return object.properties.flatMap((property) => {
+    const entry = entryOf(property);
+    const value = entry === undefined ? undefined : unwrapAll(entry.value);
+    return entry !== undefined && value !== undefined && isIdentifier(entry.name) && isArrayLiteralExpression(value) && value.elements.length === 0 ? [entry.name.text] : [];
+  });
+}
+
+export function sharedOf(value: Node): { kind: "context"; live: boolean } | StoreFact | undefined {
   const rune = runeOf(value);
   if (!isCallExpression(value)) return undefined;
   if (rune === "$context") return { kind: "context", live: isPropertyAccessExpression(value.expression) };
-  if (rune === "$store") return { kind: "store", reflects: /\breflect\b/.test(value.arguments[1]?.getText() ?? "") };
+  if (rune === "$store") return { kind: "store", reflects: /\breflect\b/.test(value.arguments[1]?.getText() ?? ""), empty: emptyFields(value.arguments[0]) };
   return undefined;
 }
 
@@ -307,7 +330,7 @@ function finder({ factsOf, fileOf, followedOf, placeOf }: Links): (from: string,
       return target !== undefined && matches(find(target, imported, new Set(seen))?.fact);
     };
     const shared = fact.shared || uses.some(reads(makesLive));
-    return { kind, live, handlers, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, ends: place?.ends === true, ids: place?.ids === true, liveness: shared || fact.handlers.some(reads(isFunctionFact)) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness };
+    return { kind, live, handlers, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, ends: place?.ends === true, ids: place?.ids === true, early: place?.early === true, liveness: shared || fact.handlers.some(reads(isFunctionFact)) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
     const located = locate(from, name, seen);

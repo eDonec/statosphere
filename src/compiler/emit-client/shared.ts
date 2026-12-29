@@ -4,7 +4,7 @@ import { sendsOf } from "../analyse/shared.ts";
 import type { Splice } from "../splice.ts";
 import { copyCode, indent, linkOf, type Rewrite } from "./attach.ts";
 import { keptStates } from "./resource.ts";
-import { hasControls } from "./controls.ts";
+import { hasControls, meetsControls, metRows } from "./controls.ts";
 import { effectMask, isReentrant } from "./effects.ts";
 import { hasDirty, needsFlush, writeBlocks } from "./flush.ts";
 
@@ -99,7 +99,7 @@ export function writeSeen(out: Splice, component: ComponentModel, depth: string)
 }
 
 export function writePull(out: Splice, component: ComponentModel): void {
-  if (!pulls(component) || !isReentrant(component)) return;
+  if (!pulls(component) || !(isReentrant(component) || meetsControls(component))) return;
   out.insert(`${indent}const $pull = () => {\n`);
   writeSeen(out, component, indent.repeat(2));
   out.insert(`${indent}${indent}return $dirty;\n${indent}};\n`);
@@ -133,10 +133,11 @@ export function writeJoin(out: Splice, component: ComponentModel): void {
     if (channel.kind !== "provider" && told.includes(channel)) out.insert(`${indent}$y${at}.add($flush);\n`);
   });
   const rows = component.lists.filter(hasInstances);
-  const marks = rows.length > 0 && hasDirty(component) ? `${indent}$dirty |= ${rows.reduce((all, { mask }) => all | mask, 0)};\n` : "";
+  const first = rows.reduce((all, { mask }) => all | mask, meetsControls(component) ? 0 : metRows(component));
+  const marks = first !== 0 && hasDirty(component) ? `${indent}$dirty |= ${first};\n` : "";
   const later = hasControls(component);
   if (!later) out.insert(marks);
-  if (later ? marks === "" && sharedReads(component).length > 0 : sharedReads(component).length > 0 || rows.length > 0) out.insert(`${indent}$flush();\n`);
+  if (later ? marks === "" && !meetsControls(component) && sharedReads(component).length > 0 : sharedReads(component).length > 0 || rows.length > 0 || first !== 0) out.insert(`${indent}$flush();\n`);
   if (later) out.insert(marks);
 }
 
@@ -222,7 +223,7 @@ export function writeReceive(out: Splice, component: ComponentModel, source: str
       out.insert(hasDirty(component) ? `${two}Object.is(${local}, ${local} = $n${slot}) || ($dirty |= ${1 << state.bit});\n` : `${two}${local} = $n${slot};\n`);
     });
     writeStarts(out, component, source, two);
-    if (component.dev || liveReads(component) || (waits(component) && needsFlush(component))) out.insert(`${two}$flush();\n`);
+    if (component.dev || liveReads(component) || (waits(component) && needsFlush(component))) out.insert(`${two}${meetsControls(component) ? "$on && " : ""}$flush();\n`);
   }
   out.insert(`${indent}});\n`);
 }

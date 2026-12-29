@@ -112,6 +112,7 @@ export interface AnalyseInput {
   places?: Places;
   // What `places` says of a row variant, which is analysed on its own.
   hideable?: boolean;
+  filled?: boolean;
 }
 
 export interface Analysis {
@@ -269,6 +270,7 @@ export interface ComponentWork {
   deep: boolean;
   holds: boolean;
   hideable: boolean;
+  filled: boolean;
   place: Place | undefined;
   ends: boolean;
   starts: StateVariable[];
