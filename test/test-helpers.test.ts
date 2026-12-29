@@ -262,3 +262,11 @@ describe("statosphere/register and statosphere/test", () => {
     assert.match(output, /--import statosphere\/register/);
   });
 });
+
+test("a site that a test removes has no script that reads a name nothing declares", () => {
+  const chunk = (code: string): Record<string, string> => ({ "dist/_stato/chunk-a.js": code, "node_modules/kit/_stato/b.js": "lost();" });
+  writeSite("names-lost", chunk("const kept=1;export const a=()=>kept+lost;"));
+  assert.throws(() => removeSite("names-lost"), /chunk-a\.js: lost/);
+  writeSite("names-kept", chunk("const kept=1;export const a=()=>kept;"));
+  removeSite("names-kept");
+});
