@@ -149,7 +149,7 @@ for (const kind of ["build", "dev"] as const) {
       await page.getByRole("button").click();
       await page.locator(".picks li").nth(1).click();
       await expect(page.locator("output")).toHaveText("three");
-      expect(await page.locator(".picks li").evaluateAll((rows) => rows.map((row) => row.innerHTML))).toEqual(["one<b>3</b>", "three<b>5</b>"]);
+      expect(await page.locator(".picks li").evaluateAll((rows) => rows.map((row) => row.innerHTML.replace(/ data-r="[^"]*"/g, "")))).toEqual(["one<b>3</b>", "three<b>5</b>"]);
       await expect(page.locator(".lines li > i")).toHaveText(["one", "three"]);
       await expect(page.locator(".lines b")).toHaveCount(0);
       await page.locator(".cell").nth(1).click();
