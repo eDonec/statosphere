@@ -1,4 +1,4 @@
-import { deepEqual, equal, match, rejects } from "node:assert/strict";
+import { deepEqual, equal, match, ok, rejects } from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { after, describe, it } from "node:test";
 import { build } from "../src/build/index.ts";
@@ -375,6 +375,23 @@ export const Spare = ({ render, children, ...rest }: Props) => <Slot of={render 
       ["<parts.Spare onClick={() => (n += 1)}>a</Spare>", tipped],
       ["<parts.Spare onClick={() => (n += 1)} render={<parts.Tipped />}>a</Spare>", shared],
     ] as const) match(await mainOf(siteOf(parts, `function Demo() { let n = $state(0); return <section title={String(n)}>${use}</section>; }\n${page("<Demo />")}`)), expected, use);
+  });
+
+  it("takes an attribute that follows state before the props, for a component too, and the build refuses props that hold it", async () => {
+    const parts = `export const Room = $context<{ open: boolean }>({ open: false });
+export const Plain = ({ render, ...rest }: { render?: JSX.Element; "aria-expanded"?: boolean }) => <Slot of={render ?? <button type="button" />} {...rest} />;
+export function Trigger({ render, ...props }: { render?: JSX.Element; "aria-expanded"?: boolean }) { const { open } = $use(Room); return <Slot of={render ?? <button type="button" />} aria-expanded={open} {...props} />; }
+export function Fold({ of }: { of: JSX.Element }) { let open = $state(false); return <Room.Provider value={{ open }}><p><b onClick={() => (open = !open)} />{of}</p></Room.Provider>; }`;
+    const around = (use: string): string => page(`<parts.Fold of={${use}} />`);
+    match(await mainOf(siteOf(parts, around("<parts.Trigger render={<parts.Plain />} />"))), /<button [^>]*aria-expanded="false"/);
+    await rejects(mainOf(siteOf(parts, around("<parts.Trigger aria-expanded={true} render={<parts.Plain />} />"))), /The spread on this `<Slot of=\{render\}>` holds the attribute `aria-expanded`\. .*Write the attribute after the spread/);
+  });
+
+  it("reads a prop by a name in brackets, where no use gives it state", async () => {
+    const parts = `export const Bar = ({ value, ...props }: { value: number; "aria-label"?: string; title?: string }) => <i lang={props["aria-label"] ? "a" : "b"} {...props} aria-valuenow={value} />;`;
+    const around = (use: string): string => `function Demo() { let n = $state(0); return <p><b onClick={() => (n += 1)} />${use}</p>; }\n${page("<Demo />")}`;
+    match(await mainOf(siteOf(parts, around('<parts.Bar value={n} title={String(n)} aria-label="x" />'))), /<i [^>]*lang="a"/);
+    await built(siteOf(parts, around("<parts.Bar value={n} aria-label={String(n)} />")), (_, diagnostics) => ok(diagnostics.some(({ message }) => message.includes("A use of `props` other than"))));
   });
 
   it("hands an element or a default of its own to a component that calls the prop by another name", async () => {

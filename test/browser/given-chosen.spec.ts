@@ -28,6 +28,11 @@ export function Spanned({ tip, ...rest }: Props & { tip?: string; active?: boole
   return <span><Marked {...rest} /><i>{tip}</i></span>;
 }
 const Marked = ({ active, render, children, ...rest }: Props & { active?: boolean }) => <button type="button" {...rest} data-active={active || undefined}>{children}</button>;
+export const Folded = $context<{ open: boolean }>({ open: false });
+export function Trigger({ render, children, ...props }: Props) {
+  const { open } = $use(Folded);
+  return <Slot of={render ?? <button type="button" />} aria-expanded={open} title={props["aria-label"] ? "named" : "bare"} {...props}>{children}</Slot>;
+}
 export const Bare = ({ render, children, ...rest }: Props) => <Slot of={render ?? <Tipped />} {...rest}>{children}</Slot>;
 export const Spare = ({ render, children, ...rest }: Props) => <Slot of={render ?? <Tipped tip="spare" />} {...rest}>{children}</Slot>;
 `;
@@ -43,9 +48,10 @@ const uses: readonly [tag: string, given: string, tips: readonly string[]][] = [
   ["Spare", "render={<Tipped />}", []],
   ...["Tipped", "TippedByName", "Whole", "WholeByName"].flatMap((tag): [string, string, readonly string[]][] => [[tag, 'tip="own"', ["own"]], [tag, "", []]]),
 ];
-const page = `import { Ahead, Bare, Plain, Spanned, Spare, Tipped, TippedByName, Whole, WholeByName } from "../parts";
-function Demo() { let n = $state(0); return <section>${uses.map(([tag, given]) => `<p><${tag} onClick={() => (n += 1)} ${given}>{n}</${tag}></p>`).join("")}<Spanned active={n > 0}>state</Spanned></section>; }
-export default () => <main><Demo /></main>;
+const page = `import { Ahead, Bare, Folded, Plain, Spanned, Spare, Tipped, TippedByName, Trigger, Whole, WholeByName } from "../parts";
+function Demo() { let n = $state(0); return <section>${uses.map(([tag, given]) => `<p><${tag} onClick={() => (n += 1)} ${given}>{n}</${tag}></p>`).join("")}<Spanned active={n > 0}>state</Spanned><Plain aria-expanded={n > 1}>state</Plain></section>; }
+function Fold() { let open = $state(false); return <Folded.Provider value={{ open }}><nav><button type="button" onClick={() => (open = !open)}>fold</button><Trigger aria-label="a" render={<Plain />}>a</Trigger><Trigger>b</Trigger></nav></Folded.Provider>; }
+export default () => <main><Demo /><Fold /></main>;
 `;
 
 for (const kind of ["build", "dev"] as const) {
@@ -64,6 +70,13 @@ for (const kind of ["build", "dev"] as const) {
           await expect(place.locator("i")).toHaveText([...tips]);
           await place.getByRole("button").click();
           await expect(tab.locator("p").getByRole("button")).toHaveText(uses.map(() => String(at + 1)));
+        }
+        const triggers = tab.locator("nav [title]");
+        await expect(triggers).toHaveCount(2);
+        await expect(triggers.first()).toHaveAttribute("title", "named");
+        for (const open of ["false", "true", "false"]) {
+          for (const at of [0, 1]) await expect(triggers.nth(at)).toHaveAttribute("aria-expanded", open);
+          await tab.getByRole("button", { name: "fold" }).click();
         }
       } finally {
         await server.close();

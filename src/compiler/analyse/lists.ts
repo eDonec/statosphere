@@ -487,7 +487,7 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
         else reading.add(given);
       }
     }
-    const pass = passOf(work, component, opening, (given) => reading.has(given));
+    const pass = passOf(work, component, opening, (given) => reading.has(given), true);
     const given = pass?.attributes.filter((entry) => entry !== undefined) ?? [];
     const reads = given.reduce((mask, entry) => mask | (isState(entry) ? 1 << entry.bit : givenMask(work, component, names, entry)), pass?.reads ?? 0);
     const held = opening.attributes.properties.map((spread) => heldBy(component, spread)).find((found) => found !== undefined);

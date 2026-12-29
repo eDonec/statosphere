@@ -128,6 +128,8 @@ export interface ComponentModel {
   receives: readonly Received[];
   // What a `<Slot>` changes in the browser with no value of the given element beside it, by where its opening starts.
   unmixed: readonly { at: number; name: string }[];
+  // Names that a spread of the props, by its start, must not hold in the build, because the browser takes them from what stands before it.
+  withheld: readonly { at: number; name: string }[];
   takes: readonly Taken[];
   // Props that the browser calls only in a use that passes something.
   unforced: readonly string[];
