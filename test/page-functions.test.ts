@@ -275,3 +275,38 @@ export default () => <main><Example /></main>;
     }
   });
 });
+
+describe("a value in a test beside one that follows", () => {
+  const box = (limit: string, called = "") => `import type { Children } from "statosphere";
+const Root = $context<{ items: readonly unknown[]; key: (one: unknown) => string }>({ items: [], key: String });
+export function Items() {
+  const { items, key } = $use(Root);
+  return <ul>{items.map((item) => <li>{key(item)}</li>)}</ul>;
+}
+function Store({ limit, textOf }: { limit?: number | undefined; textOf?: ((one: number) => string) | undefined }) {
+  return <input type="hidden" data-limit={limit} data-text={textOf?.(limit ?? 0)} />;
+}
+export function Box<Value>({ items = [], limit = -1, name, textOf, children }: { items?: readonly Value[]; limit?: number; name?: (one: Value) => string; textOf?: (one: number) => string; children?: Children }) {
+  const key = (one: unknown): string => (name ? name(one as Value) : String(one));
+  const root = { items, key };
+  return <Root.Provider value={root}>{children}<Store limit={${limit}} ${called} /></Root.Provider>;
+}
+`;
+  const used = (more = "") => `import { Box, Items } from "../parts";
+function App() { let limit = $state(2); return <section><button type="button" onClick={() => (limit += 1)}>x</button><Box items={["a", "b"]} limit={limit}${more}><Items /></Box></section>; }
+export default () => <main><App /></main>;
+`;
+
+  for (const [name, limit, called, more] of [
+    ["a condition", "limit < 0 || !items.length ? undefined : limit", "", ""],
+    ["the left side of `&&`", "items.length > 0 && limit > 0 ? limit : undefined", "", ""],
+    ["the choice of a function", "limit", "textOf={items.length ? textOf : undefined}", " textOf={(one) => String(one)}"],
+  ] as const) {
+    it(`stays with the build: ${name}`, async () => {
+      const { result, html } = await built("test-beside", { "src/parts.tsx": box(limit, called), "src/pages/index.tsx": used(more) });
+      deepEqual(result.diagnostics.map(({ code, message }) => `${code} ${message}`), []);
+      match(html, /<li>a<\/li><li>b<\/li>/);
+      match(html, /data-limit="2"/);
+    });
+  }
+});
