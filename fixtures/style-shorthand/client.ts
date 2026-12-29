@@ -9,7 +9,7 @@ export function $Meter($root) {
   let $on1 = false;
   const $flush = () => {
     $e0.style.setProperty("width", $d_width());
-    ((n > 1 ? 1 : undefined)) == null || ((n > 1 ? 1 : undefined)) === false ? $e0.style.removeProperty("opacity") : $e0.style.setProperty("opacity", (n > 1 ? 1 : undefined));
+    { const $u = (n > 1 ? 1 : undefined); ($u ?? false) === false ? $e0.style.removeProperty("opacity") : $e0.style.setProperty("opacity", $u); }
     ($e0.lastChild || $e0).textContent = n;
     if (!!(n > 2) !== $on1) ($on1 = !$on1) ? $t1.replaceWith($e1) : $e1.replaceWith($t1);
     if ($on1) {

@@ -13,6 +13,8 @@ export interface ModuleModel {
   tags: readonly TagUse[];
   components: readonly ComponentModel[];
   clientImports: readonly Range[];
+  // The names of those imports that client code reads. The statements hold others.
+  clientReads: readonly string[];
   clientScope: readonly Range[];
   clientExports: readonly (readonly Range[])[];
   clientOnlyImports: readonly Range[];
@@ -56,6 +58,8 @@ export interface ComponentModel {
   rootHtml: boolean;
   states: readonly StateVariable[];
   derived: readonly DerivedConstant[];
+  // The constants of `.map()` callbacks that read state, which each element of the loop computes where it reads them.
+  loopConstants: readonly DerivedConstant[];
   clientFunctions: readonly ClientFunction[];
   elements: readonly MarkedElement[];
   conditionals: readonly Conditional[];
@@ -236,6 +240,7 @@ export interface StateVariable {
   declaration: Range;
   initialiser: Range;
   capture: number | undefined;
+  absent?: true;
 }
 
 export interface DerivedConstant {
@@ -245,7 +250,12 @@ export interface DerivedConstant {
   expression: Range;
   mask: number;
   inlined: boolean;
+  // The reads of a projection that share the array the first of them computes in a pass.
   shared: readonly DerivedRead[];
+  // Whether its value stays from one read of a flush to the next. Of its reads, `outside` are in code no flush runs and `mixed` in code that a flush and other code run.
+  kept: boolean;
+  outside: readonly DerivedRead[];
+  mixed: readonly DerivedRead[];
   reads: readonly DerivedRead[];
 }
 
@@ -269,9 +279,6 @@ export interface Wrapper {
   value: boolean;
   guarded: boolean;
 }
-
-// Where a text with no element of its own stands: in the marked element, or beside it.
-export type TextPlace = "first" | "last" | "after" | "before";
 
 export interface MarkedElement {
   marker: number;
@@ -386,7 +393,7 @@ export type BindingTarget =
   | { kind: "class"; form: "literal"; entries: readonly ClassEntry[] }
   | { kind: "style"; form: "string" }
   | { kind: "style"; form: "literal"; property: string }
-  | { kind: "text"; edited?: true; place?: TextPlace }
+  | { kind: "text"; edited?: true }
   | { kind: "pass"; slot: number; text: string | undefined }
   | { kind: "part"; prop: string | undefined };
 
@@ -438,6 +445,8 @@ export interface Capture {
   pick: { each: boolean; fields: Fields } | undefined;
   // An expression the build evaluates: client code reads it under a generated name.
   built: boolean;
+  // A use may give no value, which is written as `null`.
+  absent?: true;
 }
 
 export interface Fields {

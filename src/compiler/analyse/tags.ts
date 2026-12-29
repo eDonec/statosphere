@@ -3,7 +3,6 @@ import { isMediaUrl, isUrlAttribute, newlineEaters, rawTextElements, valueElemen
 import {
   headImportNames,
   identifiersIn,
-  isBinaryExpression,
   isBindingElement,
   isCallExpression,
   isComponentFunction,
@@ -27,7 +26,6 @@ import {
   runeOf,
   significant,
   walk,
-  SyntaxKind,
 } from "../ts/nodes.ts";
 import type { TagKind, Type } from "../ts/queries.ts";
 import { contains, liveComponents, reportAt, retryOnce, type Work } from "./index.ts";
@@ -80,7 +78,7 @@ function mayBeLive({ input: { tree, followed, places }, shared }: Work): boolean
   return found;
 }
 
-export function nodesTypesStepMayAsk(work: Work): Node[] {
+function nodesTypesStepMayAsk(work: Work): Node[] {
   const { tree, pageModule } = work.input;
   const found: Node[] = [...identifiersIn(tree)];
   walk(tree, (node) => {
@@ -89,7 +87,6 @@ export function nodesTypesStepMayAsk(work: Work): Node[] {
     else if (isBindingElement(node) && node.name !== undefined) found.push(node.name);
     else if (isJsxExpression(node) && node.expression !== undefined) found.push(node.expression);
     else if (isPropertyAssignment(node)) found.push(node.initializer);
-    else if (isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken) found.push(node.left);
     else if (runeOf(node) === "$state" && isCallExpression(node) && node.arguments[0] !== undefined) found.push(node.arguments[0]);
     else if (isComponentFunction(node, { pageModule }) && node.parameters[0] !== undefined) found.push(node.parameters[0]);
     return undefined;

@@ -38,19 +38,19 @@ export function $Bindings($root) {
     $e5.toggleAttribute("open", n > 0);
     $e6.hidden = n > 0 || null;
     $e7.className = n > 0 ? "on" : "off";
-    (n > 0 ? "on" : undefined) == null || (n > 0 ? "on" : undefined) === false ? $e8.removeAttribute("class") : $e8.className = (n > 0 ? "on" : undefined) === true ? "" : n > 0 ? "on" : undefined;
+    { const $u = n > 0 ? "on" : undefined; ($u ?? false) === false ? $e8.removeAttribute("class") : $e8.className = $u === true ? "" : $u; }
     $e9.setAttribute("class", n > 0 ? "on" : "off");
-    (n > 0 && "on") == null || (n > 0 && "on") === false ? $e10.removeAttribute("class") : $e10.setAttribute("class", (n > 0 && "on") === true ? "" : n > 0 && "on");
+    { const $u = n > 0 && "on"; ($u ?? false) === false ? $e10.removeAttribute("class") : $e10.setAttribute("class", $u === true ? "" : $u); }
     $e11.className = ["tab", n > 0 && "on", n > 1 ? "two" : "one"].filter(Boolean).join(" ");
     $e12.className = [(n > 0) && "on"].filter(Boolean).join(" ");
     $e13.style.cssText = n > 0 ? "color: red" : "";
-    (n > 0 ? "color: red" : undefined) == null || (n > 0 ? "color: red" : undefined) === false ? $e14.removeAttribute("style") : $e14.style.cssText = n > 0 ? "color: red" : undefined;
+    { const $u = n > 0 ? "color: red" : undefined; ($u ?? false) === false ? $e14.removeAttribute("style") : $e14.style.cssText = $u; }
     $e15.hidden = n > 0 && "until-found";
     $e16.style.setProperty("--n", n);
-    (n > 0 ? "red" : undefined) == null || (n > 0 ? "red" : undefined) === false ? $e16.style.removeProperty("color") : $e16.style.setProperty("color", n > 0 ? "red" : undefined);
+    { const $u = n > 0 ? "red" : undefined; ($u ?? false) === false ? $e16.style.removeProperty("color") : $e16.style.setProperty("color", $u); }
     $e17.toggleAttribute("data-on", n > 0);
     $e18.setAttribute("data-count", n);
-    (n > 0 ? "y" : null) == null || (n > 0 ? "y" : null) === false ? $e19.removeAttribute("data-maybe") : $e19.setAttribute("data-maybe", (n > 0 ? "y" : null) === true ? "" : n > 0 ? "y" : null);
+    { const $u = n > 0 ? "y" : null; ($u ?? false) === false ? $e19.removeAttribute("data-maybe") : $e19.setAttribute("data-maybe", $u === true ? "" : $u); }
     $e20.setAttribute("title", n > 0 ? "a" : "b");
     ($e21.lastChild || $e21).textContent = n;
     ($e22.childNodes[1] || !$e22.textContent ? $e22 : $e22.lastChild).textContent = n;

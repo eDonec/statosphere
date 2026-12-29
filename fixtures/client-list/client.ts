@@ -135,11 +135,12 @@ export function $Later($root) {
   const $k1 = (p) => p.id;
   const $fill1 = ($row) => {
     const $e3 = $row.querySelector("[data-r=gjed3]");
+    const $e4 = $row.querySelector("[data-r=gjed4]");
     let $v0 = $row, $v1 = $row, $v2 = $row;
     return (p) => {
       if ($v0 !== ($v0 = p.image)) $url($row, "href", $v0, 0);
       if ($v1 !== ($v1 = p.image)) $url($e3, "src", $v1, 1);
-      if ($v2 !== ($v2 = p.name)) (/#|FONT/.test($row.lastChild?.nodeName) || $row.append(""), $row.lastChild).textContent = $v2;
+      if ($v2 !== ($v2 = p.name)) $text($e4, $v2);
     };
   };
   const $list1 = $reconcile($t1, () => (found) ?? [], $k1, $fill1);

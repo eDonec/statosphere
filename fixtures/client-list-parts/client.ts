@@ -1,4 +1,4 @@
-import { reconcile as $reconcile } from "stato:helper/reconcile";
+import { reconcile as $reconcile, text as $text } from "stato:helper/reconcile";
 import { $Price } from "stato:part/input.tsx#Price";
 import { $Mark } from "stato:part/input.tsx#Mark";
 export function $Lines($root) {
@@ -10,12 +10,14 @@ export function $Lines($root) {
   const $t1 = $root.querySelector("[data-t=trre1]");
   const $k1 = (line) => line.id;
   const $fill1 = ($row) => {
-    const $e3 = $row.querySelector("[data-r=trre3]");
-    const $e4 = $row.querySelector("[data-r=trre4]");
+    const $q = ($n) => $row.querySelector("[data-r=trre" + $n + "]");
+    const $e2 = $q(2);
+    const $e3 = $q(3);
+    const $e4 = $q(4);
     let $v0 = $row, $v2 = $row, $f3, $f4;
     return (line, $n, $now) => {
       if ($now < 0) {
-        if ($v0 !== ($v0 = line.name)) (/#|FONT/.test($row.firstChild?.nodeName) || $row.prepend(""), $row.firstChild).textContent = $v0;
+        if ($v0 !== ($v0 = line.name)) $text($e2, $v0);
       }
       if ($now & 2) {
         if ($now < 0 | $v2 !== ($v2 = currency)) {

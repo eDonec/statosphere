@@ -59,7 +59,7 @@ export default () => <Badge text="New" fresh />;
 - `css: "site"` in the config makes one stylesheet for all pages.
 - With script on, `[data-enhanced]` is on every live element that has started.
 - A list of a live component may hold a `<template>` beside its rows, so `:last-child` may not match the last row. Use `:last-of-type`.
-- A text that follows state gets a `<span>` around it where it touches other text, as in `<p>Clicked {n} times</p>`. Selectors such as `p > span` and `:first-child` see it, and it is an item of a flex box. `guide state` says when, and how to avoid it.
+- A text that follows state gets a `<span>` around it where anything stands beside it, as in `<p>Clicked {n} times</p>`. Selectors such as `p > span` and `:first-child` see it, and it is an item of a flex box. `guide state` says when, and how to avoid it.
 
 ## Values that follow state
 
@@ -79,6 +79,7 @@ export function Progress() {
 ## Images, fonts and other files
 
 - `import poster from "./poster.jpg"` gives the address of the file, with a hash in its name. Use it in `<img src={poster} alt="…" width="640" height="360" />` or in client code.
+- A file of an installed package works the same: `import sans from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2"`.
 - From CSS, write `url("./font.woff2")`.
 - A file whose name must stay, such as `robots.txt` or `favicon.svg`, goes in `public/` and is addressed as `/favicon.svg`.
 - An SVG may also be written as JSX, with its own attribute names: `viewBox`, `stroke-width`.

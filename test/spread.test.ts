@@ -49,7 +49,6 @@ describe("the attributes of a spread", () => {
     ["a handler as text", "div", { onclick: "go()" }, "holds the attribute `onclick`. A handler"],
     ["a ref", "div", { ref: {} }, "holds the attribute `ref`. It is read by the compiler"],
     ["a name of the compiler", "div", { "data-C": "x" }, "holds the attribute `data-C`. The compiler owns this name."],
-    ["the value of a select", "select", { value: "a" }, "holds the attribute `value`. The `value` of a `<select>` is no attribute in HTML"],
     ["a name that would end the tag", "div", { "x><script": "a" }, "No attribute can have this name."],
     ["a name with a space", "div", { "a onclick": "a" }, "No attribute can have this name."],
     ["one attribute under two names", "a", { HREF: "/a/", href: undefined }, "holds the attribute `HREF`. The element has `href` too, which is the same attribute in HTML."],
@@ -75,6 +74,13 @@ describe("the children of a spread", () => {
     assert.equal(whole("select", { children: options }, { value: "b" }), "><option>a</option><option selected>b</option>");
     assert.equal(whole("textarea", {}, { value: "a < b" }), ">a &lt; b");
     assert.equal(whole("textarea", {}, { value: null }), ">");
+    assert.equal(whole("select", { value: "b", children: options }), "><option>a</option><option selected>b</option>");
+    assert.equal(whole("select", { value: "b", id: "s" }, { children: options }), ' id="s"><option>a</option><option selected>b</option>');
+    assert.equal(whole("select", { value: undefined }, { children: $h("<option selected>a</option>") }), "><option selected>a</option>");
+    assert.equal(whole("select", { value: "a", children: options }, { value: undefined }), "><option>a</option><option>b</option>");
+    assert.equal(whole("textarea", { value: "a < b" }), ">a &lt; b");
+    assert.equal(whole("textarea", { value: null, children: "kept" }), ">kept");
+    assert.throws(() => whole("textarea", { value: "a" }, { children: "x" }), /holds the attribute `value`\. A `<textarea>` takes its text from `value` or from its children, not from both\./);
     assert.throws(() => whole("textarea", { children: "x" }, { value: "a" }), /holds `children`\. A `<textarea>` takes its text from `value` or from its children, not from both\./);
   });
 
@@ -104,11 +110,11 @@ const refused: readonly (readonly [string, string, string])[] = [
   ["a spread that reads state", live("<p {...{ title: String(n) }} />"), "A spread attribute that reads state"],
   ["a spread that reads state through a function", live("<p {...given()} />", "const given = () => ({ title: String(n) });"), "A spread attribute that reads state"],
   ["a spread that reads a derived constant", live("<p {...given} />", "const given = $derived({ title: String(n) });"), "A spread attribute that reads state"],
+  ["a behaviour that reads state, in a spread", live("<p {...{ use: given(n) }} />", "const given = (at: number) => at as never;"), "A spread attribute that reads state"],
   ["a URL bound before a spread", live("<a href={n + \"/\"} {...rest} />"), "A URL, a `value` or a `checked` bound to state before a spread, which could replace it,"],
   ["a control bound before a spread", live("<input value={String(n)} {...rest} />"), "A URL, a `value` or a `checked` bound to state before a spread, which could replace it,"],
   ["a spread in a client-list row", live("<ul>{rows.map((row) => <li key={row.id}><b {...row}>x</b></li>)}</ul>"), "A spread attribute in a client-list row"],
   ["a spread on the row of a projection", live("<ul>{list.filter((i) => i.id !== String(n)).map((i) => <li key={i.id} {...i}>x</li>)}</ul>"), "A spread attribute on the row of a projection"],
-  ["a spread on the component of a projection's row", live("<ul>{list.filter((i) => i.id !== String(n)).map((i) => <Item key={i.id} id={i.id} />)}</ul>"), "A spread attribute on the element of `<Item>` as the row of a projection"],
   ["a spread on an entry of the head", 'import { Head } from "statosphere";\nexport function Box(rest: { name?: string }) {\n  return <Head><meta {...rest} /></Head>;\n}\n', "A spread attribute on an entry of `<Head>`, whose name decides what it replaces,"],
 ];
 
@@ -169,8 +175,8 @@ describe("a spread in the compiler", () => {
   });
 
   test("a written `value`, and the place of the head's entries, go with the children of the object", () => {
-    assert.match(emitter.emit("held.tsx").server.code, /\$w\("select", \{ \.\.\.rest \}, .*, \{ value: value \}\)/);
-    assert.match(emitter.emit("live-held.tsx").server.code, /\$w\("select", \{ \.\.\.rest, value: undefined, onChange: undefined \}, .*, \{ value: picked \}, \$c\(/);
+    assert.match(emitter.emit("held.tsx").server.code, /\$w\("select", \{ value: value, \.\.\.rest \}, .*, undefined\)/);
+    assert.match(emitter.emit("live-held.tsx").server.code, /\$w\("select", \{ \.\.\.rest, value: undefined, onChange: undefined \}, .*, \{ value: picked, root: true \}, \$c\(/);
     assert.match(emitter.emit("head.tsx", { rootLayout: true }).server.code, /\$w\("head", .*, \{ before: "<!--stato-head-->" \}\)/);
   });
 

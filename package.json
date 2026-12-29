@@ -1,8 +1,15 @@
 {
   "name": "statosphere",
-  "version": "0.6.0",
+  "version": "0.8.0",
   "description": "Compiles JSX and TypeScript into plain HTML plus one small script per interactive component.",
-  "keywords": ["jsx", "typescript", "compiler", "static-site-generator", "html", "no-hydration"],
+  "keywords": [
+    "jsx",
+    "typescript",
+    "compiler",
+    "static-site-generator",
+    "html",
+    "no-hydration"
+  ],
   "homepage": "https://www.statosphere.dev",
   "repository": {
     "type": "git",
@@ -15,7 +22,12 @@
     "stato": "dist/cli/main.js",
     "statosphere": "dist/cli/main.js"
   },
-  "files": ["dist", "!dist/**/*.tsbuildinfo", "src/types", "docs/guide"],
+  "files": [
+    "dist",
+    "!dist/**/*.tsbuildinfo",
+    "src/types",
+    "docs/guide"
+  ],
   "exports": {
     ".": {
       "types": "./src/types/index.d.ts",

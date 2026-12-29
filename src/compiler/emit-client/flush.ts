@@ -1,8 +1,9 @@
 import { sideOf } from "../analyse/branches.ts";
 import type { Assignment, Binding, ClientList, ComponentModel, FlushBlock, Range, Run, StateVariable, Wait } from "../analyse/model.ts";
+import { isWithin } from "../analyse/index.ts";
 import { sendsOf } from "../analyse/shared.ts";
 import type { Splice } from "../splice.ts";
-import { copyCode, elementOf, indent, lookupName, type Rewrite, readsLoop, writeLoopLocals } from "./attach.ts";
+import { copyCode, elementOf, indent, lookupName, type Rewrite, readsLoop, writeDrops, writeLoopLocals } from "./attach.ts";
 import { bindingStatement } from "./bindings.ts";
 import { copiesAround, copiesIn, sharedLoop, sideTest, writeConditionalBlock } from "./branches.ts";
 import { hasControls } from "./controls.ts";
@@ -68,8 +69,12 @@ function isHtml(component: ComponentModel, { element }: Binding): boolean {
   return element === -1 ? component.rootHtml : (elementOf(component, element)?.html ?? true);
 }
 
+function isName(component: ComponentModel, source: string, { expression, held }: Binding): boolean {
+  return held !== undefined || (/^[\w$]+$/.test(source.slice(expression.start, expression.end)) && !component.derived.some(({ reads }) => reads.some(({ range }) => isWithin(expression, range))));
+}
+
 export function writeStatement(out: Splice, component: ComponentModel, source: string, binding: Binding, el: string, depth: string, html = isHtml(component, binding)): void {
-  const statement = sharedText(component, binding, el, valueSlot) ?? bindingStatement(binding.target, binding.shape, html, el, valueSlot);
+  const statement = sharedText(component, binding, el, valueSlot) ?? bindingStatement(binding.target, binding.shape, html, el, valueSlot, isName(component, source, binding));
   const parts = statement.split(valueSlot);
   out.insert(depth);
   parts.forEach((part, at) => {
@@ -109,8 +114,7 @@ export function writeCheck(out: Splice, component: ComponentModel, source: strin
   onElement(out, component, source, [binding], outer, false, (el, inner) => {
     out.insert(`${inner}$same(${el}, ${JSON.stringify(component.id)}, ${component.bindings.indexOf(binding)}, ($copy) => {\n`);
     writeStatement(out, component, source, binding, "$copy", inner + indent);
-    const place = binding.target.kind === "text" ? binding.target.place : undefined;
-    out.insert(`${inner}}${place === undefined ? "" : `, "${place}"`});\n`);
+    out.insert(`${inner}});\n`);
     writeShown(out, component, binding, el, inner);
   });
   if (side !== undefined) out.insert(`${depth}}\n`);
@@ -191,7 +195,7 @@ function writePass(out: Splice, component: ComponentModel, source: string, depth
   if (component.dev) writeFreeze(out, component, depth, [...sharedReads(component), ...component.states.filter(({ origin, local }) => origin === "live" && local !== undefined)]);
   if (pulls(component) && !isReentrant(component)) writeSeen(out, component, depth);
   if (hasDirty(component)) out.insert(`${depth}const $mask = $dirty;\n${depth}$dirty = 0;\n`);
-  for (const derived of component.derived) if (derived.shared.length > 0) out.insert(`${depth}$c_${derived.names[0]} = 0;\n`);
+  writeDrops(out, component, hasDirty(component), false, depth);
   writeBlocks(out, component, source, component.flush.blocks, "$mask", depth);
   writeEffects(out, component, source, depth);
 }

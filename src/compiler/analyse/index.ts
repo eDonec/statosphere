@@ -1,9 +1,9 @@
+import type { Written } from "../plugin-modules.ts";
 import type { Diagnostic, DiagnosticDefinition } from "../diagnostics/index.ts";
 import ss1900 from "../diagnostics/ss1900.ts";
 import {
   isInterfaceDeclaration,
   isTypeAliasDeclaration,
-  type CallExpression,
   type ComponentFunction,
   declaredNames,
   type Expression,
@@ -119,6 +119,7 @@ export interface Analysis {
   model: ModuleModel;
   diagnostics: readonly Diagnostic[];
   facts?: AnalyseInput["facts"];
+  written?: Written;
 }
 
 export type HostElement = JsxElement | JsxSelfClosingElement;
@@ -203,7 +204,7 @@ export interface ComponentSyntax {
   returned: Node | undefined;
   rootElement: HostElement | undefined;
   initials: Map<StateVariable, Node>;
-  derivedCalls: Map<DerivedConstant, CallExpression>;
+  derivedCalls: Map<DerivedConstant, { arguments: readonly Node[] }>;
   own: Map<number, Own>;
   bodyFunctions: BodyFunction[];
   handlers: HandlerSyntax[];
@@ -240,6 +241,7 @@ export interface ComponentWork {
   rootHtml: boolean;
   states: StateVariable[];
   derived: DerivedConstant[];
+  loopConstants: DerivedConstant[];
   clientFunctions: ClientFunction[];
   elements: MarkedElement[];
   conditionals: Conditional[];
@@ -281,6 +283,7 @@ export interface ComponentWork {
 
 export interface ModuleWork {
   clientImports: Range[];
+  clientReads: string[];
   types: Range[];
   clientScope: Range[];
   clientExports: Range[][];
@@ -534,7 +537,7 @@ export function analyse(input: AnalyseInput): Analysis {
     diagnostics: [],
     failed: noFailures(),
     keyless: [],
-    module: { clientImports: [], clientScope: [], clientExports: [], clientOnlyImports: [], stores: [], contexts: [], types: [...input.tree.statements].filter((statement) => isInterfaceDeclaration(statement) || isTypeAliasDeclaration(statement)).map(rangeOf) },
+    module: { clientImports: [], clientReads: [], clientScope: [], clientExports: [], clientOnlyImports: [], stores: [], contexts: [], types: [...input.tree.statements].filter((statement) => isInterfaceDeclaration(statement) || isTypeAliasDeclaration(statement)).map(rangeOf) },
   };
   const finish = (): Analysis => ({
     source: input.tree.text,

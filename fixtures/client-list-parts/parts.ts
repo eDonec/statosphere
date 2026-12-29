@@ -5,7 +5,7 @@ export const $Price = ($row, $props) => {
   const $e1 = $e0.nextElementSibling;
   let $v0 = $row, $v1 = $row, $v2 = $row, $v3 = $row;
   const $next = ({ cents, currency = "EUR", strong }) => {
-    if ($v0 !== ($v0 = strong)) ($v0) == null || ($v0) === false ? $row.removeAttribute("data-strong") : $row.setAttribute("data-strong", ($v0) === true ? "" : $v0);
+    if ($v0 !== ($v0 = strong)) ($v0 ?? false) === false ? $row.removeAttribute("data-strong") : $row.setAttribute("data-strong", $v0 === true ? "" : $v0);
     if ($v1 !== ($v1 = currency)) $text($e0, $v1);
     if ($v2 !== ($v2 = `${cents}px`)) $e1.style.setProperty("width", $v2);
     if ($v3 !== ($v3 = money(cents))) $text($e1, $v3);

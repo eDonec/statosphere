@@ -22,7 +22,7 @@ export interface Choices {
 const templates = fileURLToPath(new URL("../templates/", import.meta.url));
 
 const versions = {
-  statosphere: "^0.6.0",
+  statosphere: "^0.8.0",
   tailwindcss: "^4.3.5",
   "@tailwindcss/postcss": "^4.3.5",
   postcss: "^8.5.35",
@@ -77,6 +77,7 @@ function tsconfig({ style, tests }: Choices): string {
       moduleResolution: "bundler",
       strict: true,
       skipLibCheck: true,
+      paths: { "@/*": ["./src/*"] },
     },
   });
 }

@@ -1,13 +1,13 @@
 import { conditionsOf, sideOf } from "../analyse/branches.ts";
 import { isWithin } from "../analyse/index.ts";
 import { isPassed } from "../analyse/ids.ts";
-import { listsIn } from "../analyse/rows.ts";
+import { borrowsTemplate, listsIn } from "../analyse/rows.ts";
 import type { Binding, ClientList, ComponentModel, Conditional, ConditionalBlock, ConditionalTest, FlushBlock, Given, Handler, Projection, ProjectionBlock, Range, RowParameter, RowPart } from "../analyse/model.ts";
 import { innerCaptures } from "../html-tables.ts";
 import { createSplice, type Splice, writeIndex } from "../splice.ts";
 import { anyMarker, copyCode, indent, lookupName, markerSelector, templateSelector, writeClientFunctions, writeDerived } from "./attach.ts";
 import { writeGivenTo, writeRowListener } from "./events.ts";
-import { bindingStatement, guardsText, makesText, mediaFlag, placeFunction, putStatement, rowUrlLines, textFunction } from "./bindings.ts";
+import { bindingStatement, guardsText, mediaFlag, rowUrlLines, textFunction } from "./bindings.ts";
 import { copiesIn, writeShows } from "./branches.ts";
 import { hasStarted, partsOf, pulls } from "./shared.ts";
 import { needsFlush, writePush, writeStatement, writeValue } from "./flush.ts";
@@ -239,6 +239,7 @@ function writeKept(out: Splice, component: ComponentModel, source: string, list:
   for (const handler of attached) writeRowListener(out, component, source, handler, nameOf(handler.element), depth);
   for (const inner of list.lists) {
     out.insert(`${depth}const $t${inner.marker} = ${inner.scope === undefined ? "$row" : lookupName(inner.scope)}.querySelector(${templateSelector(component, inner.marker)});\n`);
+    if (borrowsTemplate(component, list, inner)) out.insert(`${depth}$t${inner.marker}.content.firstChild || $t${inner.marker}.content.append($t${list.marker}.content.querySelector(${templateSelector(component, inner.marker)}).content.cloneNode(true));\n`);
     writeListFunction(out, component, source, inner, true, depth);
   }
 }
@@ -432,8 +433,7 @@ function writeRowBinding(fill: Fill, index: number, depth: string): void {
   out.insert(`${depth}if (${value} !== (${value} = `);
   writeValue(out, component, source, binding);
   if (target.kind !== "url") {
-    const inRow = target.kind === "text" && target.place === undefined ? `$text(${el}, ${value})` : undefined;
-    const statement = inRow ?? sharedText(component, binding, el, value) ?? bindingStatement(target, shape, html, el, value);
+    const statement = target.kind === "text" ? `$text(${el}, ${value})` : bindingStatement(target, shape, html, el, value, true);
     out.insert(`)) ${statement}${statement.endsWith("}") ? "" : ";"}\n`);
     return;
   }
@@ -486,17 +486,13 @@ const importsText = (component: ComponentModel): boolean => needsFlush(component
 
 const sharesText = (component: ComponentModel): boolean => !importsText(component) && component.bindings.filter(guardsText).length > 1;
 
-const sharesPlace = (component: ComponentModel): boolean => [component, ...listsIn(component)].flatMap(({ bindings }) => bindings.filter(makesText)).length > 1;
-
 // The call of the function that writes a text, where the component has one.
 export function sharedText(component: ComponentModel, binding: Binding, el: string, value: string): string | undefined {
   const { target } = binding;
-  if (target.kind !== "text") return undefined;
-  if (target.place !== undefined) return makesText(binding) && sharesPlace(component) ? putStatement(el, target.place, value) : undefined;
-  return importsText(component) || sharesText(component) ? `$text(${el}, ${value})` : undefined;
+  return target.kind === "text" && (importsText(component) || sharesText(component)) ? `$text(${el}, ${value})` : undefined;
 }
 
-export const fillsText = ({ bindings }: ClientList): boolean => bindings.some(({ target }) => target.kind === "text" && target.place === undefined);
+export const fillsText = ({ bindings }: ClientList): boolean => bindings.some(({ target }) => target.kind === "text");
 
 function writeAt(out: Splice, component: ComponentModel, source: string, list: ClientList, one: string): void {
   const two = one + indent;
@@ -524,7 +520,6 @@ export function writeListFunctions(out: Splice, component: ComponentModel, sourc
   const flush = needsFlush(component);
   if (flush) writeUrlFunction(out, component, indent);
   if (flush && sharesText(component)) out.insert(`${indent}${textFunction}\n`);
-  if (flush && sharesPlace(component)) out.insert(`${indent}${placeFunction}\n`);
   if (flush && component.lists.some(hasStarted)) {
     out.insert(`${indent}const $safe = ($r, $on) => {\n${indent}${indent}try {\n${indent.repeat(3)}return $r[1]($on);\n${indent}${indent}} catch ($x) {\n`);
     out.insert(`${indent.repeat(3)}reportError($x);\n${indent.repeat(3)}return $on || $safe($r);\n${indent}${indent}}\n${indent}};\n`);

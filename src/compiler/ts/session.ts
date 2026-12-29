@@ -1,6 +1,7 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { isShorthandPropertyAssignment, type Node, type SourceFile, type SyntaxKind } from "typescript/ast";
+import { isShorthandPropertyAssignment, type Node, ScriptKind, type SourceFile, type SyntaxKind } from "typescript/ast";
+import { createFileSystemLayer } from "typescript/fs";
 import { API, type Project, SignatureKind, type Snapshot, type Type, type TypeReference } from "typescript/sync";
 
 export interface DeclarationSite {
@@ -26,6 +27,13 @@ export interface CompilerDiagnostic {
   message: string;
 }
 
+// The `paths` of a config with what it extends. `baseUrl` is one more place that esbuild looks in.
+export interface PathAliases {
+  paths: Readonly<Record<string, readonly string[]>>;
+  from: string;
+  baseUrl?: string;
+}
+
 export interface Session {
   files(): readonly string[];
   tree(file: string): SourceFile;
@@ -41,11 +49,25 @@ export interface Session {
   diagnostics(): readonly CompilerDiagnostic[];
   syntaxErrors(file: string): readonly CompilerDiagnostic[];
   changed(files: readonly string[], moved?: readonly string[]): void;
+  // Gives the text of a module that no file holds, or takes it back; says whether that is new. Such a module has a tree, and types once it is included.
+  provide(file: string, module: { text: string; loader: keyof typeof scriptKinds } | undefined): boolean;
+  provides(file: string): boolean;
+  // Makes such modules part of the project under the file names given, or no longer where there is none.
+  include(files: ReadonlyMap<string, string | undefined>): void;
+  aliases(configFile: string): PathAliases;
   close(): void;
 }
 
 export interface SessionOptions {
   createApi?: (cwd: string) => API;
+}
+
+const scriptKinds = { js: ScriptKind.JS, jsx: ScriptKind.JSX, ts: ScriptKind.TS, tsx: ScriptKind.TSX };
+
+interface Provided {
+  text: string;
+  loader: keyof typeof scriptKinds;
+  tree?: SourceFile;
 }
 
 interface Open {
@@ -88,13 +110,36 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
   let generation = 0;
   let closed = false;
   const treeGeneration = new WeakMap<SourceFile, number>();
+  const provided = new Map<string, Provided>();
+  const included = new Map<string, { name: string; text: string }>();
+  const dropped = new Set<string>();
+  const aliases = new Map<string, PathAliases>();
+
+  const nameOf = (file: string): string | undefined => {
+    const found = included.get(file);
+    return found !== undefined && found.text === provided.get(file)?.text ? found.name : undefined;
+  };
+
+  // The project as its config names it, with the modules no file holds beside it.
+  const layerOf = (api: API) => {
+    const text = readFileSync(config, "utf8");
+    const own = api.parseConfigFileTextToJson(config, text).config as object;
+    const files = [...included.values()];
+    const all = [...api.parseConfigFile(config).fileNames, ...files.map(({ name }) => name)];
+    return createFileSystemLayer([[config, files.length === 0 ? text : JSON.stringify({ ...own, include: [], files: all })], ...files.map(({ name, text }) => [name, text] as const)], { removedPaths: [...dropped] });
+  };
+
+  const providedTree = (file: string, module: Provided): SourceFile => {
+    module.tree ??= run([file], ({ api }) => api.createSourceFile(file, module.text, { scriptKind: scriptKinds[module.loader] }).sourceFile);
+    return module.tree;
+  };
 
   const open = (): Open => {
     if (closed) throw new Error(`The TypeScript session for ${config} is closed.`);
     if (state !== undefined) return state;
     const api = createApi(cwd);
     try {
-      const snapshot = api.createSnapshot({ openProjects: [config] });
+      const snapshot = api.createSnapshot({ openProjects: [config], ...(included.size === 0 ? {} : { fileSystem: layerOf(api) }) });
       const project = snapshot.getConfiguredProject(config);
       if (project === undefined) throw new Error(`TypeScript did not open the project ${config}.`);
       state = { api, snapshot, project };
@@ -184,13 +229,26 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
     });
   };
 
+  const advance = (current: Open, changes: NonNullable<Parameters<Snapshot["update"]>[0]>): void => {
+    const snapshot = current.snapshot.update({ ...changes, ensurePrograms: true });
+    current.snapshot.dispose();
+    const project = snapshot.getConfiguredProject(config);
+    if (project === undefined) throw new Error(`TypeScript did not reopen the project ${config}.`);
+    state = { api: current.api, snapshot, project };
+    generation += 1;
+  };
+
   return {
     files() {
-      return run([config], (current) => current.project.program.getSourceFileNames());
+      const names = new Set([...included.values()].map(({ name }) => resolve(name)));
+      return run([config], (current) => current.project.program.getSourceFileNames()).filter((file) => names.size === 0 || !names.has(resolve(file)));
     },
     tree(file) {
+      const module = provided.get(file);
+      const name = nameOf(file);
+      if (module !== undefined && name === undefined) return providedTree(file, module);
       return run([file], (current) => {
-        const tree = sourceFile(current, file);
+        const tree = sourceFile(current, name ?? file);
         treeGeneration.set(tree, generation);
         return tree;
       });
@@ -277,21 +335,49 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
       });
     },
     syntaxErrors(file) {
-      return run([file], (current) => current.project.program.getSyntacticDiagnostics(file).map(plain));
+      return run([file], (current) => current.project.program.getSyntacticDiagnostics(nameOf(file) ?? file).map(plain));
     },
     changed(files, moved = []) {
       if (files.length + moved.length === 0) return;
       run([...files, ...moved], (current) => {
-        const snapshot = current.snapshot.update({
-          fileNotifications: moved.length > 0 ? { invalidateAll: true } : { changed: [...files] },
-          ensurePrograms: true,
-        });
-        current.snapshot.dispose();
-        const project = snapshot.getConfiguredProject(config);
-        if (project === undefined) throw new Error(`TypeScript did not reopen the project ${config}.`);
-        state = { api: current.api, snapshot, project };
-        generation += 1;
+        if (moved.length === 0) advance(current, { fileNotifications: { changed: [...files] } });
+        else advance(current, { fileNotifications: { invalidateAll: true }, ...(included.size === 0 ? {} : { fileSystem: layerOf(current.api) }) });
       });
+    },
+    provide(file, module) {
+      const known = provided.get(file);
+      if (known?.text === module?.text && known?.loader === module?.loader) return false;
+      if (module === undefined) provided.delete(file);
+      else provided.set(file, { text: module.text, loader: module.loader });
+      return true;
+    },
+    provides: (file) => provided.has(file),
+    include(files) {
+      const changed: string[] = [config];
+      for (const [file, name] of files) {
+        const known = included.get(file);
+        const text = provided.get(file)?.text;
+        if (known?.name === name && known?.text === (name === undefined ? undefined : text)) continue;
+        if (known !== undefined) {
+          included.delete(file);
+          dropped.add(known.name);
+          changed.push(known.name);
+        }
+        if (name === undefined || text === undefined) continue;
+        included.set(file, { name, text });
+        dropped.delete(name);
+        changed.push(name);
+      }
+      if (changed.length === 1 || state === undefined) return;
+      run(changed, (current) => advance(current, { fileSystem: layerOf(current.api), fileNotifications: { changed } }));
+    },
+    aliases(configFile) {
+      const known = aliases.get(configFile);
+      if (known !== undefined) return known;
+      const { paths = {}, pathsBasePath, baseUrl } = run([configFile], ({ api }) => api.parseConfigFile(configFile)).options as { paths?: Record<string, string[]>; pathsBasePath?: string; baseUrl?: string };
+      const found = { paths, from: baseUrl ?? pathsBasePath ?? dirname(configFile), ...(baseUrl === undefined ? {} : { baseUrl }) };
+      aliases.set(configFile, found);
+      return found;
     },
     close() {
       if (closed) return;

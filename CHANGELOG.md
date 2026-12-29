@@ -5,13 +5,46 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 ## Unreleased
 
 - In Safari a click counts when a text under the pointer is written between the press and the release, as with a label that follows the press. A text that follows state was put in the page as a new node, and Safari sends no `click` when the old one is gone. It costs 15 bytes for a number and 46 for a string.
-- A text that follows state and touches only elements, `<em>{day}<small>note</small></em>`, is written with no `<span>` around it, so `:first-child`, `gap` and `em > span` find what you wrote. The `<span>` stays where it touches other text. The guide says when.
+
+## 0.8.0 (2026-12-29)
+
 - `hidden="until-found"` is written as it stands, from a constant, a computed value, a spread and a binding. It was written as `hidden`, so the search of the browser never found the text.
 - A style name in camel case, `style={{ backgroundColor: x }}`, is an error that names the right one, `"background-color"`. It compiled and the browser ignored it. The type of `style` refuses it too, so an editor shows it.
 - `style` and `class` may follow state and be `undefined`, `null` or `false`: the element then has no such attribute. It was `SS1900`.
-- A condition that reads only whether a handler is given, `{onPick !== undefined ? <b>{n}</b> : <i>{n}</i>}`, is one that the build knows. It was `SS1900`. The error of a text whose type is no text now names what it follows, and the parent that passes it.
+- A condition that reads only whether a handler is given, `{onPick !== undefined ? <b>{n}</b> : <i>{n}</i>}`, is one that the build knows. It was `SS1900`. In a row the browser makes it was `SS1131` where no use of the component gives `onPick`; the row now shows what it shows without one. The error of a text whose type is no text now names what it follows, and the parent that passes it.
 - `onClick={(event) => onPick?.(event, id)}` on an element ships no script where a use of the component does not give `onPick` and it has nothing else to do.
+- A site from `create-stato-site` can import from `src/` with `@/`, as in `import { Card } from "@/components/card"`.
+- A package that a library of the workspace imports is found from the library, as Node does. It was looked up from the site, so with pnpm the build stopped with "Cannot find package". One that is not installed for the library, such as a peer dependency of a linked library, is still found from the site. A linked library with a `node_modules` of its own now uses its own copy in the build too, as it did in the browser: a package that keeps something in memory for both, such as a registry, has two instances. Make it a peer dependency that is not installed for the library, or link both to one folder.
+- `import "@/styles.css"` finds a stylesheet by the `paths` of `tsconfig.json`. The build stopped with "Cannot find module".
+- A dev server starts as fast for a site that imports its own modules by an alias of `paths`, such as `@/`, as for one that imports them by path. A large site waited five times as long.
+- A component may take an optional `value` or `checked` and give it to an `<input>`, `<select>` or `<textarea>`, alone or in a spread. A use that passes none leaves the control alone: what the visitor typed and the `selected` option stay. It was `SS1142`. State that becomes `undefined` or `null` leaves it alone too, as a spread on an `<input>` did, so the last text or tick stays, and `""` or `false` empties it.
+- A spread on a `<select>` or `<textarea>` may hold `value`. It marks the option or is the text. It was a build error.
+- A `<select>` with a `value` and another attribute that follow props no longer sets that attribute when its script starts. A `disabled` that followed a prop turned the control off until the prop changed.
+- A component whose list is fixed on one page and follows state on another is plain HTML on the first: no marker, data, `<template>` or script.
+- The row of a list that the build knows may be a component that puts its props on its element: `<TableRow key={row.id}>` with `<tr {...props}>`. It was `SS1900`. It is still refused where the row gives `hidden` or a spread.
+- The page of a list in state is smaller where its rows hold components with a script or a list of their own. The data of a row is in the list alone, and a list in a row has its template once. A page of 1000 rows went from 661 KB to 335 KB, and one with a list in each row from 962 KB to 591 KB.
+- The error for a component that writes what a row gives it nowhere, or more than once, names the component and the prop, with line and column. So does the one for a component whose rows hold itself.
+- A component may return one whose event handler reads a prop and whose children stand before other elements: `<Watch name="a"><Chip onPress={…} /></Watch>`, where `Watch` writes `<form onChange={() => save(name)}>{children}<hr /></form>`. The build stopped with "Cannot create property 'write' on string".
+- A state variable has its declared type wherever it is read, and no longer that of its first value. After `let on = $state(false)`, `title={!on && "a"}` wrote `title="false"`, and `href={!on && "/a"}` stopped every update of the component. After `let name: string | null = $state(null)`, `{name && name.length}` was an error of `stato check` and of the build.
+- To change: a text such as `{!on && "a"}` after `let on = $state(false)` is now `SS1900`, as it is for any other boolean. It compiled, and showed "false". Write `{on ? "" : "a"}`.
+
+## 0.7.0 (2026-12-29)
+
 - A component may pass on a value that depends on whether it was given a handler, `const chosen = $derived(onPick ? value : own)` and `<Part text={chosen} />`. It was refused as state that arrives "by a way the compiler does not follow".
+- A `$derived` that a flush reads three times or more, or in a row or a callback, is computed once for that flush, and not at all in a flush that changed nothing it reads. A grid of 42 days with six bindings each computed its days 252 times for a click. An expression with no call in it, and one read twice outside rows, are still computed where they are read. A value that is kept must not be changed in place, `shown.reverse()`: later readers would see it. Write `shown.toReversed()`.
+- `use` may come in a spread on an element, `{...props}` or `{...{ use: bar.with({ loop: true }) }}`, so a component may hand its behaviour to an element that its caller renders. The build stopped with "It is read by the compiler".
+- An element may start a live component and a behaviour: `use` on the root of a live component, or a live component that returns the element of a behaviour. The component starts first and each keeps its own `load`. It was `SS1410`, which is retired, so a page that passed state or a handler to a part of a library with a `use` could not be built. `data-u` and names that start with `data-l-` are reserved for the compiler with it: a site that writes one by hand gets `SS1012`.
+- Client code may import a function that a module with a live component re-exports: `export { size } from "./size"`, renamed, or through `export *`. The build stopped with "No matching export".
+- `load="idle"` starts at the latest after `load.idleTimeout`, 2 seconds unless the config says otherwise. A busy browser could put it off for ever.
+- `load` may stand on an element whose `use` comes in a spread: `<nav {...props} load="visible" />`. Where no `use` arrives it is `SS1210` in the build.
+- JSX with an address, a spread, a `use` or `$id()` as the default of a parameter, `({ link = <a href="/">Home</a> })`, is `SS1900` with the line and the fix. The build failed with "Cannot access '$ctx' before initialization".
+- In dev, a page whose connection to the server ended reported `"undefined" is not valid JSON`, for example a frame that went to another page.
+- `$id()` as the default of a parameter, `({ id = $id() })`, is `SS1900` with the line and the fix. `stato check` accepted it and the build failed.
+- The callback of a `.map()` that the build renders may name a value that reads state before its `return`, `const day = days[i]!;`. It was refused.
+- The script of an attribute whose value may be `undefined` or `null`, such as `data-on={rows[i].on || undefined}`, computes the value once. It computed it up to four times.
+- A picture, font or other file of an installed package can be imported: `import sans from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2"`. The build stopped with "Unknown file extension".
+- A component is compiled the same whether a page imports it or a module that a plugin of `esbuildPlugins` writes, such as a map of examples. A handler or a value from state given to a component behind such a module was `SS1900` in a build and in dev, and accepted by `stato check`. In dev, a change to a file in the plugin's `watchFiles` or `watchDirs` writes the module again.
+- A module that a plugin writes may hold JSX and runes, for example an `onLoad` that makes a component of each `.mdx` file. It stopped with "React is not defined" or "$state is not defined". An error in one names the module and the plugin and shows the line the plugin wrote.
 
 ## 0.6.0 (2026-12-29)
 

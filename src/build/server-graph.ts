@@ -16,6 +16,7 @@ import {
   toRootPath,
   type SiblingCache,
 } from "../compiler/plugin.ts";
+import { isPlainFile } from "../compiler/plugin-modules.ts";
 import { createSiteResolve, type SiteResolve } from "../compiler/site-resolve.ts";
 import { withSourceMap } from "../compiler/sourcemap.ts";
 import { createQueries } from "../compiler/ts/queries.ts";
@@ -26,10 +27,12 @@ import type { SourceRoot } from "../compiler/source-packages.ts";
 import { discoverRoutes } from "../router/discover.ts";
 import { byCodeUnit, type Route } from "../router/routes.ts";
 import { createModuleStore, type ModuleStore } from "./module-store.ts";
-import { createStackMap, type StackMap } from "./stack-map.ts";
+import { createStackMap, type StackMap, writtenPrefix } from "./stack-map.ts";
 
 export interface ServerBuild {
   inputs: ReadonlySet<string>;
+  // What plugins asked to watch: files, and folders for what comes and goes in them.
+  watched: { files: ReadonlySet<string>; folders: ReadonlySet<string> };
   entryUrl: string;
   written: readonly string[];
   modules: ReadonlyMap<string, ModuleRecord>;
@@ -141,6 +144,7 @@ export function createServerGraph(
     record,
     models,
     ids,
+    ...(config.library === undefined ? { runsIn: store.dir } : {}),
     ...(dev === undefined ? {} : { dev: true, cache: dev.cache, siblings: dev.siblings }),
   };
   const plugin = statoPlugin(pluginOptions);
@@ -182,8 +186,12 @@ export function createServerGraph(
     const codes = new Map(record.codes);
     const ranges = new Map(record.ranges);
     const sources = new Map([...models].map(([file, { source }]) => [file, source]));
+    const nameIn = (file: string): string => {
+      const address = models.get(file)?.written?.address;
+      return address === undefined || isPlainFile(address) ? basename(file) : writtenPrefix + file;
+    };
     return (sourceMaps: boolean): ReturnType<typeof statoPlugin> => {
-      const written = new Map([...codes].map(([file, code]) => [file, sourceMaps ? withSourceMap(basename(file), sources.get(file) ?? "", code, ranges.get(file) ?? []) : code]));
+      const written = new Map([...codes].map(([file, code]) => [file, sourceMaps ? withSourceMap(nameIn(file), sources.get(file) ?? "", code, ranges.get(file) ?? []) : code]));
       return statoPlugin({ ...pluginOptions, siteResolve: site, record: emptyRecord(), models: new Map(), written });
     };
   };
@@ -200,7 +208,7 @@ export function createServerGraph(
       current ??= await open();
       const result = await current.rebuild();
       const known = new Set(entries);
-      const found = [...record.modules.keys()].filter((file) => !known.has(file));
+      const found = [...record.modules].flatMap(([file, { written }]) => (written === true || known.has(file) ? [] : [file]));
       if (found.length === 0) return result;
       entries = [...entries, ...found].sort();
       await current.dispose();
@@ -237,6 +245,11 @@ export function createServerGraph(
     return settle();
   };
 
+  const watched = (): ServerBuild["watched"] => {
+    const { files, folders } = siteResolve.watched();
+    return { files: new Set(files), folders: new Set(folders) };
+  };
+
   return {
     async rebuild() {
       let result: Awaited<ReturnType<typeof build>>;
@@ -247,7 +260,7 @@ export function createServerGraph(
         const errors = (error as Partial<BuildFailure>).errors ?? [];
         // What a refused module emits is not worth an error of its own.
         if (errors.length === 0 || !errors.every(({ pluginName, location }) => pluginName === "" && location !== null && refused.has(location.file))) throw error;
-        return { entryUrl: "", written: [], inputs: new Set(), modules: new Map(), assets: [], diagnostics: [...record.diagnostics].sort(compareDiagnostics), components: [], models: new Map(), codes: new Map(), mapStack: async (stack) => stack };
+        return { entryUrl: "", written: [], inputs: new Set(), watched: watched(), modules: new Map(), assets: [], diagnostics: [...record.diagnostics].sort(compareDiagnostics), components: [], models: new Map(), codes: new Map(), mapStack: async (stack) => stack };
       }
       const outputs = Object.entries(result.metafile.outputs);
       const entryOutput = outputs.find(([, output]) => output.entryPoint === renderEntryPath)?.[0];
@@ -262,6 +275,7 @@ export function createServerGraph(
         entryUrl: pathToFileURL(resolve(absRoot, entryOutput)).href,
         written,
         inputs: new Set(Object.keys(result.metafile.inputs)),
+        watched: watched(),
         modules: new Map([...record.modules].sort(([a], [b]) => byCodeUnit(a, b))),
         assets: [...record.assets]
           .sort(([a], [b]) => byCodeUnit(a, b))

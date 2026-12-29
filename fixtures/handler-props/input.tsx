@@ -48,6 +48,14 @@ export function Detail({ id, onOpen }: { id: string; onOpen?: (id: string, open:
   );
 }
 
+export function Row({ id, onOpen }: { id: string; onOpen?: (id: string) => void }) {
+  return <button type="button" onClick={() => onOpen?.(id)}>{id}</button>;
+}
+
+export function Gate({ shut, onClick }: { shut: boolean; onClick?: () => void }) {
+  return <p title={shut ? "shut" : "open"}><Button onClick={shut ? undefined : onClick}>Go</Button></p>;
+}
+
 export function Picker({ values }: { values: string[] }) {
   let picked = $state("none");
   function pick(value: string) {
@@ -61,6 +69,8 @@ export function Picker({ values }: { values: string[] }) {
       {values.map((value) => (
         <Button onClick={() => pick(value)}>{value}</Button>
       ))}
+      <Row id={picked} onOpen={pick} />
+      <Gate shut={picked === "none"} onClick={() => (picked = "none")} />
       <b>{picked}</b>
     </div>
   );

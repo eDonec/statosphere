@@ -16,7 +16,10 @@ import {
   isAwaitExpression,
   isElementAccessExpression,
   isIdentifier,
+  isHandlerProp,
   isImportDeclaration,
+  isShorthandPropertyAssignment,
+  optionalPropAt,
   isObjectBindingPattern,
   isLiteralInitialiser,
   handlerIn,
@@ -385,12 +388,18 @@ function fieldsRead(reads: readonly Read[], depth: number): CapturedFields | und
   return { each: true, reads: sources.flatMap(({ source }) => source?.items ?? []) };
 }
 
-function elementOfRead(component: ComponentWork, node: Node): Node | undefined {
+// More than one for a read in a constant of the callback, which each element computes where it reads that constant.
+function elementsOfRead(component: ComponentWork, names: Names, node: Node): Node[] {
   const region = regionOf(component, node);
-  if (region.kind === "handler") return region.handler.element;
-  if (region.kind === "given") return region.given.element;
-  if (region.kind === "jsx") return bindingAt(component, region.expression, node)?.element;
-  return undefined;
+  if (region.kind === "handler") return [region.handler.element];
+  if (region.kind === "given") return [region.given.element];
+  if (region.kind === "jsx") return [bindingAt(component, region.expression, node)?.element].filter((element) => element !== undefined);
+  if (region.kind !== "derived" || !component.loopConstants.includes(region.derived)) return [];
+  const users = identifiersIn(component.fn).filter((id) => {
+    const own = names.get(id)?.own;
+    return own?.kind === "derived" && own.derived === region.derived;
+  });
+  return [...new Set(users.flatMap((id) => elementsOfRead(component, names, id)))];
 }
 
 function declaringLoop(id: Identifier, start: number): ArrowFunction | FunctionExpression | undefined {
@@ -548,9 +557,9 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       addGrouped(instance, key, { id, chain, path, key: computed, ...(source && { source }) });
       continue;
     }
-    const element = elementOfRead(component, id);
+    const elements = elementsOfRead(component, names, id);
     const loop = declaringLoop(id, key);
-    if (element === undefined || loop === undefined || innerLoop(element, root) !== loop) {
+    if (elements.length === 0 || loop === undefined || elements.some((element) => innerLoop(element, root) !== loop)) {
       reportForm(
         work,
         id,
@@ -560,15 +569,17 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       );
       continue;
     }
-    if (isIndexOf(loop, key)) {
-      const index = syntax.loopIndex.get(element) ?? { name: id.text, reads: [] };
-      index.reads.push(rangeOf(id));
-      syntax.loopIndex.set(element, index);
-      continue;
+    for (const element of elements) {
+      if (isIndexOf(loop, key)) {
+        const index = syntax.loopIndex.get(element) ?? { name: id.text, reads: [] };
+        index.reads.push(rangeOf(id));
+        syntax.loopIndex.set(element, index);
+        continue;
+      }
+      const groups = iteration.get(element) ?? new Map<number, Read[]>();
+      addGrouped(groups, key, { id, chain, path, key: computed });
+      iteration.set(element, groups);
     }
-    const groups = iteration.get(element) ?? new Map<number, Read[]>();
-    addGrouped(groups, key, { id, chain, path, key: computed });
-    iteration.set(element, groups);
   }
 
   const found = [...chainCaptures(instance.values(), "instance"), ...builtSources(work, component, names, built)];
@@ -583,7 +594,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     const isHeld = isJsxSpreadAttribute(argument.parent);
     found.push({
       first: argument.getStart(),
-      capture: { scope: "instance", element: undefined, expression: state.initialiser, reads: [], offset: argument.getStart(), shape: "general", pick: undefined, built: false },
+      capture: { scope: "instance", element: undefined, expression: state.initialiser, reads: [], offset: argument.getStart(), shape: "general", pick: undefined, built: false, ...(state.absent && { absent: true }) },
       node: isHeld ? undefined : argument,
       state,
     });
@@ -625,6 +636,11 @@ interface Step {
 
 function isStatosphere(specifier: string): boolean {
   return specifier === "statosphere" || (specifier.startsWith("statosphere/") && specifier !== "statosphere/mount");
+}
+
+function noteRead(work: Work, statement: Statement, { text }: Identifier): void {
+  const { clientReads } = work.module;
+  if (isImportDeclaration(statement) && !clientReads.includes(text)) clientReads.push(text);
 }
 
 function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): boolean {
@@ -670,7 +686,9 @@ function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[]): 
       if (name?.class !== "bundled" || site === undefined) continue;
       if (statement.getStart() <= site && site < statement.end) continue;
       const target = topStatementAt(work, site);
-      if (target !== undefined) queue.push({ statement: target, read: read && { id: inner, origin: read.origin } });
+      if (target === undefined) continue;
+      if (read !== undefined) noteRead(work, target, inner);
+      queue.push({ statement: target, read: read && { id: inner, origin: read.origin } });
     }
   }
   return true;
@@ -717,7 +735,9 @@ function reach(work: Work, names: Names, start: readonly Identifier[]): void {
   for (const id of start) {
     const at = names.get(id)?.declaration?.start;
     const statement = at === undefined ? undefined : topStatementAt(work, at);
-    if (statement !== undefined) queue.push({ statement, read: { id, origin: id } });
+    if (statement === undefined) continue;
+    noteRead(work, statement, id);
+    queue.push({ statement, read: { id, origin: id } });
   }
   const { part } = work.input;
   if (part === undefined) queue.push(...storeSteps(work));
@@ -855,11 +875,28 @@ function withoutIndexes(work: Work, types: ReadonlyMap<Node, Type>, read: Captur
   return read === undefined || reads === undefined || reads.some(({ path, key }) => path.length === 0 && key === undefined) ? undefined : { each: read.each, reads };
 }
 
+// A handler that no parent gives and only a condition reads. It is known by its type alone, since a value of the build may have such a name.
+function takeAbsent(component: ComponentWork, capture: Capture, prop: string): void {
+  const shorthands = new Set(identifiersIn(component.fn).flatMap((id) => (isShorthandPropertyAssignment(id.parent) ? [id.getStart()] : [])));
+  component.takes.push({ prop, reads: capture.reads.map((range) => ({ range, shorthand: shorthands.has(range.start) })) });
+  component.takes.sort((one, other) => (one.prop < other.prop ? -1 : 1));
+  component.captures.splice(component.captures.indexOf(capture), 1);
+  component.syntax.captureNodes.delete(capture);
+  for (const later of component.captures) if (later.scope === "instance" && later.slot > capture.slot) later.slot -= 1;
+  for (const state of component.states) if (state.capture !== undefined && state.capture > capture.slot) state.capture -= 1;
+}
+
 export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, except: ReadonlySet<Node>): void {
   const { queries, session, tree } = work.input;
   for (const component of liveComponents(work)) {
     for (const [capture, node] of component.syntax.captureNodes) {
       if (except.has(node)) continue;
+      const type = types.get(node);
+      const prop = work.input.part === undefined && capture.scope === "instance" ? optionalPropAt(node) : undefined;
+      if (prop !== undefined && type !== undefined && isHandlerProp(prop) && queries.callable(type)) {
+        takeAbsent(component, capture, prop);
+        continue;
+      }
       const read = withoutIndexes(work, types, component.syntax.captureFields.get(capture));
       const checked = read === undefined ? [node] : read.reads.map((field) => field.node);
       const fields = read === undefined ? undefined : namedFields(work, types, read.reads);
@@ -868,7 +905,7 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
       for (const found of checked) {
         const type = types.get(found);
         if (type === undefined) continue;
-        const verdict = queries.serialisable(type, read !== undefined);
+        const verdict = capture.absent === true && queries.givenShape(type) !== "general" ? "yes" : queries.serialisable(type, read !== undefined);
         if (read === undefined) capture.shape = queries.shape(type);
         if (verdict === "yes") {
           if (capture.scope === "instance" && !queries.bounded(type)) component.syntax.unbounded = true;

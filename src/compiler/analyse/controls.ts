@@ -1,9 +1,9 @@
 import ss1142 from "../diagnostics/ss1142.ts";
-import { findJsxAttribute, isIdentifier, isJsxElement, isStringLiteral, type JsxTagged, type Node, unwrap } from "../ts/nodes.ts";
+import { findJsxAttribute, isIdentifier, isJsxElement, isStringLiteral, type JsxTagged, type Node, optionalPropAt, unwrap } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import { sideOf } from "./branches.ts";
 import type { Names } from "./captures.ts";
-import { type ComponentWork, liveComponents, rangeOf, reportAt, type Work } from "./index.ts";
+import { type ComponentWork, liveComponents, reportAt, type Work } from "./index.ts";
 import type { Binding, ControlRead, Range } from "./model.ts";
 
 const valueControls: ReadonlySet<string> = new Set(["input", "select", "textarea"]);
@@ -13,6 +13,12 @@ export function isControl(tag: string, attribute: string): boolean {
   return attribute === "checked" ? tag === "input" : attribute === "value" && valueControls.has(tag);
 }
 
+// The value of a control that some uses of the component do not give.
+export function isOptional(work: Work, component: ComponentWork, value: Node): boolean {
+  const prop = optionalPropAt(value);
+  return prop !== undefined && (work.input.part !== undefined || component.place?.controls.has(prop) === true);
+}
+
 // Gives the first values of the states whose control is refused, since their type is what is wrong.
 export function checkControls(work: Work, types: ReadonlyMap<Node, Type>): ReadonlySet<Node> {
   const refused = new Set<Node>();
@@ -20,7 +26,8 @@ export function checkControls(work: Work, types: ReadonlyMap<Node, Type>): Reado
     for (const [{ target, held }, { value, control }] of component.syntax.bindingFor) {
       const type = value === undefined ? undefined : types.get(value);
       if (control !== true || type === undefined || held !== undefined || target.kind !== "property") continue;
-      const shape = work.input.queries.shape(type);
+      const { queries } = work.input;
+      const shape = target.optional === true ? queries.givenShape(type) : queries.shape(type);
       if (target.name === "checked" ? shape === "boolean" : shape === "string" || shape === "number") continue;
       reportAt(work, ss1142, value as Node, target.name, work.input.session.typeToString(type));
       const read = component.states.filter(({ name }) => name === unwrap(value as Node).getText());
@@ -78,10 +85,10 @@ export function findControls(work: Work, names: Names): void {
       if (read !== undefined && !reads.some(({ state }) => state === read.state)) reads.push(read);
       else others.push(binding);
     }
-    for (const [binding, { control, element }] of component.syntax.bindingFor) {
-      if (control === true && isJsxElement(element)) binding.mask |= contentsMask(component, rangeOf(element));
-    }
     let written = others.reduce((all, { mask }) => all | mask, 0);
+    for (const [binding, { control, element }] of component.syntax.bindingFor) {
+      if (control === true && isJsxElement(element)) binding.mask |= contentsMask(component, { start: element.openingElement.end, end: element.end });
+    }
     const ownBit = 1 << (component.states.length + 1);
     if (written !== 0 && component.effects.some(({ mask }) => mask !== 0) && component.states.length < 30) {
       for (const binding of others) binding.mask |= ownBit;

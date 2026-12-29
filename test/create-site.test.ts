@@ -28,6 +28,7 @@ describe("the files of a new site", () => {
         assert.doesNotMatch(text, /__[A-Z]+__/, path);
         for (const [, sheet = ""] of text.matchAll(/^import "\.\/([\w-]+\.css)";$/gm)) assert.ok(files.has(`${path.slice(0, path.lastIndexOf("/"))}/${sheet}`), `${path} imports ${sheet}`);
       }
+      assert.deepEqual(JSON.parse(files.get("tsconfig.json") ?? "").compilerOptions.paths, { "@/*": ["./src/*"] });
       assert.equal("test" in scripts, tests);
       assert.equal(paths.some((path) => /test/.test(path)), tests);
       assert.equal("tailwindcss" in devDependencies, style === "tailwind");
@@ -93,9 +94,10 @@ describe("the files of a new site", () => {
 });
 
 for (const starter of starters) {
-  test(`the starter ${starter} passes stato check and builds`, () => {
+  test(`the starter ${starter} passes stato check and builds, with an import from "@/"`, () => {
     const name = `create-${starter}`;
-    const root = writeSite(name, Object.fromEntries(siteFiles(choices({ starter, tests: false }))));
+    const alias = { "src/lib/word.css": ".found { color: red; }\n", "src/lib/word.ts": 'export const word: "found" = "found";\n', "src/pages/alias.tsx": 'import { word } from "@/lib/word";\nimport "@/lib/word.css";\nexport default function Alias() {\n  const found: "found" = word;\n  return <p>{found}</p>;\n}\n' };
+    const root = writeSite(name, { ...Object.fromEntries(siteFiles(choices({ starter, tests: false }))), ...alias });
     try {
       for (const command of ["check", "build"]) {
         const run = spawnSync(process.execPath, [join(repoRoot, "dist", "cli", "main.js"), command], { cwd: root, encoding: "utf8" });
@@ -103,6 +105,9 @@ for (const starter of starters) {
         assert.doesNotMatch(run.stderr, /SS\d{4}/);
       }
       assert.equal(/<script/.test(readFileSync(join(root, "dist", "index.html"), "utf8")), starter !== "static");
+      assert.match(readFileSync(join(root, "dist", "alias", "index.html"), "utf8"), /<p>found<\/p>/);
+      const styles = [...readFileSync(join(root, "dist", "alias", "index.html"), "utf8").matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(([, path = ""]) => readFileSync(join(root, "dist", path), "utf8"));
+      assert.match(styles.join(), /\.found\b/);
     } finally {
       removeSite(name);
     }

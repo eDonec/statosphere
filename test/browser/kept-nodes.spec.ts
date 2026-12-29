@@ -30,10 +30,18 @@ const files: Readonly<Record<string, string>> = {
   return <div id="edited"><p contenteditable>{text}</p><div contenteditable><b>{n}</b></div><button type="button" onClick={() => { text = "next"; n += 1; }}>Set</button></div>;
 }
 `,
+    `const items = [5, 7];
+export function Shapes() {
+  let n = $state(0);
+  let at = $state(0);
+  const sale = $derived(n > 9);
+  return <div id="shapes"><button type="button" onClick={() => { n += 1; at = at === 0 ? 9 : 1; }}>Set</button><div>{n > 0 && <span class="badge">{n}<small>new</small></span>}</div><p>{n}{sale && <b>!</b>} items</p><i>{items[at] as number}</i><p>{n}<font-icon>x</font-icon></p><em>{n}</em></div>;
+}
+`,
   ].join(""),
-  "src/pages/index.tsx": `import { Same, Other, Count, Empty, Beside, Side, Rows, Edited } from "../press.tsx";
+  "src/pages/index.tsx": `import { Same, Other, Count, Empty, Beside, Side, Rows, Edited, Shapes } from "../press.tsx";
 export default function Page() {
-  return <main><Same /><Other /><Count /><Empty /><Beside /><Side /><Rows /><Edited /></main>;
+  return <main><Same /><Other /><Count /><Empty /><Beside /><Side /><Rows /><Edited /><Shapes /></main>;
 }
 `,
 };
@@ -100,9 +108,21 @@ async function edit(on: Page): Promise<void> {
   expect(await number.innerHTML()).toBe("3");
 }
 
+async function shapes(on: Page): Promise<void> {
+  const read = () => on.locator("#shapes").evaluate((element) => [...element.children].slice(1).map(({ textContent }) => textContent));
+  expect(await read()).toEqual(["", "0 items", "5", "0x", "0"]);
+  await on.locator("#shapes em").evaluate((element) => ((element as unknown as { innerHTML: string }).innerHTML = "<font>0</font>"));
+  await on.locator("#shapes button").click();
+  expect(await read()).toEqual(["1new", "1 items", "", "1x", "1"]);
+  await on.locator("#shapes button").click();
+  expect(await read()).toEqual(["2new", "2 items", "7", "2x", "2"]);
+  expect(await on.locator("#shapes .badge").innerHTML()).toMatch(/^<span[^>]*>2<\/span><small>new<\/small>$/);
+}
+
 const parts = [
   ["a press keeps its click while a text under it is written", press],
   ["a text the visitor edited gives way to the state", edit],
+  ["a text of each shape is written where it stands", shapes],
 ] as const;
 
 for (const [name, drive] of parts) {

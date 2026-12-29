@@ -34,6 +34,7 @@ import {
   type JsxAttribute,
   jsxAttributeName,
   type JsxExpression,
+  type JsxSpreadAttribute,
   type JsxTagged,
   jsxTagName,
   mapCallbackOf,
@@ -195,6 +196,23 @@ const short = (node: Node): string => {
 
 const openingOf = (element: SideElement): JsxTagged => (isJsxElement(element) ? element.openingElement : element);
 
+// What a component that is the row and puts its own props on its element makes of `hidden`, or undefined for another object.
+function hiddenThrough(work: Work, opening: JsxTagged, spread: JsxSpreadAttribute, fact: ComponentFact | undefined): "free" | (() => void) | undefined {
+  const base = propsBase(spread.expression);
+  if (base === undefined) return undefined;
+  if (base.except.includes("hidden")) return "free";
+  const name = `\`<${jsxTagName(opening)}>\``;
+  const why = `${name} puts its props on its element, where the projection sets \`hidden\`.`;
+  const given = opening.attributes.properties.find((property) => isJsxSpreadAttribute(property) || jsxAttributeName(property as JsxAttribute).toLowerCase() === "hidden");
+  if (given !== undefined) {
+    const isObject = isJsxSpreadAttribute(given);
+    return () =>
+      reportForm(work, given, isObject ? "A spread attribute on the row of a projection" : "A `hidden` attribute on the row of a projection, which sets it,", isObject ? `${why} The object could hold one too.` : why, isObject ? `Write out the attributes that \`${given.getText()}\` holds.` : "Leave the row out in the list, `.filter((item) => …)`, or put `hidden` on an element inside the row.");
+  }
+  if (fact?.live.includes("hidden") !== true) return "free";
+  return () => reportForm(work, opening.tagName, `${name} as the row of a projection, where another use passes it a \`hidden\` that follows state,`, `${why} The script of the component would set it as well.`, "Give the row a component of its own, or show and hide the other use with a condition.");
+}
+
 function rowOf(work: Work, callback: ArrowFunction | FunctionExpression, client: boolean, returned: Node | undefined = resultOf(callback)): { row: SideElement; keyed: boolean } | undefined {
   const result = returned === undefined ? undefined : unwrapAll(returned);
   const isElement = result !== undefined && (isJsxElement(result) || isJsxSelfClosingElement(result));
@@ -218,9 +236,12 @@ function rowOf(work: Work, callback: ArrowFunction | FunctionExpression, client:
       written?.file,
     );
   }
-  const spread = (written === undefined ? opening : openingOf(written.element)).attributes.properties.find(isJsxSpreadAttribute);
-  if (spread !== undefined && !client) {
-    reportForm(
+  const spreads = client ? [] : (written === undefined ? opening : openingOf(written.element)).attributes.properties.filter(isJsxSpreadAttribute);
+  const spread = spreads.find((each) => written === undefined || hiddenThrough(work, opening, each, fact) !== "free");
+  if (spread !== undefined) {
+    const through = written === undefined ? undefined : hiddenThrough(work, opening, spread, fact);
+    if (typeof through === "function") through();
+    else reportForm(
       work,
       spread,
       written === undefined ? "A spread attribute on the row of a projection" : `A spread attribute on the element of \`<${jsxTagName(opening)}>\` as the row of a projection`,
@@ -620,7 +641,7 @@ export function holdsIsland(work: Work, component: ComponentWork): boolean {
   const root = component.syntax.rootElement as SideElement;
   if (component.core !== undefined || isJsxSelfClosingElement(root) || !component.rootHtml) return false;
   const names = hostNames(work.tags, openingOf(root)) ?? [];
-  return !names.some((name) => noScript.has(name) || voidElements.has(name)) && !component.bindings.some(({ element, target }) => element === -1 && target.kind === "text" && target.place === undefined);
+  return !names.some((name) => noScript.has(name) || voidElements.has(name)) && !component.bindings.some(({ element, target }) => element === -1 && target.kind === "text");
 }
 
 export function checkListPosition(work: Work, component: ComponentWork, expression: JsxExpression, what: "A projection" | "A client list", inRow?: SideElement): void {

@@ -521,6 +521,7 @@ export const compilerAttributes: readonly string[] = [
   "data-b",
   "data-p",
   "data-l",
+  "data-u",
   "data-x",
   "data-o",
   "data-r",
@@ -536,9 +537,11 @@ export const compilerAttributes: readonly string[] = [
 // The name an inner component of a root has its captures under, since `data-p` holds those of the outer one.
 export const innerCaptures = (id: string): string => `data-p-${id.replace(/[A-Z]/g, (letter) => letter.toLowerCase())}`;
 
+export const ownLoad = (id: string): string => innerCaptures(id).replace("data-p", "data-l");
+
 const reservedNames: ReadonlySet<string> = new Set(compilerAttributes);
 
-export const isReserved = (name: string): boolean => reservedNames.has(name.toLowerCase()) || /^data-p-/i.test(name);
+export const isReserved = (name: string): boolean => reservedNames.has(name.toLowerCase()) || /^data-[pl]-/i.test(name);
 
 const reference = /&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/g;
 
@@ -555,13 +558,12 @@ const compiledNames: ReadonlySet<string> = new Set(["ref", "use", "load"]);
 const nameForm = /^[^\s"'<>/=\p{Cc}]+$/u;
 
 // Why a spread cannot hold an attribute of this name, on either side.
-export function spreadProblem(tag: string, name: string): string | undefined {
+export function spreadProblem(name: string): string | undefined {
   const html = reactAttributeNames.get(name);
   if (html !== undefined) return `The name in HTML is \`${html}\``;
   if (/^on/i.test(name)) return "A handler is written on the element itself, where the compiler can see it";
   if (compiledNames.has(name)) return "It is read by the compiler, so it is written on the element itself";
   if (isReserved(name)) return "The compiler owns this name. Use another one";
-  if (name === "value" && valueElements.has(tag)) return `The \`value\` of a \`<${tag}>\` is no attribute in HTML, so it is written on the element itself`;
   return nameForm.test(name) ? undefined : "No attribute can have this name";
 }
 

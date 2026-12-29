@@ -66,6 +66,7 @@ export interface ServerEmit {
   treeOf(file: string): SourceFile;
   side: SideState;
   outside?: boolean;
+  readsContext?: boolean;
   emitNode(node: Node): void;
   // The functions of the browser that the build writes as `$given`.
   givenFor: Set<Node>;
@@ -80,11 +81,16 @@ export interface LiveParts {
   core(opening: JsxTagged): (() => void) | undefined;
   skipsHandlers(opening: JsxTagged): boolean;
   island(opening: JsxTagged): boolean;
+  // The name of the live component whose root the tag is, as code.
+  rootOf(opening: JsxTagged): string | undefined;
   own(opening: JsxTagged): { test: string; pieces: readonly Piece[] } | undefined;
   isSettled(attribute: JsxAttribute): boolean;
   inRow(opening: JsxTagged): { part: RowPart; mark: readonly Piece[] } | undefined;
   rowMark(opening: JsxTagged): readonly Piece[] | undefined;
-  passive(node: Node): boolean;
+  // The test for a use that has no root, or nothing for a component that always has one.
+  bare(node: Node): string | undefined;
+  // Whether a built row leaves the template of this list in it empty.
+  borrows(list: ClientList, site: Node): boolean;
   provided(root: Node): readonly string[];
   projection(expression: Node): [Projection, number] | undefined;
   clientList(expression: Node): ClientList | undefined;
@@ -102,6 +108,8 @@ export interface LiveParts {
   late(node: Node): boolean;
   holds(node: Node): boolean;
   fed(opening: JsxTagged): "late" | "known" | undefined;
+  // The live props of a component in a row that the first pass of the list gives a value, as the bits of `$k`.
+  sent(opening: JsxTagged): number;
   last(side: Node): number;
   markerOf(marker: number, side: Node): string;
   // Whether an element of a row has its marker in the HTML.
@@ -160,7 +168,11 @@ function fedText(e: ServerEmit, opening: JsxTagged): string | undefined {
   return guards.length === 0 ? undefined : guards.join(" && ");
 }
 
-const contextOf = (e: ServerEmit): string => (e.outside === true ? "$at" : "$ctx");
+function contextOf(e: ServerEmit): string {
+  if (e.outside === true) return "$at";
+  e.readsContext = true;
+  return "$ctx";
+}
 
 export function writePieces(e: ServerEmit, pieces: readonly Piece[]): void {
   merge(pieces).forEach((piece, index) => {
@@ -322,7 +334,8 @@ function writeLoad(e: ServerEmit, load: JsxAttribute): void {
   e.out.insert(`, $file, ${positionOf(load)})`);
 }
 
-function writeUse(e: ServerEmit, use: JsxAttribute, load: JsxAttribute | undefined): void {
+function writeUse(e: ServerEmit, opening: JsxTagged, use: JsxAttribute): void {
+  const load = findJsxAttribute(opening, "load");
   openCall(e, "$use");
   e.out.insert(`${contextOf(e)}, `);
   writeValue(e, use);
@@ -331,6 +344,8 @@ function writeUse(e: ServerEmit, use: JsxAttribute, load: JsxAttribute | undefin
     e.out.insert(", ");
     writeLoad(e, load);
   }
+  const root = e.live?.rootOf(opening);
+  if (root !== undefined) e.out.insert(`${load === undefined ? ", undefined" : ""}, ${root}`);
   e.out.insert(")");
 }
 
@@ -356,35 +371,48 @@ function contentPieces(
   const held = valueElements.has(tag) ? heldValue(opening) : undefined;
   const isWritten = (attribute: JsxAttribute): boolean => {
     const name = jsxAttributeName(attribute);
-    return !(name === "key" || name === "ref" || name === "use" || name === "load" || attribute === held || (isHandlerName(name) && (skipsHandlers || handlerAt(attributeValue(attribute)) !== undefined)));
+    return !(name === "key" || name === "ref" || name === "use" || name === "load" || (attribute === held && !isSpreadValue) || (isHandlerName(name) && (skipsHandlers || handlerAt(attributeValue(attribute)) !== undefined)));
   };
   const { properties } = opening.attributes;
   const spread = properties.find(isJsxSpreadAttribute);
   const own = properties.slice(properties.findLastIndex(isJsxSpreadAttribute) + 1).filter(isJsxAttribute);
-  const takesChildren = spread !== undefined && children.length === 0;
+  const isOverSpread = held !== undefined && own.includes(held);
+  const isSpreadValue = spread !== undefined && valueElements.has(tag) && !isOverSpread;
+  const takesChildren = spread !== undefined && (children.length === 0 || isSpreadValue);
   const written: Piece[] = takesChildren ? [] : pieces;
   if (spread !== undefined) {
-    const given = properties.slice(0, properties.length - own.length).filter((property) => !isJsxAttribute(property) || isWritten(property));
+    const given = properties.slice(0, properties.length - own.length).filter((property) => !isJsxAttribute(property) || property === use || isWritten(property));
     const urls = given.flatMap((property) => (isJsxSpreadAttribute(property) ? (e.live?.urlsOf(property.expression) ?? []) : []));
     const writeGiven = (): void => writeSpread(e, tag, spread, given, [...own.map(jsxAttributeName), ...urls.map(({ prop }) => prop)]);
-    if (takesChildren) written.push(writeGiven, () => writeOwn(e, e.live?.island(opening) === true, held, e.headTargets.some(({ element }) => element === node)));
+    const uses = (use !== undefined && own.includes(use)) ? [] : useEntries(e, opening);
+    const later: Piece[] = urls.map(({ prop, text }) => () => {
+      e.helpers.add("$url");
+      e.out.insert(`$url(${literal(prop.toLowerCase())}, ${text}, ${literal(tag)})`);
+    });
+    for (const attribute of own) if (isWritten(attribute)) attributePieces(e, attribute, tag, later);
+    if (later.length > 0) uses.push(() => writeLater(e, later));
+    if (takesChildren) {
+      written.push(writeGiven, () => {
+        const entries = [...ownEntries(e, e.live?.island(opening) === true, isOverSpread ? held : undefined, children, e.headTargets.some(({ element }) => element === node)), ...uses];
+        if (entries.length === 0) e.out.insert("undefined");
+        else writeEntries(e, entries);
+      });
+    }
     else {
       written.push(() => {
         openCall(e, "$s");
         writeGiven();
+        if (uses.length > 0) {
+          e.out.insert(", ");
+          writeEntries(e, uses);
+        }
         e.out.insert(")");
       });
     }
   }
-  for (const { prop, text } of spread === undefined ? [] : properties.flatMap((property) => (isJsxSpreadAttribute(property) ? (e.live?.urlsOf(property.expression) ?? []) : []))) {
-    written.push(() => {
-      e.helpers.add("$url");
-      e.out.insert(`$url(${literal(prop.toLowerCase())}, ${text}, ${literal(tag)})`);
-    });
-  }
-  for (const attribute of own) if (isWritten(attribute)) attributePieces(e, attribute, tag, written);
+  if (spread === undefined) for (const attribute of own) if (isWritten(attribute)) attributePieces(e, attribute, tag, written);
   written.push(...(e.live?.after(opening) ?? []));
-  if (use !== undefined) written.push(() => writeUse(e, use, findJsxAttribute(opening, "load")));
+  if (use !== undefined && (spread === undefined || own.includes(use))) written.push(() => writeUse(e, opening, use));
   if (takesChildren) {
     pieces.push(() => {
       openCall(e, "$w");
@@ -506,7 +534,7 @@ function writeSpread(e: ServerEmit, tag: string, spread: Node, given: readonly (
 }
 
 // What goes with the children `$w` finds in the object.
-function writeOwn(e: ServerEmit, island: boolean, held: JsxAttribute | undefined, isHead: boolean): void {
+function ownEntries(e: ServerEmit, island: boolean, held: JsxAttribute | undefined, children: readonly Child[], isHead: boolean): (() => void)[] {
   const value = held?.initializer !== undefined && isJsxExpression(held.initializer) ? held.initializer.expression : undefined;
   const isLeftOut = e.side === "off" && value !== undefined && e.live?.isBinding(value) === true;
   const entries: (() => void)[] = [];
@@ -518,10 +546,49 @@ function writeOwn(e: ServerEmit, island: boolean, held: JsxAttribute | undefined
       writeValue(e, held);
     });
   }
-  if (entries.length === 0) {
-    e.out.insert("undefined");
+  if (children.length > 0) {
+    entries.push(() => {
+      const inner: Piece[] = [];
+      childrenPieces(e, children, inner, undefined);
+      e.out.insert("children: ");
+      writeCall(e, "$h", inner);
+    });
+  }
+  return entries;
+}
+
+// The attributes after the last spread, which the behaviour of a spread follows.
+function writeLater(e: ServerEmit, later: readonly Piece[]): void {
+  // Outside a component an address is no text yet, so `$s` gets the pieces and not a text of them.
+  if (e.outside === true) {
+    e.out.insert("later: [");
+    writePieces(e, later);
+    e.out.insert("]");
     return;
   }
+  const isOne = merge(later).length === 1;
+  e.out.insert(isOne ? "later: " : "later: [");
+  writePieces(e, later);
+  if (!isOne) e.out.insert('].join("")');
+}
+
+// What the behaviour of a spread needs to know of the element.
+function useEntries(e: ServerEmit, opening: JsxTagged): (() => void)[] {
+  const root = e.live?.rootOf(opening);
+  const load = findJsxAttribute(opening, "load");
+  const entries: (() => void)[] = [];
+  if (root !== undefined) entries.push(() => e.out.insert(`root: ${root}`));
+  if (load !== undefined) {
+    entries.push(() => {
+      e.out.insert("load: ");
+      writeLoad(e, load);
+      e.out.insert(`, loadAt: ${load.getStart()}`);
+    });
+  }
+  return entries;
+}
+
+function writeEntries(e: ServerEmit, entries: readonly (() => void)[]): void {
   e.out.insert("{ ");
   entries.forEach((entry, index) => {
     if (index > 0) e.out.insert(", ");
@@ -663,10 +730,12 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
     if (typeof piece === "string") e.out.insert(literal(piece));
     else piece();
   });
-  const fed = fedText(e, opening);
+  const sent = e.side === "off" ? 0 : (e.live?.sent(opening) ?? 0);
+  const fed = fedText(e, opening) ?? (sent === 0 ? undefined : "undefined");
   if (fed !== undefined) {
     const given = own !== undefined || core !== undefined ? 2 : load !== undefined ? 1 : 0;
     e.out.insert(`${", undefined".repeat(2 - given)}, ${fed}`);
+    if (sent !== 0) e.out.insert(`, $load ? undefined : ${sent}`);
   }
   e.out.insert(")");
 }

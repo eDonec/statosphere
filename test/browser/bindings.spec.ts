@@ -46,6 +46,7 @@ const rows: readonly Row[] = [
   },
   { name: "aria-* in ariaProperties, general", target: { kind: "aria", property: "ariaLabel" }, shapes: ["general"], tag: "div", html: true, attribute: "aria-label", compare: "attribute" },
   { name: "booleanAttributes", target: { kind: "boolean", name: "open" }, shapes: ["boolean"], tag: "details", html: true, attribute: "open", compare: "attribute" },
+  { name: "hidden, SVG", target: { kind: "boolean", name: "hidden" }, shapes: ["boolean", "string", "number", "general"], tag: "circle", html: false, attribute: "hidden", compare: "attribute", more: ["until-found", "Until-Found", "other"] },
   { name: "booleanAttributes, other", target: { kind: "boolean", name: "open" }, shapes: ["general"], tag: "details", html: true, attribute: "open", compare: "attribute" },
   { name: "class, HTML", target: { kind: "class", form: "string" }, shapes: ["string", "general"], tag: "p", html: true, attribute: "class", compare: "attribute" },
   { name: "class, SVG", target: { kind: "class", form: "string" }, shapes: ["string", "general"], tag: "circle", html: false, attribute: "class", compare: "attribute" },

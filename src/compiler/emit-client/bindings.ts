@@ -1,4 +1,4 @@
-import type { Binding, BindingTarget, TextPlace } from "../analyse/model.ts";
+import type { Binding, BindingTarget } from "../analyse/model.ts";
 import { writesFalse } from "../html-tables.ts";
 
 export const urlCheck = "$safeUrl";
@@ -7,8 +7,9 @@ function unsupported(target: BindingTarget, shape: Binding["shape"]): never {
   throw new Error(`No binding statement exists for a ${target.kind} binding of shape ${shape}; analyse should have refused it.`);
 }
 
-function absentOrSet(test: string, remove: string, set: string): string {
-  return `(${test}) == null || (${test}) === false ? ${remove} : ${set}`;
+// A value that is no name of its own is computed once, for the places that read it.
+function once(value: string, isName: boolean, write: (value: string) => string): string {
+  return isName ? write(value) : `{ const $u = ${value}; ${write("$u")}; }`;
 }
 
 export const mediaFlag = ({ media }: BindingTarget & { kind: "url" }): string => (media ? "1" : "0");
@@ -24,26 +25,11 @@ export function rowUrlLines(element: string, name: string, value: string, media:
 
 const textNode = (element: string): string => `(${element}.childNodes[1] || !${element}.textContent ? ${element} : ${element}.lastChild).textContent`;
 
-const nodeAt = { first: "firstChild", last: "lastChild", after: "nextSibling", before: "previousSibling" } as const;
-const putAt = { first: "prepend", last: "append", after: "after", before: "before" } as const;
-
-// An empty text has no node in the HTML, and a translator puts a `<font>` where a text was.
-function placedText(element: string, place: TextPlace, isNumber: boolean): string {
-  const node = `${element}.${nodeAt[place]}`;
-  return isNumber ? `${node}.textContent` : `(/#|FONT/.test(${node}?.nodeName) || ${element}.${putAt[place]}(""), ${node}).textContent`;
-}
-
-export const placeFunction = `const $put = ($el, $node, $how) => (/#|FONT/.test($el[$node]?.nodeName) || $el[$how](""), $el[$node]);`;
-
-export const makesText = ({ target, shape }: Pick<Binding, "target" | "shape">): boolean => target.kind === "text" && target.place !== undefined && shape !== "number";
-
-export const putStatement = (element: string, place: TextPlace, value: string): string => `$put(${element}, "${nodeAt[place]}", "${putAt[place]}").textContent = ${value}`;
-
 export const textFunction = `const $text = ($el, $value) => {
     ${textNode("$el")} = $value;
   };`;
 
-export const guardsText = ({ target, shape }: Pick<Binding, "target" | "shape">): boolean => target.kind === "text" && target.place === undefined && (shape !== "number" || target.edited === true);
+export const guardsText = ({ target, shape }: Pick<Binding, "target" | "shape">): boolean => target.kind === "text" && (shape !== "number" || target.edited === true);
 
 export function bindingStatement(
   target: BindingTarget,
@@ -51,56 +37,58 @@ export function bindingStatement(
   html: boolean,
   element: string,
   value: string,
+  isName = false,
 ): string {
+  const absentOrSet = (remove: string, set: (value: string) => string): string => once(value, isName, (v) => `(${v} ?? false) === false ? ${remove} : ${set(v)}`);
   switch (target.kind) {
     case "part":
     case "pass":
       throw new Error("A pass and a part are written by the flush and by the fill of a row.");
     case "text":
-      if (target.place !== undefined) return `${placedText(element, target.place, shape === "number")} = ${value}`;
       if (shape !== "string" && shape !== "number") return unsupported(target, shape);
       return `${guardsText({ target, shape }) ? textNode(element) : `(${element}.lastChild || ${element}).textContent`} = ${value}`;
     case "property":
-      if (target.optional === true) return `${value} == null || ${target.name === "value" && shape !== "string" ? `Object.is(+${element}.value, ${value}) || ` : ""}(${element}.${target.name} = ${value})`;
-      if (target.name === "value" && shape === "number") return `Object.is(+${element}.value, ${value}) || (${element}.value = ${value})`;
+      if (target.optional === true) return once(value, isName, (v) => `${v} == null || ${target.name === "value" && shape !== "string" ? `Object.is(+${element}.value, ${v}) || ` : ""}(${element}.${target.name} = ${v})`);
+      if (target.name === "value" && shape === "number") return once(value, isName, (v) => `Object.is(+${element}.value, ${v}) || (${element}.value = ${v})`);
       return `${element}.${target.name} = ${value}`;
     case "aria":
       return shape === "general" ? `${element}.${target.property} = (${value}) ?? null` : `${element}.${target.property} = ${value}`;
     case "boolean": {
       const name = JSON.stringify(target.name);
+      if (target.name.toLowerCase() === "hidden" && (shape === "string" || shape === "general")) return once(value, isName, (v) => `${v} ? ${element}.setAttribute(${name}, /^until-found$/i.test(${v}) ? "until-found" : "") : ${element}.removeAttribute(${name})`);
       return shape === "boolean" ? `${element}.toggleAttribute(${name}, ${value})` : `${element}.toggleAttribute(${name}, !!(${value}))`;
     }
     case "class":
       if (target.form === "string" && shape === "general") {
-        const given = `(${value}) === true ? "" : ${value}`;
-        return absentOrSet(value, `${element}.removeAttribute("class")`, html ? `${element}.className = ${given}` : `${element}.setAttribute("class", ${given})`);
+        const given = (v: string): string => `${v} === true ? "" : ${v}`;
+        return absentOrSet(`${element}.removeAttribute("class")`, (v) => (html ? `${element}.className = ${given(v)}` : `${element}.setAttribute("class", ${given(v)})`));
       }
       if (target.form === "string" && shape !== "string") return unsupported(target, shape);
       return html ? `${element}.className = ${value}` : `${element}.setAttribute("class", ${value})`;
     case "style": {
       if (target.form === "string") {
         if (shape === "string") return `${element}.style.cssText = ${value}`;
-        return shape === "general" ? absentOrSet(value, `${element}.removeAttribute("style")`, `${element}.style.cssText = ${value}`) : unsupported(target, shape);
+        return shape === "general" ? absentOrSet(`${element}.removeAttribute("style")`, (v) => `${element}.style.cssText = ${v}`) : unsupported(target, shape);
       }
       const key = JSON.stringify(target.property);
       if (shape === "string" || shape === "number") return `${element}.style.setProperty(${key}, ${value})`;
-      return absentOrSet(value, `${element}.style.removeProperty(${key})`, `${element}.style.setProperty(${key}, ${value})`);
+      return absentOrSet(`${element}.style.removeProperty(${key})`, (v) => `${element}.style.setProperty(${key}, ${v})`);
     }
     case "url": {
       const name = JSON.stringify(target.name);
       const media = mediaFlag(target);
       if (shape === "string") return `${element}.setAttribute(${name}, ${urlCheck}(${value}, ${media}))`;
       if (shape === "number") return `${element}.setAttribute(${name}, ${urlCheck}(String(${value}), ${media}))`;
-      return `{ const $u = ${value}; ($u ?? false) === false ? ${element}.removeAttribute(${name}) : ${element}.setAttribute(${name}, ${checkedUrl("$u", media)}); }`;
+      return absentOrSet(`${element}.removeAttribute(${name})`, (v) => `${element}.setAttribute(${name}, ${checkedUrl(v, media)})`);
     }
     case "attribute": {
       const name = JSON.stringify(target.name);
       if (shape === "string" || shape === "number") return `${element}.setAttribute(${name}, ${value})`;
       if (writesFalse(target.name)) {
-        return `(${value}) == null ? ${element}.removeAttribute(${name}) : ${element}.setAttribute(${name}, ${value})`;
+        return once(value, isName, (v) => `${v} == null ? ${element}.removeAttribute(${name}) : ${element}.setAttribute(${name}, ${v})`);
       }
       if (shape === "boolean") return `${element}.toggleAttribute(${name}, ${value})`;
-      return absentOrSet(value, `${element}.removeAttribute(${name})`, `${element}.setAttribute(${name}, (${value}) === true ? "" : ${value})`);
+      return absentOrSet(`${element}.removeAttribute(${name})`, (v) => `${element}.setAttribute(${name}, ${v} === true ? "" : ${v})`);
     }
   }
 }

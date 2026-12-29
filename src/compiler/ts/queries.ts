@@ -22,14 +22,17 @@ export interface Queries {
   // Whether the key is a number and the base an array, so that the read is of one item.
   picksItem(base: Type, key: Type): boolean;
   shape(type: Type): Shape;
+  // The shape of what is left of a type without `undefined`.
+  givenShape(type: Type): Shape;
+  // Whether a value of it may be `null` or `undefined`, or anything.
   // The type of a property, which may then be asked about like a primed one.
   member(type: Type, name: string): Type | undefined;
   // Whether every value is a string, a number, a boolean, `null` or `undefined`.
   plain(type: Type): boolean;
   // Whether every value is a string or a number, so that it can name a row.
   names(type: Type, field?: string): boolean;
-  // Whether a false value of the type may be written as a text, such as `0`.
-  written(type: Type): boolean;
+  // Whether it is a function, or a function that may be missing.
+  callable(type: Type): boolean;
   holdsHtml(type: Type): boolean;
   rendersHtml(type: Type): boolean;
 }
@@ -207,15 +210,16 @@ export function createQueries(session: Session): Queries {
   const plainType = (type: Type): boolean =>
     (type.flags & TypeFlags.Union) !== 0 ? (about(type).members ?? []).every(plainType) : (type.flags & (accepted | TypeFlags.Undefined)) !== 0;
 
-  const writtenType = (type: Type): boolean => {
-    if ((type.flags & TypeFlags.Union) !== 0) return (about(type).members ?? []).some(writtenType);
-    return !type.isObjectType() && (type.flags & (TypeFlags.BooleanLike | TypeFlags.Null | TypeFlags.Undefined)) === 0;
+  const callableType = (type: Type): boolean => {
+    if ((type.flags & TypeFlags.Union) === 0) return type.isObjectType() && (about(type).object?.signatures ?? 0) > 0;
+    const present = (about(type).members ?? []).filter(({ flags }) => (flags & (TypeFlags.Null | TypeFlags.Undefined)) === 0);
+    return present.length > 0 && present.every(callableType);
   };
 
   return {
-    written(type) {
+    callable(type) {
       current();
-      return writtenType(type);
+      return callableType(type);
     },
     prime(types) {
       current();
@@ -265,6 +269,13 @@ export function createQueries(session: Session): Queries {
     shape(type) {
       current();
       return shapeOf(type);
+    },
+    givenShape(type) {
+      current();
+      const members = (type.flags & TypeFlags.Union) === 0 ? [type] : (about(type).members ?? []);
+      const shapes = new Set(members.filter(({ flags }) => (flags & TypeFlags.Undefined) === 0).map(shapeOf));
+      const [only] = shapes;
+      return shapes.size === 1 && only !== undefined ? only : "general";
     },
     member(type, name) {
       const found = session.properties(type).members.find((member) => member.name === name)?.type;

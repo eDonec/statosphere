@@ -15,6 +15,9 @@ interface StackMapOptions {
   mapped(): Promise<Mapped>;
 }
 
+// Before the name of a module that a plugin wrote in a namespace, which is no path.
+export const writtenPrefix = "stato-written:";
+
 const frame = /(file:\/\/\S+?\.mjs):(\d+):(\d+)/g;
 
 const withoutHashes = (text: string): string => text.replace(/-[A-Z0-9]{8}\.mjs/g, "-HASH.mjs");
@@ -42,7 +45,9 @@ export function createStackMap({ root, metafile, files, mapped }: StackMapOption
   const place = (output: string, line: number, column: number, from: Mapped): string | undefined => {
     const entry = mapOf(output, from)?.findEntry(line - 1, column - 1);
     if (entry === undefined || !("originalSource" in entry)) return undefined;
-    const source = toRootPath(root, resolve(root, dirname(output), decodeURIComponent(entry.originalSource)));
+    const original = decodeURIComponent(entry.originalSource);
+    const written = original.indexOf(writtenPrefix);
+    const source = written === -1 ? toRootPath(root, resolve(root, dirname(output), original)) : original.slice(written + writtenPrefix.length);
     return `${source}:${entry.originalLine + 1}:${entry.originalColumn + 1}`;
   };
 

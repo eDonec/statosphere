@@ -2,6 +2,7 @@ import { rm } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join, posix, resolve } from "node:path";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
+import { markWritten } from "../compiler/plugin-modules.ts";
 import { publicPath, toRootPath } from "../compiler/plugin.ts";
 import { sourcePackageOf } from "../compiler/source-packages.ts";
 import { openSession, type Session } from "../compiler/ts/session.ts";
@@ -156,7 +157,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const linked = new Set<string>();
     const pages: { url: string; file: string; source: string; html: string; policy: string | undefined; links: readonly Link[]; report: PageReport }[] = [];
     const finaliseDiagnostics: Diagnostic[] = [];
-    const renderDiagnostics = rendered.flatMap((page) => page.usage.diagnostics);
+    const renderDiagnostics = markWritten(rendered.flatMap((page) => page.usage.diagnostics), server.models);
     for (const page of rendered) {
       if (page.html === "" && hasError(page.usage.diagnostics)) continue;
       const linkedHere = css.stylesheets(page.route, page.usage.stylesheets);
@@ -164,7 +165,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       const relative = inline && page.route.kind === "page";
       const stylesheets = relative ? linkedHere.map((url) => posix.relative(posix.dirname(page.file), url.slice(prefix.length))) : linkedHere;
       const layout = page.route.layouts[0] === rootLayout ? rootLayout : undefined;
-      const text = client === undefined ? undefined : pageEntry(page.usage.components, client.chunks, config.load, { whole: inline, branches: page.usage.branches });
+      const text = client === undefined ? undefined : pageEntry(page.usage.components, client.chunks, config.load, { whole: inline, branches: page.usage.branches, shared: page.usage.shared });
       const entry = text === undefined ? undefined : await entryOf(text);
       const { eager, preloads, lazy } = pageChunks(client, page.usage.components);
       const result = finalisePage(page.html, page.usage, {

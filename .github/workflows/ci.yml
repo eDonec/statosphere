@@ -53,8 +53,8 @@ jobs:
           cache: npm
       - run: sudo apt-get install -y busybox
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
-        timeout-minutes: 8
+      - run: for i in 1 2 3; do timeout 300 npx playwright install --with-deps ${{ matrix.browser }} && exit 0; sudo pkill -x apt-get || true; sleep 5; sudo dpkg --configure -a || true; done; exit 1
+        timeout-minutes: 16
       - run: npm run build
       - run: npm install && npm install --prefix ../ui-kit && npm install --prefix ../block-kit
         working-directory: examples/site
@@ -92,8 +92,8 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
-        timeout-minutes: 8
+      - run: for i in 1 2 3; do timeout 300 npx playwright install --with-deps chromium && exit 0; sudo pkill -x apt-get || true; sleep 5; sudo dpkg --configure -a || true; done; exit 1
+        timeout-minutes: 16
       - run: npm run build
       # Ubuntu refuses the user namespaces that the sandbox of Chrome needs, and the benchmark starts Chrome with its sandbox.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
