@@ -67,6 +67,27 @@ describe("what stands in a late component", () => {
     assert.ok(array !== undefined && later["month_month"]?.includes(array), "both use the one array of the module");
   });
 
+  test("is not there because an eager component of another module reads a constant beside it", async () => {
+    const { first, later } = await built("nested-load-reader", `${months('export const names = ["mon", "tue"];\nexport default function days() { return 7; }', "names.push('a');", "")}`, {
+      "src/components/reader.tsx": 'import days, { names } from "./month";\nexport function Reader() {\n  let n = $state(0);\n  return <i onClick={() => (n = (n + 1) % names.length % days())}>{names[n]}</i>;\n}\n',
+      "src/pages/index.tsx": 'import { Reader } from "../components/reader";\nimport { Month } from "../components/month";\nexport default () => <main><Reader /><Month load="visible" /></main>;\n',
+    });
+    assert.match(first, /"mon"/);
+    assert.doesNotMatch(first, /pointerenter|"day "|today/);
+    assert.deepEqual(Object.keys(later).sort(), ["month_day", "month_month"]);
+  });
+
+  test("is not there because an eager component of another module returns one beside it", async () => {
+    const { first, later } = await built("nested-load-core", months(), {
+      "src/components/titled.tsx": 'import { Today } from "./month";\nexport function Titled() {\n  $effect(() => console.log("titled"));\n  return <Today />;\n}\n',
+      "src/pages/index.tsx": 'import { Titled } from "../components/titled";\nimport { Month } from "../components/month";\nexport default () => <main><Titled /><Month load="visible" /></main>;\n',
+    });
+    assert.match(first, /titled/);
+    assert.match(first, /today/);
+    assert.doesNotMatch(first, /pointerenter|"day "/);
+    assert.deepEqual(Object.keys(later).sort(), ["month_day", "month_month"]);
+  });
+
   test("shares the script of its module where the module assigns a name of its own", async () => {
     const { first, entry } = await built("nested-load-whole", months("let times = 0;", "times += 1;", "times += 2;"), { "src/pages/index.tsx": page('<Today /><Month load="visible" />') });
     assert.match(first, /today/);

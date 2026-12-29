@@ -409,7 +409,7 @@ const coreName = ({ name, core }: ComponentModel, file: string): string => (core
 export function coreImports(components: readonly ComponentModel[], file: string): string {
   return components
     .filter(({ core }) => core?.live === true && core.file !== file)
-    .map((component) => `import { $${component.core?.name} as ${coreName(component, file)} } from ${JSON.stringify(`${corePrefix}${component.core?.file}`)};\n`)
+    .map((component) => `import { $${component.core?.name} as ${coreName(component, file)} } from ${JSON.stringify(`${corePrefix}${component.core?.file}#${component.core?.name}`)};\n`)
     .join("");
 }
 

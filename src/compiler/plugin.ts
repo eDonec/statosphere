@@ -900,12 +900,16 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     return writtenAt(file) === undefined ? { path: resolve(root, file), suffix: `${partSuffix}${name}` } : { path: `written-part/${file}#${name}`, namespace: "stato" };
   });
 
+  const ownAt = (file: string, name: string) => ({ path: resolve(root, file), suffix: `${ownSuffix}${name}` });
   build.onResolve({ filter: /^stato:own\/.*#/ }, ({ path }) => {
     const [file = "", name = ""] = path.slice(ownPrefix.length).split("#");
-    return { path: resolve(root, file), suffix: `${ownSuffix}${name}` };
+    return ownAt(file, name);
   });
 
-  build.onResolve({ filter: /^stato:core\// }, ({ path }) => writtenAt(path.slice(corePrefix.length)) ?? { path: resolve(root, path.slice(corePrefix.length)) });
+  build.onResolve({ filter: /^stato:core\// }, ({ path }) => {
+    const [file = "", name = ""] = path.slice(corePrefix.length).split("#");
+    return writtenAt(file) ?? (splitNames(file) === undefined ? { path: resolve(root, file) } : ownAt(file, name));
+  });
 
   const partReads = new Map<string, Set<string>>();
   const storeModules = new Map<string, Analysis | undefined>();

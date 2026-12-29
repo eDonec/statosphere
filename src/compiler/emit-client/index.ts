@@ -31,11 +31,10 @@ const holds = (text: string, name: string): boolean => new RegExp(`(?<![\\w$])${
 
 const from = (file: string, name: string): string => JSON.stringify(`${ownPrefix}${file}#${name}`);
 
-// What the address of a split module itself gives, to those that import from it. A component never imports this, since it leads to all the others.
+// What the address of a split module itself gives, to those that import from it. The components are not in it: whoever imports a constant would have the code of all of them with it.
 export function emitWhole({ sourceText, model }: EmitClientInput): string {
   const scope = [...model.clientScope, ...model.clientExports.flat()].map(({ start, end }) => sourceText.slice(start, end));
   return [
-    ...model.components.filter(({ live }) => live).map(({ name }) => `export { $${name} } from ${from(model.file, name)};`),
     `export * from ${from(model.file, "")};`,
     ...(scope.some((text) => /\bexport\s+default\b|\bdefault\s*$/.test(text)) ? [`export { default } from ${from(model.file, "")};`] : []),
     "",
