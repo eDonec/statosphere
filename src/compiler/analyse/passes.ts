@@ -69,6 +69,7 @@ import {
 } from "../ts/nodes.ts";
 import { isControl } from "./controls.ts";
 import { isFirstValue, settledBy } from "./first.ts";
+import { assignmentOf } from "./classify.ts";
 import { writtenBy, consumedBy, type ContextRead, type Fact, fieldRead, handlerImports, isFunctionAt, livenessOf, statePlace, patternField, type SharedFact, shareable, sharedOf, usedAsShared } from "./facts.ts";
 import { type Hand, type Held, type HeldValues, handsOf, heldBy, isHeldTag, type Named, propsNeeded } from "./forms.ts";
 import { links } from "./lists.ts";
@@ -134,6 +135,8 @@ export interface Pass {
 
 interface Called {
   written: boolean;
+  // Whether it assigns anything, which makes it a handler under a wrong name.
+  writes: boolean;
   props: readonly Origin[];
   functions: readonly { specifier: string; name: string }[];
 }
@@ -732,7 +735,7 @@ function calledIn(tree: SourceFile, name: string, value: Node, of: (node: Node) 
   const inner = unwrapAll(value);
   const fields = !written && (isIdentifier(inner) || isPropertyAccessExpression(inner)) ? of(inner).filter((origin) => "fields" in origin) : [];
   const from: Origin[] = [...props.map((prop) => ({ kind: "prop" as const, name: prop })), ...fields];
-  return written || from.length + functions.length > 0 ? { written, props: from, functions } : undefined;
+  return written || from.length + functions.length > 0 ? { written, writes: identifiersIn(value).some((id) => assignmentOf(id) !== undefined), props: from, functions } : undefined;
 }
 
 function asksOf(tree: SourceFile, fn: ComponentFunction): Ask[] {
@@ -1436,7 +1439,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
           passing.add(tag);
           changed = true;
         };
-        if (called !== undefined && named !== true && !scripted.has(`${to}\n${prop}`) && follows(key, file, needs, value) && make(to, prop)) changed = true;
+        if (called?.writes === false && named !== true && !scripted.has(`${to}\n${prop}`) && follows(key, file, needs, value) && make(to, prop)) changed = true;
         if (except === undefined && called !== undefined && !made.has(`${to}\n${prop}`) && to !== "" && isTaken(to, prop)) {
           const isAsked = browserCalls.get(to)?.has(prop) === true;
           if (isAsked && askFor(key, file, value, levelIn(key, file, to, prop, opening))) changed = true;

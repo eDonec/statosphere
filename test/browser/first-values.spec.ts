@@ -481,3 +481,44 @@ for (const kind of kinds) {
     });
   });
 }
+
+const rowIdPage = `function Field({ id, name }: { id?: string; name: string }) {
+  const own = id ?? $id();
+  let log = $state("-");
+  return <p id={name}><label for={own}>x</label><input id={own} /><button type="button" onClick={() => (log = own)}>{log}</button></p>;
+}
+function Demo() {
+  let rows = $state<{ n: number; id?: string }[]>([{ n: 1 }]);
+  return (
+    <section>
+      <button type="button" id="add" onClick={() => (rows = [...rows, { n: rows.length + 1 }])}>add</button>
+      <button type="button" id="set" onClick={() => (rows = rows.map((row) => (row.n === 2 ? { ...row, id: "given" } : row)))}>set</button>
+      <button type="button" id="unset" onClick={() => (rows = rows.map(({ n }) => ({ n })))}>unset</button>
+      <div>{rows.map((row) => <Field key={row.n} name={"row" + row.n} id={row.id} />)}</div>
+    </section>
+  );
+}
+export default () => <main><Demo /></main>;
+`;
+
+for (const kind of kinds) {
+  test(`each new row has an id of its own behind a prop, in a ${kind}`, async ({ page }) => {
+    await onSite("row-ids", kind, page, rowIdPage, async () => {
+      const shown = (): Promise<string[]> => page.locator("input").evaluateAll((all) => all.map(({ id }) => id));
+      const linked = async (): Promise<void> => expect(await page.locator("p").evaluateAll((all) => all.every((p) => p.querySelector("label")?.htmlFor === p.querySelector("input")?.id))).toBe(true);
+      await page.locator("#add").click();
+      await page.locator("#add").click();
+      const made = await shown();
+      expect(new Set(made).size).toBe(3);
+      expect(made.every((id) => id !== "" && id !== "undefined")).toBe(true);
+      await linked();
+      await page.locator("#row3 button").click();
+      await expect(page.locator("#row3 button")).toHaveText(made[2] ?? "");
+      await page.locator("#set").click();
+      expect(await shown()).toEqual([made[0], "given", made[2]]);
+      await linked();
+      await page.locator("#unset").click();
+      expect(await shown()).toEqual(made);
+    });
+  });
+}
