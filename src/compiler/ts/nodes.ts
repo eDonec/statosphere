@@ -7,7 +7,7 @@ import {
   isArrowFunction,
   isCallExpression,
   isExportAssignment,
-  isFunctionDeclaration,
+  isFunctionDeclaration as isFunctionStatement,
   isFunctionExpression,
   isIdentifier,
   isJsxAttribute as isTsJsxAttribute,
@@ -159,7 +159,6 @@ export {
   isPropertyDeclaration,
   isTryStatement,
   isVoidExpression,
-  isFunctionDeclaration,
   isFunctionExpression,
   isObjectBindingPattern,
   isObjectLiteralExpression,
@@ -233,9 +232,12 @@ export function hiding<T>(nodes: ReadonlySet<Node>, run: () => T): T {
   }
 }
 
+// A signature of an overloaded function has no body, and is a type like any other.
+export const isSignature = (node: Node): boolean => isFunctionStatement(node) && node.body === undefined;
+
 export function walk(root: Node, visit: (node: Node) => boolean | undefined): void {
   const step = (node: Node): undefined => {
-    if (hidden.has(node)) return undefined;
+    if (hidden.has(node) || isSignature(node)) return undefined;
     if (visit(node) !== false) node.forEachChild(step);
     return undefined;
   };
@@ -453,6 +455,8 @@ export function handlerAt(given: Node | undefined): string | undefined {
 
 const isNoFunction = (node: Node, value: Node | undefined): boolean =>
   isBinaryExpression(node) || isPrefixUnaryExpression(node) || isStringLiteral(node) || isNumericLiteral(node) || node.kind === SyntaxKind.TrueKeyword || (value !== undefined && ["$state", "$derived"].includes(runeOf(unwrap(value)) ?? ""));
+
+export const isFunctionDeclaration = (node: Node): node is FunctionDeclaration => isFunctionStatement(node) && !isSignature(node);
 
 const isFunctionNode = (node: Node | undefined): boolean => node !== undefined && (isFunctionDeclaration(node) || isFunctionValue(node));
 
@@ -738,7 +742,6 @@ export interface ModuleExports {
 function exportedValue(statement: Statement): boolean {
   if (isExportAssignment(statement)) return !statement.isExportEquals;
   if (!isVariableStatement(statement) && !isFunctionDeclaration(statement) && !isClassDeclaration(statement)) return false;
-  if (isFunctionDeclaration(statement) && statement.body === undefined) return false;
   const kinds = (statement.modifiers ?? []).map((modifier) => modifier.kind);
   return kinds.includes(SyntaxKind.ExportKeyword) && !kinds.includes(SyntaxKind.DeclareKeyword);
 }

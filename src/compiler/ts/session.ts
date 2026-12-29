@@ -4,6 +4,7 @@ import { isShorthandPropertyAssignment, type Node, ScriptKind, type SourceFile, 
 import { createFileSystemLayer } from "typescript/fs";
 import { API, type Project, SignatureKind, type Snapshot, type Type, type TypeReference } from "typescript/sync";
 import { type ConfigStamps, stampOf, stampsOf } from "./configs.ts";
+import { isSignature } from "./nodes.ts";
 
 export interface DeclarationSite {
   file: string;
@@ -303,12 +304,11 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
         shorthands.forEach((index, at) => {
           symbols[index] = values[at];
         });
-        return symbols.map((symbol) =>
-          (symbol?.declarations ?? []).map((handle): DeclarationSite => {
-            const node = handle.path === own ? handle.resolve() : undefined;
-            return { file: handle.path, kind: handle.kind, start: node?.getStart(), end: node?.end };
-          }),
-        );
+        return symbols.map((symbol) => {
+          const found = (symbol?.declarations ?? []).map((handle) => ({ handle, node: handle.path === own ? handle.resolve() : undefined }));
+          const written = found.filter(({ node }) => node === undefined || !isSignature(node));
+          return (written.length > 0 ? written : found).map(({ handle, node }): DeclarationSite => ({ file: handle.path, kind: handle.kind, start: node?.getStart(), end: node?.end }));
+        });
       });
     },
     unionMembers(type) {

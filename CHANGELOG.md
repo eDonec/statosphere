@@ -2,6 +2,10 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- A function with overloads, `function over(it: string): string;` and more above its body, may be called in the browser. The script had only the first signature, and stopped with "over is not defined".
+
 ## 0.9.0 (2026-12-29)
 
 - To change: a site gets errors after the update where a `$context` is given state, by a page or through a component of a library, and a component reads that field in a way the browser cannot follow. It built before, and showed the first value for good. The error names the provider, and each use between it and the state.
