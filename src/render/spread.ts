@@ -19,9 +19,12 @@ function refuse(tag: string, name: string, reason: string, file: string, positio
 }
 
 // The object of a spread, which must not hold an attribute that the browser writes from the state before it.
-export function $without(given: Given | null | undefined, tag: string, names: readonly string[], file: string, position: string): Given | null | undefined {
+export function $without(given: Given | null | undefined, tag: string, names: readonly string[], file: string, position: string, part?: string): Given | null | undefined {
   const lower = names.map((name) => name.toLowerCase());
   const found = Object.keys(given ?? {}).find((name) => lower.includes(name.toLowerCase()));
+  if (found !== undefined && part !== undefined) {
+    throw new Error(`${file}:${position}: \`${part}\` is given the attribute \`${found}\`. Its \`<${tag}>\` takes that attribute from state, written before the spread, and the browser would write the state over the given value. Leave \`${found}\` out where \`<${part}>\` is used, or write it after the spread in \`${part}\`.`);
+  }
   if (found !== undefined) refuse(tag, found, "The element binds that attribute to state before the spread, and the browser would write it over this value. Write the attribute after the spread, or leave it out of the object", file, position);
   return given;
 }

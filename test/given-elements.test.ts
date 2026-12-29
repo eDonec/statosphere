@@ -384,7 +384,7 @@ export function Trigger({ render, ...props }: { render?: JSX.Element; "aria-expa
 export function Fold({ of }: { of: JSX.Element }) { let open = $state(false); return <Room.Provider value={{ open }}><p><b onClick={() => (open = !open)} />{of}</p></Room.Provider>; }`;
     const around = (use: string): string => page(`<parts.Fold of={${use}} />`);
     match(await mainOf(siteOf(parts, around("<parts.Trigger render={<parts.Plain />} />"))), /<button [^>]*aria-expanded="false"/);
-    await rejects(mainOf(siteOf(parts, around("<parts.Trigger aria-expanded={true} render={<parts.Plain />} />"))), /The spread on this `<Slot of=\{render\}>` holds the attribute `aria-expanded`\. .*Write the attribute after the spread/);
+    await rejects(mainOf(siteOf(parts, around("<parts.Trigger aria-expanded={true} render={<parts.Plain />} />"))), /of the route `\/` \(src\/pages\/index\.tsx\) failed: src\/parts\.tsx:\d+:\d+: `Trigger` is given the attribute `aria-expanded`\. .* Leave `aria-expanded` out where `<Trigger>` is used, or write it after the spread in `Trigger`\./);
   });
 
   it("reads a prop by a name in brackets, where no use gives it state", async () => {

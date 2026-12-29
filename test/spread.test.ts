@@ -41,6 +41,7 @@ describe("the attributes of a spread", () => {
     for (const name of ["title", "Title"]) {
       assert.throws(() => $without({ [name]: "x" }, "div", ["title"], "a.tsx", "2:3"), new RegExp(`^Error: a\\.tsx:2:3: The spread on this \`<div>\` holds the attribute \`${name}\`\\. The element binds that attribute to state before the spread`));
     }
+    assert.throws(() => $without({ title: "x" }, "div", ["title"], "a.tsx", "2:3", "Card"), /^Error: a\.tsx:2:3: `Card` is given the attribute `title`\. Its `<div>` takes .* Leave `title` out where `<Card>` is used, or write it after the spread in `Card`\.$/);
   });
 
   for (const [name, tag, given, expected] of [
