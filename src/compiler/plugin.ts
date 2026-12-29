@@ -296,6 +296,18 @@ function cssPath(specifier: string, importer: string, root: string, aliases: Ali
   return createRequire(onlyTheSiteHas(specifier, importer, root) ? join(root, "package.json") : importer).resolve(specifier);
 }
 
+function followPaths(build: PluginBuild, aliases: Aliases): void {
+  build.onResolve({ filter: /^[^./\\]/ }, async (args) => {
+    const importer = importerPath(args);
+    if (!importer || cssFilter.test(args.path) || isAskedAgain(args.pluginData)) return undefined;
+    for (const path of aliases.besideBaseUrl(args.path, importer) ?? []) {
+      const found = await build.resolve(path, { kind: args.kind, importer: args.importer, namespace: args.namespace, resolveDir: args.resolveDir, pluginData: new Asking(args.pluginData) });
+      if (found.errors.length === 0) return found;
+    }
+    return undefined;
+  });
+}
+
 // For the builds whose packages esbuild finds: what a file of a library imports and only the site has.
 function findInSite(build: PluginBuild, root: string): void {
   build.onResolve({ filter: /^[^./\\]/ }, async (args) => {
@@ -573,6 +585,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   });
 
   build.onEnd(({ errors }) => placeInSource(root, errors, written));
+  followPaths(build, aliases);
 
   build.onResolve({ filter: /^stato:render-entry$/ }, () => ({ path: "render-entry", namespace: "stato" }));
   build.onLoad({ filter: /^render-entry$/, namespace: "stato" }, () => ({
@@ -682,6 +695,12 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     return from === undefined ? path : besideImporter(from);
   };
 
+  // A stylesheet by its name, or by one that `imports` of package.json or `paths` lead to it.
+  const sheetOf = async (specifier: string, importer: string): Promise<ModuleImport | undefined> => {
+    const path = cssFilter.test(specifier) ? cssPath(specifier, besideOf(importer), root, aliases) : await resolveFile(specifier, importer);
+    return path !== undefined && cssFilter.test(path) ? { kind: "css", file: toRootPath(root, path) } : undefined;
+  };
+
   const clientCss = async (path: string, seen: Set<string>): Promise<ModuleImport[]> => {
     if (seen.has(path)) return [];
     seen.add(path);
@@ -689,8 +708,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     if (holdsComponent(tree)) return [];
     const found: ModuleImport[] = [];
     for (const specifier of runtimeImports(tree)) {
-      if (cssFilter.test(specifier)) {
-        found.push({ kind: "css", file: toRootPath(root, cssPath(specifier, besideOf(path), root, aliases)) });
+      const sheet = await sheetOf(specifier, path);
+      if (sheet !== undefined) {
+        found.push(sheet);
         continue;
       }
       const resolved = await resolveSite(specifier, path);
@@ -723,8 +743,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
     const records: ModuleImport[] = [];
     const seen = new Set<string>([path]);
     for (const specifier of specifiers) {
-      if (cssFilter.test(specifier)) {
-        records.push({ kind: "css", file: toRootPath(root, cssPath(specifier, besideOf(path), root, aliases)) });
+      const sheet = await sheetOf(specifier, path);
+      if (sheet !== undefined) {
+        records.push(sheet);
         continue;
       }
       const resolved = await resolveSite(specifier, path);
@@ -811,6 +832,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     options.siteResolve?.forget();
     aliases.forget();
   });
+  followPaths(build, aliases);
 
   build.onResolve({ filter: /.*/ }, async (args) => {
     if (args.importer === "" || isAskedAgain(args.pluginData)) return undefined;

@@ -2,6 +2,15 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- To change: `$id()` where the browser would run it is `SS1900`: in a handler, an effect, an expression that follows state or a row of a list in state. It compiled, and the script stopped with "$id is not defined". Write `const id = $id();` in the component, or make the row a component.
+- To change: with a `baseUrl` in `tsconfig.json`, `paths` lead from the folder of the config, as in TypeScript 7. The build started from `baseUrl`, so it could take another file than the types.
+- `import "#sheet"`, where `imports` of `package.json` leads to a stylesheet, puts it in the output. It was left out with no error.
+- A site opened through a link, or in a folder given by its short name on Windows (`RUNNER~1`), can use the components of a package. They were "not part of the project".
+- In dev, a change of a config that the `tsconfig.json` of a linked package extends counts at the next change.
+- `stato check` reports a spread that holds an attribute bound to state before it, `<p title={text} {...given}>`, where the object is written in the module. Only the build did.
+
 ## 0.8.1 (2026-12-29)
 
 - An attribute or a text that reads two props which follow state no longer loses one of them when the script starts: `data-both={JSON.stringify({ theme, look })}` became `{"theme":{},"look":"wide"}`. It took a prop that is also read in the rows of a list with a list or a handler of its own, in the value of a control such as `<input value={look}>`, or in a handler of a component that stands in a condition.

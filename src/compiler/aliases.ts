@@ -10,6 +10,8 @@ export interface Aliases {
   // The file with that very name.
   file(specifier: string, importer: string): string | undefined;
   configOf(importer: string): string | undefined;
+  // Where `paths` lead an import whose config has a `baseUrl` too: esbuild would start from that one, and TypeScript does not.
+  besideBaseUrl(specifier: string, importer: string): readonly string[] | undefined;
   // Reads the configs again, which a rebuild may find changed with no event.
   forget(): void;
 }
@@ -29,23 +31,33 @@ export function targetsOf({ paths, from, baseUrl }: PathAliases, specifier: stri
   return targets.length === 0 ? undefined : targets;
 }
 
+const nearestIn = (folder: string): string | undefined => ["tsconfig.json", "jsconfig.json"].map((name) => join(folder, name)).find((path) => existsSync(path));
+
+export function configAbove(folder: string): string | undefined {
+  const up = dirname(folder);
+  return nearestIn(folder) ?? (up === folder ? undefined : configAbove(up));
+}
+
 export function createAliases(root: string, session: Session): Aliases {
   const configs = new Map<string, string | undefined>();
   const read = new Map<string, PathAliases>();
   const nearest = (folder: string): string | undefined => {
     if (configs.has(folder)) return configs.get(folder);
     const up = dirname(folder);
-    const found = ["tsconfig.json", "jsconfig.json"].map((name) => join(folder, name)).find((path) => existsSync(path)) ?? (up === folder ? undefined : nearest(up));
+    const found = nearestIn(folder) ?? (up === folder ? undefined : nearest(up));
     configs.set(folder, found);
     return found;
   };
   const configOf = (importer: string): string | undefined => nearest(dirname(importer));
+  const aliasesOf = (config: string): PathAliases => {
+    const found = read.get(config) ?? session.aliases(config);
+    read.set(config, found);
+    return found;
+  };
   const targets = (specifier: string, importer: string): readonly string[] | undefined => {
     const config = bare.test(specifier) ? configOf(importer) : undefined;
     if (config === undefined) return undefined;
-    const aliases = read.get(config) ?? session.aliases(config);
-    read.set(config, aliases);
-    return targetsOf(aliases, specifier);
+    return targetsOf(aliasesOf(config), specifier);
   };
   const isFile = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isFile() === true;
   // esbuild reads no config in node_modules.
@@ -53,6 +65,11 @@ export function createAliases(root: string, session: Session): Aliases {
   return {
     targets,
     configOf,
+    besideBaseUrl(specifier, importer) {
+      const config = bare.test(specifier) && !isInstalled(importer) ? configOf(importer) : undefined;
+      const { baseUrl, ...paths } = config === undefined ? { baseUrl: undefined } : aliasesOf(config);
+      return baseUrl === undefined || !("paths" in paths) ? undefined : targetsOf(paths, specifier);
+    },
     forget() {
       configs.clear();
       read.clear();

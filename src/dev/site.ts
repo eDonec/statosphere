@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { BuildFailure, Message } from "esbuild";
 import { buildClient, type ClientBuild, type ClientGraph, createClientGraph } from "../build/client-graph.ts";
@@ -22,6 +22,7 @@ import ss4004 from "../compiler/diagnostics/ss4004.ts";
 import ss4005 from "../compiler/diagnostics/ss4005.ts";
 import ss4006 from "../compiler/diagnostics/ss4006.ts";
 import { layoutShell } from "../compiler/emit-server/head.ts";
+import { configAbove } from "../compiler/aliases.ts";
 import { type Compiled, configErrorSource, createSiblingCache, isSiteModule, isTyped, locatedText, publicPath, type SiblingCache, syntaxErrorSource, toRootPath } from "../compiler/plugin.ts";
 import { markWritten } from "../compiler/plugin-modules.ts";
 import { sourcePackageOf } from "../compiler/source-packages.ts";
@@ -85,7 +86,7 @@ interface Graphs {
   config: ResolvedConfig;
   configInputs: ReadonlySet<string>;
   session: Session;
-  settings: string;
+  settings: Map<string, string>;
   cache: ModelCache<Compiled>;
   siblings: SiblingCache;
   surfaces: Surfaces;
@@ -198,7 +199,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const client = createClientGraph({ config, root, session, sourceMaps: true, devUrl: `${devPrefix(config)}dev.js` });
     const css = createCssGraph(config, root);
     try {
-      return withServer({ config, configInputs: new Set(inputs), session, settings: session.settings(), cache: createModelCache<Compiled>(), siblings: createSiblingCache((file) => !ignored(root, config.outDir, file)), surfaces: createSurfaces(session), client, css });
+      return withServer({ config, configInputs: new Set(inputs), session, settings: new Map([[join(root, "tsconfig.json"), session.settings()]]), cache: createModelCache<Compiled>(), siblings: createSiblingCache((file) => !ignored(root, config.outDir, file)), surfaces: createSurfaces(session), client, css });
     } catch (error) {
       session.close();
       throw error;
@@ -273,6 +274,16 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     return [...new Set(dirs.filter((dir) => dir !== undefined && dir !== root))].sort() as string[];
   };
 
+  const isResettled = ({ session, settings }: Opened): boolean => [...settings].some(([config, before]) => session.settings(config) !== before);
+
+  // The configs of linked packages, whose `paths` the compiler follows in them.
+  const settle = ({ session, settings }: Opened): void => {
+    for (const dir of packages()) {
+      const config = dir.split(sep).includes("node_modules") ? undefined : configAbove(dir);
+      if (config !== undefined && !settings.has(config)) settings.set(config, session.settings(config));
+    }
+  };
+
   const isConfig = (path: string): boolean =>
     opened?.configInputs.has(path) === true ||
     path === resolve(root, options.configPath ?? configFileName) ||
@@ -281,7 +292,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
 
   const prepare = async ({ added, changed, removed }: FileChanges): Promise<{ current: Opened; outside: boolean; rebuild: boolean }> => {
     const all = [...added, ...changed, ...removed];
-    if (opened === undefined || all.some(isConfig) || opened.session.settings() !== opened.settings) {
+    if (opened === undefined || all.some(isConfig) || isResettled(opened)) {
       opened = await open();
       return { current: opened, outside: true, rebuild: true };
     }
@@ -329,6 +340,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
         return [{ type: "reload" }];
       }
       const after = await compile(current);
+      settle(current);
       if (before !== undefined) older = before.files;
       good = after;
       store.pin();

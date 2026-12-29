@@ -120,7 +120,7 @@ function isClassArrayEntry(entry: Node): boolean {
   return isConditionalExpression(inner) && isStringLiteral(unwrap(inner.whenTrue)) && isStringLiteral(unwrap(inner.whenFalse));
 }
 
-function keyedValue(entry: Node): { key: string; value: Node } | undefined {
+export function keyedValue(entry: Node): { key: string; value: Node } | undefined {
   const found = entryOf(entry);
   if (found === undefined || !(isIdentifier(found.name) || isStringLiteral(found.name))) return undefined;
   return { key: found.name.text, value: found.value };
