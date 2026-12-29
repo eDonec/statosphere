@@ -2,19 +2,28 @@ import {
   declarationAround,
   type Identifier,
   identifiersIn,
+  isBinaryExpression,
   isCallExpression,
   isComponentFunction,
+  isConditionalExpression,
   isIdentifier,
   isJsxAttribute,
   isLiveSyntax,
+  isNumericLiteral,
   isParameterDeclaration,
+  isParenthesizedExpression,
+  isPrefixUnaryExpression,
+  isSatisfiesExpression,
+  isStringLiteral,
   isVariableDeclaration,
   jsxAttributeName,
   type JsxTagged,
   moduleConstants,
   type Node,
+  propAt,
   providedContext,
   runeOf,
+  SyntaxKind,
   unwrap,
   type VariableDeclaration,
 } from "../ts/nodes.ts";
@@ -68,3 +77,48 @@ function isBuildProvider(opening: JsxTagged): boolean {
 }
 
 export const isLiveNode = (node: Node, onHost: (opening: JsxTagged) => boolean, imported?: ReadonlySet<string>): boolean => isLiveSyntax(node, onHost, imported) && !isBuildState(node);
+
+const settling = new Set([
+  SyntaxKind.AmpersandAmpersandToken,
+  SyntaxKind.BarBarToken,
+  SyntaxKind.QuestionQuestionToken,
+  SyntaxKind.EqualsEqualsToken,
+  SyntaxKind.EqualsEqualsEqualsToken,
+  SyntaxKind.ExclamationEqualsToken,
+  SyntaxKind.ExclamationEqualsEqualsToken,
+  SyntaxKind.LessThanToken,
+  SyntaxKind.LessThanEqualsToken,
+  SyntaxKind.GreaterThanToken,
+  SyntaxKind.GreaterThanEqualsToken,
+  SyntaxKind.PlusToken,
+  SyntaxKind.MinusToken,
+  SyntaxKind.AsteriskToken,
+  SyntaxKind.SlashToken,
+  SyntaxKind.PercentToken,
+]);
+
+// The props that have to have a value, other than `undefined`, for an expression to have one that the build knows.
+// It is `undefined` for what the text alone does not settle.
+export function settledBy(given: Node, seen: ReadonlySet<Node> = new Set()): string[] | undefined {
+  const all = (nodes: readonly Node[]): string[] | undefined => {
+    const found = nodes.map((node) => settledBy(node, seen));
+    return found.every((props) => props !== undefined) ? found.flat() : undefined;
+  };
+  if (isParenthesizedExpression(given) || isSatisfiesExpression(given)) return all([given.expression]);
+  if (isStringLiteral(given) || isNumericLiteral(given) || [SyntaxKind.TrueKeyword, SyntaxKind.FalseKeyword, SyntaxKind.NullKeyword].includes(given.kind)) return [];
+  if (isPrefixUnaryExpression(given)) return all([given.operand]);
+  if (isConditionalExpression(given)) return all([given.condition, given.whenTrue, given.whenFalse]);
+  if (isBinaryExpression(given)) return settling.has(given.operatorToken.kind) ? all([given.left, given.right]) : undefined;
+  const prop = propAt(given);
+  if (prop !== undefined) return [prop];
+  const declaration = isIdentifier(given) ? declarationAround(given) : undefined;
+  if (declaration === undefined || seen.has(declaration) || !isVariableDeclaration(declaration) || !isIdentifier(declaration.name) || declaration.type !== undefined) return undefined;
+  const call = declaration.initializer === undefined ? undefined : unwrap(declaration.initializer);
+  if (call === undefined || !isCallExpression(call) || call.typeArguments !== undefined) return undefined;
+  const [first] = call.arguments;
+  const rune = runeOf(call);
+  if (first === undefined || (rune !== "$state" && rune !== "$derived")) return undefined;
+  const props = settledBy(first, new Set([...seen, declaration]));
+  // The first value of a state that comes from a prop may be the browser's to work out.
+  return rune === "$state" && props?.length !== 0 ? undefined : props;
+}

@@ -212,6 +212,7 @@ export function readLiveProps(work: Work): void {
         declaration: rangeOf(parameter),
         initialiser: { start: parameter.end, end: parameter.end },
         capture: undefined,
+        ...(reached?.get(name)?.settled === true && { settled: true }),
       };
       if (base !== undefined) {
         state.local = `$l_${name.replace(/[^\w$]/g, "_")}`;

@@ -1012,6 +1012,7 @@ In the child:
 - `{...props}` or `{...rest}` on a host element binds each live prop it holds and the element does not write after it, by the table of [7.3](#73-attribute-values), and a live URL is checked as ever ([21](#21-security)). On an `<input>`, `value` and `checked` are bound as properties, and `null` or `undefined` leaves the control alone. On a component it passes them on. The compiler knows the names from the parents, so it refuses at compile time a name the build would refuse in a spread. A live `class` or `style` in a spread must be a string.
 - It is read-only. Assigning it is `SS1141`.
 - Top-level statements must not read it (`SS1104`), and a plain `const` made from it follows it as a `$derived` does, where its name or pattern is one that `$derived` takes, it holds no JSX and the component stands in no side of a branch that is hidden at build; elsewhere it is `SS1105`, whose message says which of these it is. A `$state` initialiser that reads it takes the build-time value and does not follow later changes, so a prop such as `start` gives a first value only, taken in the browser where the build has none ([8.7](#87-conditional-rendering)); the same holds for a field of a store or of a live context. Where nothing assigns that state it is the first value for good: a plain `const` and a statement may read it.
+- `open === undefined` and `open !== undefined`, where `open` is a prop, ask whether a use gives it. Such a test is fixed for each use and follows nothing, where every use that gives state gives a value that the build knows and that is never `undefined`. The compiler settles that from the text: literals, a `$state` that starts with a literal and has no type arguments, a `$derived`, and operators and other such props. In doubt, as with `$state<boolean | undefined>(…)` or in a side of a branch, the test follows as any other read.
 - A form of a component that is chosen by whether a prop is given, `render ? <Part … /> : <button … />` ([7.1](#a-root-chosen-in-the-build)), takes the state and the handlers of the uses that give that prop, and of no other. What the other uses pass does not make its values follow.
 - A `$state` made from it that nothing assigns, `let first = $state(value)`, is that first value and never changes. A plain constant may read it, and in the value of a build-time provider it makes nothing follow. A component that works out its markup once, from a prop a page may control, says so with this form.
 - A component with a live prop is live, so it returns one host root. Each live prop takes one of the 31 bits ([8.2](#82-state)).
@@ -2660,7 +2661,9 @@ StatoSphere's position: JSX authoring with a Svelte-like state syntax, compiled 
 
 ### 28.1 Open
 
-None. The questions once listed here are answered in [28.2](#282-decided).
+- **A spread of a field that follows state.** `<Trigger render={…} disabled={state}>` passes `disabled` through a context into `{...slot?.attributes}` of the element that `render` gives. It is refused with `SS1900` ([26](#26-milestones)), because an object does not show its names. A helper in the browser that compares the object at each change would allow it, at a cost for each such element.
+
+The other questions once listed here are answered in [28.2](#282-decided).
 
 ### 28.2 Decided
 
@@ -3040,6 +3043,7 @@ The owner asked on 2026-12-28 for components in the shape of a library such as s
 - **A context follows field by field.** First the whole context followed as soon as one provider read state. A library passes its parts through one context, so one `<Progress value={state}>` made every reader of every part live, and refused patterns and bare names that had compiled. An id beside the value is still an id.
 - **A plain constant from a live prop follows it.** The author of a library wrote `const first = value ?? defaultValue`, which was right until a page passed state. An error in the library helps neither author. State of the component itself keeps `SS1105`, because there the `$` is what tells the reader. It does not reach a component that may stand in a branch hidden at build, where the constant would be computed before the prop has a value; the message says so. *Decided by the coordinator, to be confirmed by the owner.*
 - **The first value of a prop** is `let first = $state(value)` with no assignment. The form was there, and it says what is meant. *Decided by the coordinator, to be confirmed by the owner.*
+- **A test for `undefined`** is fixed where the state of the page cannot be `undefined`. `value={{ open: open === undefined && defaultOpen }}` is how a popup says that it begins open, and it made every part of a controlled one live. Fixed in every case would go stale for a page whose state becomes `undefined`.
 - **A form follows only what its own uses give.** `isActive={state}` on a menu button that gives no `render` made the slot of every other button follow. Which props a use gives is in the source, so the compiler compares them with the condition of the form.
 - **The combinations of tags** are those of the uses. The product of three tags with 16 values is 4096 forms, of which a site used 48.
 - **A name in a tag is lower case**, since `<Object data>` is an `<object>` to a browser and passed every table of names.

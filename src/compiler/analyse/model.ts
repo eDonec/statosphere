@@ -275,6 +275,8 @@ export interface StateVariable {
   declaration: Range;
   initialiser: Range;
   capture: number | undefined;
+  // A live prop that no use gives as `undefined`, so a test for that is fixed for each use.
+  settled?: boolean;
 }
 
 export interface DerivedConstant {

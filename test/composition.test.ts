@@ -247,6 +247,48 @@ function Title({ children }: { children?: Children }) {
   });
 });
 
+describe("a test for whether a prop is given", () => {
+  const popup = `import type { Children } from "statosphere";
+const Pop = $context<{ begins: boolean }>();
+function Follow({ open, begin = false }: { open?: boolean | undefined; begin?: boolean }) {
+  $effect(() => { document.title = String(open); });
+  return <span hidden data-begin={begin} />;
+}
+function Popup({ open, defaultOpen = false, children }: { open?: boolean | undefined; defaultOpen?: boolean; children?: Children }) {
+  return <Pop.Provider value={{ begins: open === undefined && defaultOpen }}>{children}{(open !== undefined || defaultOpen) && <Follow open={open} begin={open === undefined && defaultOpen} />}</Pop.Provider>;
+}
+function Shown() {
+  const pop = $use(Pop);
+  return <i>{String(pop.begins)}</i>;
+}
+`;
+  const app = (state: string, value = "open"): string => `${popup}function Inner({ open }: { open?: boolean }) {\n  return <p><Popup open={open} defaultOpen><Shown /></Popup></p>;\n}\nexport function App() {\n  let open = ${state};\n  let other = $state(1);\n  const shut = $derived(!open);\n  return <div onClick={() => { open = !open; other += 1; }}>{other}<Popup open={${value}} defaultOpen><Shown /></Popup><Popup defaultOpen><Shown /></Popup><Inner open={shut} /></div>;\n}\n`;
+  const shown = (name: string): string[] => [...htmlOf(name).matchAll(/<i[^>]*>\w+<\/i>/g)].map(([text]) => text);
+
+  for (const [index, value] of ["open", "!open", "open && other > 1", "shut", "open ? other === 1 : shut"].entries()) {
+    test(`is fixed for a use whose state is never undefined: ${value}`, async () => {
+      const result = await built(`absent-${index}`, app("$state(false)", value));
+      assert.deepEqual(result.diagnostics, []);
+      assert.deepEqual(shown(`absent-${index}`), ["<i>false</i>", "<i>true</i>", "<i>false</i>"]);
+      assert.doesNotMatch(htmlOf(`absent-${index}`), /<template data-t/);
+    });
+  }
+
+  for (const [index, state] of ["$state<boolean | undefined>(undefined)", "$state<boolean | undefined>(true)", "$state<boolean>()", "$state(true as boolean | undefined)"].entries()) {
+    test(`follows state that may be undefined: ${state}`, async () => {
+      const result = await built(`absent-maybe-${index}`, app(state));
+      assert.deepEqual(result.diagnostics, []);
+      assert.match(shown(`absent-maybe-${index}`)[0] ?? "", /<i data-c=/);
+    });
+  }
+
+  test("follows where one of the uses may give undefined", async () => {
+    const result = await built("absent-one", app("$state(false)").replace('<Popup defaultOpen>', '<Popup open={maybe} defaultOpen>').replace("let other", "let maybe = $state<boolean | undefined>(undefined);\n  let other").replace("other += 1;", "other += 1; maybe = true;"));
+    assert.deepEqual(result.diagnostics, []);
+    assert.ok(shown("absent-one").every((text) => text.startsWith("<i data-c=")), shown("absent-one").join());
+  });
+});
+
 describe("an only child", () => {
   const hostile = '</p><script>alert(1)</script><img src=x onerror=alert(1)> &amp; "';
   const escaped = "&lt;/p&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;img src=x onerror=alert(1)&gt; &amp;amp; \"";

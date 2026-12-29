@@ -1,5 +1,6 @@
 import ss1031 from "../diagnostics/ss1031.ts";
 import {
+  absenceTest,
   attributeValue,
   type ComponentFunction,
   type Identifier,
@@ -55,6 +56,7 @@ import {
   type BindingSyntax,
   type BodyFunction,
   type ComponentWork,
+  type Own,
   contains,
   guarded,
   type GivenSyntax,
@@ -67,8 +69,7 @@ import {
   refuse,
   reportAt,
   reportForm,
-  type Work,
-} from "./index.ts";
+  type Work } from "./index.ts";
 import { failedIn } from "./failed.ts";
 import type { DerivedConstant, DerivedRead, Range, StateVariable } from "./model.ts";
 import { type ClientListForm, clientListForm, isChain, listForm } from "./lists.ts";
@@ -303,13 +304,16 @@ interface Read {
   region: Region;
 }
 
+const isFixedTest = (own: Own, id: Identifier): boolean => own.kind === "state" && own.state.settled === true && absenceTest(id) !== undefined;
+
 function ownReads(component: ComponentWork, names: Names): Read[] {
   const reads: Read[] = [];
   ownNodes(component.fn, (node) => {
     if (!isIdentifier(node)) return undefined;
     const name = names.get(node);
     if (name?.own === undefined) return undefined;
-    reads.push({ id: node, region: regionOf(component, node) });
+    const region = regionOf(component, node);
+    if (!isFixedTest(name.own, node) || isClientCode(region)) reads.push({ id: node, region });
     return undefined;
   });
   return reads;
@@ -321,6 +325,7 @@ export function maskOf(component: ComponentWork, names: Names, root: Node): { re
   for (const id of identifiersIn(root)) {
     const own = names.get(id)?.own;
     if (own === undefined || !contains(component.fn, id)) continue;
+    if (isFixedTest(own, id)) continue;
     if (own.kind === "state" && !isPureWrite(accessOf(id, own.state))) reads |= 1 << own.state.bit;
     else if (own.kind === "derived") reads |= own.derived.mask;
     else if (own.kind === "function") calls.add(own.fn);

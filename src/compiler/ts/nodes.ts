@@ -159,6 +159,7 @@ export {
   isObjectBindingPattern,
   isObjectLiteralExpression,
   isParenthesizedExpression,
+  isSatisfiesExpression,
   isPostfixUnaryExpression,
   isNumericLiteral,
   isNamespaceImport,
@@ -409,6 +410,18 @@ export function propAt(given: Node | undefined): string | undefined {
   if (pattern === undefined || !isIdentifier(node) || !isObjectBindingPattern(pattern)) return undefined;
   const element = pattern.elements.find(({ name, dotDotDotToken }) => dotDotDotToken === undefined && name !== undefined && isIdentifier(name) && name.text === node.text);
   return element === undefined ? undefined : keyOfElement(element);
+}
+
+// The prop of `open === undefined`, where the name is one side of the test.
+export function absenceTest(id: Identifier): string | undefined {
+  let node: Node = isPropertyAccessExpression(id.parent) && id.parent.expression === id && propAt(id.parent) !== undefined ? id.parent : id;
+  const prop = propAt(node);
+  if (prop === undefined) return undefined;
+  while (isWrapper(node.parent)) node = node.parent;
+  const { parent } = node;
+  if (!isBinaryExpression(parent) || ![SyntaxKind.EqualsEqualsEqualsToken, SyntaxKind.ExclamationEqualsEqualsToken].includes(parent.operatorToken.kind)) return undefined;
+  const other = unwrapAll(parent.left === node ? parent.right : parent.left);
+  return isIdentifier(other) && other.text === "undefined" ? prop : undefined;
 }
 
 export function handlerAt(given: Node | undefined): string | undefined {
