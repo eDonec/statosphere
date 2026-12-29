@@ -97,6 +97,7 @@ function emptySyntax(): ComponentSyntax {
     returns: [],
     returned: undefined,
     rootElement: undefined,
+    apart: false,
     initials: new Map(),
     waiting: new Set(),
     derivedCalls: new Map(),
@@ -222,6 +223,7 @@ function checkCore(work: Work, component: ComponentWork, opening: JsxTagged): vo
   }
   if (fact.rootless || placeOf(work, component.fn)?.apart.includes(opening.getStart()) === true) {
     setRootless(component, opening);
+    component.syntax.apart = !fact.rootless;
     return;
   }
   const load = findJsxAttribute(opening, "load");

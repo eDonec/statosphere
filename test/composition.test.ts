@@ -57,15 +57,23 @@ describe("a component as the root of a live component", () => {
     assert.deepEqual(captures?.sort(), [["App", ["first"], '["one"]'.length], ["Count", ["from"], "[12]".length]]);
   });
 
-  const failing: readonly (readonly [string, string, RegExp])[] = [
-    ["children of more than one element", app("<Many><b>a</b><b>b</b></Many>", "", "function Many({ children }: { children: Children }) {\n  return <>{children}</>;\n}\n"), /`App` is a live component and returns `<Many>`, which gives something other than one HTML element/],
-    ["no element", app("<None on={false} />", "", "function None({ on }: { on: boolean }) {\n  return on ? <b>x</b> : null;\n}\n"), /`App` is a live component and returns `<None>`, which gives something other than one HTML element/],
+  const apart: readonly (readonly [string, string, RegExp])[] = [
+    ["children of more than one element", app("<Many><b>a</b><b>b</b></Many>", "", "function Many({ children }: { children: Children }) {\n  return <>{children}</>;\n}\n"), /<template data-c="\w+"[^>]*><\/template><b>a<\/b><b>b<\/b>/],
+    ["no element at times", app("<None on={false} />", "", "function None({ on }: { on: boolean }) {\n  return on ? <b>x</b> : null;\n}\n"), /<template data-c="\w+"[^>]*><\/template>/],
+    ["an element that the live one binds", app("<Scope><div onClick={() => (n += 1)}>{n}</div></Scope>", "", "function Scope({ children }: { children: Children }) {\n  return <>{children}</>;\n}\n"), /<template data-c="\w+"[^>]*><\/template><div data-r="\w+">/],
   ];
-  for (const [name, source, expected] of failing) {
-    test(`a component that gives ${name} fails the build and says so`, async () => {
-      await assert.rejects(built(name.replaceAll(" ", "-"), source), expected);
+  for (const [name, source, html] of apart) {
+    test(`around a component that gives ${name}, it has a template of its own`, async () => {
+      const place = name.replaceAll(" ", "-");
+      assert.deepEqual((await built(place, source)).diagnostics, []);
+      assert.match(htmlOf(place), html);
     });
   }
+
+  test("a component that gives several elements which its text does not show fails the build and says so", async () => {
+    const given = "function Given({ render }: { render: () => JSX.Element }) {\n  return <>{render()}</>;\n}\n";
+    await assert.rejects(built("given", app("<Given render={() => <><b>a</b><b>b</b></>} />", "", given)), /`App` is a live component and returns `<Given>`, which gives something other than one HTML element/);
+  });
 });
 
 describe("a root chosen in the build", () => {
@@ -590,11 +598,6 @@ describe("a live component in a branch", () => {
     assert.match(html, /<b class="const"[^>]*>3<\/b>/);
     assert.match(html, /<b class="off"[^>]*>4<\/b>/);
     assert.match(html, /<b class="live"[^>]*><\/b>/);
-  });
-
-  test("a component that gives back a bound element as the root is refused", async () => {
-    const scope = "function Scope({ children }: { children: Children }) {\n  return <>{children}</>;\n}\n";
-    await assert.rejects(built("given-back", app('<Scope><div onClick={() => (n += 1)}>{n}</div></Scope>', "", scope)), /which gives back an element that a component on it already binds/);
   });
 
   test("a method called on a prop with no value yet does not fail the build", async () => {

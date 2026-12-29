@@ -218,6 +218,8 @@ export interface ComponentSyntax {
   returns: ReturnStatement[];
   returned: Node | undefined;
   rootElement: HostElement | undefined;
+  // It has a template of its own only for what a static component gives back.
+  apart: boolean;
   initials: Map<StateVariable, Node>;
   // States whose first value may be worked out in the browser, once a parent has given what it reads.
   waiting: Set<StateVariable>;

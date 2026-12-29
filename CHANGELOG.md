@@ -2,6 +2,14 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- A component in a row of a list held in state may make a plain `const` from a prop that reads the item, `const first = value.trim()`, and so may one in a branch that is hidden at build. It was `SS1105`. A statement that reads such a prop is still `SS1104`.
+- A live component may return a static one that passes its children on or gives several elements, such as a `<DropdownMenu>` around a trigger and its content, in a row and outside one. It has a `<template>` of its own then. `stato check` accepted it and the build stopped with "gives something other than one HTML element", also for a page that did not use it.
+- A static component that one live component returns stays plain HTML with no script in its other uses.
+- A component whose only client code follows its props threw "is not defined" in the browser where it had a condition between the tags of another component.
+- New rows of a list held in state get ids of their own from a component that returns a provider. Each had the id of the row template.
+
 ## 0.9.0 (2026-12-29)
 
 - A live component may return a context provider: `return <Menu.Provider value={{ open }}>{children}</Menu.Provider>`. It adds no element to the page. Such roots nest, stand beside each other and in a branch. It was `SS1001`.

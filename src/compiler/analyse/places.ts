@@ -126,9 +126,10 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
   // Whether a result is one element that no component has marked. `held` tells it of what a use puts between the tags.
   const isOne = (key: string, shape: Shape, nested: boolean, held: () => boolean, seen: readonly string[]): boolean => {
     const [file = "", name = ""] = key.split("\n");
-    if (shape.kind === "unsure") return false;
+    if (shape.kind === "none") return false;
+    if (shape.kind === "either") return shape.of.every((side) => isOne(key, side, nested, held, seen));
     if (shape.kind === "children") return held();
-    if (shape.kind === "element") return !shape.marked && !isMoving(file, name, { when: shape.reads });
+    if (shape.kind === "one") return !shape.marked && !isMoving(file, name, { when: shape.reads });
     return heldBy(file, name, shape.target).every((target) => {
       const to = targetOf(file, target);
       if (to === undefined) return true;
