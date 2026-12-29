@@ -19,6 +19,17 @@ function Box() {
 }
 export default () => <main><Box /></main>;
 `,
+  "public/own.css": ".own { display: grid; }",
+  "src/pages/own.tsx": `import { Head } from "statosphere";
+function Own() {
+  const root = $ref<HTMLDivElement>();
+  $effect(() => {
+    root.dataset.display = getComputedStyle(root).display;
+  });
+  return <div id="own" ref={root} class="own">own</div>;
+}
+export default () => <main><Head><link rel="stylesheet" href="/own.css" /></Head><Own /></main>;
+`,
 };
 
 let site = "";
@@ -38,22 +49,27 @@ test.afterAll(async () => {
   removeSite(site);
 });
 
-async function openBox(page: Page, url: string, sheet: "late" | "missing"): Promise<void> {
+async function openLate(page: Page, url: string, path: string, sheet: "late" | "missing" = "late"): Promise<void> {
   await page.route(/\.css(\?|$)/, async (route) => {
     await new Promise((done) => setTimeout(done, 400));
     await (sheet === "late" ? route.continue() : route.fulfill({ status: 404, body: "" }));
   });
-  await page.goto(new URL("/box/", url).href);
+  await page.goto(new URL(path, url).href);
 }
 
 for (const [name, urlOf] of [["build", () => server.url], ["dev", () => dev.server.url]] as const) {
   test(`${name}: a component starts when the stylesheets of the page have arrived`, async ({ page }) => {
-    await openBox(page, urlOf(), "late");
+    await openLate(page, urlOf(), "/box/");
     await expect(page.locator("#box")).toHaveAttribute("data-display", "flex");
   });
 
+  test(`${name}: a component starts when a stylesheet that the author links has arrived`, async ({ page }) => {
+    await openLate(page, urlOf(), "/own/");
+    await expect(page.locator("#own")).toHaveAttribute("data-display", "grid");
+  });
+
   test(`${name}: a component starts when a stylesheet cannot be loaded`, async ({ page }) => {
-    await openBox(page, urlOf(), "missing");
+    await openLate(page, urlOf(), "/box/", "missing");
     await expect(page.locator("#box")).toHaveAttribute("data-display", "block");
   });
 

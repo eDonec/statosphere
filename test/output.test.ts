@@ -890,17 +890,25 @@ describe("the page entry, preloads and script bytes", () => {
 
   test("the script that waits stands last in the body, and only where there is something to wait for", () => {
     const usage = { ...finish(createContext({ site: "https://example.com", base: "/", urls: "directory", assetsDir: "_stato", routes: [] }), "").usage, inline: { scripts: [], styles: [] } };
-    const pageWith = (stylesheets: string[], entry: Entry | undefined): string => {
-      const page = finalisePage(`<html><head>${headToken}</head><body><p title="</body>">x</p></body></html>`, usage, { stylesheets, layout: "l", file: "f", expectedLayout: "l", preloads: [], entry });
+    const pageWith = (stylesheets: string[], entry: Entry | undefined, head = "", end = "</body></html>", hoisted = ""): string => {
+      const page = finalisePage(`<html><head>${headToken}${head}</head><body><p title="</body>">x</p>${end}`, { ...usage, head: hoisted }, { stylesheets, layout: "l", file: "f", expectedLayout: "l", preloads: [], entry });
       assert.ok(page.ok);
       return page.html;
     };
     const waits = '<p title="</body>">x</p><script>document.currentScript.remove()</script></body></html>';
     assert.ok(pageWith(["/a.css"], "entry").endsWith(waits));
-    assert.ok(pageWith(["/a.css"], { src: "/@stato/entry", dev: true }).endsWith(waits));
+    assert.ok(pageWith(["/a.css"], { src: "/@stato/entry", waits: true }).endsWith(waits));
     for (const [stylesheets, entry] of [[[], "entry"], [["/a.css"], undefined], [["/a.css"], { src: "/e.js" }], [["/a.css"], { classic: "x" }]] as [string[], Entry | undefined][]) {
       assert.doesNotMatch(pageWith(stylesheets, entry), /currentScript/);
     }
+    const own = '<link href="/own.css" rel="preload StyleSheet">';
+    assert.ok(pageWith([], "entry", own).endsWith(waits));
+    assert.ok(pageWith([], "entry", "", "</body></html>", own).endsWith(waits));
+    for (const head of ['<link rel="alternate stylesheet" href="/a.css">', '<link rel="preload" as="style" href="/a.css">', `<noscript>${own}</noscript>`, `<template>${own}</template>`, `<!--${own}-->`, `<script>"${own.replaceAll('"', "'")}"</script>`]) {
+      assert.doesNotMatch(pageWith([], "entry", head), /currentScript/, head);
+    }
+    assert.doesNotMatch(pageWith([], undefined, own), /currentScript/);
+    assert.ok(pageWith(["/a.css"], "entry", "", "").replace('title="</body>"', "").endsWith("x</p><script>document.currentScript.remove()</script>"));
   });
 
   test("scriptBytes is the entry plus the chunks the page loads, and the report lists those chunks", () => {

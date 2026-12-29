@@ -4,7 +4,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 ## Unreleased
 
-- In Safari a component could start before the stylesheets of the page had arrived, so an effect that measured an element got a wrong size. A page with a stylesheet and a live component now ends with a small inline script that waits for them and removes itself. Its hash is in the policy of the page and in `policy.scripts` of `renderPage`. With `entry: "file"` nothing changes.
+- In Safari a component could start before the stylesheets of the page had arrived, so an effect that measured an element got a wrong size. A page that links a stylesheet, yours or one of the build, and has a live component now ends with a small inline script that waits for them and removes itself. Its hash is in the policy of the page and in `policy.scripts` of `renderPage`. With `entry: "file"` nothing changes.
 
 ## 0.8.4 (2026-12-29)
 

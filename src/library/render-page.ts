@@ -1,6 +1,6 @@
 import { styleAttributeWarning } from "../build/csp.ts";
 import { pageEntry } from "../build/entry.ts";
-import { finalisePage, stylesFirst } from "../build/finalise.ts";
+import { finalisePage } from "../build/finalise.ts";
 import { inlineHashes, sourceHash } from "../build/hash.ts";
 import type { LibraryComponent, LibraryManifest } from "../build/library-manifest.ts";
 import { reflectScript } from "../build/reflect.ts";
@@ -79,7 +79,7 @@ export async function renderPage<Props extends object>(
   if (!finished.ok) throw new RenderPageError(finished.diagnostic.code, printed(library, finished.diagnostic));
   const blocked = styleAttributeWarning(csp, { url: component.name, html: finished.html, file });
   const warnings = [...usage.diagnostics, ...(blocked === undefined ? [] : [blocked])];
-  const scripts = [reflectScript(usage.reflected), entry ?? "", stylesFirst(entry, stylesheets)].filter((script) => script !== "").map(sourceHash);
+  const scripts = [reflectScript(usage.reflected), entry ?? "", finished.wait].filter((script) => script !== "").map(sourceHash);
   return {
     html: finished.html,
     files: [...files].sort(),
