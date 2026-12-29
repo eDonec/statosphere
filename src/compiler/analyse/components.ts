@@ -3,6 +3,7 @@ import ss1001 from "../diagnostics/ss1001.ts";
 import {
   attributeValue,
   calledTags,
+  declarationAround,
   type ComponentFunction,
   exportNameOf,
   functionNameOf,
@@ -32,12 +33,15 @@ import {
   rootLeaves,
   openingOf,
   isHostTag,
+  isIdentifier,
+  isVariableDeclaration,
   runeOf,
   providedContext,
   providedElement,
   headImportNames,
   significant,
   unwrap,
+  unwrapAll,
   walk,
 } from "../ts/nodes.ts";
 import { isLiveNode } from "./first.ts";
@@ -193,9 +197,22 @@ function nameElements(work: Work, component: ComponentWork, leaf: Node): void {
   }
 }
 
+// A result that is the name of an element: the mark of the instance has no place in the constant.
+function keptElement(fn: ComponentFunction): Node | undefined {
+  return rootLeaves(fn).map(({ node }) => unwrapAll(node)).find((node) => {
+    const held = isIdentifier(node) ? declarationAround(node) : undefined;
+    return held !== undefined && isVariableDeclaration(held) && held.initializer !== undefined && isJsxElementLike(unwrapAll(held.initializer));
+  });
+}
+
 function checkRoot(work: Work, component: ComponentWork): void {
   const { fn, syntax } = component;
   if (syntax.returns.length > 1) return;
+  const kept = component.chosen ? keptElement(fn) : undefined;
+  if (kept !== undefined) {
+    reportAt(work, ss1001, kept, component.name);
+    return;
+  }
   const { returned } = syntax;
   const tagged = work.input.part === undefined && returned !== undefined && (isJsxElement(returned) || isJsxSelfClosingElement(returned)) ? openingOf(returned) : undefined;
   const opening = tagged === undefined || isHostTag(tagged) ? undefined : tagged;

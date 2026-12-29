@@ -10,6 +10,8 @@ import { removeSite, repoRoot, writeSite } from "./helpers/site.ts";
 const names: string[] = [];
 after(() => names.forEach(removeSite));
 
+const kept = (returns: string): string => `type Rest = JSX.IntrinsicElements["button"] & { tip?: string };\nconst Plain = (props: Rest) => <button {...props} />;\nfunction Tipped({ tip, ...rest }: Rest) {\n  const button = <Plain {...rest} />;\n  ${returns}\n}\nexport function App() {\n  let n = $state(0);\n  return <div>{n}<Tipped onClick={() => (n += 1)} /></div>;\n}\n`;
+
 const page = (body: string): string => `import { App } from "../app.tsx";\nexport default function Page() {\n  return <main>${body}</main>;\n}\n`;
 
 async function built(name: string, app: string, body = "<App />") {
@@ -32,6 +34,8 @@ describe("a component as the root of a live component", () => {
     ["a fragment around it", app("<><Leaf n={n} /></>"), "SS1001"],
     ["one of two components", app("n > 1 ? <Leaf n={n} /> : <Leaf n={1} />"), /A root that `App` chooses by `n`, which follows state, is not supported\./],
     ["`load` on it", app('<Leaf n={n} load="idle" />'), /The `load` attribute on `<Leaf>`, which starts with the live component that returns it, is not supported\./],
+    ["a name that holds an element, after an early return", kept("if (!tip) return button;\n  return <span>{button}<i>{tip}</i></span>;"), "SS1001"],
+    ["a name that holds an element, on one side", kept("return tip ? <span>{button}<i>{tip}</i></span> : button;"), "SS1001"],
   ];
   const emitter = openEmitter("composition-unit", Object.fromEntries(emitted.map(([, source], index) => [`${index}.tsx`, source])));
   after(() => {
