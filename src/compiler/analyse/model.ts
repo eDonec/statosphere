@@ -35,6 +35,8 @@ export interface LeftOut {
   reason: string;
   // Whether the browser can have it from a module without a component.
   movable: boolean;
+  // Set where a bare statement changes it, so that the module it is imported from has another value.
+  changed?: true;
 }
 
 export interface StoreModel {

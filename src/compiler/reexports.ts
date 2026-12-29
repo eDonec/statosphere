@@ -86,7 +86,8 @@ export function setupReexports(build: PluginBuild, { moduleAt, errorSource }: Re
     if (module === undefined || seen.has(at)) return undefined;
     seen.add(at);
     const { own, names, stars } = exportEdges(module.tree);
-    const left = names.some(({ exported }) => exported === name) ? undefined : leftOutOf(module, name);
+    const without = leftOutOf(module, name);
+    const left = without?.changed !== true && names.some(({ exported }) => exported === name) ? undefined : without;
     if (left !== undefined || own.has(name)) return { target, name, isLeftOut: false, ...(left === undefined ? {} : { without: { file: module.file, left } }) };
     const isLeftOut = isVariant(module.model);
     const named = names.filter(({ exported }) => exported === name).map(({ specifier, imported }) => ({ specifier, imported }));

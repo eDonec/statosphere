@@ -666,7 +666,7 @@ interface Step {
   via?: string;
 }
 
-type Reason = Pick<LeftOut, "reason" | "movable">;
+type Reason = Pick<LeftOut, "reason" | "movable" | "changed">;
 
 function isStatosphere(specifier: string): boolean {
   return specifier === "statosphere" || (specifier.startsWith("statosphere/") && specifier !== "statosphere/mount");
@@ -730,7 +730,7 @@ function mark(work: Work, names: Names, marked: Set<Statement>, queue: Step[], c
         break;
       }
       const seen = changeOf(changes, names, inner);
-      if (read === undefined && seen !== undefined) return because(`reads \`${inner.text}\`, which ${changedBy(seen)}`);
+      if (read === undefined && seen !== undefined) return { ...because(`reads \`${inner.text}\`, which ${changedBy(seen)}`), changed: true };
       if (name?.class !== "bundled" || site === undefined || (statement.getStart() <= site && site < statement.end)) {
         // A function that reads its own property.
         if (read !== undefined && seen !== undefined) refuseChanged(seen, inner, read.origin, statement);
@@ -759,12 +759,12 @@ function reachExports(work: Work, names: Names, marked: Set<Statement>, changes:
   const { tree } = work.input;
   const { leftOut } = work.module;
   const exports = moduleExports(tree);
-  const leave = (name: string, at: Node, { reason, movable }: Reason): void => {
-    leftOut.push({ name, line: tree.text.slice(0, at.getStart()).split("\n").length, reason, movable });
+  const leave = (name: string, at: Node, reason: Reason): void => {
+    leftOut.push({ name, line: tree.text.slice(0, at.getStart()).split("\n").length, ...reason });
   };
   const changeIn = (declaration: Statement, name: string): Reason | undefined => {
     const own = changeWithin(changes, declarationIn(declaration, name) ?? declaration);
-    return own && { reason: changedBy(own), movable: true };
+    return own && { reason: changedBy(own), movable: true, changed: true };
   };
   for (const statement of exports.declarations) {
     const reason = markExport(work, names, marked, statement, changes);
@@ -779,7 +779,7 @@ function reachExports(work: Work, names: Names, marked: Set<Statement>, changes:
       if (declaration === undefined) return false;
       const reason = markExport(work, names, marked, declaration, changes);
       const found = changeIn(declaration, local) ?? reason;
-      if (found !== undefined && !isImportDeclaration(declaration)) leave(isExportSpecifier(node) ? node.name.text : local, declaration, found);
+      if (found !== undefined && (!isImportDeclaration(declaration) || found.changed)) leave(isExportSpecifier(node) ? node.name.text : local, declaration, found);
       return reason === undefined;
     });
     if (kept.length === specifiers.length) marked.add(statement);
