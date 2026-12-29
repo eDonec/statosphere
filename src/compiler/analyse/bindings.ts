@@ -155,6 +155,9 @@ function add(component: ComponentWork, nodes: Node[], found: BindingSyntax, targ
   nodes.push(value);
 }
 
+// The same function again would not count as a change.
+const callOf = (name: string): string => `(...$given) => ${name}(...$given)`;
+
 function addPass(work: Work, component: ComponentWork, names: Names, nodes: Node[], found: BindingSyntax, attribute: JsxAttribute, value: Node): void {
   const attributes = found.pass?.attributes ?? [];
   const hidden = found.pass?.hidden;
@@ -165,8 +168,7 @@ function addPass(work: Work, component: ComponentWork, names: Names, nodes: Node
   const isFirst = given.find(({ entry }) => isExpression(entry))?.entry === attribute;
   for (const { entry, slot } of given) {
     const pushed = entry === attribute ? pushedName(work, component, names, attribute) : undefined;
-    // The same function again would not count as a change.
-    const text = pushed === undefined || pushed.reads === 0 ? undefined : `(...$given) => ${pushed.name}(...$given)`;
+    const text = pushed === undefined || pushed.reads === 0 ? undefined : callOf(pushed.name);
     if (entry === attribute) add(component, nodes, found, { kind: "pass", slot, text, ...(hidden !== undefined && { hidden }) }, value, found.reads, called);
     else if (isFirst && !isExpression(entry)) {
       const binding: Binding = { element: -1, target: { kind: "pass", slot, text: literalText(entry) }, expression: rangeOf(entry), shape: "general", mask: found.reads };
@@ -274,7 +276,8 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         return;
       }
       if (found.part !== undefined) {
-        add(component, nodes, found, { kind: "part", prop: jsxAttributeName(parent as JsxAttribute) }, value, found.reads);
+        const pushed = pushedName(work, component, names, parent as JsxAttribute);
+        add(component, nodes, found, { kind: "part", prop: jsxAttributeName(parent as JsxAttribute), ...(pushed !== undefined && pushed.reads !== 0 && { text: callOf(pushed.name) }) }, value, found.reads);
         return;
       }
       if (isJsxAttribute(parent)) {

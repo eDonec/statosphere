@@ -69,7 +69,7 @@ import {
 } from "../ts/nodes.ts";
 import { isControl } from "./controls.ts";
 import { isFirstValue, settledBy } from "./first.ts";
-import { assignmentOf } from "./classify.ts";
+import { assignmentOf, computes } from "./classify.ts";
 import { writtenBy, consumedBy, type ContextRead, type Fact, fieldRead, handlerImports, isFunctionAt, livenessOf, statePlace, patternField, type SharedFact, shareable, sharedOf, usedAsShared } from "./facts.ts";
 import { type Hand, type Held, type HeldValues, handsOf, heldBy, isHeldTag, type Named, propsNeeded } from "./forms.ts";
 import { links } from "./lists.ts";
@@ -287,6 +287,7 @@ export interface ModulePasses {
   rootless: ReadonlyMap<string, LiveUse>;
   components: ReadonlyMap<string, readonly Pass[]>;
   asks: ReadonlyMap<string, readonly Ask[]>;
+  keeps: ReadonlyMap<string, readonly Origin[]>;
   // The props each component can read, or undefined for all of them.
   takes: ReadonlyMap<string, readonly string[] | undefined>;
   // The props that lead to one of the things a component of it returns, and those it calls.
@@ -760,6 +761,19 @@ function asksOf(tree: SourceFile, fn: ComponentFunction): Ask[] {
   return found;
 }
 
+// What the page has to hold for a constant that computes its value and for a function: the script has to tell whether the first push changes it.
+function keepsOf(tree: SourceFile, fn: ComponentFunction, called: ReadonlySet<string>): Origin[] {
+  const { of } = originsIn(tree, fn);
+  const found: Origin[] = [];
+  walk(fn, (node) => {
+    const value = isVariableDeclaration(node) ? node.initializer : isFunctionDeclaration(node) ? node.body : undefined;
+    if (value === undefined || runeOf(unwrap(value)) !== undefined || (isVariableDeclaration(node) && !computes(value))) return undefined;
+    found.push(...of(value).filter((origin) => origin.kind === "prop" && !called.has(origin.name)));
+    return undefined;
+  });
+  return found;
+}
+
 function sharedIn(tree: SourceFile): { own: Set<string>; candidates: Set<string> } {
   const own = new Set(moduleConstants(tree).filter(({ value }) => isLiveShared(sharedOf(value) as SharedFact | undefined)).map(({ name }) => name));
   return { own, candidates: new Set([...shareable(tree), ...own]) };
@@ -954,10 +968,14 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
     if (found.length > 0) components.set(name, [...(components.get(name) ?? []), ...found]);
   }
   const asks = new Map<string, readonly Ask[]>();
+  const keeps = new Map<string, readonly Origin[]>();
   walk(tree, (node) => {
     if (!isComponentFunction(node, { pageModule: true })) return undefined;
     const found = asksOf(tree, node);
-    if (found.length > 0) asks.set(functionNameOf(node) ?? "default", found);
+    const name = functionNameOf(node) ?? "default";
+    if (found.length > 0) asks.set(name, found);
+    const kept = keepsOf(tree, node, calls.get(name) ?? new Set());
+    if (kept.length > 0) keeps.set(name, kept);
     return undefined;
   });
   const imports = new Set(runtimeImports(tree));
@@ -968,7 +986,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
       return undefined;
     });
   }
-  return { ...rootsOf(tree), components, asks, leads: [...leads], calls, takes, tucks, slots, uses, traits, controls, provides, held, hands, loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports], doubts: doubtsOf(tree) };
+  return { ...rootsOf(tree), components, asks, keeps, leads: [...leads], calls, takes, tucks, slots, uses, traits, controls, provides, held, hands, loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports], doubts: doubtsOf(tree) };
 }
 
 const isDoubt = (value: Node | undefined): boolean => value !== undefined && mayBeUntold(value);
@@ -1341,8 +1359,9 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
   };
   // The props, and the fields of a context, that a handler or an effect calls, which has the newest function only from the root it is left on.
   const scripted = new Map<string, string>();
-  const script = (key: string, file: string, origins: readonly Origin[], by: string): void => {
-    const add = (one: string): void => void (scripted.has(one) || scripted.set(one, by));
+  const keeps = new Map<string, string>();
+  const script = (into: Map<string, string>, key: string, file: string, origins: readonly Origin[], by: string): void => {
+    const add = (one: string): void => void (into.has(one) || into.set(one, by));
     for (const origin of origins) {
       if (origin.kind === "prop") add(`${key}\n${origin.name}`);
       if (origin.kind !== "context" && origin.kind !== "import") continue;
@@ -1350,28 +1369,29 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
       if (context !== undefined) for (const field of origin.fields ?? []) add(`${context}\n${field}`);
     }
   };
-  for (const [file, { asks }] of modules) for (const [name, found] of asks) for (const { always, from } of found) if (always || from.some(({ kind }) => kind === "state")) script(keyOf(file, name), file, from, name);
-  for (let size = -1; size !== scripted.size; ) {
-    size = scripted.size;
+  for (const [file, { asks }] of modules) for (const [name, found] of asks) for (const { always, from } of found) if (always || from.some(({ kind }) => kind === "state")) script(scripted, keyOf(file, name), file, from, name);
+  for (const [file, module] of modules) for (const [name, from] of module.keeps) script(keeps, keyOf(file, name), file, from, name);
+  for (const into of [scripted, keeps]) for (let size = -1; size !== into.size; ) {
+    size = into.size;
     for (const { file, key, provider, context } of provided) {
       for (const { name, from, called } of provider.fields) {
-        const by = called === undefined ? undefined : scripted.get(`context\n${keyOf(context.file, context.name)}\n${name}`);
-        if (by !== undefined) script(key, file, from, by);
+        const by = called === undefined ? undefined : into.get(`context\n${keyOf(context.file, context.name)}\n${name}`);
+        if (by !== undefined) script(into, key, file, from, by);
       }
     }
     for (const [key, found] of edges) {
       for (const { file, to, prop, except, value } of found) {
         if (except === undefined) {
-          const by = scripted.get(`${to}\n${prop}`);
-          if (by !== undefined) script(key, file, value, by);
+          const by = into.get(`${to}\n${prop}`);
+          if (by !== undefined) script(into, key, file, value, by);
           continue;
         }
         const start = `${to}\n`;
-        for (const [one, by] of [...scripted]) if (one.startsWith(start) && !except.includes(one.slice(start.length))) script(key, file, [{ kind: "prop", name: one.slice(start.length) }], by);
+        for (const [one, by] of [...into]) if (one.startsWith(start) && !except.includes(one.slice(start.length))) script(into, key, file, [{ kind: "prop", name: one.slice(start.length) }], by);
       }
     }
   }
-  // The props of functions that their component holds on its root, with the component whose script calls each, and those along the way to and from it: no push can bring them.
+  // The props of functions that their component holds on its root, with the component whose script calls each, and those along the way to it: no push can bring them.
   const onRoot = new Map(scripted);
   const hold = (one: string, by: string): void => void (onRoot.has(one) || onRoot.set(one, by));
   const readers = new Map<string, string>();
@@ -1395,25 +1415,20 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     size = onRoot.size;
     for (const [key, found] of edges) {
       for (const { to, prop, except, value } of found) {
-        const link = (one: string, other: string): void => {
-          const by = onRoot.get(one) ?? onRoot.get(other);
-          if (by === undefined) return;
-          hold(one, by);
-          hold(other, by);
-        };
-        if (except === undefined) for (const origin of value) if (origin.kind === "prop") link(`${key}\n${origin.name}`, `${to}\n${prop}`);
-        if (except === undefined) continue;
-        for (const one of [...onRoot.keys()]) {
-          const [at, name] = [one.slice(0, one.lastIndexOf("\n")), one.slice(one.lastIndexOf("\n") + 1)];
-          if ((at === key || at === to) && !except.includes(name)) link(`${key}\n${name}`, `${to}\n${name}`);
+        if (except === undefined) {
+          const by = onRoot.get(`${to}\n${prop}`);
+          if (by !== undefined) for (const origin of value) if (origin.kind === "prop") hold(`${key}\n${origin.name}`, by);
+          continue;
         }
+        const start = `${to}\n`;
+        for (const [one, by] of [...onRoot]) if (one.startsWith(start) && !except.includes(one.slice(start.length))) hold(`${key}\n${one.slice(start.length)}`, by);
       }
     }
   }
   // The functions that some use makes of what follows. A push brings them, as it does any other value.
   const made = new Set<string>();
   const make = (key: string, prop: string): boolean => {
-    if (made.has(`${key}\n${prop}`)) return false;
+    if (made.has(`${key}\n${prop}`) || onRoot.has(`${key}\n${prop}`)) return false;
     made.add(`${key}\n${prop}`);
     if (live.get(key)?.get(prop)?.handler === true) live.get(key)?.delete(prop);
     // What a component hands on comes to it in the same way.
@@ -1552,7 +1567,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     }
   }
   const runs = new Map([...browserCalls].map(([key, names]) => [key, new Map([...names].flatMap((name): [string, string][] => {
-    const isRun = scripted.has(`${key}\n${name}`) || (levels.get(`${key}\n${name}`) ?? 0) > calledIf.state;
+    const isRun = scripted.has(`${key}\n${name}`) || keeps.has(`${key}\n${name}`) || (levels.get(`${key}\n${name}`) ?? 0) > calledIf.state;
     return isRun ? [[name, onRoot.get(`${key}\n${name}`) ?? key.slice(key.lastIndexOf("\n") + 1)]] : [];
   }))]));
   // A component that calls a prop takes it from its root, also where no use gives a function that the compiler can name.

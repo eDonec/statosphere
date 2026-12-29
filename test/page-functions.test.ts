@@ -131,6 +131,27 @@ ${body}
     equal(pressed.html.split(' data-x="').length, 2);
   });
 
+  it("may read state whatever another component does with what it hands on", async () => {
+    const wrap = `import { type Country, Direct } from "./parts";
+export function Wrap({ value, textOf }: { value: Country; textOf: (one: Country) => string }) { let said = $state(""); return <section><button type="button" onClick={() => (said = textOf(value))}>{said}</button><Direct value={value} textOf={textOf} /></section>; }
+`;
+    const files = only(`${go}<Direct value={one} textOf={(it) => mark + it.name} />`, both, 'import { Wrap } from "../wrap";\nvoid Wrap;');
+    const { result } = await built("beside-unused", { ...files, "src/wrap.tsx": wrap });
+    deepEqual(result.diagnostics, []);
+    const other = only(`${go}<Wrap value={one} textOf={nameOf} />`, both, 'import { Wrap } from "../wrap";')["src/pages/index.tsx"] as string;
+    const beside = await built("beside-other", { ...files, "src/wrap.tsx": wrap, "src/pages/other.tsx": other });
+    deepEqual(beside.result.diagnostics, []);
+  });
+
+  it("is refused where it changes state, in place or by its name", async () => {
+    const change = '(it: Country) => { mark += "!"; return it.name; }';
+    for (const [name, given, setup] of [["in-place", change, both], ["named", "said", `${both}const said = ${change};`]] as const) {
+      const { result } = await built(`changes-${name}`, only(`${go}<Direct value={one} textOf={${given}} />`, setup));
+      deepEqual(result.diagnostics.map(({ code }) => code), ["SS1900"], name);
+      match(result.diagnostics[0]?.message ?? "", /^A function that changes state, given as `textOf` to `<Direct>`,/, name);
+    }
+  });
+
   it("is refused where the browser cannot run it", async () => {
     const { result } = await built("node", only('<button type="button" onClick={() => (one = { code: "FR", name: "France" })}>x</button><Direct value={one} textOf={(it) => basename(it.name)} />', "let one = $state(all[0] as Country);", 'import { basename } from "node:path";'));
     deepEqual(result.diagnostics.map(({ code, file }) => `${code} ${file}`), ["SS1134 src/pages/index.tsx"]);

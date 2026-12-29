@@ -136,6 +136,11 @@ function refuseOtherNames(work: Work, component: ComponentWork, names: Names): v
     if (own?.kind === "function" && own.fn.client) {
       const name = jsxAttributeName(node);
       if (pushedName(work, component, names, node) !== undefined) return undefined;
+      const opening = node.parent.parent as JsxTagged;
+      if (factOf(work, opening)?.calls.includes(name) === true) {
+        attempt(() => refuseChanges(work, given as Node, name, jsxTagName(opening)));
+        return undefined;
+      }
       reportForm(
         work,
         node,
@@ -172,6 +177,16 @@ function isSettled(work: Work, names: Names, attribute: JsxAttribute, value: Nod
   return settled;
 }
 
+function refuseChanges(work: Work, value: Node, prop: string, tag: string): never {
+  refuse(
+    work,
+    value,
+    `A function that changes state, given as \`${prop}\` to \`<${tag}>\`,`,
+    `The build calls \`${prop}\` too, to write the first HTML, and has no state to change.`,
+    `Give it under a name for an event, \`on${prop.charAt(0).toUpperCase()}${prop.slice(1)}\`, which only the browser calls.`,
+  );
+}
+
 // Of a function under another name than `on*`: the build and the browser both call it, and what it makes is not worked out again when state changes.
 function checkFunction(work: Work, component: ComponentWork, names: Names, attribute: JsxAttribute, value: Node): void {
   const opening = attribute.parent.parent as JsxTagged;
@@ -182,15 +197,7 @@ function checkFunction(work: Work, component: ComponentWork, names: Names, attri
   const { reads, calls } = maskOf(component, names, body);
   const mask = reads | callsMask(calls, "reads");
   const states = component.states.filter(({ bit }) => (mask & (1 << bit)) !== 0);
-  if (changesState(component, names, body)) {
-    refuse(
-      work,
-      value,
-      `A function that changes state, given as \`${prop}\` to \`<${tag}>\`,`,
-      `The build calls \`${prop}\` too, to write the first HTML, and has no state to change.`,
-      `Give it under a name for an event, \`on${prop.charAt(0).toUpperCase()}${prop.slice(1)}\`, which only the browser calls.`,
-    );
-  }
+  if (changesState(component, names, body)) refuseChanges(work, value, prop, tag);
   const row = identifiersIn(body).find((id) => names.get(id)?.class === "row");
   const read = states[0]?.name ?? row?.text;
   const by = factOf(work, opening)?.runs.find(([name]) => name === prop)?.[1];
@@ -200,7 +207,7 @@ function checkFunction(work: Work, component: ComponentWork, names: Names, attri
       value,
       `A function that reads ${row === undefined || states.length > 0 ? "state" : "the item of a row"}, given as \`${prop}\` to \`<${tag}>\`,`,
       by === undefined
-        ? `Another component hands \`${tag}\` a function that its own script calls too, so \`${prop}\` is given once in every use, and would not hear that \`${read}\` has changed.`
+        ? `\`${prop}\` is given once, when \`${tag}\` starts, and would not hear that \`${read}\` has changed.`
         : `The script of \`${by}\` calls \`${prop}\`${by === tag ? "" : `, which \`${tag}\` hands on`}, and would not hear that \`${read}\` has changed.`,
       `Give the value beside it, \`${/^[\w$]+$/.test(read) ? read : "value"}={${read}}\`, and let \`${by ?? tag}\` hand it to the function as one more argument.`,
     );
