@@ -292,6 +292,13 @@ export function unwrapAll(node: Node): Node {
   return inner;
 }
 
+// The outermost of the parentheses, `!`, `as` and `satisfies` around a node, which change nothing when the page runs.
+export function wrapped(node: Node): Node {
+  let outer = node;
+  while (isWrapper(outer.parent)) outer = outer.parent;
+  return outer;
+}
+
 export function entryOf(entry: Node): { name: Node; value: Node } | undefined {
   if (isPropertyAssignment(entry)) return { name: entry.name, value: entry.initializer };
   return isShorthandPropertyAssignment(entry) ? { name: entry.name, value: entry.name } : undefined;
@@ -594,6 +601,11 @@ export function exportNameOfDeclaration(declaration: FunctionDeclaration | Varia
   return undefined;
 }
 
+export function isCalledAtOnce(node: Node): boolean {
+  const { parent } = node;
+  return isParenthesizedExpression(parent) ? isCalledAtOnce(parent) : isCallExpression(parent) && parent.expression === node;
+}
+
 function isDefaultExport(node: ComponentFunction): boolean {
   if (isFunctionDeclaration(node)) {
     const flags = getCombinedModifierFlags(node);
@@ -769,6 +781,8 @@ export function moduleExports(tree: SourceFile): ModuleExports {
   }
   return found;
 }
+
+export const isAssignable = (statement: Statement): boolean => isVariableStatement(statement) && (statement.declarationList.flags & NodeFlags.Const) === 0;
 
 export function topLevelNames(statement: Statement): string[] {
   if (isVariableStatement(statement)) return statement.declarationList.declarations.flatMap((d) => declaredNames(d.name)).map((id) => id.text);

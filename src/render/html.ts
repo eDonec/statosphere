@@ -1,5 +1,6 @@
 import ss2006 from "../compiler/diagnostics/ss2006.ts";
-import { enter, type Outer, type RenderContext, stateOf } from "./context.ts";
+import { asWritten, enter, mayStartAlone, type Outer, type RenderContext, stateOf } from "./context.ts";
+import { settled } from "./serialize.ts";
 import { $tag } from "./spread.ts";
 import { inert, withoutHeads } from "./tokens.ts";
 
@@ -180,16 +181,28 @@ export function $lost(own: string | undefined, file: string, position: string): 
 
 type Component = (props: object, ctx: RenderContext, load?: string, own?: string, fed?: boolean | number) => unknown;
 
+// The markup that one component gives to another.
+function given(props: object, author: RenderContext): object {
+  const written = (value: unknown): unknown => {
+    if (value instanceof Html) return typeof value.html === "string" ? value : new Html((ctx, out) => add(value.html, asWritten(ctx, author), out));
+    return Array.isArray(value) && value.some((item) => item instanceof Html) ? value.map(written) : value;
+  };
+  return Object.fromEntries(Object.entries(props).map(([name, value]) => [name, written(value)]));
+}
+
 // `fed` says whether the live props have a value. `sent` has a bit for each of them that the list sends to a built row at its first pass.
 export function $k(tag: unknown, props: object, load?: string, own?: string | Outer, fed?: boolean | number, sent?: number): Part {
   if (typeof tag === "object" && tag !== null) return (ctx, out) => add($tag(tag as HeldName, props as Readonly<Record<string, unknown>>, ctx), ctx, out);
   if (typeof tag !== "function") throw new Error(`A component in this markup is ${tag === null ? "null" : typeof tag}, not a function.`);
   return (at, out) => {
     const outer = typeof own === "object" ? own : undefined;
-    const ctx = enter(at, tag.name, load, outer);
+    const start = load === "eager" ? undefined : load;
+    const ctx = enter(at, tag.name, load, outer, own === "");
+    const all = stateOf(at).late ? given(props, at) : props;
     // A component with nothing live in this usage tells by `own` that a parent needs it, so the space stands for one.
-    const part = $t((tag as Component)(props, ctx, load, typeof own === "object" ? " " : own, sent ?? (fed && true)));
-    add(outer === undefined ? part : map(part, (html) => outer.place(html, tag.name)), ctx, out);
+    const part = $t((tag as Component)(all, ctx, start, typeof own === "object" ? " " : own, (mayStartAlone(ctx) ? undefined : sent) ?? (fed && true)));
+    const isPlace = start !== undefined && own === undefined;
+    add(outer !== undefined ? map(part, (html) => outer.place(html, tag.name)) : isPlace ? map(part, (html) => settled(ctx, html)) : part, ctx, out);
   };
 }
 

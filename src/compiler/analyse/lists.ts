@@ -394,7 +394,7 @@ function checkRowValue(work: Work, value: Node): "reported" | undefined {
 // Why a row takes no such attribute, and what to write.
 export function whyBuildOnly(name: string): [why: string, fix: string] {
   if (name === "ref") return ["The rows come and go, and a ref names one element for as long as the page lives.", "Take the element from the event in a handler, `e.currentTarget`, or make the row a component that declares the `$ref` itself."];
-  if (name === "use") return ["The build starts a behaviour, and the browser makes these rows.", "Write the code in a handler of the row, or in an `$effect` of a component that is the row."];
+  if (name === "use") return ["A behaviour needs a root of its own, and an element that the row writes is part of the root of the list.", "Make the element a component that writes the `use` itself, which starts it for each row, or write the code in a handler of the row."];
   return ["The rows start with the component that holds the list.", "Remove `load`, or write it where the component that holds the list is used."];
 }
 

@@ -1,4 +1,4 @@
-import { $a, $b, $c, $d, $given, $h, $island, $k, $list, $pick, $row, $t, $takes, $v, type RenderContext } from "statosphere/render";
+import { $a, $b, $c, $d, $given, $h, $island, $k, $late, $list, $pick, $row, $t, $takes, $v, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 interface Day {
   text: string;
@@ -9,7 +9,7 @@ const month = (first: number, chosen: number): Day[] => Array.from({ length: 4 }
 
 function Cell({ day, onPick }: { day: Day; onPick: () => void }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file), $takes({ onPick: onPick }, $file, "8:15");
-  return $h("<td", $a("class", day.on ? "on" : ""), !$own ? "" : $c($ctx, "zgrj", $file, [], [], $load), $own ?? "", ">", $t(day.text), "</td>");
+  return $h("<td", $a("class", day.on ? "on" : ""), !$own ? $late($ctx, "zgrj", $load, $own) : $c($ctx, "zgrj", $file, [], [], $load), $own ?? "", ">", $t(day.text), "</td>");
 }
 
 export function Calendar($props: unknown, $ctx: RenderContext, $load?: string) {

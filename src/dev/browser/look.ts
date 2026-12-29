@@ -21,7 +21,15 @@ export const scrollThrough = async (): Promise<void> => {
 export const unstarted = (): Unstarted[] =>
   [...document.querySelectorAll<HTMLElement>("[data-c]:not([data-enhanced])")].map((root) => {
     const load = root.dataset.l ?? "eager";
-    const waits = load === "interact" || (load.startsWith("media:") && !matchMedia(load.slice(6)).matches) || (load === "visible" && root.getClientRects().length === 0);
+    const isWaiting = (at: HTMLElement): boolean => {
+      const own = at.dataset.l ?? "eager";
+      if (own.startsWith("interact") || (own.startsWith("media:") && !matchMedia(own.slice(6)).matches) || (own === "visible" && at.getClientRects().length === 0)) return true;
+      return (at.dataset.w ?? "").split(" ").some((id) => {
+        const around = id === "" ? undefined : at.parentElement?.closest<HTMLElement>(`[data-c="${id}"]`);
+        return around !== null && around !== undefined && !around.hasAttribute("data-enhanced") && isWaiting(around);
+      });
+    };
+    const waits = isWaiting(root);
     return { id: root.dataset.c ?? "", load, waits };
   });
 
@@ -80,9 +88,12 @@ export const meet = (element: Element): Met => {
 export const startsAround = (element: Element, touched: boolean): boolean => {
   for (let root = element.closest<HTMLElement>("[data-c]:not([data-enhanced])"); root !== null; root = root.parentElement?.closest<HTMLElement>("[data-c]:not([data-enhanced])") ?? null) {
     const load = root.dataset.l ?? "eager";
-    if (load === "interact" ? touched : !load.startsWith("media:") || matchMedia(load.slice(6)).matches) return true;
+    if (root.dataset.w !== undefined && !load.startsWith("interact")) continue;
+    if (load.startsWith("interact") ? touched && load === "interact" : !load.startsWith("media:") || matchMedia(load.slice(6)).matches) return true;
   }
-  return false;
+  if (!touched) return false;
+  const byId = [...document.querySelectorAll<HTMLElement>('[data-l^="interact:"]:not([data-enhanced])')].map((root) => document.getElementById(root.dataset.l?.slice(9) ?? ""));
+  return byId.some((trigger) => trigger?.contains(element) === true);
 };
 
 export const aim = (element: Element, quads: readonly (readonly number[])[]): { x: number; y: number; cover?: string } | undefined => {

@@ -114,6 +114,9 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
   // The behaviours that share the trigger of their component, since the browser does not say which of two would come first.
   const followers = new WeakMap<Element, () => void>();
   const parents = new WeakMap<Element, Element>();
+  // The components that have started or failed, and the jobs whose root waits for one that has not.
+  const started = new WeakSet<Element>();
+  let held: { job: Job<Instance>; stop: AbortController }[] = [];
   let seen = new WeakSet<Element>();
   let observer: MutationObserver | undefined;
   let eagerDone: Promise<unknown> = Promise.resolve();
@@ -121,6 +124,29 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
   const isInside = (root: Element, node: Node): boolean => {
     for (let at: Element | undefined = root; at !== undefined; at = parents.get(at)) if (node.contains(at)) return true;
     return false;
+  };
+
+  const waitedBy = (root: Element): (Element | undefined)[] =>
+    (root.getAttribute("data-w") ?? "").split(" ").filter((id) => id !== "").map((id) => root.parentElement?.closest(`[data-c="${id}"]`) ?? undefined);
+
+  const mayStart = (root: Element): boolean =>
+    waitedBy(root).every((around) => around !== undefined && started.has(around));
+
+  // The components a late one starts with it, which are fetched together.
+  const inside = (root: Element): string[] => {
+    const together = new Set([root]);
+    return [...root.querySelectorAll("[data-w]:not([data-l])")].filter((one) => waitedBy(one).some((around) => around !== undefined && together.has(around)) && together.add(one)).flatMap((one) => (one.hasAttribute("data-u") ? [idOf(one), besideOf(one)] : [idOf(one)]));
+  };
+
+  const release = (): void => {
+    const free = held.filter(({ job, stop }) => !stop.signal.aborted && mayStart(job.root));
+    if (free.length === 0) return;
+    held = held.filter((one) => !one.stop.signal.aborted && !free.includes(one));
+    for (const { job, stop } of free) {
+      job.part.waiting.delete(job.root);
+      stop.abort();
+    }
+    begin(free.map(({ job }) => job), new Map());
   };
 
   const attachNow = ({ part, root }: Job<Instance>, old?: Instance): void => {
@@ -132,6 +158,9 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
     if (parent !== undefined) parents.set(root, parent);
     const instance = part.run(root, () => start(root, part.idOf(root), old));
     if (instance !== undefined) part.running.set(root, instance);
+    if (part !== component) return;
+    started.add(root);
+    if (root.hasAttribute("data-l") || root.hasAttribute("data-w")) release();
   };
 
   const wait = ({ part, root }: Job<Instance>): AbortController => {
@@ -163,22 +192,26 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
     const window = view();
     const stop = wait(job);
     const { signal } = stop;
-    let started = false;
+    let isTriggered = false;
     const finish = async (): Promise<void> => {
       const first = part === behaviour ? starting.get(root) : undefined;
       try {
-        await fetch(part.idOf(root));
+        await Promise.all([fetch(part.idOf(root)), ...(part === component ? inside(root) : []).map((id) => fetch(id).catch(reportError))]);
         await eagerDone;
       } catch (error) {
         reportError(error);
+        if (part === component && !signal.aborted) {
+          started.add(root);
+          release();
+        }
         return;
       }
       await first;
       attachWaiting(job, stop);
     };
     const begin = (): void => {
-      if (started || signal.aborted) return;
-      started = true;
+      if (isTriggered || signal.aborted) return;
+      isTriggered = true;
       const done = finish();
       if (part !== component) return;
       starting.set(root, done);
@@ -206,6 +239,11 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
       else (window as Window).setTimeout(begin, strategies().idleTimeout);
     } else if (load === "interact") {
       for (const type of ["pointerenter", "focusin", "touchstart"]) root.addEventListener(type, begin, { signal });
+    } else if (load.startsWith("interact:")) {
+      const page = root.ownerDocument;
+      const isUsed = (test: (watched: Element) => boolean): boolean => [root, page.getElementById(load.slice("interact:".length))].some((watched) => watched !== null && test(watched));
+      for (const type of ["pointerenter", "focusin", "touchstart"]) page.addEventListener(type, ({ target }) => isUsed((watched) => watched.contains(target as Node)) && begin(), { signal, capture: true });
+      if (isUsed((watched) => watched.matches(":hover,:focus-within"))) begin();
     } else {
       const query = window.matchMedia(load.slice("media:".length));
       const check = (): void => {
@@ -216,17 +254,23 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
     }
   };
 
+  const begin = (jobs: readonly Job<Instance>[], resumed: Resumed<Instance>): void => {
+    const eager = jobs.filter(({ part, root }) => part.loadOf(root) === null || resumed.has(root));
+    const ready = eager.every(({ part, root }) => isReady(part.idOf(root)));
+    if (!ready) eagerDone = Promise.all([eagerDone, attachTogether(eager, resumed)]);
+    for (const job of jobs) {
+      if (!eager.includes(job)) attachLater(job, job.part.loadOf(job.root) as string);
+      else if (ready) attachNow(job, resumedBy(job, resumed));
+    }
+  };
+
   const attach = (roots: readonly Element[], resumed: Resumed<Instance> = new Map()): void => {
       for (const root of roots) seen.add(root);
       const beside = roots.filter((root) => root.hasAttribute("data-u"));
       const jobs = [...roots.map((root) => ({ part: component, root })), ...beside.map((root) => ({ part: behaviour, root }))];
-      const eager = jobs.filter(({ part, root }) => part.loadOf(root) === null || resumed.has(root));
-      const ready = eager.every(({ part, root }) => isReady(part.idOf(root)));
-      if (!ready) eagerDone = Promise.all([eagerDone, attachTogether(eager, resumed)]);
-      for (const job of jobs) {
-        if (!eager.includes(job)) attachLater(job, job.part.loadOf(job.root) as string);
-        else if (ready) attachNow(job, resumedBy(job, resumed));
-      }
+      const free = jobs.filter((job) => resumed.has(job.root) || mayStart(job.root));
+      for (const job of jobs) if (!free.includes(job)) held.push({ job, stop: wait(job) });
+      begin(free, resumed);
   };
 
   const watch = (): void => {
