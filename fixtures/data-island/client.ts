@@ -41,7 +41,7 @@ export function $Picker($root) {
           let $at0 = $e0[0]?.parentNode.firstChild;
           $e0.forEach(($el) => ($el.hidden = !$in0.has($el)));
           $in0.forEach(($el) => {
-            while (!$in0.has($at0)) $at0 = $at0.nextElementSibling;
+            while (!$in0.has($at0)) $at0 = $at0.nextSibling;
             if ($el !== $at0) $at0.before($el);
             $in0.delete($el);
           });

@@ -5,7 +5,7 @@ export function $People($root) {
   let page = 0;
   let $dirty = 0;
   let $c_shown;
-  const $d_shown = () => ($p0.filter((p) => p.name.toLowerCase().includes(query)).toSorted((a, b) => a[by].localeCompare(b[by])));
+  const $d_shown = () => ($c_shown ||= $p0.filter((p) => p.name.toLowerCase().includes(query)).toSorted((a, b) => a[by].localeCompare(b[by])));
   const $one = ($n) => $root.querySelector("[data-r=jmko" + $n + "]");
   const $e0 = $one(0);
   const $e2 = $root.querySelectorAll("[data-r=jmko2]");
@@ -19,11 +19,11 @@ export function $People($root) {
       $e0.value = query;
     }
     if ($mask & 7) {
-      const $in2 = new Set((($c_shown ||= $d_shown()).slice(page * 2, page * 2 + 2)).map(($i) => $e2[$o2[$p0.indexOf($i)]]));
+      const $in2 = new Set(($d_shown().slice(page * 2, page * 2 + 2)).map(($i) => $e2[$o2[$p0.indexOf($i)]]));
       let $at2 = $e2[0]?.parentNode.firstChild;
       $e2.forEach(($el) => ($el.hidden = !$in2.has($el)));
       $in2.forEach(($el) => {
-        while (!$in2.has($at2)) $at2 = $at2.nextElementSibling;
+        while (!$in2.has($at2)) $at2 = $at2.nextSibling;
         if ($el !== $at2) $at2.before($el);
         $in2.delete($el);
       });
@@ -35,10 +35,10 @@ export function $People($root) {
       });
     }
     if ($mask & 3) {
-      ($e3.lastChild || $e3).textContent = ($c_shown ||= $d_shown()).length;
+      ($e3.childNodes[1] ? $e3 : $e3.lastChild || $e3).textContent = $d_shown().length;
     }
     if ($mask & 7) {
-      $e4.disabled = (page + 1) * 2 >= ($c_shown ||= $d_shown()).length;
+      $e4.disabled = (page + 1) * 2 >= $d_shown().length;
     }
   };
   const $sync = () => {
@@ -77,7 +77,7 @@ export function $Rows($root) {
     let $at0 = $e0[0]?.parentNode.firstChild;
     $e0.forEach(($el) => ($el.hidden = !$in0.has($el)));
     $in0.forEach(($el) => {
-      while (!$in0.has($at0)) $at0 = $at0.nextElementSibling;
+      while (!$in0.has($at0)) $at0 = $at0.nextSibling;
       if ($el !== $at0) $at0.before($el);
       $in0.delete($el);
     });
@@ -113,7 +113,7 @@ export function $Colours($root) {
         let $at3 = $e3[0]?.parentNode.firstChild;
         $e3.forEach(($el) => ($el.hidden = !$in3.has($el)));
         $in3.forEach(($el) => {
-          while (!$in3.has($at3)) $at3 = $at3.nextElementSibling;
+          while (!$in3.has($at3)) $at3 = $at3.nextSibling;
           if ($el !== $at3) $at3.before($el);
           $in3.delete($el);
         });
@@ -153,13 +153,13 @@ export function $Edits($root) {
           let $at0 = $e0[0]?.parentNode.firstChild;
           $e0.forEach(($el) => ($el.hidden = !$in0.has($el)));
           $in0.forEach(($el) => {
-            while (!$in0.has($at0)) $at0 = $at0.nextElementSibling;
+            while (!$in0.has($at0)) $at0 = $at0.nextSibling;
             if ($el !== $at0) $at0.before($el);
             $in0.delete($el);
           });
         }
         if ($mask & 2) {
-          ($e2.lastChild || $e2).textContent = edits;
+          ($e2.childNodes[1] ? $e2 : $e2.lastChild || $e2).textContent = edits;
         }
       } while ($dirty);
     } finally {
@@ -191,7 +191,7 @@ export function $Levels($root) {
     let $at1 = $e1[0]?.parentNode.firstChild;
     $e1.forEach(($el) => ($el.hidden = !$in1.has($el)));
     $in1.forEach(($el) => {
-      while (!$in1.has($at1)) $at1 = $at1.nextElementSibling;
+      while (!$in1.has($at1)) $at1 = $at1.nextSibling;
       if ($el !== $at1) $at1.before($el);
       $in1.delete($el);
     });
@@ -199,11 +199,11 @@ export function $Levels($root) {
     let $at2 = $e2[0]?.parentNode.firstChild;
     $e2.forEach(($el) => ($el.hidden = !$in2.has($el)));
     $in2.forEach(($el) => {
-      while (!$in2.has($at2)) $at2 = $at2.nextElementSibling;
+      while (!$in2.has($at2)) $at2 = $at2.nextSibling;
       if ($el !== $at2) $at2.before($el);
       $in2.delete($el);
     });
-    ($e3.lastChild || $e3).textContent = from;
+    ($e3.childNodes[1] ? $e3 : $e3.lastChild || $e3).textContent = from;
   };
   $e0.addEventListener("click", () => {
     (from += 1);

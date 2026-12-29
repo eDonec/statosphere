@@ -12,7 +12,7 @@ export function $Clock($root) {
   const [every] = JSON.parse($root.dataset.p);
   let ticks = 0;
   const $flush = () => {
-    ($root.lastChild || $root).textContent = ticks;
+    ($root.childNodes[1] ? $root : $root.lastChild || $root).textContent = ticks;
   };
   {
     const timer = setInterval(() => $flush((ticks = Date.now())), every);
@@ -48,7 +48,7 @@ export function $Stock($root) {
       $root.ariaBusy = $rl_stock;
     }
     if ($mask & 1) {
-      ($root.lastChild || $root).textContent = $rv_stock;
+      ($root.childNodes[1] ? $root : $root.lastChild || $root).textContent = $rv_stock;
     }
   };
   $rf_stock();

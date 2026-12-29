@@ -31,7 +31,7 @@ export function $Counter($root) {
   let count = $p0;
   const $e1 = $root.querySelector("[data-r=uhwz1]");
   const $flush = () => {
-    ($e1.lastChild || $e1).textContent = count;
+    ($e1.childNodes[1] ? $e1 : $e1.lastChild || $e1).textContent = count;
   };
   $root.addEventListener("click", ($ev) => {
     const $hit = $ev.target;

@@ -22,13 +22,13 @@ export function $Note($root) {
   const add = () => {
     ($dirty |= 2, count += 1);
   };
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $one = ($n) => $root.querySelector("[data-r=pxod" + $n + "]");
   const $e0 = $one(0);
   const $e1 = $one(1);
   const $e2 = $one(2);
-  const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
-  };
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;

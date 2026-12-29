@@ -9,7 +9,7 @@ import { anyMarker, copyCode, indent, lookupName, markerSelector, templateSelect
 import { writeGivenTo, writeRowListener } from "./events.ts";
 import { bindingStatement, guardsText, mediaFlag, rowUrlLines, textFunction } from "./bindings.ts";
 import { copiesIn, writeShows } from "./branches.ts";
-import { hasStarted, partsOf, pulls } from "./shared.ts";
+import { hasStarted, partsOf, pulls, receivesInPlace } from "./shared.ts";
 import { needsFlush, writePush, writeStatement, writeValue } from "./flush.ts";
 
 export function islandText(component: ComponentModel): string {
@@ -43,7 +43,7 @@ export function writeProjection(out: Splice, component: ComponentModel, source: 
   out.insert(`${depth}let ${at} = ${rows}[0]?.parentNode.firstChild;\n`);
   out.insert(`${depth}${rows}.forEach(($el) => ($el.hidden = !${shown}.has($el)));\n`);
   out.insert(`${depth}${shown}.forEach(($el) => {\n`);
-  out.insert(`${depth}${indent}while (!${shown}.has(${at})) ${at} = ${at}.nextElementSibling;\n`);
+  out.insert(`${depth}${indent}while (!${shown}.has(${at})) ${at} = ${at}.nextSibling;\n`);
   out.insert(`${depth}${indent}if ($el !== ${at}) ${at}.before($el);\n`);
   out.insert(`${depth}${indent}${shown}.delete($el);\n${depth}});\n`);
   if (several) out.insert(`${own}});\n`);
@@ -482,14 +482,24 @@ function writeSwitch(fill: Fill, conditional: Conditional, depth: string): void 
 
 export const hearName = ({ local }: RowPart): string => `$on_${local.replace(/^\$+/, "")}`;
 
+export function writeTextFunction(out: Splice, component: ComponentModel): void {
+  if ((needsFlush(component) || component.dev) && sharesText(component)) out.insert(`${indent}${textFunction}\n`);
+}
+
 const importsText = (component: ComponentModel): boolean => needsFlush(component) && listsIn(component).some(fillsText);
 
-const sharesText = (component: ComponentModel): boolean => !importsText(component) && component.bindings.filter(guardsText).length > 1;
+const isText = ({ target }: Binding): boolean => target.kind === "text";
 
-// The call of the function that writes a text, where the component has one.
+const sharesText = (component: ComponentModel): boolean => !importsText(component) && component.bindings.filter(isText).length > 1;
+
+export const takesNodes = (component: ComponentModel): boolean =>
+  receivesInPlace(component) && !sharesText(component) && component.bindings.some((binding) => binding.element === -1 && isText(binding) && !guardsText(binding));
+
+// The statement of a text where a function or the parameters of the receiver make it shorter.
 export function sharedText(component: ComponentModel, binding: Binding, el: string, value: string): string | undefined {
-  const { target } = binding;
-  return target.kind === "text" && (importsText(component) || sharesText(component)) ? `$text(${el}, ${value})` : undefined;
+  if (!isText(binding)) return undefined;
+  if (importsText(component) || sharesText(component)) return `$text(${el}, ${value})`;
+  return binding.element === -1 && takesNodes(component) ? `($more ? ${el} : $node).textContent = ${value}` : undefined;
 }
 
 export const fillsText = ({ bindings }: ClientList): boolean => bindings.some(({ target }) => target.kind === "text");
@@ -519,7 +529,6 @@ export function writeUrlFunction(out: Splice, component: ComponentModel, outer: 
 export function writeListFunctions(out: Splice, component: ComponentModel, source: string): void {
   const flush = needsFlush(component);
   if (flush) writeUrlFunction(out, component, indent);
-  if (flush && sharesText(component)) out.insert(`${indent}${textFunction}\n`);
   if (flush && component.lists.some(hasStarted)) {
     out.insert(`${indent}const $safe = ($r, $on) => {\n${indent}${indent}try {\n${indent.repeat(3)}return $r[1]($on);\n${indent}${indent}} catch ($x) {\n`);
     out.insert(`${indent.repeat(3)}reportError($x);\n${indent.repeat(3)}return $on || $safe($r);\n${indent}${indent}}\n${indent}};\n`);

@@ -6,6 +6,9 @@ export function $Pair($root) {
     ($dirty |= 1, a = 2);
     ($dirty |= 2, b = 2)
   };
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $one = ($n) => $root.querySelector("[data-r=oogn" + $n + "]");
   const $e0 = $one(0);
   const $e1 = $one(1);
@@ -14,10 +17,10 @@ export function $Pair($root) {
     const $mask = $dirty;
     $dirty = 0;
     if ($mask & 1) {
-      ($e1.lastChild || $e1).textContent = a;
+      $text($e1, a);
     }
     if ($mask & 2) {
-      ($e2.lastChild || $e2).textContent = b;
+      $text($e2, b);
     }
   };
   $e0.addEventListener("click", ($ev) => {

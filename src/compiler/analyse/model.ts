@@ -77,6 +77,8 @@ export interface ComponentModel {
   clients: readonly ClientBody[];
   controls: Controls;
   flush: FlushPlan;
+  // The bit that has only the rows filled that need a pass at the start, where the bits of their list would write a prop that has not arrived.
+  first: number;
   receives: readonly Received[];
   takes: readonly Taken[];
   gives: readonly Given[];

@@ -46,7 +46,7 @@ export function bindingStatement(
       throw new Error("A pass and a part are written by the flush and by the fill of a row.");
     case "text":
       if (shape !== "string" && shape !== "number") return unsupported(target, shape);
-      return `${guardsText({ target, shape }) ? textNode(element) : `(${element}.lastChild || ${element}).textContent`} = ${value}`;
+      return `${guardsText({ target, shape }) ? textNode(element) : `(${element}.childNodes[1] ? ${element} : ${element}.lastChild || ${element}).textContent`} = ${value}`;
     case "property":
       if (target.optional === true) return once(value, isName, (v) => `${v} == null || ${target.name === "value" && shape !== "string" ? `Object.is(+${element}.value, ${v}) || ` : ""}(${element}.${target.name} = ${v})`);
       if (target.name === "value" && shape === "number") return once(value, isName, (v) => `Object.is(+${element}.value, ${v}) || (${element}.value = ${v})`);

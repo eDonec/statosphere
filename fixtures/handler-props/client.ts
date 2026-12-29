@@ -14,7 +14,7 @@ export function $Counter($root) {
   const $e1 = $root.querySelector("[data-r=vdir1]");
   const $flush = ($v) => {
     $push($e0, [count > 2]);
-    ($e1.lastChild || $e1).textContent = count;
+    ($e1.childNodes[1] ? $e1 : $e1.lastChild || $e1).textContent = count;
     return $v;
   };
   $e0.$given = {
@@ -37,7 +37,7 @@ export function $Detail($root) {
   const $e1 = [...$root.querySelectorAll("[data-r=klgj1]")].find($own);
   const $flush = () => {
     $e0.forEach(($el) => {
-      ($el.lastChild || $el).textContent = seen;
+      ($el.childNodes[1] ? $el : $el.lastChild || $el).textContent = seen;
     });
   };
   $root.addEventListener("click", () => {

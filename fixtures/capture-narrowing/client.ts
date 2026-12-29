@@ -20,7 +20,7 @@ export function $Cities($root) {
     let $at0 = $e0[0]?.parentNode.firstChild;
     $e0.forEach(($el) => ($el.hidden = !$in0.has($el)));
     $in0.forEach(($el) => {
-      while (!$in0.has($at0)) $at0 = $at0.nextElementSibling;
+      while (!$in0.has($at0)) $at0 = $at0.nextSibling;
       if ($el !== $at0) $at0.before($el);
       $in0.delete($el);
     });
@@ -42,7 +42,7 @@ export function $Names($root) {
     let $at1 = $e1[0]?.parentNode.firstChild;
     $e1.forEach(($el) => ($el.hidden = !$in1.has($el)));
     $in1.forEach(($el) => {
-      while (!$in1.has($at1)) $at1 = $at1.nextElementSibling;
+      while (!$in1.has($at1)) $at1 = $at1.nextSibling;
       if ($el !== $at1) $at1.before($el);
       $in1.delete($el);
     });

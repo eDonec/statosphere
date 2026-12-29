@@ -7,6 +7,7 @@ import { keptStates } from "./resource.ts";
 import { hasControls } from "./controls.ts";
 import { effectMask, isReentrant } from "./effects.ts";
 import { hasDirty, needsFlush, writeBlocks } from "./flush.ts";
+import { takesNodes } from "./lists.ts";
 
 export const partsOf = (list: ClientList): RowPart[] => [list, ...list.shapes].flatMap(({ parts }) => parts);
 
@@ -133,7 +134,7 @@ export function writeJoin(out: Splice, component: ComponentModel): void {
     if (channel.kind !== "provider" && told.includes(channel)) out.insert(`${indent}$y${at}.add($flush);\n`);
   });
   const rows = component.lists.filter(hasInstances);
-  const marks = rows.length > 0 && hasDirty(component) ? `${indent}$dirty |= ${rows.reduce((all, { mask }) => all | mask, 0)};\n` : "";
+  const marks = rows.length > 0 && hasDirty(component) ? `${indent}$dirty |= ${component.first || rows.reduce((all, { mask }) => all | mask, 0)};\n` : "";
   const later = hasControls(component);
   if (!later) out.insert(marks);
   if (later ? marks === "" && sharedReads(component).length > 0 : sharedReads(component).length > 0 || rows.length > 0) out.insert(`${indent}$flush();\n`);
@@ -216,7 +217,7 @@ export function writeReceive(out: Splice, component: ComponentModel, source: str
     out.insert(" = ");
     out.copy(fallback.start, fallback.end);
   });
-  out.insert("]) => {\n");
+  out.insert(takesNodes(component) ? "], [$node = $root, $more] = $root.childNodes) => {\n" : "]) => {\n");
   if (inPlace) writeBlocks(out, component, source, component.flush.blocks, "$mask", two);
   else {
     receives.forEach(({ state }, slot) => {

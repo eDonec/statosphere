@@ -40,6 +40,9 @@ export function $Clock($root) {
       $flush();
     }
   };
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $e0 = $root.querySelector("[data-r=snpj0]");
   const $e1 = $root.querySelector("[data-r=snpj1]");
   const $flush = () => {
@@ -50,10 +53,10 @@ export function $Clock($root) {
         const $mask = $dirty;
         $dirty = 0;
         if ($mask & 1) {
-          ($e0.lastChild || $e0).textContent = ticks;
+          $text($e0, ticks);
         }
         if ($mask & 2) {
-          ($e1.lastChild || $e1).textContent = $rv_latest ?? 0;
+          $text($e1, $rv_latest ?? 0);
         }
         if ($mask & ($off === undefined ? 16 : 0)) {
           $rf_latest();

@@ -7,6 +7,9 @@ export function $Events($root) {
     ($dirty |= 1, n += 1);
   }
   const describe = (value: number) => `${label}: ${value}`;
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $one = ($n) => $root.querySelector("[data-r=vowp" + $n + "]");
   const $e0 = $one(0);
   const $e1 = $one(1);
@@ -18,9 +21,6 @@ export function $Events($root) {
   const $e9 = $one(9);
   const $e10 = $one(10);
   const $e11 = $one(11);
-  const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
-  };
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;

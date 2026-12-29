@@ -4,10 +4,11 @@ import { isPassed, markerOf } from "../analyse/ids.ts";
 import type { Capture, ComponentModel, DerivedConstant, MarkedElement, ModuleModel, Range, Ref } from "../analyse/model.ts";
 import { isWithin } from "../analyse/index.ts";
 import { memberOf } from "../analyse/resource.ts";
+import { writesUnarrived } from "../analyse/unarrived.ts";
 import type { Splice } from "../splice.ts";
 import { copiesAround, copiesIn, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
 import { writeSync } from "./controls.ts";
-import { islandText, orderNames, writeListFunctions } from "./lists.ts";
+import { islandText, orderNames, writeListFunctions, writeTextFunction } from "./lists.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeEnd, writeFirstEffects, writePause } from "./effects.ts";
 import { writeGiven, writeListeners } from "./events.ts";
 import { awaitRewrites, flushRewrites, hasDirty, needsFlush, runRewrites, usesOld, waitRewrites, writeChecks, writeFlush, writeFreeze, writeWrappers } from "./flush.ts";
@@ -34,6 +35,8 @@ function replace(range: Range, text: string): Rewrite {
   return { ...range, write: (out) => out.insert(text, range.start) };
 }
 
+const keepsItself = ({ reads, shared }: DerivedConstant): boolean => shared.length > 0 && reads.every((read) => shared.includes(read));
+
 // Code outside a flush may read a value after an assignment, so it drops the kept one first: an argument is evaluated before the call.
 function dropFirst(component: ComponentModel, derived: DerivedConstant, isMixed: boolean): string {
   const drop = `$c_${derived.names[0]} = 0`;
@@ -51,7 +54,7 @@ function derivedRewrites(component: ComponentModel, derived: DerivedConstant, so
       const drop = isMixed || derived.outside.includes(read) ? dropFirst(component, derived, isMixed) : "";
       return replace(read.range, `${label}$d_${derived.names[0]}(${drop})${accessor}`);
     }
-    if (derived.shared.includes(read)) return replace(read.range, `${label}($c_${name} ||= $d_${name}())`);
+    if (derived.shared.includes(read) && !keepsItself(derived)) return replace(read.range, `${label}($c_${name} ||= $d_${name}())`);
     if (!derived.inlined) return replace(read.range, `${label}$d_${name}()`);
     return {
       ...read.range,
@@ -254,7 +257,7 @@ export function writeDerived(out: Splice, component: ComponentModel, source: str
     if (derived.shared.length > 0) out.insert(`${indent}let $c_${derived.names[0]};\n`);
     derived.names.forEach((name, index) => {
       if (!derived.reads.some((read) => read.name === index)) return;
-      out.insert(`${indent}const $d_${name} = () => (`, derived.declaration.start);
+      out.insert(`${indent}const $d_${name} = () => (${keepsItself(derived) ? `$c_${name} ||= ` : ""}`, derived.declaration.start);
       copyCode(out, component, source, derived.expression);
       out.insert(`)${derived.accessors[index] ?? ""};\n`);
     });
@@ -433,6 +436,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeClientFunctions(out, component, source);
   if (flush) writeWrappers(out, component);
   writeResources(out, component, source);
+  writeTextFunction(out, component);
   writeLookups(out, component, source, flush);
   writeListFunctions(out, component, source);
   writePull(out, component);
@@ -440,6 +444,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeProviders(out, component);
   if (component.dev) writeChecks(out, component, source);
   writeReceive(out, component, source);
+  if (component.late && hasDirty(component) && writesUnarrived(component, keptProps(component))) out.insert(`${indent}$dirty = 0;\n`);
   writeJoin(out, component);
   writeSync(out, component);
   writeFirstRows(out, component);

@@ -100,6 +100,7 @@ const emitter = openEmitter("dev-emit", {
   "links.tsx": links,
   "shared.tsx": 'export const cart = $store({ lines: [] as string[] });\nexport function Size() {\n  return <b>{cart.lines.length}</b>;\n}\nexport function Clear() {\n  return <button onClick={() => (cart.lines = [])}>{cart.lines.length}</button>;\n}\n',
   "list.tsx": list,
+  "texts.tsx": 'export function Texts() {\n  let open = $state(true);\n  let word = $state("a");\n  return <p onClick={() => { open = !open; word += "b"; }}>{[0, 1].map((at) => <b>{open && <i>{word + String(at)}</i>}<u>{word}</u></b>)}</p>;\n}\n',
   "effects.tsx": effects, "counter.tsx": counter, "tabs.tsx": tabs, "panel.tsx": panel });
 after(() => {
   emitter.close();
@@ -113,9 +114,15 @@ describe("the dev form of the client variant", () => {
     const text = code("branches.tsx");
     const id = emitter.emit("branches.tsx", { dev: true }).model?.components[0]?.id;
     assert.ok(text.includes(`  $find("${id}", [[1, $t1]]);\n  const $e1 = $t1.content.firstElementChild;\n`));
-    assert.ok(text.includes(`  if ($on1) {\n    $same($e1, "${id}", 0, ($copy) => {\n      ($copy.lastChild || $copy).textContent = n;\n    });\n  }\n`));
-    assert.ok(text.includes(`    if ($i2 === 0) {\n      $same($e2, "${id}", 1, ($copy) => {\n        ($copy.lastChild || $copy).textContent = n;\n      });\n    }\n    return ($mask) => {`));
+    assert.ok(text.includes(`  if ($on1) {\n    $same($e1, "${id}", 0, ($copy) => {\n      $text($copy, n);\n    });\n  }\n`));
+    assert.ok(text.includes(`    if ($i2 === 0) {\n      $same($e2, "${id}", 1, ($copy) => {\n        $text($copy, n);\n      });\n    }\n    return ($mask) => {`));
     assert.ok(text.includes(`$find("${id}", [[0, $e0]]);`));
+  });
+
+  test("the function that writes the texts stands before the lookups, whose checks call it", () => {
+    const text = code("texts.tsx");
+    const [declared, check, flush] = ["const $text = ", "$text($copy, ", "const $flush = "].map((part) => text.indexOf(part)) as [number, number, number];
+    assert.ok(declared !== -1 && declared < check && check < flush, text);
   });
 
   test("ids are the component name and the build id, and markers have a dot", () => {
@@ -164,7 +171,7 @@ describe("the dev form of the client variant", () => {
     const text = code("panel.tsx");
     assert.match(text, /\$find\("Panel_[a-z]{4}", \[\[0, \$e0\], \[1, \$e1\], \[2, \$e2\]\]\);/);
     assert.match(text, /\$same\(\$e1, "Panel_[a-z]{4}", 0, \(\$copy\) => \{\n\s+\$copy\.hidden = !open;/);
-    assert.match(text, /\$same\(\$e2, "Panel_[a-z]{4}", 1, \(\$copy\) => \{\n\s+\(\$copy\.lastChild \|\| \$copy\)\.textContent = rows\.length;/);
+    assert.match(text, /\$same\(\$e2, "Panel_[a-z]{4}", 1, \(\$copy\) => \{\n\s+\(\$copy\.childNodes\[1\] \? \$copy : \$copy\.lastChild \|\| \$copy\)\.textContent = rows\.length;/);
     assert.equal(text.split("$shown($e1, ").length - 1, 2);
     assert.match(code("tabs.tsx"), /\.forEach\(\(\$el\) => \{\n\s+const i = \+\$el\.dataset\.i;\n\s+\$same\(\$el, /);
   });

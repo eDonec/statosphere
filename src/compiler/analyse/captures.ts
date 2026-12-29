@@ -41,6 +41,7 @@ import {
   unwrap,
   type VariableDeclaration,
   walk,
+  runeOf,
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import type { DeclarationSite } from "../ts/session.ts";
@@ -232,7 +233,7 @@ interface Declared {
 }
 
 // With `module`, module-scope declarations are followed too.
-function declaredAt(component: ComponentWork, start: number, module?: Work): Declared | undefined {
+export function declaredAt(component: ComponentWork, start: number, module?: Work): Declared | undefined {
   let found: VariableDeclaration | undefined;
   const visit = (node: Node): boolean | undefined => {
     if (found !== undefined) return false;
@@ -500,9 +501,32 @@ function checkPartialRead(work: Work, names: Names, partial: readonly Identifier
   }
 }
 
+// The build gives out the ids, so a call in code of the browser has nothing to answer it.
+function reportClientIds(work: Work, component: ComponentWork): void {
+  const { bindings, initials } = component.syntax;
+  const starts = work.input.part === undefined ? [] : [...initials.values()];
+  ownNodes(component.fn, (node) => {
+    if (runeOf(node) !== "$id" || failedIn(component, node)) return undefined;
+    if (!isClientRegion(component, regionOf(component, node), node) && !starts.some((start) => contains(start, node))) return undefined;
+    const inRow = bindings.some(({ clientList }) => clientList?.site !== undefined && contains(clientList.site, node));
+    reportForm(
+      work,
+      node,
+      inRow ? "`$id()` in a row of a client list" : "`$id()` in code that runs in the browser",
+      "The ids are given out by the build, and the browser has no `$id`.",
+      inRow
+        ? "Make the row, or the element that needs the id, a component of its own with `const id = $id();` in its body. Each new row then gets its own id."
+        : "Write `const id = $id();` in the body of the component and use `id` here.",
+      work.input.part,
+    );
+    return undefined;
+  });
+}
+
 function componentCaptures(work: Work, component: ComponentWork, names: Names, bundled: Identifier[]): void {
   const { syntax } = component;
   for (const { fn, client } of syntax.bodyFunctions) if (client) reportJsx(work, component, fn);
+  reportClientIds(work, component);
   const root = syntax.rootElement as HostElement;
   const instance = new Map<number, Read[]>();
   const iteration = new Map<Node, Map<number, Read[]>>();

@@ -16,7 +16,7 @@ export function $CartCount($root) {
   const [, $y0] = cart.$;
   const $flush = () => {
     $root.hidden = cart.items.length === 0;
-    ($root.lastChild || $root).textContent = cart.items.length;
+    ($root.childNodes[1] ? $root : $root.lastChild || $root).textContent = cart.items.length;
   };
   $y0.add($flush);
   $flush();

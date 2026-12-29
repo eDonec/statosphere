@@ -13,11 +13,11 @@ export function $Bar($root) {
 export function $Slides($root) {
   const [titles, $p1] = JSON.parse($root.dataset.p ?? $root.querySelector("[data-d]").textContent);
   let at = 0;
-  const $e0 = $root.querySelector("[data-r=vads0]");
-  const $e1 = $root.querySelector("[data-r=vads1]");
   const $text = ($el, $value) => {
     ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
   };
+  const $e0 = $root.querySelector("[data-r=vads0]");
+  const $e1 = $root.querySelector("[data-r=vads1]");
   const $flush = () => {
     $text($e0, titles[at]);
     $text($e1, $p1[at]?.text);

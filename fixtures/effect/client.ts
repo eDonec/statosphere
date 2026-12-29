@@ -13,6 +13,9 @@ export function $Clock($root) {
     (width += Number(event.type.length), $dirty |= 4);
   };
   const $w_measure = (...$args) => $flush(measure(...$args));
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $one = ($n) => $root.querySelector("[data-r=snpj" + $n + "]");
   const $e0 = $one(0);
   const $e1 = $one(1);
@@ -25,13 +28,13 @@ export function $Clock($root) {
         const $mask = $dirty;
         $dirty = 0;
         if ($mask & 1) {
-          ($e0.lastChild || $e0).textContent = n;
+          $text($e0, n);
         }
         if ($mask & 2) {
-          ($e1.childNodes[1] || !$e1.textContent ? $e1 : $e1.lastChild).textContent = status;
+          $text($e1, status);
         }
         if ($mask & 4) {
-          ($e2.lastChild || $e2).textContent = width;
+          $text($e2, width);
         }
         if ($live && $mask & 9) {
           $u0?.($u0 = undefined);
@@ -100,7 +103,7 @@ export function $Focus($root) {
         const $mask = $dirty;
         $dirty = 0;
         if ($mask & 2) {
-          ($e2.lastChild || $e2).textContent = focused;
+          ($e2.childNodes[1] ? $e2 : $e2.lastChild || $e2).textContent = focused;
         }
         if ($mask & 5) {
           if (open) $e1.focus();

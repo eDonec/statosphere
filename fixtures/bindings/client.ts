@@ -1,6 +1,9 @@
 import { safeUrl as $safeUrl } from "stato:helper/safe-url";
 export function $Bindings($root) {
   let n = 0;
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $one = ($n) => $root.querySelector("[data-r=faht" + $n + "]");
   const $e0 = $one(0);
   const $e1 = $one(1);
@@ -52,8 +55,8 @@ export function $Bindings($root) {
     $e18.setAttribute("data-count", n);
     { const $u = n > 0 ? "y" : null; ($u ?? false) === false ? $e19.removeAttribute("data-maybe") : $e19.setAttribute("data-maybe", $u === true ? "" : $u); }
     $e20.setAttribute("title", n > 0 ? "a" : "b");
-    ($e21.lastChild || $e21).textContent = n;
-    ($e22.childNodes[1] || !$e22.textContent ? $e22 : $e22.lastChild).textContent = n;
+    $text($e21, n);
+    $text($e22, n);
     $e23.setAttribute("href", $safeUrl(n > 0 ? "/on/" : "/off/", 0));
     $e24.setAttribute("src", $safeUrl(n > 0 ? "/on.png" : "/off.png", 1));
     { const $u = n > 0 ? "/on/" : null; ($u ?? false) === false ? $e25.removeAttribute("href") : $e25.setAttribute("href", $safeUrl($u === true ? "" : `${$u}`, 0)); }

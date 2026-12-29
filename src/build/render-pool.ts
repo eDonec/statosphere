@@ -1,8 +1,10 @@
 import { availableParallelism } from "node:os";
 import { posix } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2003 from "../compiler/diagnostics/ss2003.ts";
+import { realPath } from "../real-path.ts";
 import { outputFile, pageUrl, type Route, withBase } from "../router/routes.ts";
 import type { BuiltPage, Request, Response, SiteInfo, PageUsage, WorkerError } from "./protocol.ts";
 
@@ -53,7 +55,8 @@ export function defaultWorkers(): number {
   return Math.max(1, availableParallelism() - 1);
 }
 
-const workerUrl = new URL("../../dist/build/worker.js", import.meta.url);
+// By its real path, as the modules of the site import the package: a second copy of `render` knows nothing of the first.
+const workerUrl = pathToFileURL(realPath(fileURLToPath(new URL("../../dist/build/worker.js", import.meta.url))));
 
 type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
 export type Payload = WithoutId<Request>;

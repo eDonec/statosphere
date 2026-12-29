@@ -18,6 +18,9 @@ export function $Calendar($root) {
   let $busy;
   let $c_days;
   const $d_days = () => ($c_days ||= [month(first, chosen)])[0];
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $e0 = $root.querySelectorAll("[data-o=kzdx0]");
   const $e1 = $root.querySelectorAll("[data-o=kzdx1]");
   const $e2 = $root.querySelectorAll("[data-r=kzdx2]");
@@ -36,9 +39,6 @@ export function $Calendar($root) {
       }
     };
   });
-  const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
-  };
   const $flush = ($v) => {
     if ($busy) return $v;
     $busy = 1;
@@ -125,7 +125,7 @@ export function $People($root) {
       let $at0 = $e0[0]?.parentNode.firstChild;
       $e0.forEach(($el) => ($el.hidden = !$in0.has($el)));
       $in0.forEach(($el) => {
-        while (!$in0.has($at0)) $at0 = $at0.nextElementSibling;
+        while (!$in0.has($at0)) $at0 = $at0.nextSibling;
         if ($el !== $at0) $at0.before($el);
         $in0.delete($el);
       });

@@ -8,12 +8,12 @@ export function $Calendar($root) {
   let $c_days;
   const $d_days = () => ($c_days ||= [month(first, chosen)])[0];
   const $d_next = () => (first + 1);
-  const $e0 = $root.querySelector("[data-r=kzdx0]");
-  const $e1 = $root.querySelector("[data-r=kzdx1]");
-  const $e2 = $root.querySelectorAll("[data-r=kzdx2]");
   const $text = ($el, $value) => {
     ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
   };
+  const $e0 = $root.querySelector("[data-r=kzdx0]");
+  const $e1 = $root.querySelector("[data-r=kzdx1]");
+  const $e2 = $root.querySelectorAll("[data-r=kzdx2]");
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;
@@ -60,13 +60,13 @@ export function $Count($root) {
   let $c_words;
   const $d_words = () => ($c_words ||= [`${n} of ${limit}`.split(" ")])[0];
   const word = (at: number) => $d_words($dirty & 1 && ($c_words = 0))[at] ?? "";
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $one = ($n) => $root.querySelector("[data-r=qttd" + $n + "]");
   const $e0 = $one(0);
   const $e1 = $one(1);
   const $e2 = $one(2);
-  const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
-  };
   const $flush = () => {
     const $mask = $dirty;
     $dirty = 0;

@@ -38,10 +38,23 @@ export function Shapes() {
   return <div id="shapes"><button type="button" onClick={() => { n += 1; at = at === 0 ? 9 : 1; }}>Set</button><div>{n > 0 && <span class="badge">{n}<small>new</small></span>}</div><p>{n}{sale && <b>!</b>} items</p><i>{items[at] as number}</i><p>{n}<font-icon>x</font-icon></p><em>{n}</em></div>;
 }
 `,
+    `export function Number() {
+  let n = $state(12);
+  return <button type="button" class="foreign" onClick={() => (n += 1)}>{n}</button>;
+}
+export function Word() {
+  let n = $state(12);
+  return <button type="button" class="foreign" onClick={() => (n += 1)}>{\`w\${n}\`}</button>;
+}
+export function Both() {
+  let n = $state(12);
+  return <div><button type="button" onClick={() => (n += 1)}><b class="foreign">{n}</b></button><b class="foreign">{\`w\${n}\`}</b></div>;
+}
+`,
   ].join(""),
-  "src/pages/index.tsx": `import { Same, Other, Count, Empty, Beside, Side, Rows, Edited, Shapes } from "../press.tsx";
+  "src/pages/index.tsx": `import { Same, Other, Count, Empty, Beside, Side, Rows, Edited, Shapes, Number, Word, Both } from "../press.tsx";
 export default function Page() {
-  return <main><Same /><Other /><Count /><Empty /><Beside /><Side /><Rows /><Edited /><Shapes /></main>;
+  return <main><Same /><Other /><Count /><Empty /><Beside /><Side /><Rows /><Edited /><Shapes />{[0, 1, 2, 3].map(() => <div><Number /><Word /><Both /></div>)}</main>;
 }
 `,
 };
@@ -119,10 +132,28 @@ async function shapes(on: Page): Promise<void> {
   expect(await on.locator("#shapes .badge").innerHTML()).toMatch(/^<span[^>]*>2<\/span><small>new<\/small>$/);
 }
 
+async function foreign(on: Page): Promise<void> {
+  const texts = on.locator(".foreign");
+  await on.evaluate(`document.querySelectorAll(".foreign").forEach((element, at) => {
+    const text = element.firstChild;
+    const change = Math.floor(at / 4);
+    if (change === 0) text.splitText(1);
+    if (change === 1) element.append(document.createComment("x"));
+    if (change === 2) element.append(Object.assign(document.createElement("mark"), { textContent: "x" }));
+    if (change === 3) element.insertBefore(document.createElement("font"), text).append(text);
+  })`);
+  expect(await on.evaluate(`[...document.querySelectorAll(".foreign")].map(({ childNodes }) => childNodes.length).join("")`)).toBe("2222222222221111");
+  for (const n of ["13", "14"]) {
+    for (const button of await on.locator("button.foreign, button:has(.foreign)").all()) await button.click();
+    await expect(texts).toHaveText([0, 1, 2, 3].flatMap(() => [n, `w${n}`, n, `w${n}`]));
+  }
+}
+
 const parts = [
   ["a press keeps its click while a text under it is written", press],
   ["a text the visitor edited gives way to the state", edit],
   ["a text of each shape is written where it stands", shapes],
+  ["a text that an extension has split, marked or wrapped, or put a comment beside, shows the value", foreign],
 ] as const;
 
 for (const [name, drive] of parts) {
