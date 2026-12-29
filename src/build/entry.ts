@@ -82,7 +82,7 @@ function sharedEntry(
     nested
       ? `${waiting}J=async i=>{try{M[i]=M[i]||${imported}}catch(e){reportError(e)}},K=${inside}.flatMap(k=>[k.dataset.c,...k.getAttribute("data-l-"+k.dataset.u)?[]:[k.dataset.u||[]].flat()]),`
       : "",
-    `A=(f,r,u)=>{${branches ? "if(!r.isConnected)return X.delete(r),S[u].delete(r);" : ""}const d=r.dataset,p=d.p,s=v=>v==null?delete d.p:d.p=v;try{u&&s(r.getAttribute("data-p-"+d.u));${nested ? "f&&" : ""}f(r);u||(d.enhanced="")}catch(e){reportError(e)}u&&s(p);${nested ? "u||(d.l||d.w)&&G(E.add(r))" : ""}},`,
+    `A=(f,r,u)=>{${branches ? "if(!r.isConnected)return X.delete(r),S[u].delete(r);" : ""}const d=r.dataset,p=d.p,s=v=>v==null?delete d.p:d.p=v;try{u&&s(r.getAttribute("data-p-"+d.u));${nested ? "f&&" : ""}f(r);u||(d.enhanced="")}catch(e){reportError(e)}u&&s(p)${nested ? ";u||(d.l||d.w)&&G(E.add(r))" : ""}},`,
     `F=(r,u)=>{const i=u?r.dataset.u:r.dataset.c,w=u&&P.get(r)${nested ? ",k=u?[]:K(r).filter(i=>!M[i])" : ""};${isStatic || nested ? `if(M[i]&&!w${nested ? "&&!k[0]" : ""})return A(M[i],r,u);` : ""}const p=(async()=>{try{${fetched}const f=${isFetched ? later : "M[i]"};await w;A(f,r,u)}catch(e){reportError(e)}})();u||P.set(r,p)},`,
     `W=(r,u)=>{let n;const c=r.getAttribute("data-l"),b=r.getAttribute("data-l-"+r.dataset.u),l=u?b:c,t=!u&&l&&b==c,g=()=>n||(n=1,F(r,u),t&&F(r,1))${loads.has("interact-by") ? ",o=g" : ""};if(u&&X.has(r))return;t&&X.add(r);${waits.join("")}g()},`,
     `G=()=>[0,1].map(u=>document.querySelectorAll(u?"[data-u]":"[data-c]").forEach(r=>${again ? `${branches ? "r.isConnected&&" : ""}!S[u].has(r)&&${nested ? "N(r)&&" : ""}(S[u].add(r),W(r,u))` : "W(r,u)"}));`,
