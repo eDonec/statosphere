@@ -27,6 +27,11 @@ export function Trigger({ render, children, ...rest }: Rest) {
   const dialog = $use(Dialog);
   return <Slot of={render ?? <button type="button" />} {...rest} aria-expanded={dialog.open} onClick={() => (dialog.open = true)}>{children}</Slot>;
 }
+export function Eager({ render, children, ...rest }: Rest) {
+  const box = $ref<HTMLElement>();
+  $effect(() => box.toggleAttribute("data-seen", true));
+  return <Slot of={render ?? <button type="button" />} {...rest} ref={box}>{children}</Slot>;
+}
 export function Content({ children }: { children: Children }) {
   const dialog = $use(Dialog);
   const box = $ref<HTMLDialogElement>();
@@ -46,7 +51,7 @@ export function Demo() {
   );
 }
 `,
-  "src/pages/index.tsx": `import { Demo } from "../demo.tsx";\nexport default () => <main><Demo /></main>;\n`,
+  "src/pages/index.tsx": `import { Demo } from "../demo.tsx";\nimport { Button, Eager } from "../kit.tsx";\nexport default () => <main><Demo /><p id="refs"><Eager>a</Eager><Eager render={<a href="#r" />}>b</Eager><Eager render={<Button />}>c</Eager></p></main>;\n`,
 };
 
 const site = `given-focus-${process.pid}`;
@@ -76,6 +81,10 @@ for (const place of ["#refused", "#link"]) {
     await expect(trigger).toBeFocused();
   });
 }
+
+test("a ref on the Slot at the root of a component holds the element, whoever writes it", async ({ page }) => {
+  await expect(page.locator("#refs > [data-seen]")).toHaveText(["a", "b", "c"]);
+});
 
 test("a behaviour of the given element that refuses a press keeps the handler of the part from running", async ({ page }) => {
   const [trigger, dialog] = [page.locator("#refused > [aria-expanded]"), page.locator("#refused > dialog")];

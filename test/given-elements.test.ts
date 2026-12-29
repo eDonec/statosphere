@@ -95,6 +95,18 @@ export function Part({ render, children }: Props) {
   return <Inner render={render}>{children}</Inner>;
 }`, page(`<Part render={<a href="#x" />}>a</Part>`), /`render`, passed to `<Inner>` by a component that does not take the rest/, /<Inner render=\{render\} \{\.\.\.rest\}>/],
     ["the prop placed as markup too", plain.replace("{children}</Slot>", "{render}{children}</Slot>"), page(`<Part render={<a href="#x" />}>a</Part>`), /`render` placed as markup/, /only in `of`/],
+    ["a ref on a given element", `${live.replace("function Part", "function Inner")}
+export function Part() {
+  const box = $ref<HTMLElement>();
+  $effect(() => box.focus());
+  return <p><Inner render={<a href="#x" ref={box} />}>a</Inner></p>;
+}`, page("<Part />"), /^A `ref` on the element given as `render` to `<Inner>`/, /around it/],
+    ["a ref on a `<Slot>` within an element", `export const Own = ({ ...rest }: Omit<Props, "render">) => <i {...rest as object} />;
+export function Part({ render, children, ...rest }: Props) {
+  const box = $ref<HTMLElement>();
+  $effect(() => box.focus());
+  return <p><Slot of={render ?? <b />} {...rest} ref={box}>{children}</Slot></p>;
+}`, page("<Part render={<parts.Own />}>a</Part>"), /^A `ref` on a `<Slot>` that is not the root/, /behaviour in `use`/],
   ];
   for (const [name, parts, text, message, fix] of refused) {
     it(`refuses ${name}, and says what to write`, async () => {
@@ -163,6 +175,23 @@ export function Live() {
         equal(/<body>(.*)<\/body>/s.exec(readFileSync(`${root}/dist/index.html`, "utf8"))?.[1], `<main><u data-part="" title="s">a</u><button type="button" data-part="" disabled>b</button></main>`);
       },
     );
+  });
+
+  describe("in a library", () => {
+    const parts = siteOf(live, "")["src/parts.tsx"] as string;
+    const kit = {
+      "node_modules/kit/package.json": JSON.stringify({ name: "kit", type: "module", statosphere: true, exports: { ".": "./src/parts.tsx" } }),
+      "node_modules/kit/src/parts.tsx": parts,
+    };
+
+    it("takes an element of the site and one of its own", async () => {
+      const html = await mainOf({ ...devFiles, ...kit, "src/own.tsx": `export const Own = ({ look, ...rest }: { look: string } & JSX.IntrinsicElements["a"]) => <a data-look={look} {...rest} />;\n`, "src/pages/index.tsx": `import { Part } from "kit";\nimport { Own } from "../own.tsx";\n${page(`<Part render={<Own look="x" href="#o" />}>a</Part><Part render={<i id="i" />}>b</Part><Part>c</Part>`)}` });
+      match(html, /^<a data-look="x"[^>]* href="#o"[^>]*>a<\/a><i [^>]*id="i"[^>]*>b<\/i><button [^>]*type="button"[^>]*>c<\/button>$/);
+    });
+
+    it("builds with no use of it, or none that gives an element", async () => {
+      for (const use of ["", "<Part>a</Part>"]) await mainOf({ ...devFiles, ...kit, "src/pages/index.tsx": `${use === "" ? "" : 'import { Part } from "kit";\n'}${page(use)}` });
+    });
   });
 
   it("lets a component stand twice on one element, each time with another tag on it", async () => {

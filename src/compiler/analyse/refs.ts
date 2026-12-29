@@ -18,6 +18,7 @@ import {
   jsxTagName,
   type Node,
   runeOf,
+  slotUses,
   unwrap,
   walk,
 } from "../ts/nodes.ts";
@@ -77,11 +78,29 @@ export function readRefs(work: Work): void {
     return undefined;
   }));
   walk(work.input.tree, guarded((node) => {
-    if (!isJsxAttribute(node) || jsxAttributeName(node) !== "ref") return undefined;
-    if (!isHostElement(work.tags, node.parent.parent as JsxTagged)) {
-      if (isFailedTag(work, node.parent.parent as JsxTagged)) return undefined;
-      const tag = jsxTagName(node.parent.parent as JsxTagged);
+    if (!isJsxAttribute(node)) return undefined;
+    const opening = node.parent.parent as JsxTagged;
+    const [name, ...props] = jsxAttributeName(node).split(".");
+    if (name !== "ref") return undefined;
+    if (!isHostElement(work.tags, opening)) {
+      if (isFailedTag(work, opening)) return undefined;
+      const tag = jsxTagName(opening);
+      const isSlot = slotUses.has(opening);
+      const value = isSlot ? namedRef(node) : undefined;
+      if (value !== undefined && work.components.some(({ fn, core, root }) => core !== undefined && contains(fn, node) && root.start === opening.getStart())) {
+        work.refAttributes.push({ attribute: node, value });
+        return undefined;
+      }
       for (const id of identifiersIn(node)) work.failed.refs.add(id.text);
+      if (isSlot || props.length > 0) {
+        refuse(
+          work,
+          node,
+          isSlot ? "A `ref` on a `<Slot>` that is not the root of its component" : `A \`ref\` on the element given as \`${props[0]}\` to \`<${tag}>\``,
+          "A ref names an element that this component writes itself, and here another component may write it.",
+          "Put the ref on an element around it, or do what needs the element in a behaviour in `use`, or in a handler with `event.currentTarget`.",
+        );
+      }
       refuse(
         work,
         node,
