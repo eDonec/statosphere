@@ -452,7 +452,9 @@ function builtText(work: Work, component: ComponentWork, names: Names, expressio
     const channel = component.channels.find(({ followed, fields }) => followed !== undefined && fields.some((field) => field.state === state));
     return received === undefined && channel === undefined ? undefined : { received, channel };
   });
-  if (mask === 0 || sources.length === 0 || sources.includes(undefined)) return undefined;
+  // A function that follows state is given to the browser, which calls it itself.
+  const isSent = component.receives.some((received) => received.prop === prop && read.some((state) => state === received.state));
+  if (mask === 0 || isSent || sources.length === 0 || sources.includes(undefined)) return undefined;
   const given = givenTo(work, component.fn);
   const owned = sources.some((source) => {
     if (source?.received === undefined) return false;

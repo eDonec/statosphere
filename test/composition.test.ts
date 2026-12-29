@@ -378,6 +378,14 @@ describe("a function that a use gives and only the build can call", () => {
     assert.match(script("built-call-none"), /textContent=\w+\.value/);
   });
 
+  test("leaves a function that reads state to the browser, which gets it", async () => {
+    const { diagnostics } = await built("built-call-sent", 'function Value({ value, children }: { value: number; children: (n: number) => string }) {\n  return <p>{children(value)}</p>;\n}\nexport function App() {\n  let n = $state(0);\n  return <div onClick={() => (n += 1)}><Value value={5} children={(v) => v + "," + n} /><Value value={n} children={(v) => v + "."} /></div>;\n}\n');
+    assert.deepEqual(diagnostics, []);
+    const html = htmlOf("built-call-sent");
+    assert.ok(html.includes(">5,0</p>") && html.includes(">0.</p>"), html);
+    assert.match(script("built-call-sent"), /textContent=(\w+)\(\w+\)/);
+  });
+
   test("stops the build where one use has both, and names it", async () => {
     await assert.rejects(built("built-call-both", shown(inside, "<Progress value={value}><Value>{(v) => <b>{v}</b>}</Value></Progress>")), /src\/app\.tsx:8:\d+: `<Value>` in `<Progress>` in `<Moving>` in `<App>` in `<Page>` in `<Layout>` is given `children`, a function that the build calls with `value`, and that follows state there/);
     await assert.rejects(built("built-call-both-prop", shown(inside, "<Direct value={value}>{(v) => <b>{v}</b>}</Direct>")), /`<Direct>` in `<Moving>` in `<App>` in `<Page>` in `<Layout>` is given `children`, a function that the build calls with `value`/);
