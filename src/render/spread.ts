@@ -1,8 +1,7 @@
 import { isUrlAttribute, newlineEaters, rawTextElements, spreadProblem, voidElements, writesFalse } from "../compiler/html-tables.ts";
-import ss1410 from "../compiler/diagnostics/ss1410.ts";
 import { $a, $u } from "./attributes.ts";
 import { $use } from "./behaviour.ts";
-import { type RenderContext, reportOnce } from "./context.ts";
+import type { RenderContext } from "./context.ts";
 import { $select, $textarea } from "./controls.ts";
 import { $given, refuseFunction } from "./handlers.ts";
 import { $nl, $t, join, type Part } from "./html.ts";
@@ -23,8 +22,7 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
     if (value === false && !writesFalse(name)) continue;
     if (value === $given) continue;
     if (name === "use") {
-      if (own?.root === undefined) text += $use(ctx, value, file, start, position, own?.load);
-      else reportOnce(ctx, { code: ss1410.code, severity: ss1410.severity, file, start, end: start, message: ss1410.message(own.root), fix: ss1410.fix(own.root) });
+      text += $use(ctx, value, file, start, position, own?.load, own?.root);
       continue;
     }
     if (/^on/i.test(name) && typeof value === "function") refuseFunction(name, file, position);
@@ -44,8 +42,8 @@ interface Own {
   data?: Island;
   value?: unknown;
   before?: string;
-  // The live component whose root the element is, and the strategy written beside the spread.
-  root?: string | undefined;
+  // Whether the element is the root of a live component, and the strategy written beside the spread.
+  root?: boolean;
   load?: string | undefined;
 }
 

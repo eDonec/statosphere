@@ -192,15 +192,20 @@ describe("a behaviour in a spread", () => {
     assert.doesNotMatch(texts["about/index.html"] ?? "", /<script|stylesheet/);
   });
 
-  test("is SS1410 on the root of a live component", async () => {
-    assert.match(await failure("spread-use-root", "<Live {...{ use: bar }} />"), /^SS1410 src\/parts\.tsx `use` is on the root of the live component `Live`\./);
+  test("stands beside a live component on its root, with names of its own", async () => {
+    const jsx = '<Live {...{ use: bar }} /><Pressed {...{ use: bar.with({ loop: true }) }} />';
+    const { result, texts } = await built("spread-use-root", jsx);
+    assert.deepEqual(result.diagnostics, []);
+    const [, main = ""] = /<main>(.*)<\/main>/s.exec(texts["index.html"] ?? "") ?? [];
+    assert.match(main, /^<div data-u="([a-z]{4,5})" data-c="[a-z]{4,5}">/);
+    assert.match(main, /<div data-u="([a-z]{4,5})" data-p-\1="\{&quot;loop&quot;:true\}" data-c="[a-z]{4,5}" data-o="[^"]+">/);
   });
 
-  test("may stand on the root of a component that is given no handler, which starts no script", async () => {
+  test("is the only one on the root of a component that is given no handler, which starts no script", async () => {
     const { result, texts } = await built("spread-use-given", "<Button {...{ use: bar }} />");
     assert.deepEqual(result.diagnostics, []);
     assert.match(texts["index.html"] ?? "", /<main><div data-c="[a-z]{4,5}"><\/div><\/main>/);
-    assert.match(await failure("spread-use-pressed", "<Pressed {...{ use: bar }} />"), /^SS1410 src\/parts\.tsx .*`Button`/);
+    assert.doesNotMatch(texts["index.html"] ?? "", /data-u/);
   });
 
   test("must be a behaviour, and its props JSON", async () => {
@@ -210,6 +215,41 @@ describe("a behaviour in a spread", () => {
 
   test("a `load` in the spread is still refused", async () => {
     assert.match(await failure("spread-use-load", '<p {...{ use: bar, load: "idle" }} />'), /holds the attribute `load`\. It is read by the compiler/);
+  });
+});
+
+describe("a live component that returns the element of a behaviour", () => {
+  const parts = [
+    'import note from "./note.client.ts";',
+    'type Load = JSX.IntrinsicElements["p"]["load"];',
+    "function Holder({ id, when, children }: { id: string; when?: Load; children?: unknown }) {",
+    "  return <p id={id} use={note.with({ id })} load={when}>{children}</p>;",
+    "}",
+    "export function Outer({ id, when }: { id: string; when?: Load }) {",
+    "  let n = $state(id.length);",
+    "  return <Holder id={id} when={when}><button onClick={() => (n += 1)}>{n}</button></Holder>;",
+    "}",
+    "export function Around({ id }: { id: string }) {",
+    "  let n = $state(0);",
+    "  $effect(() => { document.title = String(n); });",
+    "  return <Outer id={id} />;",
+    "}",
+    "",
+  ].join("\n");
+  const note = "export default (root: HTMLElement, { id }: { id: string }) => {\n  root.title = id;\n};\n";
+
+  test("gives the behaviour other names, at any depth, and each its own load", async () => {
+    const root = siteOf("use-returned", { "src/note.client.ts": note, "src/parts.tsx": parts, "src/pages/index.tsx": page('import { Around, Outer } from "../parts.tsx";', '<Outer id="a" when="idle" load="visible" /><Outer id="b" when={{ media: "(min-width: 1px)" }} /><Around id="c" />') });
+    const result = await build({ root, workers: 1 });
+    assert.deepEqual(result.diagnostics, []);
+    const html = textsOf(join(root, "dist"))["index.html"] ?? "";
+    const [, note1 = ""] = /data-u="([a-z]{4,5})"/.exec(html) ?? [];
+    const tags = [...html.matchAll(/<p [^>]*>/g)].map(([tag]) => tag.replaceAll(note1, "N").replace(/data-c="[a-z]{4,5}"/, "data-c").replace(/data-b="[a-z]{4,5}"/, "data-b").replace(/data-p-[a-z]{4,5}=/, "data-p-B="));
+    assert.deepEqual(tags, [
+      '<p id="a" data-u="N" data-p-N="{&quot;id&quot;:&quot;a&quot;}" data-l-N="idle" data-c data-p="[1]" data-l="visible">',
+      '<p id="b" data-u="N" data-p-N="{&quot;id&quot;:&quot;b&quot;}" data-l-N="media:(min-width: 1px)" data-c data-p="[1]">',
+      '<p id="c" data-u="N" data-p-N="{&quot;id&quot;:&quot;c&quot;}" data-p-B="[1]" data-c data-b>',
+    ]);
   });
 });
 

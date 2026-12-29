@@ -484,7 +484,7 @@ A live component may return another component. The element that component writes
 - The root carries the id of the outermost component as `data-c`, and those of the inner ones as `data-b`, the nearest first. The captures of an inner component are in `data-p-<id>`, with its id in lower case.
 - `load` belongs to a usage of the outermost component and starts all of them together. `load` on the tag a live component returns is refused.
 - The compiler must find the component that is returned: a tag it cannot follow is `SS1001`. A context provider, whose element is its children's, and `<Head>`, which has none, are `SS1001` too.
-- What the returned component writes is known only at build render. More or less than one host element, an element that is already the root of another live component or of a behaviour ([14](#14-behaviours-the-escape-hatch)), an element that the outer component binds itself and the returned one gives back, and two components that both provide a live context on the one element are build errors that name both components. They have no `SS` code.
+- What the returned component writes is known only at build render. More or less than one host element, an element that is already the root of another live component, an element that the outer component binds itself and the returned one gives back, and two components that both provide a live context on the one element are build errors that name both components. They have no `SS` code.
 
 **Tags held in a variable.** A JSX tag may be a name whose value is a host element's name:
 
@@ -587,6 +587,7 @@ The compiler owns these names. Writing one by hand is `SS1012`.
 | `data-b`        | root                 | Ids of the components this root's component returns, one inside the other ([7.1](#a-component-as-the-root)) |
 | `data-p-<id>`   | root                 | Captures of one of those components, as JSON           |
 | `data-l`        | root                 | Load strategy, when not eager                          |
+| `data-u`        | root                 | Id of a behaviour on the root of a live component, with its props in `data-p-<id>` and its strategy in `data-l-<id>` ([14](#14-behaviours-the-escape-hatch)) |
 | `data-x`        | root                 | Ids of the live contexts this root provides            |
 | `data-o`        | root                 | Marker of the parent that passes this root a live prop or a handler |
 | `data-r`        | any element          | Marker: component id plus a number                     |
@@ -1657,8 +1658,14 @@ import carousel from "./carousel.client.ts";
 - `.with` type-checks through a method that the package's global types add to function types. Its argument is checked against the behaviour's second parameter. `use` accepts a behaviour function or the result of `with`.
 - `use` on a component is refused ([section 26](#26-milestones)). A `use` value that is not a behaviour reference at render is a build error with no `SS` code.
 - The element becomes a root: it gets `data-c`, takes `load`, and receives `data-enhanced`. Its id is that of [16.5](#165-component-ids-and-markers) with the export name `default`. The page entry calls the default export with the root and the parsed props.
-- `use` on the root of a live component is `SS1410`.
-- `use` may come in a spread on a host element ([7.3](#73-attribute-values)), since the build knows it as it does every other attribute. The last one written wins, and a later `undefined` removes it. The element that is rendered with it becomes the root, also when a function of the author renders it: `render({ ...props, use: bar.with({ loop: true }) })` with `render={(props) => <nav {...props} />}`. A `load` written on the element beside a `use` holds for the one that wins; `load` in a spread is refused. The errors are those of a written `use`, at the place of the spread: a spread that reads state is refused, and one that brings `use` to the root of a live component is `SS1410`, found when the page is rendered. A component that attaches only where a parent gives it something ([9.1](#91-handlers)) has no root of its own where it is given nothing, so there the behaviour may stand. A page whose spreads hold no `use` ships nothing for this.
+- **On the root of a live component.** The element starts both, the component and the behaviour. It does not matter which of the two wrote it: `use` stands on the element that a live component returns, or a live component returns the element of a behaviour ([7.1](#a-component-as-the-root)), and `use` is written or comes in a spread.
+  - The component keeps `data-c`, `data-p` and `data-l`. The behaviour has `data-u`, with its props in `data-p-<id>` and its strategy in `data-l-<id>`. The code of both is what it is elsewhere: while the behaviour is called, and only then, `data-p` holds its props.
+  - Each has its own `load`: the one of the component on its tag, the one of the behaviour beside `use`.
+  - The component starts first, so the behaviour sees what it wrote. A behaviour whose trigger comes waits for a component whose trigger has come too, also while that one is still fetched, and starts all the same if it fails. It does not wait for a component whose own trigger has not come: an eager behaviour on a component with `load="interact"` starts with the page.
+  - `data-enhanced` tells that the component has started.
+  - In dev and in a mount both stop when the element leaves, the behaviour first.
+  - A page with no such element ships nothing for this.
+- `use` may come in a spread on a host element ([7.3](#73-attribute-values)), since the build knows it as it does every other attribute. The last one written wins, and a later `undefined` removes it. The element that is rendered with it becomes the root, also when a function of the author renders it: `render({ ...props, use: bar.with({ loop: true }) })` with `render={(props) => <nav {...props} />}`. A `load` written on the element beside a `use` holds for the one that wins; `load` in a spread is refused. The errors are those of a written `use`, at the place of the spread: a spread that reads state is refused. A page whose spreads hold no `use` ships nothing for this.
 - A behaviour must not write HTML strings. This is kept by lint guidance, not by the compiler.
 - A behaviour's markup must be usable before it attaches ([section 22](#22-accessibility-and-no-javascript-behaviour)).
 
@@ -1771,7 +1778,7 @@ For each component module:
 - A behaviour's id is made the same way, with the export name `default`. In dev it starts with the file's base name up to the first dot (`carousel_abcd`).
 - In a library the hash is taken from the package name and the path inside the package, as for a source package, so two libraries give different ids to files of the same path ([17.8](#178-libraries)).
 - An element has at most one marker. All of its bindings, handlers and refs share it. The root has no marker: its bindings and handlers use the attach function's parameter.
-- The compiler's attributes follow the author's: `data-c`, `data-p`, `data-l`, `data-x` with its ids separated by spaces, then `data-o` on a root, with `data-i` and `data-v` after `data-o` when the child is in a loop of its parent; `data-r`, `data-i`, `data-v` on a marked element. On a root that several components share, `data-p-<id>` of each inner one comes before `data-c`, and `data-b` after `data-p` and `data-l` of the outermost.
+- The compiler's attributes follow the author's: `data-c`, `data-p`, `data-l`, `data-x` with its ids separated by spaces, then `data-o` on a root, with `data-i` and `data-v` after `data-o` when the child is in a loop of its parent; `data-r`, `data-i`, `data-v` on a marked element. On a root that several components share, `data-p-<id>` of each inner one comes before `data-c`, and `data-b` after `data-p` and `data-l` of the outermost. `data-u` with its `data-p-<id>` and `data-l-<id>` comes before those of the component.
 - Marker numbers follow source order.
 
 ### 16.6 Determinism
@@ -1847,6 +1854,7 @@ Q("[data-l^=v]", (r) => new IntersectionObserver((s, o) =>
 </script>
 ```
 
+- **A behaviour on the root of a live component:** a page with one ([14](#14-behaviours-the-escape-hatch)) has an entry of another form, which passes over `[data-c]` and then over `[data-u]` and keeps for each root the start of its component, which the behaviour waits for.
 - `entry: "inline"` puts the entry in the HTML. `entry: "file"` writes it to `_stato/entry-<hash>.js`, shared by pages with the same component set, and allows a CSP with no script hashes, unless the page also holds an inline script of the author's, a `reflect` script or speculation rules. The page then preloads its eager chunks too, which the HTML no longer names.
 - The entry sits in `<head>`. Module scripts are deferred, so it does not block parsing.
 - The build adds `<link rel="modulepreload">` for chunks an eager chunk imports statically, so the browser does not discover them one round trip at a time. Lazy chunks are not preloaded.
@@ -2210,7 +2218,7 @@ Every diagnostic has a code, a one-line message, the source location and a sugge
 | `SS1312` | A client list inside a client-list row                                                            |
 | `SS1320` | Retired, never reused: a side may hold what other components bind, and first values that wait ([8.7](#87-conditional-rendering)) |
 | `SS1400` | A live context value is not an object literal of the provider's state                             |
-| `SS1410` | `use` on the root of a live component                                                             |
+| `SS1410` | Retired, never reused: a behaviour and a live component share an element ([14](#14-behaviours-the-escape-hatch)) |
 | `SS1420` | A persisted store without a `key`                                                                 |
 | `SS1900` | Code that is valid but in a form this version does not compile. The message names the form and the fix names one that compiles. Every refusal "by position" of this document has this code |
 | `SS2001` | Two files have the same route once param names are set aside ([6.1](#61-files-to-routes))         |
@@ -2933,5 +2941,6 @@ The owner asked for Milestone 15 on 2026-12-28, after a trial of the programming
 - **Captures of any depth.** JSON has no limit, so the limit of three levels is gone ([8.8](#88-captures)). It refused `modifiers={{ booked: [{ dayOfWeek: [0, 6] }] }}`. A type that holds itself stays refused, as it was.
 - **One computation of a `$derived` for a flush.** It was a function called at each read, so a month of 42 days with six bindings each computed its 42 days 252 times for a click ([8.3](#83-derived-constants)). The value is made at the first read and not at the start of the flush, because a binding in a closed branch may guard what it reads. Expressions with no call are left as they were: to keep them costs more bytes than it saves time. So was a value read exactly twice outside rows, which also keeps the output of most components as it was.
 - **`use` in a spread.** The build refused it as a name the compiler reads, so a part of a library could not hand its behaviour to an element that its author puts in place of the one of the library ([14](#14-behaviours-the-escape-hatch)). `ref` stays refused, because a ref names an element for the compiler, and so does `load`.
+- **A behaviour on the root of a live component.** It was `SS1410`, which is retired. The author of a library cannot know which page passes state or a handler to an attribute, and one page that did made the build of the whole site fail. The element starts both, the component first ([14](#14-behaviours-the-escape-hatch)). Each has its own `load`, so a behaviour does not wait for a component whose trigger may never come. The props are passed through `data-p` for the length of the call, because a chunk is written before the pages are, and to read another name there would cost every site that has a behaviour.
 - **Re-exports of a module with a live component.** Client code may import a function that such a module re-exports, as the users of a library expect a function beside the component it belongs to. The import is led to the module that declares the name ([16.4](#164-client-variant)). To keep the re-exports in the module would load all of them for the browser, a Node module among them.
 - **Constants in the callback of a list.** `const day = days[i]!;` before the `return` was refused in a list of the build, where the way around it was to repeat the read or to add a component ([11](#11-lists)). A handler reads such a constant as it was when the event came, because that is what the line says in JavaScript.

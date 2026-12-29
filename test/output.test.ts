@@ -970,6 +970,21 @@ describe("the page entry, preloads and script bytes", () => {
     }
   });
 
+  test("pageEntry has another form only on a page where a behaviour is on the root of a component", () => {
+    const names = ["eager", "visible", "idle", "interact", "media"];
+    for (const uses of [names, ["eager"], ["idle"], ["visible", "media"]]) {
+      const components = uses.map((name, index) => ({ id: `aaa${index}`, load: name }));
+      for (const branches of [true, false]) {
+        const entry = pageEntry(components, chunks, load, { branches, shared: true }) ?? "";
+        transformSync(entry, { format: "esm" });
+        assert.ok(entry.includes("[data-u]"), entry);
+        const marks = { visible: "IntersectionObserver", idle: "requestIdleCallback", interact: "pointerenter", media: "matchMedia" };
+        for (const [name, mark] of Object.entries(marks)) assert.equal(entry.includes(mark), uses.includes(name), `${mark} in ${uses.join()}`);
+        assert.equal(pageEntry(components, chunks, load, { branches, shared: false }), pageEntry(components, chunks, load, { branches }));
+      }
+    }
+  });
+
   test("pageEntry keeps its own names apart from those of many imports, and escapes every URL and the margin", () => {
     const many = Array.from({ length: 60 }, (_, index) => `b${String(index).padStart(3, "0")}`);
     const urls = new Map(many.map((id) => [id, `/a</script>/${id}.js`]));

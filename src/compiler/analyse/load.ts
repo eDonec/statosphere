@@ -1,6 +1,5 @@
 import { readsBuiltContext } from "./shared.ts";
 import ss1210 from "../diagnostics/ss1210.ts";
-import ss1410 from "../diagnostics/ss1410.ts";
 import {
   type ComponentFunction,
   componentFunctions,
@@ -20,7 +19,7 @@ import {
 } from "../ts/nodes.ts";
 import { type ComponentFact, givingOf, isLeaf, livenessOf, shareable, splitFollowed, usedAsShared } from "./facts.ts";
 import { isFailedTag } from "./failed.ts";
-import { liveComponents, reportAt, reportForm, type Work } from "./index.ts";
+import { reportAt, reportForm, type Work } from "./index.ts";
 import { givenTo } from "./live-props.ts";
 import { isHostElement } from "./tags.ts";
 
@@ -83,8 +82,6 @@ export function checkLoad(work: Work): void {
     const tag = jsxTagName(opening);
     if (isHostElement(work.tags, opening)) {
       if (load !== undefined && use === undefined) reportAt(work, ss1210, load, tag, "element");
-      const root = liveComponents(work).find(({ root }) => root.start === opening.getStart());
-      if (use !== undefined && root !== undefined) reportAt(work, ss1410, use, root.name);
       continue;
     }
     if (isFailedTag(work, opening)) continue;

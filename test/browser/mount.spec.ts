@@ -186,6 +186,15 @@ test.describe("a mount that is removed", () => {
     expect(after).toEqual(["start a false", "end a", "unmark m", "0", "undefined", "undefined", ""]);
   });
 
+  test("stops the component and the behaviour of one element, the behaviour first", async ({ page }) => {
+    await run(page, 'mounts.push(await show("Noted", { text: "m" }))');
+    await attached(page, 1);
+    await page.locator(".noted").click();
+    await expect(page.locator(".noted")).toHaveText("1");
+    await expect(page.locator(".noted")).toHaveAttribute("data-clicked", "m");
+    expect(await run(page, "mounts[0].dispose(); return globalThis.log")).toEqual(["unmark m", "end noted"]);
+  });
+
   test("undoes a component that a script had taken out of it", async ({ page }) => {
     await run(page, 'mounts.push(await show("Ticker", { name: "a" }))');
     await attached(page, 1);

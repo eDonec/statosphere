@@ -13,8 +13,8 @@ export interface RootsOptions<Instance extends Running> {
   // Whether the attach function of a component is here, so that a root can start at once.
   isReady(id: string): boolean;
   fetch(id: string): Promise<void>;
-  // `old` is the instance whose place this one takes after an edit.
-  start(root: Element, old?: Instance): Instance | undefined;
+  // `old` is the instance whose place this one takes after an edit. A root may start a behaviour beside its component.
+  start(root: Element, id: string, old?: Instance): Instance | undefined;
   // Where a branch can show a root later, and whether a root is there now.
   within(): Element | Document;
   holds(root: Element): boolean;
@@ -26,6 +26,8 @@ export type Resumed<Instance> = ReadonlyMap<Node | undefined, Instance | undefin
 export interface Roots<Instance extends Running> {
   readonly running: ReadonlyMap<Element, Instance>;
   readonly waiting: ReadonlyMap<Element, AbortController>;
+  // The behaviours that run on the root of a component.
+  readonly beside: ReadonlyMap<Element, Instance>;
   attach(roots: readonly Element[], resumed?: Resumed<Instance>): void;
   // The nearest root around one when it started, which still tells once a branch has taken it out of the page.
   above(root: Element): Element | undefined;
@@ -40,11 +42,50 @@ export function rootsIn(node: Node): Element[] {
   return [...(isRoot(node) ? [node as Element] : []), ...(node as Element | Document).querySelectorAll("[data-c]")];
 }
 
+interface Part<Instance> {
+  idOf(root: Element): string;
+  loadOf(root: Element): string | null;
+  run(root: Element, start: () => Instance | undefined): Instance | undefined;
+  readonly running: Map<Element, Instance>;
+  readonly waiting: Map<Element, AbortController>;
+}
+
+interface Job<Instance> {
+  part: Part<Instance>;
+  root: Element;
+}
+
 const idOf = (root: Element): string => root.getAttribute("data-c") ?? "";
+const besideOf = (root: Element): string => root.getAttribute("data-u") ?? "";
+
+function write(root: Element, name: string, value: string | null): void {
+  if (value === null) root.removeAttribute(name);
+  else root.setAttribute(name, value);
+}
+
+// A behaviour reads its props from `data-p`, which belongs to the component, and `data-enhanced` tells of the component alone.
+function besideComponent<Result>(root: Element, start: () => Result): Result {
+  const [data, enhanced] = [root.getAttribute("data-p"), root.getAttribute("data-enhanced")];
+  write(root, "data-p", root.getAttribute(`data-p-${besideOf(root).toLowerCase()}`));
+  try {
+    return start();
+  } finally {
+    write(root, "data-p", data);
+    write(root, "data-enhanced", enhanced);
+  }
+}
 
 export function createRoots<Instance extends Running>({ view, strategies, isReady, fetch, start, within: container, holds }: RootsOptions<Instance>): Roots<Instance> {
-  const running = new Map<Element, Instance>();
-  const waiting = new Map<Element, AbortController>();
+  const component: Part<Instance> = { idOf, loadOf: (root) => root.getAttribute("data-l"), run: (_, start) => start(), running: new Map(), waiting: new Map() };
+  const behaviour: Part<Instance> = {
+    idOf: besideOf,
+    loadOf: (root) => root.getAttribute(`data-l-${besideOf(root).toLowerCase()}`),
+    run: besideComponent,
+    running: new Map(),
+    waiting: new Map(),
+  };
+  // The start of a component that is still fetched, which its behaviour waits for.
+  const starting = new WeakMap<Element, Promise<void>>();
   const parents = new WeakMap<Element, Element>();
   let seen = new WeakSet<Element>();
   let observer: MutationObserver | undefined;
@@ -55,74 +96,83 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
     return false;
   };
 
-  const attachNow = (root: Element, old?: Instance): void => {
+  const attachNow = ({ part, root }: Job<Instance>, old?: Instance): void => {
     if (!holds(root)) {
       seen.delete(root);
       return;
     }
     const parent = root.parentElement?.closest("[data-c]");
     if (parent) parents.set(root, parent);
-    const instance = start(root, old);
-    if (instance !== undefined) running.set(root, instance);
+    const instance = part.run(root, () => start(root, part.idOf(root), old));
+    if (instance !== undefined) part.running.set(root, instance);
   };
 
-  const wait = (root: Element): AbortController => {
+  const wait = ({ part, root }: Job<Instance>): AbortController => {
     const stop = new AbortController();
-    waiting.set(root, stop);
+    part.waiting.set(root, stop);
     return stop;
   };
 
-  const attachWaiting = (root: Element, stop: AbortController, old?: Instance): void => {
+  const attachWaiting = (job: Job<Instance>, stop: AbortController, old?: Instance): void => {
     if (stop.signal.aborted) return;
-    waiting.delete(root);
+    job.part.waiting.delete(job.root);
     stop.abort();
-    attachNow(root, old);
+    attachNow(job, old);
   };
 
+  const resumedBy = ({ part, root }: Job<Instance>, resumed: Resumed<Instance>): Instance | undefined => (part === component ? resumed.get(root) : undefined);
+
   // A context is read from the root around, which must have attached first, so these keep the order of the document.
-  const attachTogether = async (roots: readonly Element[], resumed: Resumed<Instance>): Promise<void> => {
-    const stops = roots.map(wait);
-    await Promise.all([...new Set(roots.map(idOf))].map((id) => fetch(id).catch(reportError)));
-    roots.forEach((root, index) => {
-      attachWaiting(root, stops[index] as AbortController, resumed.get(root));
+  const attachTogether = async (jobs: readonly Job<Instance>[], resumed: Resumed<Instance>): Promise<void> => {
+    const stops = jobs.map(wait);
+    await Promise.all([...new Set(jobs.map(({ part, root }) => part.idOf(root)))].map((id) => fetch(id).catch(reportError)));
+    jobs.forEach((job, index) => {
+      attachWaiting(job, stops[index] as AbortController, resumedBy(job, resumed));
     });
   };
 
-  const attachLater = (root: Element, load: string): void => {
+  const attachLater = (job: Job<Instance>, load: string): void => {
+    const { part, root } = job;
     const window = view();
-    const stop = wait(root);
+    const stop = wait(job);
     const { signal } = stop;
     let started = false;
-    const begin = async (): Promise<void> => {
-      if (started || signal.aborted) return;
-      started = true;
+    const finish = async (): Promise<void> => {
+      const first = part === behaviour ? starting.get(root) : undefined;
       try {
-        await fetch(idOf(root));
+        await fetch(part.idOf(root));
         await eagerDone;
       } catch (error) {
         reportError(error);
         return;
       }
-      attachWaiting(root, stop);
+      await first;
+      attachWaiting(job, stop);
+    };
+    const begin = (): void => {
+      if (started || signal.aborted) return;
+      started = true;
+      const done = finish();
+      if (part === component) starting.set(root, done);
     };
     if (load === "visible") {
       const observer = new window.IntersectionObserver(
         (entries) => {
-          if (entries.some((entry) => entry.isIntersecting)) void begin();
+          if (entries.some((entry) => entry.isIntersecting)) begin();
         },
         { rootMargin: strategies().visibleMargin },
       );
       observer.observe(root);
       signal.addEventListener("abort", () => observer.disconnect());
     } else if (load === "idle") {
-      if ("requestIdleCallback" in window) window.requestIdleCallback(() => void begin());
+      if ("requestIdleCallback" in window) window.requestIdleCallback(begin);
       else (window as Window).setTimeout(begin, strategies().idleTimeout);
     } else if (load === "interact") {
       for (const type of ["pointerenter", "focusin", "touchstart"]) root.addEventListener(type, begin, { signal });
     } else {
       const query = window.matchMedia(load.slice("media:".length));
       const check = (): void => {
-        if (query.matches) void begin();
+        if (query.matches) begin();
       };
       query.addEventListener("change", check, { signal });
       check();
@@ -131,12 +181,14 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
 
   const attach = (roots: readonly Element[], resumed: Resumed<Instance> = new Map()): void => {
       for (const root of roots) seen.add(root);
-      const eager = roots.filter((root) => !root.hasAttribute("data-l") || resumed.has(root));
-      const ready = eager.every((root) => isReady(idOf(root)));
+      const beside = roots.filter((root) => root.hasAttribute("data-u"));
+      const jobs = [...roots.map((root) => ({ part: component, root })), ...beside.map((root) => ({ part: behaviour, root }))];
+      const eager = jobs.filter(({ part, root }) => part.loadOf(root) === null || resumed.has(root));
+      const ready = eager.every(({ part, root }) => isReady(part.idOf(root)));
       if (!ready) eagerDone = Promise.all([eagerDone, attachTogether(eager, resumed)]);
-      for (const root of roots) {
-        if (!eager.includes(root)) attachLater(root, root.getAttribute("data-l") as string);
-        else if (ready) attachNow(root, resumed.get(root));
+      for (const job of jobs) {
+        if (!eager.includes(job)) attachLater(job, job.part.loadOf(job.root) as string);
+        else if (ready) attachNow(job, resumedBy(job, resumed));
       }
   };
 
@@ -150,8 +202,9 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
   };
 
   return {
-    running,
-    waiting,
+    running: component.running,
+    waiting: component.waiting,
+    beside: behaviour.running,
     above: (root) => parents.get(root),
     attach(roots, resumed) {
       watch();
@@ -164,19 +217,21 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
         seen = new WeakSet();
       }
       const errors: unknown[] = [];
-      for (const [root, instance] of running) {
-        if (within !== undefined && !isInside(root, within)) continue;
-        running.delete(root);
-        try {
-          instance.dispose();
-        } catch (error) {
-          errors.push(error);
+      for (const { running, waiting } of [behaviour, component]) {
+        for (const [root, instance] of running) {
+          if (within !== undefined && !isInside(root, within)) continue;
+          running.delete(root);
+          try {
+            instance.dispose();
+          } catch (error) {
+            errors.push(error);
+          }
         }
-      }
-      for (const [root, stop] of waiting) {
-        if (within !== undefined && !isInside(root, within)) continue;
-        stop.abort();
-        waiting.delete(root);
+        for (const [root, stop] of waiting) {
+          if (within !== undefined && !isInside(root, within)) continue;
+          stop.abort();
+          waiting.delete(root);
+        }
       }
       if (errors.length > 0) throw errors[0];
     },

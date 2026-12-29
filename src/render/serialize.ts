@@ -1,6 +1,6 @@
 import ss3020 from "../compiler/diagnostics/ss3020.ts";
 import ss2020 from "../compiler/diagnostics/ss2020.ts";
-import { innerCaptures } from "../compiler/html-tables.ts";
+import { innerCaptures, ownLoad } from "../compiler/html-tables.ts";
 import { nameIn, type Outer, outerOf, type RenderContext, reportOnce, stateOf } from "./context.ts";
 import { escapeAttribute, join, map, type Part } from "./html.ts";
 import { scan } from "./scan.ts";
@@ -136,6 +136,37 @@ export function rootAttributes(ctx: RenderContext, id: string, json: string | un
   return ` data-c="${escapeAttribute(id)}"${data}${strategy}`;
 }
 
+const behaviourText = (id: string, data: string | undefined, load: string | undefined): string =>
+  ` data-u="${id}"${data === undefined ? "" : ` ${innerCaptures(id)}="${data}"`}${load === undefined ? "" : ` ${ownLoad(id)}="${load}"`}`;
+
+export function behaviourAttributes(ctx: RenderContext, id: string, json: string | undefined, load: string | undefined, file: string, at: number, onRoot: boolean): string {
+  const page = stateOf(ctx);
+  page.behaviours.add(id);
+  if (!onRoot) return rootAttributes(ctx, id, json, load, file, at);
+  page.shared = true;
+  page.root(id, load, nameIn(ctx), file);
+  const written = behaviourText(id, json === undefined ? undefined : escapeAttribute(json), load === undefined ? undefined : escapeAttribute(load));
+  if (json !== undefined) {
+    page.captured(id, json, written);
+    measure(ctx, file, at, json);
+  }
+  return written;
+}
+
+// Gives the names of a component's root to the component that returns the element of a behaviour.
+function shareRoot(ctx: RenderContext, opening: string, id: string, attributes: ReadonlyMap<string, string>): string {
+  const page = stateOf(ctx);
+  page.shared = true;
+  const [data, load] = [attributes.get("data-p"), attributes.get("data-l")];
+  const captured = `data-c="${id}"${data === undefined ? "" : ` data-p="${data}"`}`;
+  const old = ` ${captured}${load === undefined ? "" : ` data-l="${load}"`}`;
+  const written = behaviourText(id, data, load);
+  const instance = page.instances.find((one) => one.component === id && one.written === captured);
+  if (instance !== undefined) instance.written = written;
+  const at = opening.lastIndexOf(old);
+  return opening.slice(0, at) + written + opening.slice(at + old.length);
+}
+
 function innerAttributes(ctx: RenderContext, { inner }: Outer, id: string, json: string | undefined, file: string, at: number): string {
   inner.push(id);
   stateOf(ctx).shares(id);
@@ -163,13 +194,15 @@ export function $q(ctx: RenderContext, id: string, file: string, values: readonl
         throw new Error(`${file}: \`${component}\` is a live component and returns \`<${name}>\`, ${reason}`);
       };
       if (tag === undefined || top.length > 1 || loose || !closed) return fail("which gives something other than one HTML element. The element is where the instance lives, so write one around it.");
-      if (tag.attributes.has("data-c")) return fail("whose element is already the root of another live component or of a behaviour. An element is the root of one instance, so write one around it.");
+      const held = tag.attributes.get("data-c");
+      if (held !== undefined && !stateOf(ctx).behaviours.has(held)) return fail("whose element is already the root of another live component. An element is the root of one instance, so write one around it.");
       if ([...inner, outer?.id ?? id].some((own) => ["data-r", "data-t"].some((attribute) => tag.attributes.get(attribute)?.replace(/\.?[0-9]+$/, "") === own))) {
         return fail("which gives back an element that a component on it already binds. The element a component binds stands inside its root, so return that element itself, or write one around it.");
       }
       if (provides !== "" && tag.attributes.has("data-x")) return fail("and both provide a live context. An element holds the contexts of one component, so write one around it.");
       const shared = outer === undefined && inner.length > 0 ? ` data-b="${inner.join(" ")}"` : "";
-      return `${html.slice(0, tag.end).trimEnd()}${attributes}${shared}${provides === "" ? "" : ` data-x="${provides}"`}${own}${html.slice(tag.end)}`;
+      const opening = html.slice(0, tag.end).trimEnd();
+      return `${held === undefined ? opening : shareRoot(ctx, opening, held, tag.attributes)}${attributes}${shared}${provides === "" ? "" : ` data-x="${provides}"`}${own}${html.slice(tag.end)}`;
     },
   };
 }

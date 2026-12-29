@@ -515,6 +515,7 @@ export const compilerAttributes: readonly string[] = [
   "data-b",
   "data-p",
   "data-l",
+  "data-u",
   "data-x",
   "data-o",
   "data-r",
@@ -530,9 +531,11 @@ export const compilerAttributes: readonly string[] = [
 // The name an inner component of a root has its captures under, since `data-p` holds those of the outer one.
 export const innerCaptures = (id: string): string => `data-p-${id.replace(/[A-Z]/g, (letter) => letter.toLowerCase())}`;
 
+export const ownLoad = (id: string): string => innerCaptures(id).replace("data-p", "data-l");
+
 const reservedNames: ReadonlySet<string> = new Set(compilerAttributes);
 
-export const isReserved = (name: string): boolean => reservedNames.has(name.toLowerCase()) || /^data-p-/i.test(name);
+export const isReserved = (name: string): boolean => reservedNames.has(name.toLowerCase()) || /^data-[pl]-/i.test(name);
 
 const reference = /&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/g;
 

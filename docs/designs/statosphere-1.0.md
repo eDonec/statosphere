@@ -2066,7 +2066,7 @@ milestone that implements the rule.
 | M0        | 1010, 1011, 2001, 2002, 2003, 2004, 2010                                                                 |
 | M1        | 1001, 1002, 1003, 1012, 1030, 1031, 1100, 1101, 1102, 1103, 1104, 1105, 1131, 1132, 1133, 1134, 1200, 1201 (retired after 0.2.1), 2020 |
 | M2        | 4001, 4003, 4004                                                                                         |
-| M3        | 1013, 1110, 1111, 1112, 1120, 1150, 1210, 1410, 4002                                                           |
+| M3        | 1013, 1110, 1111, 1112, 1120, 1150, 1210, 1410 (retired after 0.5.0), 4002                                                           |
 | M4        | 1130, 1142, 1300, 1301, 2040, 3020, 3030                                                                 |
 | M5        | 1310, 1311, 1312, 4005, 4006                                                                             |
 | M6        | 1141, 1400, 1420, 2030, 2050                                                                       |
@@ -2088,7 +2088,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `analyse/react.ts`                       | 1020                                       |
 | any analyse stage and `emit-client/`, through `refuse` in `analyse/index.ts` | 1900 |
 | `analyse/events.ts`                      | 1200                                       |
-| `analyse/load.ts`                        | 1210, 1410 (`render/spread.ts` for a `use` in a spread) |
+| `analyse/load.ts`                        | 1210 |
 | `analyse/tags.ts`                        | 1013                                       |
 | `analyse/lists.ts`                       | 1300, 1301, 1310, 1312                     |
 | `analyse/parts.ts`                       | 1311                                       |

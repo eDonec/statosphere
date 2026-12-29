@@ -35,7 +35,7 @@ import {
 import { writeRowBranch } from "./branches.ts";
 import { headTargets } from "./head.ts";
 import { emitJsx, guardOf, emitTop, type LiveParts, literal, type Piece, positionOf, propertyKey, type ServerEmit, type SideState } from "./jsx.ts";
-import { markerParts, ownTest, rootName, rootPart, writeOuter } from "./markers.ts";
+import { markerParts, ownTest, rootPart, rootTest, writeOuter } from "./markers.ts";
 
 export interface EmitServerInput {
   file: string;
@@ -187,7 +187,7 @@ function liveParts(model: ModuleModel | undefined, out: Splice, helpers: Set<str
     passive: (node: Node) => ownerAt(node)?.passive === true,
     rootOf(opening: JsxTagged) {
       const root = roots.get(opening.getStart());
-      return root === undefined ? undefined : rootName(root);
+      return root === undefined ? undefined : rootTest(root);
     },
     island: (opening: JsxTagged) => (roots.get(opening.getStart())?.island ?? "never") !== "never",
     provided(node: Node): readonly string[] {

@@ -49,14 +49,13 @@ const roots = createRoots<Instance>({
   fetch: fetchAttacher,
   within: () => document,
   holds: (root) => root.isConnected,
-  start(root, old) {
-    const id = root.getAttribute("data-c") ?? "";
+  start(root, id, old) {
     const { attach, code = "" } = attachers.get(id) ?? {};
     if (attach === undefined) return undefined;
     return { id, code, ...startRecorded(attach, root, old?.record) };
   },
 });
-const { liveOf, runningOf, pair, patch, replace } = createPatcher({ roots, holds: (live) => live.isConnected, refusesScripts: true });
+const { liveOf, runningOf, besideOf, pair, patch, replace } = createPatcher({ roots, holds: (live) => live.isConnected, refusesScripts: true });
 
 function enqueue(work: () => void | Promise<void>): Promise<void> {
   queue = queue.then(async () => {
@@ -120,13 +119,12 @@ function restoreStale(): void {
     return component !== undefined && instance.code !== component.code;
   };
   const known = new Map<Element, Element>();
-  for (const root of server.querySelectorAll("[data-c]")) if (runningOf(root) !== undefined) known.set(liveOf(root) as Element, root);
+  for (const root of server.querySelectorAll("[data-c]")) if ((runningOf(root) ?? besideOf(root)) !== undefined) known.set(liveOf(root) as Element, root);
   for (const root of server.querySelectorAll("[data-c]")) {
-    const instance = runningOf(root);
-    if (instance !== undefined && isOld(instance)) stale.add(ownersReach(root));
+    if ([runningOf(root), besideOf(root)].some((instance) => instance !== undefined && isOld(instance))) stale.add(ownersReach(root));
   }
   // A root of a branch that was hidden when the page was built has no place in that page, so the one around it restarts.
-  for (const [root, instance] of roots.running) {
+  for (const [root, instance] of [...roots.running, ...roots.beside]) {
     if (!isOld(instance)) continue;
     for (let around: Element | undefined = root; around !== undefined; around = roots.above(around)) {
       const found = known.get(around);

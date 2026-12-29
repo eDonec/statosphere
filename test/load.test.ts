@@ -139,8 +139,10 @@ describe("load and use", () => {
     });
   }
 
-  test("use on the root of a live component is SS1410 when the root's tag is held in a variable too", () => {
-    assert.deepEqual(emitter.emit("use-root-variable.tsx").diagnostics.map((d) => d.code), ["SS1410"]);
+  test("use on the root of a live component says so, when the root's tag is held in a variable too", () => {
+    const { diagnostics, server } = emitter.emit("use-root-variable.tsx");
+    assert.deepEqual(diagnostics, []);
+    assert.match(server.code, /\$use\(\$ctx, go, \$file, \d+, "\d+:\d+", undefined, true\)/);
   });
 
   test("use outside a component waits for the page", () => {

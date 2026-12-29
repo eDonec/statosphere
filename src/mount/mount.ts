@@ -71,8 +71,8 @@ export async function mount<Props extends object>(
     fetch: chunks.fetch,
     within: () => element,
     holds: (root) => element.contains(root) && !isInHole(element, root),
-    start(root) {
-      const stop = chunks.start(root.getAttribute("data-c") ?? "", root);
+    start(root, id) {
+      const stop = chunks.start(id, root);
       if (stop === undefined) return undefined;
       return {
         dispose() {

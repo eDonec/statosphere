@@ -317,7 +317,8 @@ function writeLoad(e: ServerEmit, load: JsxAttribute): void {
   e.out.insert(`, $file, ${positionOf(load)})`);
 }
 
-function writeUse(e: ServerEmit, use: JsxAttribute, load: JsxAttribute | undefined): void {
+function writeUse(e: ServerEmit, opening: JsxTagged, use: JsxAttribute): void {
+  const load = findJsxAttribute(opening, "load");
   openCall(e, "$use");
   e.out.insert(`${contextOf(e)}, `);
   writeValue(e, use);
@@ -326,6 +327,8 @@ function writeUse(e: ServerEmit, use: JsxAttribute, load: JsxAttribute | undefin
     e.out.insert(", ");
     writeLoad(e, load);
   }
+  const root = e.live?.rootOf(opening);
+  if (root !== undefined) e.out.insert(`${load === undefined ? ", undefined" : ""}, ${root}`);
   e.out.insert(")");
 }
 
@@ -390,7 +393,7 @@ function contentPieces(
   }
   for (const attribute of own) if (isWritten(attribute)) attributePieces(e, attribute, tag, written);
   written.push(...(e.live?.after(opening) ?? []));
-  if (use !== undefined && (spread === undefined || own.includes(use))) written.push(() => writeUse(e, use, findJsxAttribute(opening, "load")));
+  if (use !== undefined && (spread === undefined || own.includes(use))) written.push(() => writeUse(e, opening, use));
   if (takesChildren) {
     pieces.push(() => {
       openCall(e, "$w");
@@ -524,14 +527,15 @@ function ownEntries(e: ServerEmit, island: boolean, held: JsxAttribute | undefin
 function useEntries(e: ServerEmit, opening: JsxTagged): (() => void)[] {
   const root = e.live?.rootOf(opening);
   const load = findJsxAttribute(opening, "load");
-  if (root !== undefined) return [() => e.out.insert(`root: ${root}`)];
-  if (load === undefined) return [];
-  return [
-    () => {
+  const entries: (() => void)[] = [];
+  if (root !== undefined) entries.push(() => e.out.insert(`root: ${root}`));
+  if (load !== undefined) {
+    entries.push(() => {
       e.out.insert("load: ");
       writeLoad(e, load);
-    },
-  ];
+    });
+  }
+  return entries;
 }
 
 function writeEntries(e: ServerEmit, entries: readonly (() => void)[]): void {
