@@ -234,6 +234,32 @@ export function App() {
     });
   }
 
+  for (const [name, away, one] of [
+    ["Given", " render={<b>r</b>}", ""],
+    ["Either", " big render={<b>r</b>}", " render={<b>r</b>}"],
+    ["Picked", " label={String(items.length)} big", " label={String(items.length)}"],
+  ] as const) {
+    const wrapped = (given: string): Record<string, string> => {
+      const { "src/components/parts.tsx": source = "", ...others } = files(name, "", `<${name} id="s"${given} load="visible">s</${name}>`);
+      const more = `export const Given = ({ id, label, render: given, children }: Props) => <Clicked id={id} label={label} render={given}>{children}</Clicked>;
+export const Picked = ({ id, label, big, children }: Props) => <Clicked id={id} label={label} render={big ? <b>r</b> : undefined}>{children}</Clicked>;
+`;
+      return { ...others, "src/components/parts.tsx": source + more };
+    };
+
+    test(`is refused a \`load\` in a use that comes to several elements: ${name}`, async () => {
+      const { diagnostics } = await build({ root: written("row-props-load-several", wrapped(away)) });
+      assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1900"]);
+      assert.match(diagnostics[0]?.message ?? "", new RegExp(`^The \`load\` attribute on \`<${name}>\` in \`<App>\`, which .*has no element of its own in this use, is not supported`));
+    });
+
+    test(`keeps a \`load\` in a use that comes to one element: ${name}`, async () => {
+      const root = written("row-props-load-one", wrapped(one));
+      assert.deepEqual((await build({ root })).diagnostics, []);
+      assert.match(readFileSync(join(root, "dist", "index.html"), "utf8"), /<div class="beside"><li id="s"[^>]* data-l="visible"/);
+    });
+  }
+
   test("is not settled by an entity in the text of an attribute, so the finished page decides", async () => {
     await assert.rejects(build({ root: written("row-props-entity", files("Entity", ' kind="a&amp;b"')) }), /The list of `<App>` has rows that are text, given by the component that is the row/);
   });

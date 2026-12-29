@@ -2,7 +2,9 @@ import {
   isOwnName,
   ownName,
   partsOf,
+  spares,
   calledProp,
+  calledTags,
   significant,
   absenceTest,
   aliasedName,
@@ -101,10 +103,13 @@ export type Target = Named | { held: string } | { file: string; name: string };
 // What a tag of a component may hold, over the whole site.
 export type Candidate = { file: string; name: string } | { element: string };
 
+// One that a use gives, and whether it gives an element of it.
+type GivenCandidate = Candidate & { given?: true };
+
 type SiteTags = ReadonlyMap<string, ReadonlyMap<string, ReadonlyMap<string, readonly Candidate[]>>>;
 
 // What one use gives to the props that reach a tag. A prop that is not here is not given, or not to be seen.
-type Given = ReadonlyMap<string, Candidate>;
+type Given = ReadonlyMap<string, GivenCandidate>;
 
 export function heldIn({ tags, together }: Pick<SitePasses, "tags" | "together">, file: string, name: string): HeldValues<Candidate> | undefined {
   const held = tags.get(file)?.get(name);
@@ -318,6 +323,8 @@ export interface ModulePasses {
   hands: ReadonlyMap<string, readonly Hand[]>;
   // The props of each component that hold the element of a `<Slot>`, and the uses that give markup to a prop.
   slotted: ReadonlyMap<string, readonly string[]>;
+  // What the elements have that stand for those props where a use gives none, `class/render`.
+  spare: ReadonlyMap<string, readonly string[]>;
   gifts: ReadonlyMap<string, readonly Hand[]>;
   // Of `class` and `style`, those that each component reads by their name.
   worded: ReadonlyMap<string, ReadonlySet<string>>;
@@ -1075,6 +1082,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
   const held = new Map<string, Map<string, Held>>();
   const hands = new Map<string, Hand[]>();
   const slotted = new Map<string, string[]>();
+  const spare = new Map<string, readonly string[]>();
   const gifts = new Map<string, Hand[]>();
   const gives = new Map<string, Gift[]>();
   for (const opening of jsxOpenings(tree)) {
@@ -1082,6 +1090,8 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
     let fn: Node | undefined = opening.parent;
     while (fn !== undefined && !isComponentFunction(fn, { pageModule: true })) fn = fn.parent;
     const within = fn === undefined ? "" : (functionNameOf(fn as ComponentFunction) ?? "default");
+    const elements = fn === undefined ? undefined : spares.get(fn);
+    if (elements !== undefined) spare.set(within, [...elements].flatMap(([prop, found]) => found.flatMap((attributes) => attributes.filter(isJsxAttribute).map((attribute) => ownName(jsxAttributeName(attribute), prop)))));
     const handed = handsOf(tree, opening);
     const gift = givenBy(tree, opening, (spread) => placeOf(tree, file, opening, spread));
     if (gift.names.length + gift.spreads.length > 0) {
@@ -1093,7 +1103,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
     if (given.length > 0) gifts.set(within, [...(gifts.get(within) ?? []), ...given]);
     const element = slotUses.get(opening)?.prop;
     if (element !== undefined) slotted.set(within, [...(slotted.get(within) ?? []), element]);
-    if (fn !== undefined && isHeldTag(tree, opening)) held.set(within, (held.get(within) ?? new Map<string, Held>()).set(jsxTagName(opening), heldBy(tree, opening.tagName)));
+    if (fn !== undefined && isHeldTag(tree, opening)) held.set(within, (held.get(within) ?? new Map<string, Held>()).set(jsxTagName(opening), heldBy(tree, opening.tagName, calledTags.has(opening))));
     if (fn === undefined) {
       const targets = targetsOf(tree, undefined, opening);
       loose.push(...targets);
@@ -1176,7 +1186,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
       return undefined;
     });
   }
-  return { ...rootsOf(tree), placed: [...placedFunctions(tree).values()], components, gives, asks, keeps, leads: [...leads], calls, takes, tucks, slots, uses, traits, controls, provides, held, hands, slotted, gifts, feeds, looseFeeds, worded: slotted.size + gifts.size > 0 ? wordedIn(tree) : new Map(), loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports], doubts: doubtsOf(tree) };
+  return { ...rootsOf(tree), placed: [...placedFunctions(tree).values()], components, gives, asks, keeps, leads: [...leads], calls, takes, tucks, slots, uses, traits, controls, provides, held, hands, slotted, spare, gifts, feeds, looseFeeds, worded: slotted.size + gifts.size > 0 ? wordedIn(tree) : new Map(), loose, effects: /\$effect\b/.test(tree.text), values: valuesOf(tree), imports: [...imports], doubts: doubtsOf(tree) };
 }
 
 const isWorded = (name: string): boolean => name === "class" || name === "style";
@@ -1222,30 +1232,35 @@ export function isWhole(modules: ReadonlyMap<string, ModulePasses>, find: Find, 
 
 const isComponent = (candidate: Candidate): candidate is { file: string; name: string } => "file" in candidate;
 
+const isElementGiven = ({ element }: Held) => (candidate: Candidate): GivenCandidate => (element === true ? { ...candidate, given: true } : candidate);
+
+// What a tag can hold of what its props are given: an element is no function that it could call.
+const asTag = ({ called }: Held, candidates: readonly GivenCandidate[]): Candidate[] => candidates.flatMap(({ given, ...candidate }) => (called === true && given === true ? [] : [candidate as Candidate]));
+
 // Whether a name is longer than any that uses give each other, which only a component that ends up in itself makes.
 export function lengthLimit(modules: ReadonlyMap<string, ModulePasses>): (name: string) => boolean {
   const all = [...modules.values()].flatMap(({ hands }) => [...hands.values()].flat());
   const dots = (name: string): number => partsOf(name).length;
-  const given = [...modules.values()].flatMap(({ gives }) => [...gives.values()].flat().flatMap(({ names }) => names));
+  const given = [...modules.values()].flatMap(({ gives, spare }) => [...[...gives.values()].flat().flatMap(({ names }) => names), ...[...spare.values()].flat()]);
   const limit = Math.max(1, ...new Set([...all.map(({ prop }) => dots(prop)), ...given.map(dots)])) + new Set(all.filter(({ except, rename }) => except !== undefined && rename?.to !== undefined).map(({ at }) => at)).size;
   return (name) => dots(name) > limit;
 }
 
 // The values of each tag that is held in a name: those its own text names, then those the site gives to the props it reads.
 // `unknown` takes the tags that are given something the compiler cannot find.
-function followTags(modules: ReadonlyMap<string, ModulePasses>, find: Find, unknown: Set<string>, given: Map<string, Map<string, Map<string, Candidate>>>): SiteTags {
+function followTags(modules: ReadonlyMap<string, ModulePasses>, find: Find, unknown: Set<string>, given: Map<string, Map<string, Map<string, GivenCandidate>>>): SiteTags {
   if ([...modules.values()].every(({ held }) => held.size === 0)) return new Map();
   const resolve = (file: string, named: Named): Candidate[] => resolveNamed(modules, find, file, named);
   const own = (file: string, held: Held): Candidate[] => namedBy(modules, find, file, held);
   const unread = new Set<string>();
   const isTooLong = lengthLimit(modules);
-  const passed = (key: string, { props }: Held): Candidate[] => props.flatMap((prop) => [...(given.get(key)?.get(prop)?.values() ?? [])]);
+  const passed = (key: string, { props }: Held): GivenCandidate[] => props.flatMap((prop) => [...(given.get(key)?.get(prop)?.values() ?? [])]);
   for (let changed = true; changed; ) {
     changed = false;
-    const add = (key: string, prop: string, candidates: readonly Candidate[]): void => {
+    const add = (key: string, prop: string, candidates: readonly GivenCandidate[]): void => {
       if (candidates.length === 0) return;
-      const props = given.get(key) ?? new Map<string, Map<string, Candidate>>();
-      const known = props.get(prop) ?? new Map<string, Candidate>();
+      const props = given.get(key) ?? new Map<string, Map<string, GivenCandidate>>();
+      const known = props.get(prop) ?? new Map<string, GivenCandidate>();
       given.set(key, props.set(prop, known));
       for (const candidate of candidates) {
         const id = JSON.stringify(candidate);
@@ -1259,10 +1274,10 @@ function followTags(modules: ReadonlyMap<string, ModulePasses>, find: Find, unkn
         const key = `${file}\n${name}`;
         for (const { to, prop, held, except, rename } of hands) {
           const tag = "local" in to ? module.held.get(name)?.get(to.local) : undefined;
-          const targets = (tag === undefined ? resolve(file, to) : [...own(file, tag), ...passed(key, tag)]).filter(isComponent).map((target) => `${target.file}\n${target.name}`);
+          const targets = (tag === undefined ? resolve(file, to) : [...own(file, tag), ...asTag(tag, passed(key, tag))]).filter(isComponent).map((target) => `${target.file}\n${target.name}`);
           for (const target of targets) {
             if (except === undefined) {
-              const candidates = [...own(file, held), ...passed(key, held)];
+              const candidates = [...own(file, held).map(isElementGiven(held)), ...passed(key, held)];
               if (candidates.length === 0 && held.props.length === 0) unread.add(`${target}\n${prop}`);
               add(target, prop, candidates);
             }
@@ -1276,7 +1291,7 @@ function followTags(modules: ReadonlyMap<string, ModulePasses>, find: Find, unkn
     }
   }
   return new Map([...modules].flatMap(([file, module]) => (module.held.size === 0 ? [] : [[file, new Map([...module.held].map(([name, tags]) => [name, new Map([...tags].map(([tag, held]) => {
-    const others = passed(`${file}\n${name}`, held).map((candidate) => [JSON.stringify(candidate), candidate] as const).sort(([one], [other]) => (one < other ? -1 : 1));
+    const others = asTag(held, passed(`${file}\n${name}`, held)).map((candidate) => [JSON.stringify(candidate), candidate] as const).sort(([one], [other]) => (one < other ? -1 : 1));
     const isUnread = isEmpty(held) || held.components.some((named) => resolve(file, named).length === 0) || held.props.some((prop) => unread.has(`${file}\n${name}\n${prop}`));
     if (isUnread && others.length === 0 && own(file, held).length === 0) unknown.add(`${file}\n${name}\n${tag}`);
     return [tag, [...new Map([...own(file, held).map((candidate) => [JSON.stringify(candidate), candidate] as const), ...others]).values()]] as const;
@@ -1321,10 +1336,11 @@ function followTogether(modules: ReadonlyMap<string, ModulePasses>, find: Find, 
       changed = true;
     }
   }
-  const valuesIn = (file: string, held: Held, given: Given): readonly (Candidate | undefined)[] => {
+  const valuesIn = (file: string, held: Held, given: Given): readonly (GivenCandidate | undefined)[] => {
     const passed = held.props.flatMap((prop) => given.get(prop) ?? []);
+    if (held.called === true && passed.some((one) => one.given === true)) return [undefined];
     if (held.spare && passed.length > 0) return passed;
-    const values = [...namedBy(modules, find, file, held), ...passed];
+    const values = [...namedBy(modules, find, file, held).map(isElementGiven(held)), ...passed];
     const isWhole = held.sure && values.length > 0 && (held.spare || passed.length === held.props.length);
     return isWhole ? values : [...values, undefined];
   };
@@ -1359,7 +1375,7 @@ function followTogether(modules: ReadonlyMap<string, ModulePasses>, find: Find, 
     const together = new Map<string, ReadonlyMap<string, number>>();
     const choices = [...held].map(([tag, values]) => ({ tag, text: modules.get(file)?.held.get(name)?.get(tag), places: new Map(values.map((value, place) => [JSON.stringify(value), place])) }));
     for (const given of reached.get(keyOf(file, name))?.values() ?? []) {
-      const chosen = choices.map(({ tag, text, places }) => [tag, text === undefined ? [undefined] : valuesIn(file, text, given).map((value) => value && places.get(JSON.stringify(value)))] as const);
+      const chosen = choices.map(({ tag, text, places }) => [tag, text === undefined ? [undefined] : valuesIn(file, text, given).map((value) => value && places.get(JSON.stringify(asTag(text, [value])[0])))] as const);
       for (const places of product(chosen)) together.set(JSON.stringify([...places]), places);
     }
     const sorted = [...together].sort(([one], [other]) => (one < other ? -1 : 1)).map(([, places]) => places);
@@ -1405,7 +1421,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     tag?: string;
   }
   const unknown = new Set<string>();
-  const heldBy = new Map<string, Map<string, Map<string, Candidate>>>();
+  const heldBy = new Map<string, Map<string, Map<string, GivenCandidate>>>();
   const tags = followTags(modules, find, unknown, heldBy);
   const chosen = new Set<string>();
   const edges = new Map<string, Edge[]>();
@@ -1652,7 +1668,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     return true;
   };
   // The names that some use gives a component in its text, by way of the spreads that hand them on. `title/render` is one of a given element.
-  const owned = new Map<string, Set<string>>();
+  const owned = new Map<string, Set<string>>([...modules].flatMap(([file, { spare }]) => [...spare].map(([name, own]) => [keyOf(file, name), new Set(own)] as const)));
   for (let changed = hasSlots; changed; ) {
     changed = false;
     for (const [file, { gives }] of modules) for (const [name, gifts] of gives) for (const { target, names, spreads } of gifts) {
@@ -1873,7 +1889,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
           changed = true;
         };
         const doubts = spreads.flatMap((spread) => heldIn(key, spread).map((one) => [one, spread.place] as const));
-        if (called?.writes === false && !onRoot.has(`${to}\n${prop}`) && follows(key, file, needs, value) && make(to, prop)) changed = true;
+        if (to !== "" && called?.writes === false && !onRoot.has(`${to}\n${prop}`) && follows(key, file, needs, value) && make(to, prop)) changed = true;
         if (except === undefined && called !== undefined && !made.has(`${to}\n${prop}`) && to !== "" && isTaken(to, prop)) {
           const source = givesFunction(key, file, needs, called);
           // What a script of the child calls stays on its root, and a push says only that it may answer otherwise.

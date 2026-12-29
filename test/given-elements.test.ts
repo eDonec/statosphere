@@ -1,9 +1,10 @@
 import { deepEqual, equal, match, rejects } from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import { build } from "../src/build/index.ts";
 import { check } from "../src/cli/commands/check.ts";
 import { devFiles } from "./helpers/dev-site.ts";
+import { openEmitter } from "./helpers/emit.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
 const props = `{ render?: JSX.Element; children?: Children } & Omit<JSX.IntrinsicElements["button"], "children">`;
@@ -147,13 +148,56 @@ export function Part({ render, children, ...rest }: Props) {
 
   it("refuses a spread that holds what the part changes, where no use shows the script that name", async () => {
     const spread = { ...siteOf(live, ""), "src/pages/index.tsx": `import { Part } from "../parts.tsx";\nconst extra = { "aria-pressed": "true" as const, lang: "de" };\n${page(`<Part render={<a href="#x" {...extra} />}>a</Part>`)}\n` };
-    await rejects(mainOf(spread), /src\/parts\.tsx:\d+:\d+: This `<Slot>` changes `aria-pressed` in the browser, and the element in `render` has a `aria-pressed` of its own, which comes by a spread.*Write `aria-pressed=\{…\}` on the element/s);
+    await rejects(mainOf(spread), /src\/parts\.tsx:\d+:\d+: This `<Slot>` changes `aria-pressed` in the browser, and the element in `render` has `aria-pressed` of its own, which comes by a spread.*Write `aria-pressed=\{…\}` on the element/s);
     match(await mainOf({ ...spread, "src/pages/index.tsx": (spread["src/pages/index.tsx"] as string).replace(`"aria-pressed": "true" as const, `, "") }), /^<a [^>]*href="#x"[^>]* lang="de"/);
   });
 
-  it("refuses an attribute of the default that the part changes", async () => {
-    await rejects(mainOf(siteOf(live.replace(`<button type="button" />`, `<button type="button" aria-pressed="true" />`), page("<Part>a</Part>"))), /changes `aria-pressed` in the browser, and the element after `\?\?` has a `aria-pressed` of its own.*Write it on `<Slot>`/s);
+  it("keeps an attribute of the default that the part changes", async () => {
+    match(await mainOf(siteOf(live.replace(`<button type="button" />`, `<button type="button" aria-pressed="true" />`), page("<Part>a</Part>"))), /^<button [^>]*aria-pressed="true"[^>]* data-p="\[&quot;true&quot;\]"/);
   });
+
+  it("refuses two defaults of one component that differ in what both change", async () => {
+    const two = `export function Part({ render, children, ...rest }: Props) {
+  let on = $state(false);
+  return <p><Slot of={render ?? <b title="one" />} {...rest} title={String(on)} onClick={() => (on = !on)}>{children}</Slot><Slot of={render ?? <i title="two" />} {...rest} title={String(on)}>{children}</Slot></p>;
+}`;
+    await rejects(mainOf(siteOf(two, page("<Part>a</Part>"))), /changes `title` in the browser, and the element after `\?\?` has `title` of its own.*Write it on `<Slot>`/s);
+  });
+
+  it("writes the default of the one of two that a use returns", async () => {
+    const two = `export function Part({ render, children, lang, ...rest }: Props) {
+  let on = $state(false);
+  return lang === "de" ? <Slot of={render ?? <b class="one" />} {...rest} class={on ? "on" : "off"} onClick={() => (on = !on)}>{children}</Slot> : <Slot of={render ?? <i class="two" />} {...rest} class={on ? "on" : "off"} onClick={() => (on = !on)}>{children}</Slot>;
+}`;
+    match(await mainOf(siteOf(two, page(`<Part lang="de">a</Part><Part>a</Part><Part render={<u class="own" />}>a</Part>`))), /^<b class="one off"[^>]* data-p="\[&quot;one&quot;\]">a<\/b><i class="two off"[^>]* data-p="\[&quot;two&quot;\]">a<\/i><u class="own off"[^>]* data-p="\[&quot;own&quot;\]">a<\/u>$/);
+  });
+
+  const either = `type Way = JSX.Element | ((props: any) => JSX.Element);
+export const Either = ({ render, children, ...rest }: Omit<Props, "render"> & { render?: Way }) => typeof render === "function" ? render({ ...rest, children }) : <Slot of={render ?? <button type="button" />} {...rest}>{children}</Slot>;
+export const Early = ({ render, children, ...rest }: Omit<Props, "render"> & { render?: Way }) => {
+  if (typeof render === "function") return render({ ...rest, children });
+  return <Slot of={render ?? <button type="button" />} {...rest}>{children}</Slot>;
+};
+export const Look = ({ render, children, ...rest }: Props) => <Slot of={render ?? <button type="button" />} {...rest} lang="en">{children}</Slot>;`;
+  for (const name of ["Either", "Early"]) {
+    it(`takes an element where the prop may hold a function too: ${name}`, async () => {
+      equal(await mainOf(siteOf(either, page(`<parts.${name} render={<parts.${name} title="in" render={<parts.Look />} />}>a</${name}>`))), `<button title="in" lang="en" type="button">a</button>`);
+      equal(await mainOf(siteOf(either, page(`<parts.${name} title="use" render={(props: object) => <i {...props} />}>a</${name}>`))), `<i title="use">a</i>`);
+    });
+  }
+
+  it("refuses a function that is given as an attribute", async () => {
+    await rejects(mainOf(siteOf(`export const Part = (props: object) => <b {...props} />;`, page(`<Part {...{ render: () => <i /> }} />`))), /src\/parts\.tsx:\d+:\d+: The spread on this `<b>` holds the attribute `render`\. An attribute is a text, and this is a function/);
+    await rejects(mainOf(siteOf(`export const Part = ({ show }: { show: unknown }) => <b title={show as string} />;`, page(`<Part show={() => "a"} />`))), /The attribute `title` is given a function\. An attribute is a text, so call the function/);
+  });
+
+  for (const [name, use] of [["an element", `<Part render={<a title="b" href="/none/" />}>a</Part>`], ["a component", `<Part render={<parts.Look render={<a href="/none/" />} />}>a</Part>`]] as const) {
+    it(`shows a link of ${name} where the use writes it`, async () => {
+      const files = siteOf(`${plain}\nexport const Look = ({ render, children, ...rest }: Props) => <Slot of={render ?? <b />} {...rest} lang="en">{children}</Slot>;`, page(use));
+      const [found, ...more] = await built(files, (root, diagnostics) => diagnostics.map(({ code, file, start, end }) => [code, file, readFileSync(`${root}/${file}`, "utf8").slice(start, end)]));
+      deepEqual([found, more], [["SS2010", "src/pages/index.tsx", "href"], []]);
+    });
+  }
 
   it("says that `<Slot>` beside elements of the other kind needs a component of its own", async () => {
     const [found] = await built(siteOf(live, page(`<Part render={<input name="v" />} />`)), (_, diagnostics) => diagnostics);
@@ -235,6 +279,48 @@ export function Live() {
     it("builds with no use of it, or none that gives an element", async () => {
       for (const use of ["", "<Part>a</Part>"]) await mainOf({ ...devFiles, ...kit, "src/pages/index.tsx": `${use === "" ? "" : 'import { Part } from "kit";\n'}${page(use)}` });
     });
+  });
+
+  describe("beside an element of its own", () => {
+    const pill = (open: string, close: string): string => `import { type Children, Slot } from "statosphere";
+type P = ${props} & { soft?: boolean };
+export function Pill({ soft = false, disabled, render, children, ...props }: P) { return <${open} {...props} {...(soft ? { title: "a" } : {})} disabled={!soft && disabled}>{children}</${close}>; }`;
+    const kit = `import { type Children, Slot } from "statosphere";
+type P = Omit<${props}, "render"> & { render?: JSX.Element | ((props: any) => JSX.Element) };
+export function Trigger({ render, children, ...rest }: P) { if (typeof render === "function") return render({ ...rest, children }); return <Slot of={render ?? <button />} {...rest}>{children}</Slot>; }
+export const Outer = ({ render, children, ...rest }: P) => typeof render === "function" ? render({ ...rest, children }) : <Slot of={render ?? <button />} {...rest}>{children}</Slot>;`;
+    const emitter = openEmitter(`given-elements-emit-${process.pid}`, {
+      "slot/pill.tsx": pill('Slot of={render ?? <button type="button" />}', "Slot"),
+      "host/pill.tsx": pill('button type="button"', "button").replace(", Slot", ""),
+      ...Object.fromEntries(["slot", "host"].map((folder) => [`${folder}/page.tsx`, `import { Pill } from "./pill.tsx";
+export function Live() { let off = $state(false); return <div><Pill disabled={off} onClick={() => (off = true)}>a</Pill></div>; }`])),
+      "kit.tsx": kit,
+      "page.tsx": `import { Outer, Trigger } from "./kit.tsx";
+export function Demo() { let n = $state(0); return <main onClick={() => (n += 1)}><Outer render={<Trigger title={String(n)} />} lang={String(n)}>x</Outer></main>; }`,
+      "function.tsx": `import { Trigger } from "./other.tsx";
+export function Demo() { let n = $state(0); return <main onClick={() => (n += 1)}><Trigger lang={String(n)} render={(props: any) => <a {...props} lang={\`x-\${props.lang}\`} />}>x</Trigger></main>; }`,
+      "other.tsx": kit,
+    });
+    after(() => emitter.close());
+
+    it("sends no prop that no use gives state", () => {
+      const [slot, host] = ["slot", "host"].map((folder) => {
+        const { diagnostics, client } = emitter.emit(`${folder}/pill.tsx`);
+        deepEqual(diagnostics, []);
+        return client?.code.slice(client.code.indexOf("export function"));
+      });
+      match(slot ?? "", /JSON\.parse[^;]*;\n {2}\$receive\(\$root, \(\[disabled\]\)/);
+      equal(slot, host);
+    });
+
+    // Closing the emitter also finds the names that a script reads and nothing declares.
+    it("makes no script for a result that no use comes to, and stops a render that does", () => {
+      const { diagnostics, server } = emitter.emit("kit.tsx");
+      deepEqual(diagnostics, []);
+      equal(server?.code.match(/\$which\(render, \[""\], /g)?.length, 2);
+    });
+
+    it("takes a function that reads what it gets", () => deepEqual(emitter.emit("function.tsx").diagnostics, []));
   });
 
   it("types the event of a handler, and what `<Slot>` takes", async () => {

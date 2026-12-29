@@ -2,6 +2,7 @@ import { relative, resolve, sep } from "node:path";
 import {
   type ComponentFunction,
   componentFunctions,
+  hiding,
   isArrowFunction,
   isBlock,
   isFunctionDeclaration,
@@ -72,9 +73,12 @@ function isRowStatement(statement: Node): boolean {
   });
 }
 
+// What is asked here is asked again from the module of the list, so a form that hides a part of the component must not change the answer.
+const walkWhole = (fn: ComponentFunction, visit: (node: Node) => boolean | undefined): void => hiding(new Set(), () => walk(fn, visit));
+
 function holds(fn: ComponentFunction, matches: (node: Node) => boolean): boolean {
   let found = false;
-  walk(fn, (node) => {
+  walkWhole(fn, (node) => {
     found ||= matches(node);
     return found ? false : undefined;
   });
@@ -124,7 +128,7 @@ export function rowRoot(fn: ComponentFunction): HostElement | undefined {
   const [parameter] = fn.parameters;
   if (parameter !== undefined && isObjectBindingPattern(parameter.name) && parameter.name.elements.some(({ initializer }) => isFilled(initializer))) return undefined;
   let fits = true;
-  walk(fn, (node) => {
+  walkWhole(fn, (node) => {
     fits &&= isFillable(node, root);
     return fits ? undefined : false;
   });

@@ -506,11 +506,15 @@ export interface SlotUse {
 export const madeNodes = new WeakSet<Node>();
 
 export const slotUses = new WeakMap<Node, SlotUse>();
+// The attributes of each element that stands for a prop that is not given, by the component and the prop.
+export const spares = new WeakMap<Node, Map<string, readonly Node[][]>>();
+// The same attributes by the spread that brings what the element has.
+export const spareAt = new WeakMap<Node, readonly Node[]>();
 export const groups = new WeakMap<Node, PropsBase>();
 // The new names of what an object holds that is spread on a given element.
 export const renamings = new WeakMap<Node, Renaming>();
 // The tag that stands for a given element, with that element where the attributes stay with it.
-export const elementTags = new WeakMap<Node, { whole: Node; attributes: readonly Node[] }>();
+export const elementTags = new WeakMap<Node, { whole: Node; attributes: readonly Node[]; given?: true }>();
 
 const isPlainPlace = ({ parent }: Node): boolean => {
   const opening = isJsxSpreadAttribute(parent) ? (parent.parent.parent as JsxTagged) : undefined;
@@ -1621,13 +1625,8 @@ function isDeclaredName(id: Identifier): boolean {
   return false;
 }
 
-const declared = new WeakMap<Node, readonly Identifier[]>();
-
-export function declaredNames(root: Node): readonly Identifier[] {
-  const known = declared.get(root);
-  if (known !== undefined) return known;
+export const declaredNames = keeping((root: Node): readonly Identifier[] => {
   const found: Identifier[] = [];
-  declared.set(root, found);
   walk(root, (node) => {
     const base = classExtendsExpression(node);
     if (base !== undefined) found.push(...declaredNames(base));
@@ -1636,7 +1635,7 @@ export function declaredNames(root: Node): readonly Identifier[] {
     return undefined;
   });
   return found;
-}
+});
 
 export function namesReadInHead(fn: ComponentFunction): ReadonlySet<string> {
   const names = new Set<string>();

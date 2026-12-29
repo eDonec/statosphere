@@ -226,8 +226,8 @@ function laterIn(tree: SourceFile, names: Names): (fn: Node, at: Node) => boolea
     if (isGenerator(node)) stored.add(node);
     return undefined;
   });
-  // In `cur.push(await next())` the call comes after the `await` in it, and in `await cur.push(1)` before it.
-  const isBefore = (wait: Node, at: Node): boolean => wait.getStart() < (around(at, isStatement)?.end ?? at.end) && !(isAwaitExpression(wait) && contains(wait, at));
+  // In `cur.push(await next())` the call comes after the `await` in it, and in `await cur.push(1)` before it, unless a function within makes it.
+  const isBefore = (wait: Node, at: Node): boolean => wait.getStart() < (around(at, isStatement)?.end ?? at.end) && !(isAwaitExpression(wait) && contains(wait, at) && around(at, isFunctionLikeDeclaration) === around(wait, isFunctionLikeDeclaration));
   const isPast = (fn: Node, at: Node): boolean => waits.get(fn)?.some((wait) => isBefore(wait, at) || loopWith(wait, at, fn.getStart()) !== undefined) === true;
   const isLate = (fn: Node, at: Node): boolean => stored.has(fn) || (loose.has(fn) && isPast(fn, at));
 

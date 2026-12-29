@@ -118,19 +118,4 @@ Write the value where it is given, `as={Card}` or `as="a"`: the compiler looks f
 
 `<div>{children({ payload })}</div>` gives state to a function between the tags, `<Root>{({ payload }) => <p>{payload ?? "none"}</p>}</Root>`. It returns one element. State of the page around it is `SS1900`: pass it in the object. `typeof children === "function"` tells it from plain children.
 
-## Add to an element that the user gives
-
-```tsx
-import { type Children, Slot } from "statosphere";
-
-type Given = { render?: JSX.Element; children?: Children } & Omit<JSX.IntrinsicElements["button"], "children">;
-
-export function Toggle({ render, children, ...rest }: Given) {
-  let on = $state(false);
-  return <Slot of={render ?? <button type="button" />} {...rest} aria-pressed={on} onClick={(event) => { rest.onClick?.(event); on = !on; }}>{children}</Slot>;
-}
-
-export const Bold = () => <Toggle render={<a href="#bold" class="link" />}>Bold</Toggle>;
-```
-
-`<Slot>` adds to the given element. Classes and styles are joined, both handlers run, the element's first, and its other attributes win.
+To add attributes, state and handlers to an element that the user gives, `render={<a href="/x" />}`, see `stato guide slot`.

@@ -36,6 +36,7 @@ import {
   valueImports,
   namespaceImports,
 } from "../ts/nodes.ts";
+import { callOf } from "../ts/calls.ts";
 import type { LeftOut, LooseGiven } from "./model.ts";
 import type { Queries, Type } from "../ts/queries.ts";
 import type { SourceRoot } from "../source-packages.ts";
@@ -338,6 +339,7 @@ export interface ComponentWork {
   chosen: boolean;
   idle: boolean;
   bare: { range: Range; guard: boolean; empty: boolean }[];
+  unseen: { range: Range; tags: readonly string[] }[];
   place: Place | undefined;
   ends: boolean;
   starts: StateVariable[];
@@ -568,11 +570,14 @@ function strip(component: ComponentWork): ComponentModel {
   return { ...rest, name: formName(component.name, component.form), exportName: component.exportName && formName(component.exportName, component.form), live: component.live && !component.idle, refs, resources, fn: rangeOf(fn), open: component.live ? openStatements(fn).map(rangeOf) : [] };
 }
 
+// The type checker knows no node that a stage made, but it knows the call that an element was written as.
+const isUnknown = (node: Node): boolean => madeNodes.has(node) && callOf(node) === node;
+
 // What is asked for is kept, because the steps after it and the other forms of a component ask for the same nodes.
 export function typesOf(work: Work, nodes: readonly Node[], more: () => readonly Node[] = () => []): ReadonlyMap<Node, Type> {
   const { fetched, input } = work;
-  if (fetched?.generation === input.session.generation() && nodes.every((node) => fetched.types.has(node) || madeNodes.has(node))) return fetched.types;
-  const asked = [...new Set([...nodes, ...more()])].filter((node) => !madeNodes.has(node));
+  if (fetched?.generation === input.session.generation() && nodes.every((node) => fetched.types.has(node) || isUnknown(node))) return fetched.types;
+  const asked = [...new Set([...nodes, ...more()])].filter((node) => !isUnknown(node));
   const answers = input.session.types(asked);
   const types = new Map(asked.map((node, index) => [node, answers[index] as Type]));
   work.fetched = { generation: input.session.generation(), types };
@@ -658,6 +663,16 @@ function unite(found: readonly (readonly Range[])[]): Range[] {
   return [...new Map(found.flat().map((range) => [range.start, range])).values()].sort((one, other) => one.start - other.start);
 }
 
+// The names of a tag, which only the form that returns it knows. Those that make a form are written for that form alone.
+function uniteTags(models: readonly ModuleModel[]): TagUse[] {
+  const found = new Map<number, TagUse>();
+  for (const { tags, components } of models) {
+    const isPicked = ({ opening, tag }: TagUse): boolean => components.some(({ fn, picks }) => fn.start <= opening && opening < fn.end && picks.some((pick) => pick.tag === tag));
+    for (const use of tags) if (found.get(use.opening)?.names === undefined) found.set(use.opening, isPicked(use) ? { ...use, names: undefined } : use);
+  }
+  return [...found.values()].sort((one, other) => one.opening - other.opening);
+}
+
 function merge(passes: readonly Analysis[]): Analysis {
   const [first] = passes as readonly [Analysis];
   const models = passes.map(({ model }) => model);
@@ -673,6 +688,7 @@ function merge(passes: readonly Analysis[]): Analysis {
     diagnostics,
     model: {
       ...first.model,
+      tags: uniteTags(models),
       components: models.flatMap(({ components }, form) => components.filter((component) => form === 0 || component.form === form)),
       clientImports: unite(models.map(({ clientImports }) => clientImports)),
       clientScope: unite(models.map(({ clientScope }) => clientScope)),

@@ -34,6 +34,7 @@ const accepted: readonly (readonly [string, string])[] = [
   ["a prop", module(root("{render({ payload })}", "render: (given: { payload: string | null }) => JSX.Element", "render"), `<Root render=${text} />`)],
   ["a name", module(both, "<Root>{shown}</Root>", 'const shown = ({ payload }: { payload: string | null }) => <p>{payload ?? "none"}</p>;\n')],
   ["`&&`", module(root('{typeof children === "function" && children({ payload })}'), `<Root>${text}</Root><Root />`)],
+  ["an element around the call in a side", module(root('{typeof children === "function" ? <b>{children({ payload })}</b> : children}'), `<Root>${text}</Root><Root />`)],
   ["the whole object", module(both, '<Root>{(given) => <p>{given.payload ?? "none"}</p>}</Root>')],
   ["a handler that one use takes and another does not", module(root('{typeof children === "function" ? children({ payload, onReset: () => (payload = null) }) : children}'), `<Root>${text}</Root><Root>{({ onReset }) => <button type="button" onClick={onReset}>x</button>}</Root>`)],
 ];

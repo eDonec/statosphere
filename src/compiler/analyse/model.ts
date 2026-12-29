@@ -146,6 +146,8 @@ export interface ComponentModel {
   idle: boolean;
   // What the component returns that is no element, component or provider.
   bare: readonly { range: Range; guard: boolean; empty: boolean }[];
+  // What it returns only where a tag holds something that no use was seen to give.
+  unseen: readonly { range: Range; tags: readonly string[] }[];
   // It returns a provider, so an empty template before its children is its root.
   rootless: boolean;
   again: boolean;
@@ -215,6 +217,8 @@ export interface Received {
   kept?: true;
   // As in `Follow`.
   text?: "class" | "style";
+  // The element after `??` has it, so a use that gives none keeps the first value.
+  spare?: true;
   fallback: Range | undefined;
   reads: Range[];
 }
@@ -557,9 +561,10 @@ export type BindingTarget =
   // Entries of which a later one may decide over an earlier one, so they are written together, in the order of the object.
   | { kind: "style"; form: "ordered"; entries: readonly StyleEntry[] }
   | { kind: "text"; edited?: true }
+  // `own` is what a given element has: `undefined` there is a value, and in a use that gives none it is not.
   // `hidden` is the slot that takes what the element has: a projection sets it on its row.
   // `again` is a function from the root of this component, the same one also where the state that it reads has changed.
-  | { kind: "pass"; slot: number; text: string | undefined; hidden?: number; again?: true }
+  | { kind: "pass"; slot: number; text: string | undefined; hidden?: number; again?: true; own?: true }
   | { kind: "part"; prop: string | undefined; text?: string; again?: true };
 
 export type Shape = "string" | "number" | "boolean" | "general";

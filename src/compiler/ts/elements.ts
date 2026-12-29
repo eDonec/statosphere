@@ -55,6 +55,8 @@ import {
   restOf,
   significant,
   slotUses,
+  spareAt,
+  spares,
   isWrapper,
   unwrapAll,
 } from "./nodes.ts";
@@ -116,6 +118,17 @@ function useTag(element: Element, problems: SlotProblem[]): Node {
   return tagName;
 }
 
+// What the element after `??` has comes to the component as what a given one has does. Returns what takes that back.
+function keepSpare(prop: Node, attributes: readonly Node[]): () => void {
+  const of = restOf(prop)?.of;
+  const name = propAt(prop);
+  if (of === undefined || name === undefined) return () => undefined;
+  const known = spares.get(of) ?? new Map<string, readonly Node[][]>();
+  const before = known.get(name);
+  spares.set(of, known.set(name, [...(before ?? []), [...attributes]]));
+  return () => (before === undefined ? known.delete(name) : known.set(name, before));
+}
+
 const example = 'of={render ?? <button type="button" />}';
 
 // The element that the parameter gives a prop that is not given.
@@ -127,20 +140,26 @@ function spareOf(prop: Node): Element | undefined {
   return spare !== undefined && isElement(spare) ? spare : undefined;
 }
 
-function readOf(given: Node, problems: SlotProblem[]): { value: Node; prop: Node | undefined } | undefined {
+function readOf(given: Node, problems: SlotProblem[]): { value: Node; prop: Node | undefined; spare?: readonly Node[] | undefined } | undefined {
   const node = unwrapAll(given);
   if (isElement(node)) return { value: useTag(node, problems), prop: undefined };
   if (propAt(node) !== undefined) {
     const spare = spareOf(node);
-    if (spare !== undefined) useTag(spare, problems);
-    return { value: given, prop: node };
+    if (spare === undefined) return { value: given, prop: node };
+    const { properties } = openingOf(spare).attributes;
+    keepSpare(node, properties);
+    useTag(spare, problems);
+    return { value: given, prop: node, spare: properties };
   }
   if (isBinaryExpression(node) && [SyntaxKind.QuestionQuestionToken, SyntaxKind.BarBarToken].includes(node.operatorToken.kind)) {
     const right = unwrapAll(node.right);
     const left = unwrapAll(node.left);
     if (propAt(left) !== undefined) {
-      if (isElement(right)) useTag(right, problems);
-      return { value: given, prop: left };
+      if (!isElement(right)) return { value: given, prop: left };
+      const { properties } = openingOf(right).attributes;
+      keepSpare(left, properties);
+      useTag(right, problems);
+      return { value: given, prop: left, spare: properties };
     }
   }
   const what = isConditionalExpression(node)
@@ -231,6 +250,15 @@ export function showSlots(tree: SourceFile): void {
   if (!/\bSlot\b/.test(tree.text) || !/["']statosphere["']/.test(tree.text)) return;
   const problems: SlotProblem[] = [];
   slotProblems.set(tree, problems);
+  const labels = new Map<Node, Map<string, string>>();
+  // Two of one component have the same name for their tag only where they may write the same elements.
+  const labelOf = (of: Node, name: string, text: string): string => {
+    const known = labels.get(of) ?? new Map<string, string>();
+    const short = `Slot of={${name}}`;
+    const label = known.get(text) ?? ([...known.values()].includes(short) ? `Slot of={${text.replace(/\s+/g, " ")}}` : short);
+    labels.set(of, known.set(text, label));
+    return label;
+  };
   problems.push(...handedOn(tree));
   for (const opening of jsxOpenings(tree)) {
     if (!isIdentifier(opening.tagName)) continue;
@@ -242,6 +270,7 @@ export function showSlots(tree: SourceFile): void {
       problems.push({ node: opening, what: "`<Slot>` without `of`", why: "It writes the element that `of` holds.", fix: `Write \`<Slot ${example}>\`, where \`render\` is a prop of the component.` });
       continue;
     }
+    const text = given.getText();
     const found = readOf(given, problems);
     if (found === undefined) continue;
     const { prop } = found;
@@ -262,7 +291,8 @@ export function showSlots(tree: SourceFile): void {
     const attributes = make(SyntaxKind.JsxAttributes, opening.attributes, { properties: written }, written);
     const isWhole = isJsxSelfClosingElement(opening);
     const made = make(isWhole ? SyntaxKind.JsxSelfClosingElement : SyntaxKind.JsxOpeningElement, opening, { tagName: found.value, attributes }, [attributes]);
-    slotUses.set(made, { label: name === undefined ? "Slot" : `Slot of={${name}}`, value: found.value, prop: name, base: base?.name });
+    if (found.spare !== undefined) spareAt.set(found.value, found.spare);
+    slotUses.set(made, { label: name === undefined || base === undefined ? "Slot" : labelOf(base.of, name, text), value: found.value, prop: name, base: base?.name });
     if (base !== undefined && name !== undefined) groups.set(found.value, { name: base.name, except: [], of: base.of, rename: { from: name } });
     if (isWhole) {
       replace(opening, made);
@@ -372,7 +402,7 @@ function giveElement(tree: SourceFile, opening: JsxTagged, attributeGiven: JsxAt
       for (const child of children) setParent(child, node);
     });
   }
-  elementTags.set(tagName, { whole: node, attributes: [] });
+  elementTags.set(tagName, { whole: node, attributes: [], given: true });
   replace(given, tagName);
   undo.push(() => {
     replace(tagName, given);
@@ -399,9 +429,12 @@ function handOn(opening: JsxTagged, attributeGiven: JsxAttribute, undo: (() => v
   const source = value === undefined ? undefined : propAt(value) !== undefined ? value : isBinaryExpression(value) && propAt(value.left) !== undefined ? unwrapAll(value.left) : undefined;
   const prop = source === undefined ? undefined : propAt(source);
   if (source === undefined || prop === undefined) return;
+  let kept: readonly Node[] | undefined;
   for (const spare of [value !== undefined && isBinaryExpression(value) ? unwrapAll(value.right) : undefined, spareOf(source)]) {
     if (spare === undefined || !isElement(spare)) continue;
-    const { tagName } = openingOf(spare);
+    const { tagName, attributes } = openingOf(spare);
+    kept = attributes.properties;
+    undo.push(keepSpare(source, kept));
     useTag(spare, problems);
     undo.push(() => {
       replace(tagName, spare);
@@ -411,7 +444,16 @@ function handOn(opening: JsxTagged, attributeGiven: JsxAttribute, undo: (() => v
   }
   const base = restOf(source);
   const properties = opening.attributes.properties;
-  if (to === prop && base !== undefined && properties.some((one) => isJsxSpreadAttribute(one) && propsBase(one.expression)?.of === base.of)) return;
+  const keep = (spread: Node): void => {
+    if (kept === undefined) return;
+    spareAt.set(spread, kept);
+    undo.push(() => spareAt.delete(spread));
+  };
+  const rest = to !== prop || base === undefined ? undefined : properties.filter(isJsxSpreadAttribute).find((one) => propsBase(one.expression)?.of === base.of);
+  if (rest !== undefined) {
+    keep(rest.expression);
+    return;
+  }
   if (base === undefined) {
     problems.push({
       node: source,
@@ -423,6 +465,7 @@ function handOn(opening: JsxTagged, attributeGiven: JsxAttribute, undo: (() => v
   }
   const { parent } = source;
   groups.set(source, { name: base.name, except: [], of: base.of, rename: { from: prop, to } });
+  keep(source);
   undo.push(() => {
     groups.delete(source);
     setParent(source, parent);
