@@ -114,7 +114,6 @@ const refused: readonly (readonly [string, string, string])[] = [
   ["a control bound before a spread", live("<input value={String(n)} {...rest} />"), "A URL, a `value` or a `checked` bound to state before a spread, which could replace it,"],
   ["a spread in a client-list row", live("<ul>{rows.map((row) => <li key={row.id}><b {...row}>x</b></li>)}</ul>"), "A spread attribute in a client-list row"],
   ["a spread on the row of a projection", live("<ul>{list.filter((i) => i.id !== String(n)).map((i) => <li key={i.id} {...i}>x</li>)}</ul>"), "A spread attribute on the row of a projection"],
-  ["a spread on the component of a projection's row", live("<ul>{list.filter((i) => i.id !== String(n)).map((i) => <Item key={i.id} id={i.id} />)}</ul>"), "A spread attribute on the element of `<Item>` as the row of a projection"],
   ["a spread on an entry of the head", 'import { Head } from "statosphere";\nexport function Box(rest: { name?: string }) {\n  return <Head><meta {...rest} /></Head>;\n}\n', "A spread attribute on an entry of `<Head>`, whose name decides what it replaces,"],
 ];
 

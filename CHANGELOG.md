@@ -8,6 +8,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A spread on a `<select>` or `<textarea>` may hold `value`. It marks the option or is the text. It was a build error.
 - A `<select>` with a `value` and another attribute that follow props no longer sets that attribute when its script starts. A `disabled` that followed a prop turned the control off until the prop changed.
 - A component whose list is fixed on one page and follows state on another is plain HTML on the first: no marker, data, `<template>` or script.
+- The row of a list that the build knows may be a component that puts its props on its element: `<TableRow key={row.id}>` with `<tr {...props}>`. It was `SS1900`. It is still refused where the row gives `hidden` or a spread.
 
 ## 0.6.0 (2026-12-29)
 

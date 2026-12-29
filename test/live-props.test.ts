@@ -251,6 +251,31 @@ describe("a component with a list", () => {
   });
 });
 
+const imported = 'import type { Children, JSX } from "statosphere";\n';
+const passing = imported + 'function Row({ class: look, children, ...props }: { children?: Children } & Omit<JSX.IntrinsicElements["tr"], "children">) {\n  return <tr class={["row", look]} {...props}>{children}</tr>;\n}\nfunction Body({ children }: { children?: Children }) {\n  return <table><tbody>{children}</tbody></table>;\n}\n';
+const names = (row: string, open = "<Body>", close = "</Body>"): string => `export function Names({ names, more }: { names: string[]; more: { id?: string } }) {\n  let query = $state("");\n  void more;\n  return <div><input value={query} onInput={(event) => (query = event.currentTarget.value)} />${open}{names.filter((name) => name.includes(query)).map((name) => ${row})}${close}</div>;\n}\n`;
+const projected: readonly (readonly [string, string, string | undefined])[] = [
+  ["passes its props on", passing + names("<Row key={name}><td>{name}</td></Row>", "<table><tbody>", "</tbody></table>"), undefined],
+  ["passes its props on, in the children of a component", passing + names("<Row key={name} id={name}><td>{name}</td></Row>"), undefined],
+  ["follows state in what it passes on", passing + names('<Row key={name} data-state={query === name ? "selected" : undefined}><td>{name}</td></Row>'), undefined],
+  ["takes `hidden` out of its props", passing.replace("{ class: look,", "{ hidden: gone, class: look,").replace("return <tr", "void gone;\n  return <tr") + names("<Row key={name} hidden><td>{name}</td></Row>"), undefined],
+  ["is given `hidden`", passing + names("<Row key={name} hidden={name === \"\"}><td>{name}</td></Row>"), "A `hidden` attribute on the row of a projection, which sets it,"],
+  ["is given an object", passing + names("<Row key={name} {...more}><td>{name}</td></Row>"), "A spread attribute on the row of a projection"],
+  ["spreads another object", passing.replace("return <tr", 'const more = { id: "a" };\n  return <tr {...more}') + names("<Row key={name}><td>{name}</td></Row>"), "A spread attribute on the element of `<Row>` as the row of a projection"],
+  ["hides with state elsewhere", passing + names("<Row key={name}><td>{name}</td></Row>") + "export function Other() {\n  let shut = $state(false);\n  return <div><button onClick={() => (shut = !shut)}>x</button><table><tbody><Row hidden={shut} /></tbody></table></div>;\n}\n", "`<Row>` as the row of a projection, where another use passes it a `hidden` that follows state,"],
+];
+
+describe("a component as the row of a projection", () => {
+  const rows = openEmitter("live-props-rows", Object.fromEntries(projected.map(([, source], index) => [`${index}.tsx`, source])));
+  after(() => rows.close());
+  projected.forEach(([name, , what], index) => {
+    test(`that ${name}: ${what === undefined ? "compiles" : "refused"}`, () => {
+      const { diagnostics } = rows.emit(`${index}.tsx`, { pageModule: false });
+      assert.deepEqual(diagnostics.map(({ code, message }) => [code, message.split("\n")[0]]), what === undefined ? [] : [["SS1900", `${what} is not supported.`]]);
+    });
+  });
+});
+
 const layout = 'import type { LayoutProps } from "statosphere";\nexport default ({ children }: LayoutProps) => <html lang="en"><head><title>x</title></head><body>{children}</body></html>;\n';
 const partSite = (config: string, href: string, name: string): string =>
   writeSite(name, {
