@@ -87,6 +87,15 @@ function attributeOf(element: Styled, name: string): string {
   return value === null ? "(no attribute)" : value;
 }
 
+// The browser writes the names of a style in another order than the page where some of them meet.
+function stylesOf({ style }: Styled): string {
+  if (style === undefined) return "";
+  const own = [...style].map((name) => `${name}: ${style.getPropertyValue(name)} ${style.getPropertyPriority(name)}`);
+  // A shorthand with a `var()` leaves its longer names without a value.
+  const open = style.cssText.split(";").filter((part) => part.includes("var("));
+  return [...own, ...open.map((part) => part.trim())].sort().join("; ");
+}
+
 // What a copy holds until a text is written in it.
 const unwritten = "\uFFFF";
 
@@ -123,7 +132,7 @@ export function $same(element: Element | null, component: string, binding: numbe
     differ(element.textContent ?? "", copy.textContent ?? "");
     return;
   }
-  for (const name of new Set([...server.getAttributeNames(), ...copy.getAttributeNames()])) differ(attributeOf(server, name), attributeOf(copy, name));
+  for (const name of new Set([...server.getAttributeNames(), ...copy.getAttributeNames()])) if (name !== "style" || stylesOf(server) !== stylesOf(copy)) differ(attributeOf(server, name), attributeOf(copy, name));
   if (isControl(copy) && copy.type !== "file") differ(value, copy.value);
   if (copy instanceof HTMLInputElement) differ(String(checked), String(copy.checked));
 }

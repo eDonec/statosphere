@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import { type DevProject, openDev } from "../helpers/dev.ts";
 import { devFiles } from "../helpers/dev-site.ts";
 import { removeSite, repoRoot, writeSite } from "../helpers/site.ts";
+import { styleFiles, styles } from "../helpers/style-order.ts";
 
 const fixtures = join(repoRoot, "fixtures", "diagnostics");
 const folders = readdirSync(fixtures).filter((name) => /^ss4\d{3}$/.test(name));
@@ -126,6 +127,66 @@ export default function Page() {
     await page.goto(project.url);
     await expect.poll(() => warnings.length, project.log.join("\n")).toBe(7);
     expect([...new Set(warnings)]).toEqual(["SS4001"]);
+  } finally {
+    await project?.close();
+    removeSite(site);
+  }
+});
+
+test("a style whose names meet is no difference at the start of a page", async ({ page }, info) => {
+  test.slow();
+  const site = `checks-style-${info.project.name}`;
+  let project: DevProject | undefined;
+  try {
+    const behind = { name: "an entry that follows state behind a group", style: `{ "margin-top": "3px", margin: \`\${n}px\`, "padding-left": \`\${n}px\` }` };
+    const pending = { name: "a group of a custom property before another entry", style: `{ margin: n % 2 ? "var(--a)" : "var(--b)", "margin-top": "3px", "padding-left": \`\${n}px\` }` };
+    project = await openDev(writeSite(site, { ...devFiles, ...styleFiles([behind, pending, ...styles]) }));
+    const warnings: string[] = [];
+    page.on("console", (message) => {
+      if (/^SS\d/.test(message.text())) warnings.push(message.text());
+    });
+    await page.goto(project.url);
+    await expect(page.locator("[data-c]:not([data-enhanced])"), project.log.join("\n")).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(warnings).toEqual([]);
+  } finally {
+    await project?.close();
+    removeSite(site);
+  }
+});
+
+test("SS4001 tells a style of another value, priority or order of a group from one in another order", async ({ page }, info) => {
+  const site = `checks-style-differs-${info.project.name}`;
+  const pairs: readonly (readonly [server: string, browser: string, differs: boolean])[] = [
+    ["margin: 4px; padding-left: 1px", "padding-left: 1px; margin: 4px", false],
+    ["margin: var(--a); padding-left: 1px", "padding-left: 1px; margin: var(--a)", false],
+    ["--a:1; color: red", "color: red; --a: 1", false],
+    ["margin-top: 3px; margin: 4px", "margin: 4px; margin-top: 3px", true],
+    ["margin: 4px; padding-left: 1px", "margin: 4px; padding-left: 2px", true],
+    ["margin: 4px; padding-left: 1px", "margin: 4px", true],
+    ["margin: 4px", "margin: 4px !important", true],
+    ["margin: var(--a)", "margin: var(--b)", true],
+    ["--a: 1", "--a: 2", true],
+  ];
+  let project: DevProject | undefined;
+  try {
+    project = await openDev(writeSite(site, devFiles));
+    const reported: { index: number; values: string[] }[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/report")) reported.push(request.postDataJSON());
+    });
+    await page.goto(project.url);
+    await page.evaluate(`import("/_stato/dev.js").then(({ $same }) => {
+      ${JSON.stringify(pairs)}.forEach(([server, browser], at) => {
+        const element = document.createElement("p");
+        element.setAttribute("style", server);
+        $same(element, "none", at, (copy) => copy.setAttribute("style", browser));
+      });
+    })`);
+    await expect.poll(() => reported.length).toBeGreaterThan(0);
+    await page.waitForTimeout(100);
+    expect(reported.map(({ index }) => index)).toEqual(pairs.flatMap(([, , differs], at) => (differs ? [at] : [])));
+    expect(reported.at(-1)?.values).toEqual(["--a: 1;", "--a: 2;"]);
   } finally {
     await project?.close();
     removeSite(site);
