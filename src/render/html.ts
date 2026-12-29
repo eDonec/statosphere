@@ -167,6 +167,8 @@ export function $named<T extends object>(component: T, key: string): T {
   return component;
 }
 
+const howToGive = "Give it a function that is written at that place, or one that is declared by a name, `const box = (props) => <div {...props} />`, and not the result of a call or a field of an object. Or give it an element.";
+
 // The place in `keys` of what a tag holds: a component by its name, or the name of an element.
 // A tag that is a call says where it stands too, because a function that makes no element is the fault of the one that gives it.
 export function $which(given: unknown, keys: readonly string[], file: string, position: string, call?: readonly [component: string, prop: string, start: number, end: number]): number {
@@ -182,7 +184,7 @@ export function $which(given: unknown, keys: readonly string[], file: string, po
     throw new RenderProblem({ file, start, end, code: ss1001.code, severity: ss1001.severity, message: `${ss1001.message(component, prop, true)} ${seen}`, fix: ss1001.fix(component, prop, true) });
   }
   const holds = typeof tag === "function" ? `a component that no page or component of the site gives it by name${tag.name === "" ? "" : `, \`${tag.name}\``}` : typeof tag === "string" ? JSON.stringify(tag) : String(tag);
-  throw new Error(`${file}:${position}: This tag holds ${holds}. Client code of the component around it reaches the tag, so the compiler has to see each value where it is given. ${seen}`);
+  throw new Error(`${file}:${position}: This tag holds ${holds}. Client code of the component around it reaches the tag, so the compiler has to see each value where it is given. ${seen}${typeof tag === "function" ? ` ${howToGive}` : ""}`);
 }
 
 // Two tags of one component hold values that the compiler has seen, and never in one use.
@@ -251,6 +253,7 @@ export function $n(held: unknown, members: readonly string[], file: string, posi
   refuseMarkup(value, file, position);
   const found = members.find((member) => member === value);
   if (found !== undefined) return found;
+  if (typeof value === "function") throw new Error(`${file}:${position}: This tag holds a function that the compiler did not see where it is given${value.name === "" ? "" : `, \`${value.name}\``}. A script of the component around it reaches the tag, so each value has to be seen. ${howToGive}`);
   const given = typeof value === "string" ? JSON.stringify(value) : typeof value;
   const allowed = members.map((member) => JSON.stringify(member)).join(" or ");
   throw new Error(`${file}:${position}: The value of this tag is ${given}, which its type does not allow. It can be ${allowed}.`);

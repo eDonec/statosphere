@@ -394,6 +394,17 @@ export function Fold({ of }: { of: JSX.Element }) { let open = $state(false); re
     await built(siteOf(parts, around("<parts.Bar value={n} aria-label={String(n)} />")), (_, diagnostics) => ok(diagnostics.some(({ message }) => message.includes("A use of `props` other than"))));
   });
 
+  it("says how to give a function that the compiler did not see", async () => {
+    const parts = `type Given = (props: { id?: string }) => JSX.Element;
+export const Part = ({ render, off, ...rest }: { render?: JSX.Element | Given; off?: boolean; id?: string }) => <Slot of={render ?? <button type="button" />} {...rest} title={off ? "a" : undefined} />;
+const boxed = (lang: string): Given => (props) => <div {...props} lang={lang} />;
+export function Live() { let off = $state(false); return <p><b onClick={() => (off = !off)} /><Part off={off} /></p>; }
+export const Boxed = () => <Part render={boxed("fr")} />;`;
+    const named = `${parts}\nconst Named: Given = (props) => <i {...props} />;\nexport const Both = () => <u><Part render={Named} /><Boxed /></u>;`;
+    await rejects(mainOf(siteOf(parts, page('<parts.Live /><parts.Boxed />'))), /This tag holds a function that the compiler did not see where it is given\. .* Give it a function that is written at that place, .* Or give it an element\./);
+    await rejects(mainOf(siteOf(named, page("<parts.Live /><parts.Both />"))), /This tag holds a component that no page .* It has seen "button", `Named`\. Give it a function that is written at that place/);
+  });
+
   it("hands an element or a default of its own to a component that calls the prop by another name", async () => {
     const control = "export const Control = ({ of, ...rest }: { of: JSX.Element; class?: string; onClick?: (event: MouseEvent) => void }) => <Slot of={of} {...rest} />;";
     const chips = (from: string, given: string, rest: string): string => `${control}\nexport function Chips(${from}: { render?: JSX.Element; class?: string; onClick?: (event: MouseEvent) => void }) { return <Control of={${given} ?? <input />} ${rest} />; }`;
