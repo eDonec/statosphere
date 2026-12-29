@@ -220,3 +220,91 @@ for (const kind of ["build", "dev"] as const) {
     });
   }
 }
+
+// What a provider makes of a store that only another component changes. Each reads `cart` or `kit`, the store of a package.
+const stored: Readonly<Record<string, readonly [field: string, body?: string]>> = {
+  call: ["String(cart.items)"],
+  object: ["[cart.items, value]"],
+  otherwise: ["cart.list ?? []"],
+  derived: ["shown", "const shown = $derived([cart.items, value].map((n) => n * 2));"],
+  number: ["shown", "const shown = $derived(String(value + kit.items));"],
+  both: ["{ a: cart.items, b: kit.items }"],
+  packaged: ["[kit.items]"],
+  choice: ["value > 0 ? `n${cart.items}` : []"],
+  own: ["[cart.items, mark]", "let mark = $state(\"m\");\n  $client(() => { mark = \"k\"; });"],
+};
+
+const storedPage = (context: string): string => `import type { Children } from "statosphere";
+import { kit } from "kit";
+import { cart } from "../cart.ts";
+${Object.entries(stored).map(([name, [field, body = ""]]) => `const Ctx_${name} = ${context}<{ n: number; made: string | (string | number)[] | { a: number; b: number } }>();
+function Part_${name}() {
+  const c = $use(Ctx_${name});
+  let seen = $state("-");
+  $effect(() => { seen = JSON.stringify(c.made); });
+  return <p class="${name}" title={JSON.stringify(c.made)}>{seen}</p>;
+}
+function Around_${name}({ value, children }: { value: number; children: Children }) {
+  ${body}
+  return <div><Ctx_${name}.Provider value={{ n: value, made: ${field} }}>{children}</Ctx_${name}.Provider></div>;
+}`).join("\n")}
+function Row({ value }: { value: number }) {
+  return <li>${Object.keys(stored).map((name) => `<Around_${name} value={value}><Part_${name} /></Around_${name}>`).join("")}</li>;
+}
+function Bump() {
+  return <button type="button" id="bump" onClick={() => { cart.items += 1; cart.list = [...(cart.list ?? []), "l"]; kit.items += 10; }}>{cart.items}</button>;
+}
+function App() {
+  let at = $state(1);
+  let open = $state(false);
+  let rows = $state([1]);
+  return <main><Bump /><button type="button" id="more" onClick={() => (at += 1)}>{at}</button><button type="button" id="open" onClick={() => { open = true; rows = [...rows, rows.length + 1]; }}>open</button><section id="here">${Object.keys(stored).map((name) => `<Around_${name} value={at}><Part_${name} /></Around_${name}>`).join("")}</section>{open && <section id="late">${Object.keys(stored).map((name) => `<Around_${name} value={at}><Part_${name} /></Around_${name}>`).join("")}</section>}<ul>{rows.map((row) => <Row key={row} value={at} />)}</ul></main>;
+}
+export default () => <App />;
+`;
+
+for (const kind of ["build", "dev"] as const) {
+  for (const context of ["$context", "$context.live"]) {
+    test(`a field made of a store that another component changes follows it in ${context} (${kind})`, async ({ page: tab }) => {
+      const site = `stored-fields-${context.length}-${kind}-${process.pid}-${test.info().project.name}`;
+      const root = writeSite(site, {
+        ...devFiles,
+        "node_modules/kit/package.json": '{ "name": "kit", "version": "1.0.0", "type": "module", "statosphere": true, "exports": "./index.ts", "peerDependencies": { "statosphere": "*" } }',
+        "node_modules/kit/index.ts": "export const kit = $store({ items: 0 });\n",
+        "src/cart.ts": "export const cart = $store<{ items: number; list: string[] | undefined }>({ items: 0, list: undefined });\n",
+        "src/pages/index.tsx": storedPage(context),
+      });
+      const errors: string[] = [];
+      tab.on("pageerror", ({ message }) => errors.push(message));
+      if (kind === "build") expect((await build({ root })).diagnostics).toEqual([]);
+      const server = kind === "dev" ? await openDev(root) : await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
+      const wanted = (at: number, n: number): Record<string, unknown> => ({
+        call: String(n), object: [n, at], otherwise: Array(n).fill("l"), derived: [n * 2, at * 2], number: String(at + n * 10), both: { a: n, b: n * 10 }, packaged: [n * 10], choice: `n${n}`, own: [n, "k"],
+      });
+      const agree = async (places: string[], at: number, n: number): Promise<void> => {
+        await atRest(tab);
+        for (const place of places) for (const [name, made] of Object.entries(wanted(at, n))) {
+          await expect(tab.locator(`${place} .${name}`), `${place} ${name}`).toHaveText(JSON.stringify(made));
+          await expect(tab.locator(`${place} .${name}`), `${place} ${name}`).toHaveAttribute("title", JSON.stringify(made));
+        }
+      };
+      try {
+        await tab.goto(new URL("/", server.url).href, { timeout: 8000 });
+        await agree(["#here", "li:nth-of-type(1)"], 1, 0);
+        await tab.locator("#bump").click();
+        await agree(["#here", "li:nth-of-type(1)"], 1, 1);
+        await tab.locator("#open").click();
+        const all = ["#here", "#late", "li:nth-of-type(1)", "li:nth-of-type(2)"];
+        await agree(all, 1, 1);
+        await tab.locator("#more").click();
+        await agree(all, 2, 1);
+        await tab.locator("#bump").click();
+        await agree(all, 2, 2);
+        expect(errors).toEqual([]);
+      } finally {
+        await server.close();
+        removeSite(site);
+      }
+    });
+  }
+}
