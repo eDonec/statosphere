@@ -49,7 +49,6 @@ describe("the attributes of a spread", () => {
     ["a handler as text", "div", { onclick: "go()" }, "holds the attribute `onclick`. A handler"],
     ["a ref", "div", { ref: {} }, "holds the attribute `ref`. It is read by the compiler"],
     ["a name of the compiler", "div", { "data-C": "x" }, "holds the attribute `data-C`. The compiler owns this name."],
-    ["the value of a select", "select", { value: "a" }, "holds the attribute `value`. The `value` of a `<select>` is no attribute in HTML"],
     ["a name that would end the tag", "div", { "x><script": "a" }, "No attribute can have this name."],
     ["a name with a space", "div", { "a onclick": "a" }, "No attribute can have this name."],
     ["one attribute under two names", "a", { HREF: "/a/", href: undefined }, "holds the attribute `HREF`. The element has `href` too, which is the same attribute in HTML."],
@@ -75,6 +74,13 @@ describe("the children of a spread", () => {
     assert.equal(whole("select", { children: options }, { value: "b" }), "><option>a</option><option selected>b</option>");
     assert.equal(whole("textarea", {}, { value: "a < b" }), ">a &lt; b");
     assert.equal(whole("textarea", {}, { value: null }), ">");
+    assert.equal(whole("select", { value: "b", children: options }), "><option>a</option><option selected>b</option>");
+    assert.equal(whole("select", { value: "b", id: "s" }, { children: options }), ' id="s"><option>a</option><option selected>b</option>');
+    assert.equal(whole("select", { value: undefined }, { children: $h("<option selected>a</option>") }), "><option selected>a</option>");
+    assert.equal(whole("select", { value: "a", children: options }, { value: undefined }), "><option>a</option><option>b</option>");
+    assert.equal(whole("textarea", { value: "a < b" }), ">a &lt; b");
+    assert.equal(whole("textarea", { value: null, children: "kept" }), ">kept");
+    assert.throws(() => whole("textarea", { value: "a" }, { children: "x" }), /holds the attribute `value`\. A `<textarea>` takes its text from `value` or from its children, not from both\./);
     assert.throws(() => whole("textarea", { children: "x" }, { value: "a" }), /holds `children`\. A `<textarea>` takes its text from `value` or from its children, not from both\./);
   });
 
@@ -169,7 +175,7 @@ describe("a spread in the compiler", () => {
   });
 
   test("a written `value`, and the place of the head's entries, go with the children of the object", () => {
-    assert.match(emitter.emit("held.tsx").server.code, /\$w\("select", \{ \.\.\.rest \}, .*, \{ value: value \}\)/);
+    assert.match(emitter.emit("held.tsx").server.code, /\$w\("select", \{ value: value, \.\.\.rest \}, .*, undefined\)/);
     assert.match(emitter.emit("live-held.tsx").server.code, /\$w\("select", \{ \.\.\.rest, value: undefined, onChange: undefined \}, .*, \{ value: picked \}, \$c\(/);
     assert.match(emitter.emit("head.tsx", { rootLayout: true }).server.code, /\$w\("head", .*, \{ before: "<!--stato-head-->" \}\)/);
   });

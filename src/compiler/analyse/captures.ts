@@ -583,7 +583,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     const isHeld = isJsxSpreadAttribute(argument.parent);
     found.push({
       first: argument.getStart(),
-      capture: { scope: "instance", element: undefined, expression: state.initialiser, reads: [], offset: argument.getStart(), shape: "general", pick: undefined, built: false },
+      capture: { scope: "instance", element: undefined, expression: state.initialiser, reads: [], offset: argument.getStart(), shape: "general", pick: undefined, built: false, ...(state.absent && { absent: true }) },
       node: isHeld ? undefined : argument,
       state,
     });
@@ -868,7 +868,7 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
       for (const found of checked) {
         const type = types.get(found);
         if (type === undefined) continue;
-        const verdict = queries.serialisable(type, read !== undefined);
+        const verdict = capture.absent === true && queries.givenShape(type) !== "general" ? "yes" : queries.serialisable(type, read !== undefined);
         if (read === undefined) capture.shape = queries.shape(type);
         if (verdict === "yes") {
           if (capture.scope === "instance" && !queries.bounded(type)) component.syntax.unbounded = true;

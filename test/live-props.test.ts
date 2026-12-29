@@ -184,6 +184,48 @@ describe("the live props of a component", () => {
   });
 });
 
+const control = 'export function Field({ value, busy }: { value?: string; busy?: boolean }) {\n  return <input value={value} disabled={busy} />;\n}\n';
+const spreadField = 'export function Field(props: { value?: string | null; busy?: boolean }) {\n  return <textarea {...props} />;\n}\n';
+const giving = (value: string, type = "string", start = '""', before = ""): string =>
+  `${before}export function User({ fixed }: { fixed?: string }) {\n  let text = $state<${type}>(${start});\n  let busy = $state(false);\n  void fixed;\n  return <p><button onClick={() => { text = ${start}; busy = !busy; }}>+</button><Field value={${value}} busy={busy} /><Field busy={busy} /></p>;\n}\n`;
+const middle = 'export function Middle({ text, busy }: { text?: string; busy?: boolean }) {\n  return <p><Field value={text} busy={busy} /></p>;\n}\n';
+const throughMiddle = giving("text", "string | undefined", "undefined").replace(/<Field value=\{text\}/, "<Middle text={text}");
+const inRow = (item: string, value: string): string => `export function User() {\n  let rows = $state<{ id: number; text${item}: string }[]>([]);\n  return <div><button onClick={() => (rows = [...rows, { id: rows.length, text: "" }])}>+</button><ul>{rows.map((row) => <li key={row.id}><Field value={${value}} /></li>)}</ul></div>;\n}\n`;
+
+const optional: readonly (readonly [string, string, readonly string[]])[] = [
+  ["a string", control + giving("text"), []],
+  ["a string, held in a spread", spreadField + giving("text"), []],
+  ["a fixed value that may be missing", control + giving("fixed"), []],
+  ["a condition made a string", control + giving('(busy ? text : undefined) ?? ""'), []],
+  ["state that may be undefined", control + giving("text", "string | undefined", "undefined"), ["SS1142"]],
+  ["state that may be null, held in a spread", spreadField + giving("text", "string | null", "null"), ["SS1142"]],
+  ["a value that a condition takes away", control + giving("busy ? text : undefined"), ["SS1142"]],
+  ["an optional prop of a component between", control + middle + giving("text"), []],
+  ["state that may be undefined, through a component between", control + middle + throughMiddle, ["SS1142"]],
+  ["a value that a condition takes away, to a prop with a default", control.replace("{ value,", '{ value = "",') + giving("busy ? text : undefined"), []],
+  ["the text of a row", control + inRow("", "row.text"), []],
+  ["the text of a row that may have none", control + inRow("?", "row.text"), ["SS1142"]],
+  ["a type no control holds", control.replace("value?: string", "value?: string | number") + giving("text"), ["SS1142"]],
+  ["a prop that is an attribute of another element", "export function Field({ value, busy }: { value?: string; busy?: boolean }) {\n  return <button value={value} disabled={busy} />;\n}\n" + giving("busy ? text : undefined"), []],
+];
+
+describe("a control that some uses give no value", () => {
+  const controls = openEmitter("live-props-optional", Object.fromEntries(optional.map(([, source], index) => [`${index}.tsx`, source])));
+  after(() => controls.close());
+  optional.forEach(([name, , codes], index) => {
+    test(`given ${name}: ${codes[0] ?? "compiles"}`, () => {
+      const { diagnostics } = controls.emit(`${index}.tsx`, { pageModule: false });
+      assert.deepEqual(diagnostics.map(({ code }) => code), codes, diagnostics.map(({ message }) => message).join("\n"));
+    });
+  });
+
+  test("the browser tests for the value before it writes one", () => {
+    const { client, server } = controls.emit("0.tsx", { pageModule: false });
+    assert.match(client?.code ?? "", /value == null \|\| \(\$root\.value = value\)/);
+    assert.match(server.code, /\[value \?\? null\]/);
+  });
+});
+
 const layout = 'import type { LayoutProps } from "statosphere";\nexport default ({ children }: LayoutProps) => <html lang="en"><head><title>x</title></head><body>{children}</body></html>;\n';
 const partSite = (config: string, href: string, name: string): string =>
   writeSite(name, {

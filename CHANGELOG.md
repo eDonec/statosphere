@@ -2,6 +2,12 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- A component may take an optional `value` or `checked` and give it to an `<input>`, `<select>` or `<textarea>`, alone or in a spread. A use that passes none leaves the control alone: what the visitor typed and the `selected` option stay. It was `SS1142`. State that may be `undefined` or `null` is still `SS1142`, where it is passed. This now holds for a spread on an `<input>` too, which compiled and left the control as it was.
+- A spread on a `<select>` or `<textarea>` may hold `value`. It marks the option or is the text. It was a build error.
+- A `<select>` with a `value` and another attribute that follow props no longer sets that attribute when its script starts. A `disabled` that followed a prop turned the control off until the prop changed.
+
 ## 0.6.0 (2026-12-29)
 
 - A row of a list held in state may hold what a component holds elsewhere: components with children, spreads and handlers, components in components, conditions, `$ref`, `$id` and `$client`, and a row may be such a component. `SS1311` is retired.

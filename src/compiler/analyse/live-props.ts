@@ -38,7 +38,7 @@ import { failNames, isFailedTag } from "./failed.ts";
 import { attempt, type ComponentWork, guarded, leave, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
 import { factOf } from "./load.ts";
 import { splitFollowed } from "./facts.ts";
-import type { StateVariable } from "./model.ts";
+import type { Binding, StateVariable } from "./model.ts";
 import type { Follow } from "./passes.ts";
 import { isHostElement } from "./tags.ts";
 import { isStarted, keepsInstance, rowRoot } from "./parts.ts";
@@ -368,9 +368,12 @@ export function keepLiveProps(work: Work, names: Names): void {
       }
       return false;
     };
+    const isLoose = (binding: Binding): boolean => binding.target.kind === "property" && binding.target.optional === true && binding.held === undefined;
+    const loose = new Set([...component.syntax.bindingFor].flatMap(([binding, { expression }]) => (isLoose(binding) ? [expression] : [])));
     const early = (id: Node): boolean => {
       const region = regionOf(component, id);
       if (region.kind !== "jsx") return isClientCode(region);
+      if (loose.has(region.expression)) return false;
       if (isInBranch(region.expression)) return true;
       const found = bindingAt(component, region.expression, id);
       return found !== undefined && (found.list !== undefined || found.clientList !== undefined || found.inRow !== undefined || found.control === true || (found.reads & others) !== 0);
@@ -384,12 +387,16 @@ export function keepLiveProps(work: Work, names: Names): void {
       if (own.kind === "function") kept |= own.fn.reads;
       return undefined;
     });
+    let absent = 0;
     for (const [binding, { control, expression }] of component.syntax.bindingFor) {
-      if (control === true) kept |= binding.mask;
+      if (isLoose(binding)) absent |= binding.mask;
+      else if (control === true) kept |= binding.mask;
       else if (binding.held !== undefined && ((binding.mask & others) !== 0 || isInBranch(expression))) kept |= binding.mask;
     }
     for (const state of live) {
-      if ((kept & (1 << state.bit)) === 0) continue;
+      const bit = 1 << state.bit;
+      if (((kept | absent) & bit) === 0) continue;
+      if ((kept & bit) === 0) state.absent = true;
       const at = nameOf(component, names, state);
       if (at === undefined) continue;
       state.initialiser = rangeOf(at);

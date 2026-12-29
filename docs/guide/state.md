@@ -85,6 +85,7 @@ export function Order() {
 ```
 
 - State bound to `value` is a string or a number, to `checked` a boolean (`SS1142`).
+- A component may take an optional `value` or `checked` and give it to its control as it is, alone or in a spread. A use without one leaves the control to the visitor. State it is given may not be `undefined`.
 - A value the browser restores after a reload is read back into the state.
 
 ## Props that follow state

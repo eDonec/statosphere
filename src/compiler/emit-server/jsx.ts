@@ -355,18 +355,20 @@ function contentPieces(
   const held = valueElements.has(tag) ? heldValue(opening) : undefined;
   const isWritten = (attribute: JsxAttribute): boolean => {
     const name = jsxAttributeName(attribute);
-    return !(name === "key" || name === "ref" || name === "use" || name === "load" || attribute === held || (isHandlerName(name) && (skipsHandlers || handlerAt(attributeValue(attribute)) !== undefined)));
+    return !(name === "key" || name === "ref" || name === "use" || name === "load" || (attribute === held && !isSpreadValue) || (isHandlerName(name) && (skipsHandlers || handlerAt(attributeValue(attribute)) !== undefined)));
   };
   const { properties } = opening.attributes;
   const spread = properties.find(isJsxSpreadAttribute);
   const own = properties.slice(properties.findLastIndex(isJsxSpreadAttribute) + 1).filter(isJsxAttribute);
-  const takesChildren = spread !== undefined && children.length === 0;
+  const isOverSpread = held !== undefined && own.includes(held);
+  const isSpreadValue = spread !== undefined && valueElements.has(tag) && !isOverSpread;
+  const takesChildren = spread !== undefined && (children.length === 0 || isSpreadValue);
   const written: Piece[] = takesChildren ? [] : pieces;
   if (spread !== undefined) {
     const given = properties.slice(0, properties.length - own.length).filter((property) => !isJsxAttribute(property) || isWritten(property));
     const urls = given.flatMap((property) => (isJsxSpreadAttribute(property) ? (e.live?.urlsOf(property.expression) ?? []) : []));
     const writeGiven = (): void => writeSpread(e, tag, spread, given, [...own.map(jsxAttributeName), ...urls.map(({ prop }) => prop)]);
-    if (takesChildren) written.push(writeGiven, () => writeOwn(e, e.live?.island(opening) === true, held, e.headTargets.some(({ element }) => element === node)));
+    if (takesChildren) written.push(writeGiven, () => writeOwn(e, e.live?.island(opening) === true, isOverSpread ? held : undefined, children, e.headTargets.some(({ element }) => element === node)));
     else {
       written.push(() => {
         openCall(e, "$s");
@@ -505,7 +507,7 @@ function writeSpread(e: ServerEmit, tag: string, spread: Node, given: readonly (
 }
 
 // What goes with the children `$w` finds in the object.
-function writeOwn(e: ServerEmit, island: boolean, held: JsxAttribute | undefined, isHead: boolean): void {
+function writeOwn(e: ServerEmit, island: boolean, held: JsxAttribute | undefined, children: readonly Child[], isHead: boolean): void {
   const value = held?.initializer !== undefined && isJsxExpression(held.initializer) ? held.initializer.expression : undefined;
   const isLeftOut = e.side === "off" && value !== undefined && e.live?.isBinding(value) === true;
   const entries: (() => void)[] = [];
@@ -515,6 +517,14 @@ function writeOwn(e: ServerEmit, island: boolean, held: JsxAttribute | undefined
     entries.push(() => {
       e.out.insert("value: ");
       writeValue(e, held);
+    });
+  }
+  if (children.length > 0) {
+    entries.push(() => {
+      const inner: Piece[] = [];
+      childrenPieces(e, children, inner, undefined);
+      e.out.insert("children: ");
+      writeCall(e, "$h", inner);
     });
   }
   if (entries.length === 0) {
