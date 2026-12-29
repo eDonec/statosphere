@@ -2,8 +2,8 @@
   chunks    _stato/wanted_count-GW7TM3J5.js, _stato/chunk-NCH4CGGB.js
 about/index.html                   1183 B HTML   960 B script (653 B gzip)
   chunks    _stato/wanted_count-GW7TM3J5.js, _stato/chunk-NCH4CGGB.js
-index.html                         2563 B HTML  1870 B script (1073 B gzip)
-  chunks    _stato/plant_finder-LXMGVKLI.js, _stato/wanted_count-GW7TM3J5.js, _stato/chunk-NCH4CGGB.js
+index.html                         2563 B HTML  1867 B script (1073 B gzip)
+  chunks    _stato/plant_finder-3LPT2GZ7.js, _stato/wanted_count-GW7TM3J5.js, _stato/chunk-NCH4CGGB.js
   captures  PlantFinder 209 B: plants { name, petSafe }, the rows of plants
 plants/snake-plant/index.html      1673 B HTML  1461 B script (840 B gzip)
   chunks    _stato/want_button-X5YBZD44.js, _stato/wanted_count-GW7TM3J5.js, _stato/chunk-NCH4CGGB.js
@@ -20,4 +20,4 @@ plants/pothos/index.html           1686 B HTML  1461 B script (840 B gzip)
 plants/ponytail-palm/index.html    1727 B HTML  1461 B script (840 B gzip)
   chunks    _stato/want_button-X5YBZD44.js, _stato/wanted_count-GW7TM3J5.js, _stato/chunk-NCH4CGGB.js
   captures  WantButton 17 B: slug
-budgets, largest with gzip: component 531 of 2048 B (PlantFinder), pageJs 1073 of 15360 B (/), pageHtml 1161 of 153600 B (/), captures 123 of 20480 B (/)
+budgets, largest with gzip: component 535 of 2048 B (PlantFinder), pageJs 1073 of 15360 B (/), pageHtml 1160 of 153600 B (/), captures 123 of 20480 B (/)

@@ -1,4 +1,4 @@
-index.html  829 B HTML  406 B script (294 B gzip)
-  chunks    _stato/counter-INZZUCSD.js
+index.html  829 B HTML  424 B script (307 B gzip)
+  chunks    _stato/counter-IUYC3FFK.js
   captures  Counter 3 B: start
-budgets, largest with gzip: component 184 of 2048 B (Counter), pageJs 294 of 15360 B (/), pageHtml 535 of 153600 B (/), captures 23 of 20480 B (/)
+budgets, largest with gzip: component 201 of 2048 B (Counter), pageJs 307 of 15360 B (/), pageHtml 532 of 153600 B (/), captures 23 of 20480 B (/)
