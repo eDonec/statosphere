@@ -1,10 +1,11 @@
 import { sideOf } from "../analyse/branches.ts";
-import type { ClientList, ComponentModel, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
+import type { ClientList, ComponentModel, GivenMember, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
 import { isPassed, isSideComponent, markerOf } from "../analyse/ids.ts";
 import { borrowsTemplate, hasInstances, listsIn } from "../analyse/rows.ts";
 import { contains, isWithin, rangeOf, refusalOf } from "../analyse/index.ts";
 import { initialOf } from "../analyse/resource.ts";
 import type { Diagnostic } from "../diagnostics/index.ts";
+import { hasVariant } from "../reexports.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import {
   attributeValue,
@@ -35,6 +36,7 @@ import {
   type SourceFile,
   headImportNames,
   isVariableStatement,
+  objectsNamed,
   openStatements,
   importsTestHelpers,
   unwrap,
@@ -304,7 +306,6 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     if (list === undefined) insertions.set(at, [text]);
     else list.push(text);
   };
-  for (const { end } of openStatements(tree)) insert(end, ";");
   const usedBodies = new Set<Node>();
 
   const components: ComponentFunction[] = [];
@@ -312,6 +313,14 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     if (isComponentFunction(node, { pageModule: input.pageModule === true })) components.push(node);
     return undefined;
   });
+  const members = input.model?.members ?? [];
+  const objects = objectsNamed(tree, new Set(members.flatMap(({ names }) => names.map(({ base }) => base))));
+  const isWhole = input.model !== undefined && !hasVariant(input.model);
+  for (const object of objects) {
+    insert(object.getStart(), "$keep(");
+    insert(object.end, isWhole ? ", $file)" : ")");
+  }
+  for (const { end } of openStatements(tree)) insert(end, ";");
   const headNames = headImportNames(tree);
   const diagnostics: Diagnostic[] = [];
   const inParameter = new Set<Node>();
@@ -396,7 +405,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   else insert(lastImport.end, `\nconst $file = ${literal(file)};`);
 
   const out = createSplice(source);
-  const helpers = new Set<string>();
+  const helpers = new Set<string>(objects.size === 0 ? [] : ["$keep"]);
   const models = input.model?.components ?? [];
   let live = liveParts(models.filter(({ picks }) => picks.length === 0), out, helpers, source, input.model);
   let shown = models.filter(({ picks }) => picks.length === 0);
@@ -691,12 +700,23 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     if (conditional !== undefined) return () => writeRowBranch(e, node, conditional);
     const binding = bindingInBranch(node);
     if (binding !== undefined) return binding;
+    const member = members.find(({ range }) => isAt(node, range));
+    if (member !== undefined) return () => writeMember(node, member);
     if (!usedBodies.has(node)) return plain(node);
     return () => {
       out.insert(`(${usedText(node.parent)}, `);
       emitPlain(node);
       out.insert(")");
     };
+  };
+
+  const writeMember = (node: Node, { names, prop, tag }: GivenMember): void => {
+    e.helpers.add("$member");
+    if (isShorthandPropertyAssignment(node)) out.insert(`${node.getText()}: `);
+    out.insert("$member($ctx, ");
+    out.copy(node.getStart(), node.end);
+    const paths = names.map(({ base, keys }) => `[${[base, ...keys.map(literal)].join(", ")}]`);
+    out.insert(`, [${paths.join(", ")}], $file, ${node.getStart()}, ${node.end}, ${[node.getText(), tag, prop].map(literal).join(", ")})`);
   };
 
   const emitNode = (node: Node): void => {
@@ -734,6 +754,10 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   for (const name of [...(input.named ?? [])].filter((name) => declared.has(name)).sort()) {
     e.helpers.add("$named");
     out.insert(`\n$named(${name}, ${literal(`${file}#${name}`)});`);
+  }
+  if (isWhole && objects.size > 0) {
+    e.helpers.add("$kept");
+    out.insert("\n$kept($file);");
   }
   const body = out.finish();
 

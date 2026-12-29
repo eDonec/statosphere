@@ -4,6 +4,7 @@ import ss2020 from "../compiler/diagnostics/ss2020.ts";
 import ss2030 from "../compiler/diagnostics/ss2030.ts";
 import ss2050 from "../compiler/diagnostics/ss2050.ts";
 import ss2070 from "../compiler/diagnostics/ss2070.ts";
+import { isDeclared } from "./handlers.ts";
 import { mergeHead } from "./head.ts";
 import { add, Html, type Part } from "./html.ts";
 import { byteLength } from "./tokens.ts";
@@ -299,6 +300,14 @@ export function $plain(ctx: RenderContext, value: unknown, file: string, start: 
   const args = ["a function", "", nameIn(ctx), undefined, { component: nameIn(ctx), context, field, place }] as const;
   reportOnce(ctx, { file, start, end: start, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
   return null;
+}
+
+// A member of a module object that the browser calls as well, given by one of these names.
+export function $member<Value>(ctx: RenderContext, value: Value, names: readonly (readonly [unknown, ...string[]])[], file: string, start: number, end: number, text: string, tag: string, prop: string): Value {
+  if (typeof value !== "function" || names.some((name) => isDeclared(value, name))) return value;
+  const args = ["a function", "", undefined, undefined, undefined, { text, tag, prop }] as const;
+  reportOnce(ctx, { file, start, end, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
+  return value;
 }
 
 // A use gives a function that only the build can call, and what the function takes changes in the browser.

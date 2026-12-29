@@ -844,7 +844,7 @@ function passesOf(tree: SourceFile, file: string, fn: ComponentFunction, opening
       const isName = origins.isFunctionName(inner);
       const value = origins.of(given);
       if (called !== undefined) found.push({ ...on, ...alone, prop, place, settledBy: settledBy(given), value, row: rowOf(), called, handler: false, ...(isName && { named: true }) });
-      else if (!isName && value.length > 0) found.push({ ...on, ...alone, prop, place, settledBy: settledBy(given), value, row: rowOf(), ...functions, ...(!isHandlerProp(prop) && { handler: false }) });
+      else if (!isName && value.length + imported.length > 0) found.push({ ...on, ...alone, prop, place, settledBy: settledBy(given), value, row: rowOf(), ...functions, ...(!isHandlerProp(prop) && { handler: false }) });
     }
   }
   return found;

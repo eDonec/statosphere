@@ -6,9 +6,13 @@ export interface Form {
   top?: string;
   setup?: string;
   refused?: string;
+  // Seen in the render, which reads no handler.
+  rendered?: true;
 }
 
 const fmts = "const fmts = { upper: (one: Country) => one.name.toUpperCase(), };";
+
+const plain = "const fmts = { upper: (one: Country) => one.name };";
 
 export const forms: readonly Form[] = [
   { name: "a constant of the module", give: "upper", top: "const upper = (one: Country) => one.name.toUpperCase();" },
@@ -41,12 +45,28 @@ export const forms: readonly Form[] = [
   { name: "an import made by a call", give: "madeOf", refused: "SS1131" },
   { name: "a static method", give: "Fmt.upper", top: "class Fmt { static upper(one: Country) { return one.name.toUpperCase(); } }", refused: "SS1131" },
   { name: "a member of a changed object", give: "fmts.upper", top: "const fmts: Record<string, (one: Country) => string> = {};\nfmts.upper = (one) => one.name.toUpperCase();", refused: "SS1131" },
-  { name: "a member that is set again", give: "fmts.upper", top: "const fmts = { upper: (one: Country) => one.name };\nfmts.upper = (one) => one.name.toUpperCase();", refused: "SS1131" },
+  { name: "a member that is set again", give: "fmts.upper", top: "const fmts = { upper: (one: Country) => one.name };\nfmts.upper = (one) => one.name.toUpperCase();", refused: "SS1134" },
   { name: "a member that a spread may replace", give: "fmts.upper", top: "const fmts = { upper: (one: Country) => one.name, ...sharedFmts };", refused: "SS1131" },
   { name: "a value of the type `any`", give: "loose", top: "const loose: any = [upperOf][0];", refused: "SS1131" },
   { name: "a variable", give: "upper", top: "let upper = (one: Country) => one.name;\nupper = (one) => one.name.toUpperCase();", refused: "SS1131" },
   { name: "a call", give: "make()", top: "const make = () => (one: Country) => one.name.toUpperCase();", refused: "SS1131" },
   { name: "a bound function", give: "upperOf.bind(null)", refused: "SS1131" },
+  { name: "a member of a frozen object", give: "fmts.upper", top: "const fmts = Object.freeze({ upper: (one: Country) => one.name.toUpperCase() });" },
+  { name: "a constant with a condition", give: "pick", top: `${fmts}\nconst pick = countries.length > 1 ? fmts.upper : upperOf;` },
+  { name: "a constant with a condition of two imports", give: "pick", top: "const pick = countries.length > 1 ? sharedFmts.upper : upperOf;" },
+  { name: "a function after a comma", give: "(0, upperOf)" },
+  { name: "a member that is set under another name", give: "fmts.upper", top: `${plain}\nconst same = fmts;\nsame.upper = (one) => one.name.toUpperCase();`, refused: "SS1134" },
+  { name: "a member that is set by a function", give: "fmts.upper", top: `${plain}\nconst arm = (all: typeof fmts) => { all.upper = (one) => one.name.toUpperCase(); };\narm(fmts);`, refused: "SS2020", rendered: true },
+  { name: "a member that is set in a loop", give: "fmts.upper", top: `${plain}\nfor (const one of [fmts]) one.upper = (one) => one.name.toUpperCase();`, refused: "SS2020", rendered: true },
+  { name: "a member that is set by `Reflect.set`", give: "fmts.upper", top: `${plain}\nReflect.set(fmts, "upper", (one: Country) => one.name.toUpperCase());`, refused: "SS2020", rendered: true },
+  { name: "a member that is set by `Object.assign`", give: "fmts.upper", top: `${plain}\nObject.assign(fmts, { upper: (one: Country) => one.name.toUpperCase() });`, refused: "SS2020", rendered: true },
+  { name: "a member that its own module sets, which has no component", give: "ownFmts.upper" },
+  { name: "a member of a member that is set under another name", give: "all.text.upper", top: "const text = { upper: (one: Country) => one.name };\nconst all = { text };\nconst same = all.text;\nsame.upper = (one) => one.name.toUpperCase();", refused: "SS1134" },
+  { name: "a member that another module sets", give: "setFmts.upper", refused: "SS2020", rendered: true },
+  { name: "an alias of a member that a function sets before it", give: "alias", top: `${plain}\nconst arm = (all: typeof fmts) => { all.upper = (one) => one.name.toUpperCase(); };\narm(fmts);\nconst alias = fmts.upper;`, refused: "SS2020", rendered: true },
+  { name: "a condition with a member that is set by a function", give: "countries.length > 1 ? fmts.upper : undefined", top: `${plain}\nconst arm = (all: typeof fmts) => { all.upper = (one) => one.name.toUpperCase(); };\narm(fmts);`, refused: "SS2020", rendered: true },
+  { name: "a function that reads a variable set later", give: "marked", top: "let mark = \"a-\";\nconst marked = (one: Country) => mark + one.name;\nmark = \"b-\";", refused: "SS1134" },
+  { name: "a function that reads an array filled later", give: "counted", top: "const seen: string[] = [];\nseen.push(\"x\");\nconst counted = (one: Country) => one.name + seen.length;", refused: "SS1134" },
   { name: "a condition with a call", give: "countries.length > 1 ? make() : undefined", top: "const make = () => (one: Country) => one.name.toUpperCase();", refused: "SS1131" },
 ];
 
@@ -58,9 +78,11 @@ import { type Country, Direct, Told } from "../parts";
 import { madeOf, sharedFmts, upperOf, upperOf as renamed } from "../library.ts";
 import * as library from "../library.ts";
 import { passedFmts } from "../barrel.ts";
+import { ownFmts, setFmts } from "../set.ts";
+import "../sets.ts";
 const countries: Country[] = [{ code: "US", name: "United States" }, { code: "CA", name: "Canada" }];
 ${top}
-void [Asked, Direct, Told, madeOf, sharedFmts, upperOf, renamed, library, passedFmts];
+void [Asked, Direct, Told, madeOf, sharedFmts, upperOf, renamed, library, passedFmts, ownFmts, setFmts];
 function Example() {
   let one = $state(countries[0] as Country);
   ${setup}
@@ -75,6 +97,8 @@ export const filesOf = (form: Form, name: "textOf" | "onText" = "textOf"): Recor
   "src/parts.tsx": parts,
   "src/library.ts": 'import type { Country } from "./parts";\nimport { other } from "./other.ts";\nexport function upperOf(one: Country) { return one.name.toUpperCase(); }\nexport const sharedFmts = { upper: (one: Country) => one.name.toUpperCase(), other };\nconst make = () => (one: Country) => one.name.toUpperCase();\nexport const madeOf = make();\n',
   "src/other.ts": 'export const other = (one: { name: string }) => one.name.toUpperCase();\n',
+  "src/set.ts": 'import type { Country } from "./parts";\nexport const setFmts = { upper: (one: Country) => one.name };\nexport const ownFmts = { upper: (one: Country) => one.name };\nconst arm = (all: typeof ownFmts) => { all.upper = (one) => one.name.toUpperCase(); };\narm(ownFmts);\n',
+  "src/sets.ts": 'import { setFmts } from "./set.ts";\nsetFmts.upper = (one) => one.name.toUpperCase();\n',
   "src/barrel.ts": 'export { sharedFmts as passedFmts } from "./library.ts";\n',
   "src/pages/index.tsx": source(form, name),
 });
@@ -97,6 +121,8 @@ export const places: readonly { name: string; page: string; refused?: string }[]
   { name: "a field of a context", page: moving(`<List picked="US" textOf={fmts.upper}>${listed}</List>`) },
   { name: "a field of a context, not found", page: moving(`<List picked="US" textOf={fns[0]}>${listed}</List>`), refused: "SS1131" },
   { name: "a provider", page: moving(`<Root.Provider value={{ picked: "US", textOf: fmts.upper }}>${listed}</Root.Provider>`) },
+  { name: "a provider with a member that a function sets", page: moving(`<Root.Provider value={{ picked: "US", textOf: armed.upper }}>${listed}</Root.Provider>`), refused: "SS2020" },
+  { name: "a component in a row with a member that a function sets", page: inRow("Told", "armed.upper"), refused: "SS2020" },
   { name: "a provider, not found", page: moving(`<Root.Provider value={{ picked: "US", textOf: fns[0] }}>${listed}</Root.Provider>`), refused: "SS1131" },
   { name: "a provider of a page with no state, not found", page: still(`<Root.Provider value={{ picked: "US", textOf: fns[0] }}><ToldInside value={${first}} /></Root.Provider>`), refused: "SS1131" },
   { name: "a provider with a constant", page: still(`<Root.Provider value={whole}><ToldInside value={${first}} /></Root.Provider>`), refused: "SS2020" },
@@ -114,6 +140,9 @@ export const placeFiles = (page: string): Record<string, string> => ({
 const all: Country[] = [{ code: "US", name: "United States" }, { code: "CA", name: "Canada" }];
 const fmts = { upper: (one: Country) => one.name.toUpperCase() };
 const fns = [fmts.upper] as const;
+const armed = { upper: (one: Country) => one.name };
+const arm = (all: typeof armed) => { all.upper = fmts.upper; };
+arm(armed);
 const options = { textOf: fmts.upper };
 const whole = { picked: "US", textOf: fmts.upper };
 void [Direct, List, Root, Row, Still, Through, Told, ToldInside, fns, options, whole];

@@ -9,6 +9,13 @@ export interface TagUse {
   names: readonly string[] | undefined;
 }
 
+export interface GivenMember {
+  range: Range;
+  prop: string;
+  tag: string;
+  names: readonly { base: string; keys: readonly string[] }[];
+}
+
 export interface ModuleModel {
   // The names of the contexts here that follow state, which the build tells apart from the ones it alone reads.
   follows: readonly string[];
@@ -29,6 +36,8 @@ export interface ModuleModel {
   rowGives: readonly number[];
   // Functions that the browser does not call in that use, which passes something else.
   kept: readonly number[];
+  // The functions given by the name of a member, which code that no text shows may have set again.
+  members: readonly GivenMember[];
   // Where the values start that a use gives a prop declared `unknown`, and that JSON may not hold.
   untold: readonly number[];
   stores: readonly StoreModel[];

@@ -42,6 +42,7 @@ import {
   type JsxTagged,
   jsxAttributeName,
   jsxTagName,
+  membersNamed,
   moduleConstants,
   type Node,
   NodeFlags,
@@ -59,7 +60,7 @@ import { attempt, type ComponentWork, contains, type HandlerOrigin, type HostEle
 import { readsFailed } from "./failed.ts";
 import { checkBefore, givenIn, givenTo, heldBy, isGeneric, isGiven, isGotIn, isWrittenIn, refuseUnknownTag } from "./live-props.ts";
 import { factOf } from "./load.ts";
-import type { Given, Handler, Range } from "./model.ts";
+import type { Given, GivenMember, Handler, Range } from "./model.ts";
 import { loadingMask, refreshOf } from "./resource.ts";
 import { namedRun, ownRun } from "./runs.ts";
 import { isHostElement, oneAnswer } from "./tags.ts";
@@ -280,6 +281,34 @@ export const keptByBuild = (work: Work): number[] =>
       return factOf(work, opening)?.asked.includes(name) === true && !isGotIn(work, opening, name) && (written || rest.some(mayBeFunction));
     })
     .map((attribute) => attribute.getStart()));
+
+export function membersGiven(work: Work): GivenMember[] {
+  const membersOf = (value: Node | undefined, opening: JsxTagged, prop: string): GivenMember[] =>
+    functionIn(value, work.functions).functions.flatMap((node) => {
+      const outer = topLevelAround(node);
+      const names = membersNamed(node).filter(({ base }) => !identifiersIn(outer).some((id) => id.text === base && declarationAround(id) !== undefined));
+      return names.length === 0 ? [] : [{ range: rangeOf(node), prop, tag: jsxTagName(opening), names }];
+    });
+  return jsxOpenings(work.input.tree).flatMap((opening) => {
+    if (isHostElement(work.tags, opening)) return [];
+    const context = providedContext(opening);
+    if (context === undefined) {
+      return opening.attributes.properties.filter(isJsxAttribute).filter((attribute) => !isHandlerName(jsxAttributeName(attribute)) && isGotIn(work, opening, jsxAttributeName(attribute)))
+        .flatMap((attribute) => membersOf(attributeValue(attribute), opening, jsxAttributeName(attribute)));
+    }
+    const attribute = findJsxAttribute(opening, "value");
+    const given = attribute === undefined ? undefined : attributeValue(attribute);
+    const value = given === undefined ? undefined : unwrapAll(given);
+    if (value === undefined || !isObjectLiteralExpression(value)) return [];
+    return value.properties.map(entryOf).flatMap((entry) => (entry === undefined || !isIdentifier(entry.name) || isHandlerName(entry.name.text) || !isGotIn(work, opening, entry.name.text) ? [] : membersOf(entry.value, opening, entry.name.text)));
+  });
+}
+
+function topLevelAround(node: Node): Node {
+  let outer = node;
+  while (outer.parent.kind !== SyntaxKind.SourceFile) outer = outer.parent;
+  return outer;
+}
 
 function unfollowedFields(work: Work, opening: JsxTagged, context: Node): Unfollowed[] {
   const fact = work.shared.get(context.getText());
