@@ -296,18 +296,6 @@ function cssPath(specifier: string, importer: string, root: string, aliases: Ali
   return createRequire(onlyTheSiteHas(specifier, importer, root) ? join(root, "package.json") : importer).resolve(specifier);
 }
 
-function followPaths(build: PluginBuild, aliases: Aliases): void {
-  build.onResolve({ filter: /^[^./\\]/ }, async (args) => {
-    const importer = importerPath(args);
-    if (!importer || cssFilter.test(args.path) || isAskedAgain(args.pluginData)) return undefined;
-    for (const path of aliases.besideBaseUrl(args.path, importer) ?? []) {
-      const found = await build.resolve(path, { kind: args.kind, importer: args.importer, namespace: args.namespace, resolveDir: args.resolveDir, pluginData: new Asking(args.pluginData) });
-      if (found.errors.length === 0) return found;
-    }
-    return undefined;
-  });
-}
-
 // For the builds whose packages esbuild finds: what a file of a library imports and only the site has.
 function findInSite(build: PluginBuild, root: string): void {
   build.onResolve({ filter: /^[^./\\]/ }, async (args) => {
@@ -585,7 +573,6 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions): void {
   });
 
   build.onEnd(({ errors }) => placeInSource(root, errors, written));
-  followPaths(build, aliases);
 
   build.onResolve({ filter: /^stato:render-entry$/ }, () => ({ path: "render-entry", namespace: "stato" }));
   build.onLoad({ filter: /^render-entry$/, namespace: "stato" }, () => ({
@@ -829,7 +816,6 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const byId = new Map(options.components.map((component) => [component.id, component]));
   const emitted = new WeakMap<Analysis, string>();
   build.onStart(() => options.siteResolve?.forget());
-  followPaths(build, aliases);
 
   build.onResolve({ filter: /.*/ }, async (args) => {
     if (args.importer === "" || isAskedAgain(args.pluginData)) return undefined;

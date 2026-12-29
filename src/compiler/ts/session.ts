@@ -395,7 +395,7 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
     },
     aliases(configFile) {
       const { paths = {}, pathsBasePath, baseUrl } = optionsOf(configFile);
-      return { paths, from: pathsBasePath ?? dirname(configFile), ...(baseUrl === undefined ? {} : { baseUrl }) };
+      return { paths, from: baseUrl ?? pathsBasePath ?? dirname(configFile), ...(baseUrl === undefined ? {} : { baseUrl }) };
     },
     settings: (configFile = config) => JSON.stringify(optionsOf(configFile)),
     close() {
