@@ -20,6 +20,7 @@ export const jobs = [
     { name: `rows dev ${engine}`, engine, runs: [run("rows", engine, "dev", 100, [851, 852])] },
     { name: `starts ${engine}`, engine, runs: [run("starts", engine, "build", 100, [1, 2, 3, 4]), run("starts", engine, "dev", 100, [1, 2])] },
     { name: `more ${engine}`, engine, runs: [run("spreads", engine, "build", 100, [1, 2]), run("modules", engine, "build", 100, [1, 2]), run("family", engine, "build", 100, engine === "chromium" ? [1, 2, 3, 4, 5, 6] : [1, 2]), run("legit", engine, "build", 100, engine === "chromium" ? [1, 2, 3, 4] : [1]), run("reads", engine, "build", 105, engine === "chromium" ? [1, 2, 3, 4, 5, 6] : [1, 2]), run("kids", engine, "build", 100, engine === "chromium" ? ["pages", 1, 2, 3, 4, 5, 6] : ["pages", 1, 2, 3])] },
+    { name: `order ${engine}`, engine, runs: [run("order", engine, "build", 50, engine === "chromium" ? [1, 2, 3, 4, 5, 6] : [1, 2]), run("order", engine, "dev", 50, [1])] },
     { name: `first ${engine}`, engine, runs: [run("first", engine, "build", 20, [4, 24, 44, 64, 84, 104]), run("first", engine, "dev", 20, [4])] },
   ]),
 ]
