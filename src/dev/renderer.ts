@@ -17,6 +17,8 @@ export interface Renderer {
   page(route: Route, params: Readonly<Record<string, string>>): Promise<{ html: string; usage: Usage } | undefined>;
   file(route: Route, params: Readonly<Record<string, string>>): Promise<string | Uint8Array | undefined>;
   recycle(): Promise<void>;
+  // Ends a worker that has loaded more than one build, whose modules may hold what an older one left in them.
+  renew(): Promise<boolean>;
 }
 
 const slowPathsMs = 100;
@@ -135,5 +137,11 @@ export function createRenderer(log: (line: string) => void): Renderer {
     },
 
     recycle,
+
+    async renew() {
+      if (loads < 2) return false;
+      await recycle();
+      return true;
+    },
   };
 }

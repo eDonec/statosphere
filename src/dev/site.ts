@@ -411,13 +411,14 @@ export function createDevSite(options: DevSiteOptions): DevSite {
         const build = good;
         if (build === undefined) return { ok: false, errors };
         try {
-          const rendered = await renderer.page(route, params);
+          let rendered = await renderer.page(route, params);
+          if (rendered !== undefined && changesUnseen(rendered.usage, build.client).length > 0 && (await renderer.renew())) rendered = await renderer.page(route, params);
           if (rendered === undefined) return undefined;
-          const { usage } = rendered;
+          const { usage, html: written } = rendered;
           report(markWritten([...usage.diagnostics, ...changesUnseen(usage, build.client)], build.server.models));
           const layout = rootLayoutOf(build.config, root, build.routes);
           const finalise = (src?: string): string => {
-            const result = finalisePage(rendered.html, usage, {
+            const result = finalisePage(written, usage, {
               stylesheets: build.css.stylesheets(route, usage.stylesheets),
               layout: route.layouts[0] === layout ? layout : undefined,
               file: route.file,

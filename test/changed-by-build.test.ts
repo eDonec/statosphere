@@ -1,6 +1,7 @@
-import { deepEqual, match } from "node:assert/strict";
+import { deepEqual, equal, match } from "node:assert/strict";
 import { describe, it } from "node:test";
 import { build } from "../src/build/index.ts";
+import { openDev } from "./helpers/dev.ts";
 import { devFiles } from "./helpers/dev-site.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
@@ -64,6 +65,28 @@ describe("a change of a module-scope value that only the build sees", () => {
       const { diagnostics } = await build({ root: writeSite(site, { ...devFiles, "src/pages/index.tsx": refused["a parameter"]?.[0] as string }) });
       match(diagnostics[0]?.fix ?? "", /const list = make\(\);/);
     } finally {
+      removeSite(site);
+    }
+  });
+
+  it("is found in dev too, and goes with the edit that mends it", async () => {
+    const site = `changed-by-build-${process.pid}-dev`;
+    const source = page('import { list } from "../list.ts";\nimport "../fill.ts";');
+    const { "src/fill.ts": fill } = filled;
+    const project = await openDev(writeSite(site, { ...devFiles, ...filled, "src/pages/index.tsx": source }));
+    const isRefused = async (): Promise<boolean> => (await (await fetch(project.url)).text()).includes("which `go(list);` in line 3 changed as the module loaded");
+    try {
+      equal(await isRefused(), true);
+      await project.after(() => project.write("src/fill.ts", "export {};\n"));
+      equal(await isRefused(), false);
+      await project.after(() => project.write("src/fill.ts", fill));
+      equal(await isRefused(), true);
+      await project.after(() => project.write("src/list.ts", "export const list: number[] = [1, 3];\n"));
+      equal(await isRefused(), true);
+      await project.after(() => project.edit("src/pages/index.tsx", 'import "../fill.ts";', ""));
+      equal(await isRefused(), false);
+    } finally {
+      await project.close();
       removeSite(site);
     }
   });

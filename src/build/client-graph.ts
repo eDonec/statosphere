@@ -133,7 +133,7 @@ export async function buildClient(options: ClientGraphOptions & ClientGraphInput
 
 // A change of a value by a statement of a module that no script of the page runs.
 export const changesUnseen = ({ changed, components }: Pick<Usage, "changed" | "components">, client: Pick<ClientBuild, "holds"> | undefined): Diagnostic[] =>
-  changed.filter(({ unless }) => !components.some(({ id }) => client?.holds.get(id)?.has(unless as string) === true)).map(({ found }) => found);
+  changed.filter(({ unless }) => unless === undefined || !components.some(({ id }) => client?.holds.get(id)?.has(unless) === true)).map(({ found }) => found);
 
 export function createClientGraph(options: ClientGraphOptions): ClientGraph {
   const { config } = options;
