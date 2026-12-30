@@ -112,7 +112,7 @@ const refused: readonly (readonly [name: string, source: string, message: string
   ["live-wrapped", box("return <p />;", "export const Other = [$context.live<string>()];\n"), "1:23: A call of `$context.live` that is not the whole initialiser of a `const` at module scope"],
   ["live-argument", box("return <p />;", "export const Other = $context.live(1);\n"), "1:22: A call of `$context.live` with an argument"],
   ["other-member", box("return <p />;", "export const Other = $context.of(1);\n"), "1:22: A call of `$context.of`"],
-  ["use-member", box("const a = $use(Site).a;\n  return <p>{a}</p>;"), "4:13: A call of `$use` that is not the whole initialiser of a `const` at the top level of a component"],
+  ["use-call", box("const a = $use(Site).a.trim();\n  return <p>{a}</p>;"), "4:13: A call of `$use` that is not the whole initialiser of a `const` at the top level of a component"],
   ["use-let", box("let a = $use(Site);\n  return <p>{a.a}</p>;"), "4:11: A call of `$use` that is not the whole initialiser of a `const` at the top level of a component"],
   ["use-statement", box("$use(Site);\n  return <p />;"), "4:3: A call of `$use` that is not the whole initialiser of a `const` at the top level of a component"],
   ["use-nested", box("const f = () => {\n    const a = $use(Site);\n    return a.a;\n  };\n  return <p>{f()}</p>;"), "5:15: A call of `$use` that is not the whole initialiser of a `const` at the top level of a component"],

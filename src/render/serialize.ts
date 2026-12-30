@@ -1,8 +1,8 @@
 import ss3020 from "../compiler/diagnostics/ss3020.ts";
 import ss2020 from "../compiler/diagnostics/ss2020.ts";
 import { innerCaptures, ownLoad } from "../compiler/html-tables.ts";
-import { nameIn, type Outer, outerOf, ownRoot, ownWaits, type RenderContext, reportOnce, settlePlace, stateOf, takePlace, waitsOf } from "./context.ts";
-import { escapeAttribute, join, map, type Part } from "./html.ts";
+import { hasRoot, nameIn, type Outer, outerOf, ownRoot, ownWaits, type RenderContext, refuseLoad, reportOnce, settlePlace, stateOf, takePlace, waitsOf } from "./context.ts";
+import { escapeAttribute, join, map, passing, type Part } from "./html.ts";
 import { scan } from "./scan.ts";
 import { byteLength, inert } from "./tokens.ts";
 
@@ -13,7 +13,8 @@ function nameOf(value: unknown): string {
   if (value === undefined) return "undefined";
   if (typeof value === "number") return Object.is(value, -0) ? "-0" : String(value);
   if (typeof value === "bigint") return `${value}n`;
-  if (typeof value === "function") return "a function";
+  // A function that a use writes for a prop has the name of that prop, and of a given element `textOf/render`.
+  if (typeof value === "function") return value.name === "" ? "a function" : `the function \`${value.name.split("/")[0]}\``;
   if (typeof value === "symbol") return "a symbol";
   if (value === null || typeof value === "boolean") return String(value);
   const name = (value as object).constructor?.name;
@@ -25,12 +26,27 @@ function isPlainObject(value: object): boolean {
   return prototype === Object.prototype || prototype === null;
 }
 
+type Open = readonly [prop: string, place: string | undefined];
+
+const given = new WeakMap<object, readonly [file: string, start: number]>();
+
+// Notes the use that gives a value which JSON may not hold.
+export function $from<Value>(value: Value, file: string, start: number): Value {
+  if (typeof value === "object" && value !== null) given.set(value, [file, start]);
+  return value;
+}
+
+// Where a use gives this value, if it is one that a use noted.
+export const givenAt = (value: unknown): readonly [file: string, start: number] | undefined => (typeof value === "object" && value !== null ? given.get(value) : undefined);
+
 // A value that may be `undefined`, which JSON cannot say: `[]`, or the value in an array.
 class Maybe {
   readonly value: unknown;
+  readonly open: Open | undefined;
 
-  constructor(value: unknown) {
+  constructor(value: unknown, open?: Open) {
     this.value = value;
+    this.open = open;
   }
 
   toJSON(): readonly unknown[] {
@@ -38,7 +54,7 @@ class Maybe {
   }
 }
 
-export const $maybe = (value: unknown): Maybe => new Maybe(value);
+export const $maybe = (value: unknown, prop?: string, place?: string): Maybe => new Maybe(value, prop === undefined ? undefined : [prop, place]);
 
 function walkValue(value: unknown, path: string, property: boolean): Refused | undefined {
   if (value === null || typeof value === "string" || typeof value === "boolean") return undefined;
@@ -73,15 +89,17 @@ export function serialiseAll(ctx: RenderContext, values: readonly unknown[], fil
     const found = value instanceof Maybe ? walkValue(value.value, "", true) : walkValue(value, "", false);
     if (found === undefined) return;
     ok = false;
-    const at = offsets[index] ?? 0;
+    const open = value instanceof Maybe ? value.open : undefined;
+    const use = value instanceof Maybe && typeof value.value === "object" && value.value !== null ? given.get(value.value) : undefined;
+    const [from, at] = use ?? [file, offsets[index] ?? 0];
     stateOf(ctx).diagnostics.push({
       code: ss2020.code,
       severity: ss2020.severity,
-      file,
+      file: from,
       start: at,
       end: at,
-      message: ss2020.message(found.found, found.bad),
-      fix: ss2020.fix(found.found, found.bad),
+      message: ss2020.message(found.found, found.bad, nameIn(ctx), open),
+      fix: ss2020.fix(found.found, found.bad, nameIn(ctx), open),
     });
   });
   return ok ? JSON.stringify(values) : undefined;
@@ -160,11 +178,16 @@ function writtenRoot(ctx: RenderContext, id: string, json: string | undefined, l
 }
 
 // What `$k` writes on the element of a component that has a `load` and nothing to start itself.
-export const settled = (ctx: RenderContext, html: string): string =>
-  settlePlace(ctx, html, ({ id, load = "" }, waits) => {
+export function settled(ctx: RenderContext, html: string): string {
+  if (!hasRoot(ctx, html)) {
+    const { top, loose } = scan(html);
+    if (top.length > 1 || (top.length === 1 && loose)) return refuseLoad(ctx);
+  }
+  return settlePlace(ctx, html, ({ id, load = "" }, waits) => {
     stateOf(ctx).place(id, load, nameIn(ctx));
     return ` data-c="${id}" data-l="${escapeAttribute(load)}"${waits.size === 0 ? "" : ` data-w="${[...waits].join(" ")}"`}`;
   });
+}
 
 const behaviourText = (id: string, data: string | undefined, load: string | undefined): string =>
   ` data-u="${id}"${data === undefined ? "" : ` ${innerCaptures(id)}="${data}"`}${load === undefined ? "" : ` ${ownLoad(id)}="${load}"`}`;
@@ -203,8 +226,9 @@ function shareRoot(ctx: RenderContext, opening: string, id: string, attributes: 
   return opening.slice(0, at) + written + opening.slice(at + old.length);
 }
 
-function innerAttributes(ctx: RenderContext, { inner }: Outer, id: string, json: string | undefined, file: string, at: number): string {
+function innerAttributes(ctx: RenderContext, { id: outermost, inner }: Outer, id: string, json: string | undefined, file: string, at: number): string {
   inner.push(id);
+  stateOf(ctx).holds(outermost, id);
   stateOf(ctx).shares(id);
   return json === undefined ? "" : captured(ctx, innerCaptures(id), id, json, file, at);
 }
@@ -234,19 +258,23 @@ export function $q(ctx: RenderContext, id: string, file: string, values: readonl
       const fail = (reason: string): never => {
         throw new Error(`${file}: \`${component}\` is a live component and returns \`<${name}>\`, ${reason}`);
       };
-      if (tag === undefined || top.length > 1 || loose || !closed) return fail("which gives something other than one HTML element. The element is where the instance lives, so write one around it.");
+      const isOne = tag !== undefined && top.length === 1 && !loose && closed;
+      if (!isOne && load !== undefined) return refuseLoad(ctx);
+      if (!isOne) return fail("which gives something other than one HTML element. The element is where the instance lives, and what takes a handler or state that a use passes: write one around it, or pass neither in this use.");
       const held = tag.attributes.get("data-c");
       if (held !== undefined && !stateOf(ctx).behaviours.has(held)) return fail("whose element is already the root of another live component. An element is the root of one instance, so write one around it.");
       if ([...inner, outer?.id ?? id].some((own) => ["data-r", "data-t"].some((attribute) => tag.attributes.get(attribute)?.replace(/\.?[0-9]+$/, "") === own))) {
         return fail("which gives back an element that a component on it already binds. The element a component binds stands inside its root, so return that element itself, or write one around it.");
       }
+      const twice = outer === undefined ? [id, ...inner].find((one, index, all) => all.indexOf(one) !== index && [`data-p-${one}=`, `data-r="${one}`, `data-t="${one}`].some((own) => html.includes(` ${own}`))) : undefined;
+      if (twice !== undefined) throw new Error(`${file}: \`${component}\` stands on one element twice, and has first values or elements of its own there. The script finds what a component holds on an element by its name. Write an element around the second one, or leave one out.`);
       if (provides !== "" && tag.attributes.has("data-x")) return fail("and both provide a live context. An element holds the contexts of one component, so write one around it.");
       const shared = outer === undefined && inner.length > 0 ? ` data-b="${inner.join(" ")}"` : "";
       const opening = html.slice(0, tag.end).trimEnd();
       // What the component on this root reads is known by now, and with it what the root waits for.
       const attributes = innermost ?? rootAttributes(ctx, id, ready, load, file, at);
       const late = data === undefined || json === undefined ? "" : captured(ctx, outer === undefined ? "data-p" : innerCaptures(id), id, withPlaces(json, data), file, at);
-      return `${held === undefined ? opening : shareRoot(ctx, opening, held, tag.attributes)}${attributes}${late}${shared}${provides === "" ? "" : ` data-x="${provides}"`}${own}${html.slice(tag.end)}`;
+      return `${held === undefined ? opening : shareRoot(ctx, opening, held, tag.attributes)}${attributes}${late}${shared}${provides === "" ? "" : ` data-x="${provides}"`}${own === passing ? " " : own}${html.slice(tag.end)}`;
     },
   };
 }

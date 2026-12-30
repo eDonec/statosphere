@@ -123,7 +123,7 @@ test.describe("control bindings", () => {
     });
     await expect(page.locator("output")).toHaveText("early");
     expect(await page.title()).toBe("4 x s");
-    await expect(page.getByRole("radio", { name: "free" })).toBeChecked();
+    await expect(page.getByRole("radio", { name: "pro" })).toBeChecked();
     expect(errors).toEqual([]);
   });
 

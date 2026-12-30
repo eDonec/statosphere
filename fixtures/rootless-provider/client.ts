@@ -66,7 +66,7 @@ export function $Panel($root) {
   const menu = $consume($root, "ubptfu");
   const [, $y0] = menu.$;
   const $flush = () => {
-    $root.hidden = !menu.open;
+    $root.toggleAttribute("hidden", !!(!menu.open));
   };
   $y0.add($flush);
   $flush();
@@ -86,7 +86,7 @@ export function $Toolbar($root) {
   const $own = ($el) => $scope($el, "gplk") === $root;
   const $e0 = [...$root.parentNode.querySelectorAll("[data-r=gplk0]")].find($own);
   const $flush = () => {
-    $e0.textContent = count;
+    ($e0.childNodes[1] ? $e0 : $e0.lastChild || $e0).textContent = count;
     if ($out & 1) {
       $out &= -2;
       $y0.forEach(($f) => $f !== $flush && $f());

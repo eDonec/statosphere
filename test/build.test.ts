@@ -8,7 +8,7 @@ import { build as esbuild, type Plugin } from "esbuild";
 import { build } from "../src/build/index.ts";
 import { createRenderPool, type RenderedFile, type RenderedPage } from "../src/build/render-pool.ts";
 import { main } from "../src/cli/main.ts";
-import { statoPlugin } from "../src/compiler/plugin.ts";
+import { reading, statoPlugin } from "../src/compiler/plugin.ts";
 import { createServerGraph, type ServerBuild } from "../src/build/server-graph.ts";
 import type { Diagnostic } from "../src/compiler/diagnostics/index.ts";
 import type { Queries } from "../src/compiler/ts/queries.ts";
@@ -98,6 +98,8 @@ interface Opened {
   root: string;
   session: Session;
   graph: ReturnType<typeof createServerGraph>;
+  // The module of each compile, in order.
+  compiled: readonly string[];
   cache: string;
   config: ResolvedConfig;
   routes: readonly Route[];
@@ -114,9 +116,17 @@ function open(
   const root = writeSite(full, { ...base, ...extra });
   const resolved = { ...validateConfig({ site: "https://example.com" }), ...config };
   const { routes } = discoverRoutes(join(root, "src", "pages"), root);
-  const session = openSession(join(root, "tsconfig.json"));
+  const compiled: string[] = [];
+  const opened = openSession(join(root, "tsconfig.json"));
+  const session: Session = {
+    ...opened,
+    syntaxErrors(path) {
+      compiled.push(path);
+      return opened.syntaxErrors(path);
+    },
+  };
   const graph = createServerGraph(resolved, routes, session, root);
-  return { root, session, graph, cache: join(root, "node_modules", ".cache", "statosphere"), config: resolved, routes };
+  return { root, compiled, session, graph, cache: join(root, "node_modules", ".cache", "statosphere"), config: resolved, routes };
 }
 
 async function shut(opened: Opened): Promise<void> {
@@ -141,6 +151,26 @@ function listFiles(dir: string, prefix = ""): string[] {
 }
 
 describe("the server graph", () => {
+  test("a fault of the compiler itself names the file it was reading, and any other error stays as it is", () => {
+    const fail = (error: Error) => (): never => {
+      throw error;
+    };
+    assert.throws(() => reading("src/part.tsx", fail(new TypeError("no parent"))), /^Error: src\/part\.tsx: the compiler failed on this file, by a fault of its own: no parent$/);
+    const own = new Error("The type checker stopped.");
+    assert.throws(() => reading("src/part.tsx", fail(own)), (error) => error === own);
+  });
+
+  test("each module is compiled once, although the first build only finds the modules", async () => {
+    const site = open("compiled-once");
+    try {
+      const { modules } = await site.graph.rebuild();
+      assert.ok(modules.size > 3);
+      assert.equal(site.compiled.length, new Set(site.compiled).size, site.compiled.join("\n"));
+    } finally {
+      await shut(site);
+    }
+  });
+
   test("rebuild writes one hashed .mjs file per module, plus the render entry", async () => {
     const site = open("one-per-module");
     try {
@@ -711,13 +741,29 @@ describe("the render workers", () => {
   });
 
   test("workers are added while slow paths wait", async () => {
-    const slow = Object.fromEntries(
+    const folder = join(repoRoot, ".tmp", "workers-slow-paths-opened");
+    const opened = JSON.stringify(folder);
+    rmSync(folder, { recursive: true, force: true });
+    const held = Object.fromEntries(
       Array.from({ length: 6 }, (_, i) => [
         `src/pages/s${i}/[slug].tsx`,
-        `import { threadId } from "node:worker_threads";\nexport const paths = async () => {\n  await new Promise((done) => setTimeout(done, 1500));\n  return [{ params: { slug: "a" } }];\n};\nexport default function Page() {\n  return <main>thread {threadId}.</main>;\n}\n`,
+        [
+          'import { mkdirSync, readdirSync } from "node:fs";',
+          'import { threadId } from "node:worker_threads";',
+          "export const paths = async () => {",
+          `  mkdirSync(${opened} + "/" + threadId, { recursive: true });`,
+          `  for (let tries = 0; tries < 500 && readdirSync(${opened}).length < 5; tries += 1) await new Promise((done) => setTimeout(done, 20));`,
+          '  return [{ params: { slug: "a" } }];',
+          "};",
+          "export default function Page() {",
+          "  return <main>thread {threadId}.</main>;",
+          "}",
+          "",
+        ].join("\n"),
       ]),
     );
-    const threads = threadsOf(await renderOf("workers-slow-paths", slow, { maxWorkers: 6 })).size;
+    const threads = threadsOf(await renderOf("workers-slow-paths", held, { maxWorkers: 6 })).size;
+    rmSync(folder, { recursive: true, force: true });
     assert.ok(threads > 4 && threads <= 6, `${threads} workers`);
   });
 
@@ -1064,11 +1110,22 @@ describe("the build", () => {
 
   test("the config option workers is the most render workers a build opens", async () => {
     const pages = Array.from({ length: 4 }, (_, i) => `src/pages/slow${i}.tsx`);
-    const page = 'import { threadId } from "node:worker_threads";\nexport default async function Page() {\n  await new Promise((done) => setTimeout(done, 300));\n  return <main>{threadId}</main>;\n}\n';
+    // Each page waits until the wanted number of workers has one, so a slow start of the second one does not count.
+    const page = (folder: string, workers: string): string => `import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { threadId } from "node:worker_threads";
+export default async function Page() {
+  mkdirSync(${JSON.stringify(folder)}, { recursive: true });
+  writeFileSync(${JSON.stringify(folder)} + "/" + threadId, "");
+  for (let at = 0; at < 250 && (at < 3 || readdirSync(${JSON.stringify(folder)}).length < ${workers}); at += 1) await new Promise((done) => setTimeout(done, 100));
+  return <main>{threadId}</main>;
+}
+`;
     const threads = async (workers: string): Promise<number> => {
-      const root = siteOf(`config-workers-${workers.replace(/\W/g, "")}`, {
+      const name = `config-workers-${workers.replace(/\W/g, "")}`;
+      const seen = join(siteOf(`${name}-seen`), "threads").replaceAll("\\", "/");
+      const root = siteOf(name, {
         "stato.config.ts": `export default { site: "https://example.com", workers: ${workers} };\n`,
-        ...Object.fromEntries(pages.map((file) => [file, page])),
+        ...Object.fromEntries(pages.map((file) => [file, page(seen, workers)])),
       });
       assert.equal((await build({ root })).ok, true);
       return new Set(pages.map((_, i) => /<main>(.*?)<\/main>/.exec(readFileSync(join(root, "dist", `slow${i}`, "index.html"), "utf8"))?.[1])).size;

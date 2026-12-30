@@ -1,23 +1,30 @@
 import { isUrlAttribute, newlineEaters, rawTextElements, spreadProblem, valueElements, voidElements, writesFalse } from "../compiler/html-tables.ts";
 import ss1210 from "../compiler/diagnostics/ss1210.ts";
-import { $a, $u } from "./attributes.ts";
+import { $a, $u, $url } from "./attributes.ts";
 import { $use } from "./behaviour.ts";
 import { type RenderContext, reportOnce } from "./context.ts";
 import { $select, $textarea } from "./controls.ts";
 import { $given, refuseFunction } from "./handlers.ts";
 import { $nl, $t, type HeldName, join, type Part, write } from "./html.ts";
+import { followsState, placeOfLink } from "./slot.ts";
 import { $d, type Island } from "./serialize.ts";
 
 type Given = Readonly<Record<string, unknown>>;
+
+// What an element given as a prop has of its own, which `<Slot>` alone writes.
+const isOfGiven = (name: string): boolean => /^[^/]+\/[\w$/-]+$/.test(name);
 
 function refuse(tag: string, name: string, reason: string, file: string, position: string, held = false): never {
   throw new Error(`${file}:${position}: ${held ? `This tag is written as \`<${tag}>\` and is given` : `The spread on this \`<${tag}>\` holds`} ${name === "children" ? "" : "the attribute "}\`${name}\`. ${reason}.`);
 }
 
 // The object of a spread, which must not hold an attribute that the browser writes from the state before it.
-export function $without(given: Given | null | undefined, tag: string, names: readonly string[], file: string, position: string): Given | null | undefined {
+export function $without(given: Given | null | undefined, tag: string, names: readonly string[], file: string, position: string, part?: string): Given | null | undefined {
   const lower = names.map((name) => name.toLowerCase());
   const found = Object.keys(given ?? {}).find((name) => lower.includes(name.toLowerCase()));
+  if (found !== undefined && part !== undefined) {
+    throw new Error(`${file}:${position}: \`${part}\` is given the attribute \`${found}\`. Its \`<${tag}>\` takes that attribute from state, written before the spread, and the browser would write the state over the given value. Leave \`${found}\` out where \`<${part}>\` is used, or write it after the spread in \`${part}\`.`);
+  }
   if (found !== undefined) refuse(tag, found, "The element binds that attribute to state before the spread, and the browser would write it over this value. Write the attribute after the spread, or leave it out of the object", file, position);
   return given;
 }
@@ -28,7 +35,7 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
   let behaviour: string | undefined;
   for (const name of Object.keys(given)) {
     const value = given[name];
-    if (value === null || value === undefined || name === "children" || name === "key" || (name === "value" && valueElements.has(tag))) continue;
+    if (value === null || value === undefined || name === "children" || name === "key" || isOfGiven(name) || (name === "value" && valueElements.has(tag))) continue;
     if (value === false && !writesFalse(name)) continue;
     if (value === $given) continue;
     if (name === "use") {
@@ -43,7 +50,9 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
       if (Object.hasOwn(given, lower) || cased?.has(lower) === true) refuse(tag, name, `The element has \`${lower}\` too, which is the same attribute in HTML`, file, position, own?.held);
       cased = (cased ?? new Set()).add(lower);
     }
-    text += isUrlAttribute(lower, tag) ? $u(lower, value, ctx, file, start, tag) : $a(name, value);
+    if (typeof value === "function") refuse(tag, name, "An attribute is a text, and this is a function. Take it out of the object, or call it and give what it returns", file, position, own?.held);
+    const place = placeOfLink(given, lower);
+    text += !isUrlAttribute(lower, tag) ? $a(name, value) : followsState(given, lower) ? $url(lower, value, tag) : $u(lower, value, ctx, place?.file ?? file, place?.start ?? start, tag);
   }
   if (behaviour === undefined && own?.load !== undefined && own.load !== "eager") {
     const at = own?.loadAt ?? start;

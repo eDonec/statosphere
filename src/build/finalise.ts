@@ -2,6 +2,7 @@ import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2004, { type MissingPart } from "../compiler/diagnostics/ss2004.ts";
 import type { CspDirectives } from "../config/define.ts";
 import { escapeAttribute } from "../render/html.ts";
+import { scan, type Tag } from "../render/scan.ts";
 import { headToken } from "../render/tokens.ts";
 import { pagePolicy } from "./csp.ts";
 import type { Usage } from "./protocol.ts";
@@ -19,9 +20,9 @@ export interface FinaliseOptions {
   document?: string;
 }
 
-export type Entry = string | { src: string } | { classic: string };
+export type Entry = string | { src: string; waits?: boolean } | { classic: string };
 
-export type FinaliseResult = { ok: true; html: string; policy?: string } | { ok: false; diagnostic: Diagnostic };
+export type FinaliseResult = { ok: true; html: string; wait: string; policy?: string } | { ok: false; diagnostic: Diagnostic };
 
 export const doctype = "<!doctype html>";
 
@@ -35,6 +36,30 @@ function missingPart(html: string, at: number): Exclude<MissingPart, "layout"> |
 }
 
 const inlineOf = (entry: Entry | undefined): string => (typeof entry === "string" ? entry : entry !== undefined && "classic" in entry ? entry.classic : "");
+
+// WebKit holds a module script back for no stylesheet, but a classic one, as the other browsers do for both.
+function stylesFirst({ entry, stylesheets }: FinaliseOptions, html: string): string {
+  const waits = typeof entry === "string" || (entry !== undefined && "src" in entry && entry.waits === true);
+  return waits && (stylesheets.length > 0 || linksStylesheet(html)) ? "document.currentScript.remove()" : "";
+}
+
+const linkForm = /<link(?=[\s/])(?:"[^"]*"|'[^']*'|[^>"'])*>/gi;
+
+function isStylesheetLink({ name, attributes, inert, within }: Tag): boolean {
+  const rel = (attributes.get("rel") ?? "").toLowerCase().split(/\s+/);
+  return name === "link" && rel.includes("stylesheet") && !rel.includes("alternate") && !inert && within.every((outer) => outer.name !== "noscript");
+}
+
+function linksStylesheet(html: string): boolean {
+  if (!(html.match(linkForm) ?? []).some((link) => /stylesheet/i.test(link))) return false;
+  return scan(html, isStylesheetLink).tags.some(isStylesheetLink);
+}
+
+function atEndOfBody(html: string, text: string): string {
+  const end = html.search(/<\/body\s*>\s*(?:<\/html\s*>\s*)?$/i);
+  if (end === -1) return html + text;
+  return html.slice(0, end) + text + html.slice(end);
+}
 
 function entryScript(entry: Entry): string {
   if (typeof entry === "string") return `<script type="module">${entry}</script>`;
@@ -68,7 +93,8 @@ export function finalisePage(html: string, usage: Usage, options: FinaliseOption
   }
   const reflect = reflectScript(usage.reflected);
   const rules = options.speculation === undefined ? "" : speculationRules(options.speculation);
-  const policy = pagePolicy(options.csp ?? false, usage.inline, [reflect, inlineOf(options.entry), rules].filter((text) => text !== ""));
+  const wait = stylesFirst(options, usage.head + html);
+  const policy = pagePolicy(options.csp ?? false, usage.inline, [reflect, inlineOf(options.entry), rules, wait].filter((text) => text !== ""));
   const links = [
     ...options.stylesheets.map((href) => `<link rel="stylesheet" href="${escapeAttribute(href)}">`),
     ...options.preloads.map((href) => `<link rel="modulepreload" href="${escapeAttribute(href)}">`),
@@ -76,5 +102,6 @@ export function finalisePage(html: string, usage: Usage, options: FinaliseOption
     ...(rules === "" ? [] : [`<script type="speculationrules">${rules}</script>`]),
   ];
   const head = [policy === undefined ? "" : policyTag(policy.meta), usage.head, reflect === "" ? "" : `<script>${reflect}</script>`, ...links];
-  return { ok: true, html: doctype + html.slice(0, at) + head.join("") + html.slice(at + headToken.length).replaceAll(`>${headToken}`, ">"), ...(policy === undefined ? {} : { policy: policy.header }) };
+  const rest = html.slice(at + headToken.length).replaceAll(`>${headToken}`, ">");
+  return { ok: true, html: doctype + html.slice(0, at) + head.join("") + (wait === "" ? rest : atEndOfBody(rest, `<script>${wait}</script>`)), wait, ...(policy === undefined ? {} : { policy: policy.header }) };
 }

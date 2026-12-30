@@ -24,6 +24,7 @@ import {
   type Node,
   runeOf,
   significant,
+  slotUses,
   walk,
 } from "../ts/nodes.ts";
 import { isLiveNode } from "./first.ts";
@@ -49,7 +50,7 @@ export function isHostElement(tags: readonly TagUse[], opening: JsxTagged): bool
 function reportTag(work: Work, opening: JsxTagged, problem: TagProblem): void {
   const start = opening.tagName.getStart();
   if (work.diagnostics.some((d) => d.code === ss1013.code && d.start === start)) return;
-  reportAt(work, ss1013, opening.tagName, jsxTagName(opening), problem);
+  reportAt(work, ss1013, opening.tagName, jsxTagName(opening), problem.kind === "names" && slotUses.has(opening) ? { ...problem, slot: true } : problem);
 }
 
 // The answer of `rule` for every name a host element can have, or undefined once SS1013 is reported.
@@ -86,6 +87,7 @@ export function nodesTypesStepMayAsk(work: Work): Node[] {
     else if (isElementAccessExpression(node)) found.push(node, node.expression, node.argumentExpression);
     else if (isBindingElement(node) && node.name !== undefined) found.push(node.name);
     else if (isJsxExpression(node) && node.expression !== undefined) found.push(node.expression);
+    else if (isJsxSpreadAttribute(node)) found.push(node.expression);
     else if (isPropertyAssignment(node)) found.push(node.initializer);
     else if (runeOf(node) === "$state" && isCallExpression(node) && node.arguments[0] !== undefined) found.push(node.arguments[0]);
     else if (isComponentFunction(node, { pageModule }) && node.parameters[0] !== undefined) found.push(node.parameters[0]);
@@ -136,7 +138,7 @@ function nameTags(work: Work, openings: readonly JsxTagged[], types: ReadonlyMap
     const type = asked[index] as Type;
     const kind = kinds[index] as TagKind;
     const at = opening.getStart();
-    if (kind === "component" || kind === "either") return { opening: at, tag: jsxTagName(opening), names: undefined };
+    if (slotUses.has(opening) || kind === "component" || kind === "either") return { opening: at, tag: jsxTagName(opening), names: undefined };
     if (typeof kind !== "string" && kind.every((name) => elementName.test(name))) return { opening: at, tag: jsxTagName(opening), names: kind };
     if (!isFailedTag(work, opening)) reportTag(work, opening, { kind: "type", type: session.typeToString(type) });
     work.failed.tags.add(at);

@@ -1,6 +1,6 @@
 import { isHeldTag } from "../analyse/forms.ts";
 import type { ClientList, Conditional, Projection, RowPart, TagUse } from "../analyse/model.ts";
-import { rangeOf, refusalOf } from "../analyse/index.ts";
+import { contains, rangeOf, refusalOf } from "../analyse/index.ts";
 import { hostNames } from "../analyse/tags.ts";
 import { type Diagnostic, location } from "../diagnostics/index.ts";
 import ss1010 from "../diagnostics/ss1010.ts";
@@ -19,12 +19,18 @@ import {
 } from "../html-tables.ts";
 import type { Splice } from "../splice.ts";
 import {
-  type Child,
-  type Expression,
   attributeValue,
+  type Child,
+  type ComponentFunction,
+  declarationAround,
+  type Expression,
   findJsxAttribute,
+  functionNameOf,
+  groups,
   handlerAt,
   handlerIn,
+  identifiersIn,
+  isFunctionLikeDeclaration,
   isHandlerName,
   isHostTag,
   isJsxAttribute,
@@ -34,17 +40,23 @@ import {
   isJsxSpreadAttribute,
   isStringLiteral,
   type JsxAttribute,
+  jsxAttributeName,
   type JsxElement,
   type JsxFragment,
   type JsxSelfClosingElement,
   type JsxSpreadAttribute,
   type JsxTagged,
-  jsxAttributeName,
   jsxTagName,
   type Node,
+  propsBase,
   providedContext,
+  renamings,
   significant,
+  type SlotUse,
+  slotUses,
   type SourceFile,
+  unwrap,
+  waitsForSide,
 } from "../ts/nodes.ts";
 import { writeBranch } from "./branches.ts";
 import { writeList, writeRows } from "./lists.ts";
@@ -77,6 +89,7 @@ export interface ServerEmit {
   // Of a provider of a context that follows state elsewhere: when its own value stays as the build wrote it.
   stillOf(opening: JsxTagged): string | undefined;
   functions: ReadonlySet<string>;
+  untold: readonly number[];
 }
 
 export type Piece = string | (() => void);
@@ -94,7 +107,10 @@ export interface LiveParts {
   // The name of the live component whose root the tag is, as code.
   rootOf(opening: JsxTagged): string | undefined;
   own(opening: JsxTagged): { test: string; pieces: readonly Piece[] } | undefined;
+  // Whether it gives a function that the build and the browser call.
+  isShared(attribute: JsxAttribute): boolean;
   isSettled(attribute: JsxAttribute): boolean;
+  // Whether it gives a function under another name than `on*` that changes state, which the build does not call.
   inRow(opening: JsxTagged): { part: RowPart; mark: readonly Piece[] } | undefined;
   // The root of a form in which nothing is live, which carries the mark of a parent.
   isIdle(opening: JsxTagged): boolean;
@@ -113,15 +129,22 @@ export interface LiveParts {
   branch(expression: Node): Conditional | undefined;
   isInRow(conditional: Conditional): boolean;
   isBinding(expression: Node): boolean;
+  // What a `<Slot>` changes in the browser, where the compiler sees none of it on the element.
+  unmixed(opening: JsxTagged): readonly string[];
+  withheld(spread: Node): readonly string[];
   // Whether the child is given a function that the build calls with the value: always, or by this test.
   calledAt(expression: Node): true | string | undefined;
   urlsOf(spread: Node): readonly { prop: string; text: string }[];
   // The marker of a side that is a component, and the highest marker inside a side.
   mark(marker: number, side: Node): readonly Piece[] | undefined;
-  // Whether this binding, branch or list reads a live prop that may have no value in this build.
-  late(node: Node): boolean;
+  // The test of a binding, a branch, a list or a field that reads what may have no value in this build.
+  late(node: Node): string | undefined;
+  // Whether this is the value of a field that a provider gives or of a constant that follows one, and the test of a provider whose fields may have none yet.
+  isField(node: Node): boolean;
+  unfilled(opening: JsxTagged): string | undefined;
   holds(node: Node): boolean;
-  fed(opening: JsxTagged): "late" | "known" | undefined;
+  // The same for what a component is given; `known` is what always has a value.
+  fed(opening: JsxTagged): string | undefined;
   // The live props of a component in a row that the first pass of the list gives a value, as the bits of `$k`.
   sent(opening: JsxTagged): number;
   last(side: Node): number;
@@ -170,7 +193,8 @@ function openCall(e: ServerEmit, name: string): void {
 
 // The condition under which the value of a binding exists while the page is rendered, or undefined when it always does.
 export function guardOf(e: ServerEmit, node: Node): string | undefined {
-  const guards = [...(e.side === "either" ? ["$on"] : []), ...(e.live?.late(node) === true ? ["$got"] : [])];
+  const late = e.live?.late(node);
+  const guards = [...(e.side === "either" ? ["$on"] : []), ...(late === undefined ? [] : [late])];
   return guards.length === 0 ? undefined : guards.join(" && ");
 }
 
@@ -178,7 +202,7 @@ function fedText(e: ServerEmit, opening: JsxTagged): string | undefined {
   const fed = e.live?.fed(opening);
   if (fed === undefined) return undefined;
   if (e.side === "off") return "false";
-  const guards = [...(fed === "late" ? ["$got"] : []), ...(e.side === "either" ? ["$on"] : [])];
+  const guards = [...(fed === "known" ? [] : [fed]), ...(e.side === "either" ? ["$on"] : [])];
   return guards.length === 0 ? undefined : guards.join(" && ");
 }
 
@@ -187,6 +211,9 @@ function contextOf(e: ServerEmit): string {
   e.readsContext = true;
   return "$ctx";
 }
+
+// Outside a component there is no page to report to, so the check stops the build itself.
+export const reportsTo = (e: ServerEmit): string => (e.outside === true ? "undefined" : contextOf(e));
 
 export function writePieces(e: ServerEmit, pieces: readonly Piece[]): void {
   merge(pieces).forEach((piece, index) => {
@@ -376,7 +403,9 @@ function writeName(e: ServerEmit, opening: JsxTagged, names: readonly string[]):
   const at = tagName.getStart();
   e.helpers.add("$n");
   e.out.insert("$n(");
-  e.out.copy(at, tagName.end);
+  const slot = slotUses.get(opening);
+  if (slot === undefined) e.out.copy(at, tagName.end);
+  else e.emitNode(slot.value);
   e.out.insert(`, [${names.map(literal).join(", ")}], $file, ${positionOf(tagName)})`);
 }
 
@@ -385,9 +414,11 @@ function contentPieces(
   node: JsxElement | JsxSelfClosingElement,
   opening: JsxTagged,
   tag: string,
-  children: readonly Child[],
+  between: readonly Child[],
   pieces: Piece[],
 ): void {
+  const slot = slotUses.get(opening);
+  const children = slot === undefined ? between : [];
   const skipsHandlers = e.live?.skipsHandlers(opening) === true;
   const use = findJsxAttribute(opening, "use");
   const held = valueElements.has(tag) ? heldValue(opening) : undefined;
@@ -406,8 +437,8 @@ function contentPieces(
   const isBefore = spread !== undefined && !takesChildren && !(use !== undefined && own.includes(use)) && e.live?.mayBePlace(opening) === true;
   if (spread !== undefined) {
     const given = properties.slice(0, properties.length - own.length).filter((property) => !isJsxAttribute(property) || property === use || isWritten(property));
-    const urls = given.flatMap((property) => (isJsxSpreadAttribute(property) ? (e.live?.urlsOf(property.expression) ?? []) : []));
-    const writeGiven = (): void => writeSpread(e, tag, spread, given, [...own.map(jsxAttributeName), ...urls.map(({ prop }) => prop)]);
+    const urls = slot !== undefined ? [] : given.flatMap((property) => (isJsxSpreadAttribute(property) ? (e.live?.urlsOf(property.expression) ?? []) : []));
+    const writeGiven = (): void => slot !== undefined ? writeSlot(e, tag, opening, slot, spread, given, between) : writeSpread(e, tag, spread, given, [...own.map(jsxAttributeName), ...urls.map(({ prop }) => prop)]);
     const uses = (use !== undefined && own.includes(use)) ? [] : useEntries(e, opening);
     const later: Piece[] = urls.map(({ prop, text }) => () => {
       e.helpers.add("$url");
@@ -533,21 +564,36 @@ function constantAttribute(name: string, value: string | true): string {
   return ` ${name}="${escapeConstant(value, true)}"`;
 }
 
+// What ends the call that keeps names out of a spread. For a spread of the props it names the component, whose user can leave them out.
+function withoutEnd(tag: string, names: readonly string[], spread: JsxSpreadAttribute): string {
+  const base = propsBase(spread.expression);
+  const part = base === undefined ? undefined : functionNameOf(base.of as ComponentFunction);
+  return `, ${literal(tag)}, [${names.map(literal).join(", ")}], $file, ${positionOf(spread)}${part === undefined ? "" : `, ${literal(part)}`})`;
+}
+
+function isBound(e: ServerEmit, property: JsxAttribute | JsxSpreadAttribute): boolean {
+  const value = isJsxAttribute(property) && property.initializer !== undefined && isJsxExpression(property.initializer) ? property.initializer.expression : undefined;
+  return value !== undefined && e.live?.isBinding(value) === true;
+}
+
+const boundBefore = (e: ServerEmit, given: readonly (JsxAttribute | JsxSpreadAttribute)[], spread: JsxSpreadAttribute): string[] =>
+  given.slice(0, given.indexOf(spread)).filter(isJsxAttribute).filter((attribute) => isBound(e, attribute)).map(jsxAttributeName);
+
+// A spread of an object that must not hold these names.
+function writeWithout(e: ServerEmit, tag: string, names: readonly string[], spread: JsxSpreadAttribute, write = (): void => e.emitNode(spread.expression)): void {
+  if (names.length > 0) e.helpers.add("$without");
+  e.out.insert(names.length > 0 ? "...$without(" : "...");
+  write();
+  if (names.length > 0) e.out.insert(withoutEnd(tag, names, spread));
+}
+
 // Attributes before the last spread go into its object, where a later one wins; the names written after it are taken out.
 function writeSpread(e: ServerEmit, tag: string, spread: Node, given: readonly (JsxAttribute | JsxSpreadAttribute)[], names: readonly string[]): void {
-  const isBound = (property: JsxAttribute | JsxSpreadAttribute): boolean => {
-    const value = isJsxAttribute(property) && property.initializer !== undefined && isJsxExpression(property.initializer) ? property.initializer.expression : undefined;
-    return value !== undefined && e.live?.isBinding(value) === true;
-  };
   e.out.insert(`${literal(tag)}, { `);
-  given.filter((property) => e.side !== "off" || !isBound(property)).forEach((property, index) => {
+  given.filter((property) => e.side !== "off" || !isBound(e, property)).forEach((property, index) => {
     if (index > 0) e.out.insert(", ");
     if (isJsxSpreadAttribute(property)) {
-      const names = given.slice(0, given.indexOf(property)).filter(isJsxAttribute).filter(isBound).map(jsxAttributeName);
-      if (names.length > 0) e.helpers.add("$without");
-      e.out.insert(names.length > 0 ? "...$without(" : "...");
-      e.emitNode(property.expression);
-      if (names.length > 0) e.out.insert(`, ${literal(tag)}, [${names.map(literal).join(", ")}], $file, ${positionOf(property)})`);
+      writeWithout(e, tag, boundBefore(e, given, property), property);
     } else {
       checkName(e, property);
       e.out.insert(`${propertyKey(jsxAttributeName(property))}: `);
@@ -556,6 +602,45 @@ function writeSpread(e: ServerEmit, tag: string, spread: Node, given: readonly (
   });
   for (const name of new Set(names.flatMap((name) => (/^on/i.test(name) ? [name] : [name, name.toLowerCase()])))) e.out.insert(`, ${propertyKey(name)}: undefined`);
   e.out.insert(` }, ${contextOf(e)}, $file, ${spread.getStart()}, ${positionOf(spread)}`);
+}
+
+function writeMerge(e: ServerEmit, slot: SlotUse, opening: JsxTagged, urls: readonly string[] = []): void {
+  e.out.insert(`, ${slot.base ?? "undefined"}, ${slot.prop === undefined ? "undefined" : literal(slot.prop)}, `);
+  e.emitNode(slot.value);
+  const unmixed = e.live?.unmixed(opening) ?? [];
+  e.out.insert(`, $file, ${positionOf(opening)}${unmixed.length + urls.length === 0 ? "" : `, ${JSON.stringify(unmixed)}`}${urls.length === 0 ? "" : `, ${JSON.stringify(urls)}`})`);
+}
+
+// The attributes of a `<Slot>` whose element is no component, under those that the element has of its own.
+function writeSlot(e: ServerEmit, tag: string, opening: JsxTagged, slot: SlotUse, spread: Node, given: readonly (JsxAttribute | JsxSpreadAttribute)[], children: readonly Child[]): void {
+  e.helpers.add("$slot");
+  e.out.insert(`${literal(tag)}, $slot({`);
+  const entries: (() => void)[] = given.filter((property) => !isJsxSpreadAttribute(property) || property.expression !== slot.value).map((property) => () => {
+    if (isJsxSpreadAttribute(property)) {
+      writeWithout(e, tag, boundBefore(e, given, property), property);
+      return;
+    }
+    checkName(e, property);
+    e.out.insert(`${propertyKey(jsxAttributeName(property))}: `);
+    writeValue(e, property);
+  });
+  if (children.length > 0) entries.push(() => {
+    e.out.insert("children: ");
+    writeGivenChildren(e, children);
+  });
+  entries.forEach((entry, index) => {
+    e.out.insert(index === 0 ? " " : ", ");
+    entry();
+  });
+  e.out.insert(entries.length === 0 ? "}" : " }");
+  const urls = given.flatMap((property) => {
+    if (isJsxSpreadAttribute(property)) return (e.live?.urlsOf(property.expression) ?? []).map(({ prop }) => prop.toLowerCase());
+    const name = jsxAttributeName(property).toLowerCase();
+    const value = property.initializer !== undefined && isJsxExpression(property.initializer) ? property.initializer.expression : undefined;
+    return isUrlAttribute(name, tag) && value !== undefined && e.live?.isBinding(value) === true ? [name] : [];
+  });
+  writeMerge(e, slot, opening, [...new Set(urls)]);
+  e.out.insert(`, ${contextOf(e)}, $file, ${spread.getStart()}, ${positionOf(spread)}`);
 }
 
 // What goes with the children `$w` finds in the object.
@@ -738,35 +823,70 @@ function writeGivenChildren(e: ServerEmit, children: readonly Child[]): void {
   writeCall(e, "$h", pieces);
 }
 
+// Whether this is written for a row that has no item, which it reads.
+export function readsItem({ itemless = [] }: ServerEmit, value: Node): boolean {
+  return itemless.length > 0 && identifiersIn(value).some((id) => {
+    const declared = declarationAround(id);
+    return declared !== undefined && itemless.some((callback) => contains(callback, declared)) && !contains(value, declared);
+  });
+}
+
 function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child[], inRow = false): void {
   e.helpers.add("$k");
   e.out.insert("$k(");
+  const slot = slotUses.get(opening);
   const isHeld = isHeldTag(opening.getSourceFile(), opening);
   if (isHeld) {
     e.helpers.add("$held");
     e.out.insert("$held(");
   }
-  e.out.copy(opening.tagName.getStart(), opening.tagName.end);
+  if (slot === undefined) e.out.copy(opening.tagName.getStart(), opening.tagName.end);
+  else e.emitNode(slot.value);
   if (isHeld) e.out.insert(`, $file, ${opening.getStart()}, ${positionOf(opening)})`);
-  e.out.insert(", {");
+  if (slot !== undefined) e.helpers.add("$slot");
+  e.out.insert(slot === undefined ? ", {" : ", $slot({");
   let count = 0;
   const separate = (): void => e.out.insert(count++ === 0 ? " " : ", ");
   const load = findJsxAttribute(opening, "load");
   for (const attribute of opening.attributes.properties) {
     if (isJsxAttribute(attribute) && ["key", "load"].includes(jsxAttributeName(attribute))) continue;
+    if (slot !== undefined && isJsxSpreadAttribute(attribute) && attribute.expression === slot.value) continue;
     separate();
     if (isJsxSpreadAttribute(attribute)) {
-      e.out.insert("...");
-      e.emitNode(attribute.expression);
+      const { expression } = attribute;
+      const group = groups.get(expression);
+      const rename = group?.rename ?? renamings.get(expression);
+      const withheld = [...new Set([...(e.live?.withheld(attribute) ?? []), ...(slot === undefined ? [] : boundBefore(e, opening.attributes.properties, attribute))])];
+      writeWithout(e, jsxTagName(opening), withheld, attribute, () => {
+        if (rename !== undefined) {
+          e.helpers.add("$as");
+          e.out.insert("$as(");
+        }
+        if (group?.rename?.from !== undefined) e.out.insert(group.name);
+        else e.emitNode(expression);
+        if (rename !== undefined) e.out.insert(`, ${rename.from === undefined ? "undefined" : literal(rename.from)}, ${literal(rename.to ?? "")})`);
+      });
     } else {
       e.out.insert(`${propertyKey(jsxAttributeName(attribute))}: `);
       const { written, functions } = handlerIn(attribute, e.functions);
+      const given = attributeValue(attribute);
       if (written) {
         e.helpers.add("$given");
         if (e.live?.isSettled(attribute) === true) {
           for (const found of functions) e.givenFor.add(found);
           writeValue(e, attribute);
         } else e.out.insert("$given");
+      } else if (e.live?.isShared(attribute) === true) {
+        e.helpers.add("$gives");
+        e.out.insert("$gives(");
+        if (given !== undefined && isFunctionLikeDeclaration(unwrap(given)) && readsItem(e, given)) e.out.insert("() => null");
+        else writeValue(e, attribute);
+        e.out.insert(")");
+      } else if (given !== undefined && e.untold.includes(given.getStart())) {
+        e.helpers.add("$from");
+        e.out.insert("$from(");
+        writeValue(e, attribute);
+        e.out.insert(`, $file, ${given.getStart()})`);
       } else writeValue(e, attribute);
     }
   }
@@ -776,6 +896,9 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
     writeGivenChildren(e, children);
   }
   e.out.insert(count === 0 ? "}" : " }");
+  if (slot !== undefined) {
+    writeMerge(e, slot, opening);
+  }
   const core = e.live?.core(opening);
   const own = e.live?.own(opening);
   const sent = e.side === "off" ? 0 : (e.live?.sent(opening) ?? 0);
@@ -811,7 +934,11 @@ function writeProvider(e: ServerEmit, opening: JsxTagged, children: readonly Chi
   childrenPieces(e, children, pieces, undefined);
   writeCall(e, "$h", pieces);
   const still = e.stillOf(opening);
-  e.out.insert(`, $file, ${positionOf(opening.tagName)}${still === undefined ? "" : `, ${still}`})`);
+  const unfilled = e.live?.unfilled(opening);
+  const waits = e.live !== undefined && value !== undefined && waitsForSide(attributeValue(value) ?? value);
+  const filled = [...(waits && e.side === "either" ? ["$on"] : []), ...(unfilled === undefined ? [] : [unfilled])];
+  const last = waits && e.side === "off" ? "false" : filled.length > 0 ? filled.join(" && ") : undefined;
+  e.out.insert(`, $file, ${positionOf(opening.tagName)}${still === undefined && last === undefined ? "" : `, ${still ?? "false"}`}${last === undefined ? "" : `, ${last}`})`);
 }
 
 function flatten(children: readonly Child[]): Child[] {

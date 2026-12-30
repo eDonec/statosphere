@@ -42,6 +42,15 @@ export class Asking {
 // Asks for what a module exports again, and gets the answer and the errors that its own import would.
 export class Following extends Asking {}
 
+// Marks the imports of a component that is written into a row, whose module may be on the page as a whole too, with the names that it reads.
+export class OfPart extends Following {
+  readonly reads: readonly string[];
+  constructor(pluginData: unknown, reads: readonly string[]) {
+    super(pluginData);
+    this.reads = reads;
+  }
+}
+
 export const isAskedAgain = (pluginData: unknown): boolean => pluginData instanceof Asking && !(pluginData instanceof Following);
 
 export const asAuthored = <Args extends { pluginData?: unknown }>(args: Args): Args => (args.pluginData instanceof Asking ? { ...args, pluginData: args.pluginData.pluginData } : args);

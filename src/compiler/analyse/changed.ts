@@ -1,37 +1,27 @@
 import type { Type } from "../ts/queries.ts";
 import {
-  type CallExpression,
   type Identifier,
   identifiersIn,
-  isBinaryExpression,
+  importedName,
   isCallExpression,
-  isConditionalExpression,
   isDeleteExpression,
   isElementAccessExpression,
   isExportAssignment,
-  isForOfStatement,
   isFunctionLikeDeclaration,
-  isIdentifier,
-  isIfStatement,
   isImportDeclaration,
   isNamespaceImport,
   isObjectBindingPattern,
-  isParameterDeclaration,
   isPropertyAccessExpression,
   isStatement,
   isStringLiteral,
   isVariableDeclaration,
-  isWrapper,
   moduleConstants,
   runeOf,
   type Node,
-  type Statement,
-  SyntaxKind,
+  type SourceFile,
   topLevelNames,
-  unwrap,
-  unwrapAll,
-  walk,
 } from "../ts/nodes.ts";
+import { aliasesIn, aroundValue, isPassedOver } from "./given.ts";
 import type { Names } from "./captures.ts";
 import { assignmentOf, isCallee } from "./classify.ts";
 import { isFunctionLike } from "./components.ts";
@@ -52,40 +42,8 @@ interface Found {
   // Where the changed value is reached from the name: `config.sizes` for `config.sizes.push(1)`.
   target: Node;
   method: string | undefined;
-  statement: Statement;
-  quoted: Node;
-}
-
-const listens: ReadonlySet<string> = new Set(["addEventListener", "addListener", "on", "once"]);
-const browserNames: ReadonlySet<string> = new Set(["window", "document"]);
-
-// What a test on `typeof window` says of the browser, or nothing for another test.
-function browserTest(test: Node): boolean | undefined {
-  const node = unwrap(test);
-  if (!isBinaryExpression(node)) return undefined;
-  const { kind } = node.operatorToken;
-  if (kind === SyntaxKind.AmpersandAmpersandToken) return browserTest(node.left) === true || browserTest(node.right) === true ? true : undefined;
-  const same = kind === SyntaxKind.EqualsEqualsEqualsToken || kind === SyntaxKind.EqualsEqualsToken;
-  if (!same && kind !== SyntaxKind.ExclamationEqualsEqualsToken && kind !== SyntaxKind.ExclamationEqualsToken) return undefined;
-  const asked = unwrap(node.left);
-  const name = asked.kind === SyntaxKind.TypeOfExpression ? (asked as Node & { expression: Node }).expression : undefined;
-  return name !== undefined && isIdentifier(name) && browserNames.has(name.text) && isStringLiteral(node.right) && node.right.text === "undefined" ? !same : undefined;
-}
-
-function calledName({ expression }: CallExpression): string | undefined {
-  return isPropertyAccessExpression(expression) ? expression.name.text : isIdentifier(expression) ? expression.text : undefined;
-}
-
-// The build does not come here as the module loads: a branch for the browser, or the callback of a listener.
-function isPassedOver(node: Node, root: Node): boolean {
-  for (let current = node; current !== root; current = current.parent) {
-    const { parent } = current;
-    if (isIfStatement(parent) && current !== parent.expression && browserTest(parent.expression) === (current === parent.thenStatement)) return true;
-    if (isConditionalExpression(parent) && current !== parent.condition && browserTest(parent.condition) === (current === parent.whenTrue)) return true;
-    if (isBinaryExpression(parent) && current === parent.right && parent.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken && browserTest(parent.left) === true) return true;
-    if (isCallExpression(parent) && isFunctionLikeDeclaration(current) && listens.has(calledName(parent) ?? "")) return true;
-  }
-  return false;
+  root: Node;
+  call: Node | undefined;
 }
 
 function changeAt(id: Identifier): { target: Node; method: string | undefined } | undefined {
@@ -94,47 +52,37 @@ function changeAt(id: Identifier): { target: Node; method: string | undefined } 
     const { parent } = node;
     if (assignmentOf(node) !== undefined || isDeleteExpression(parent)) return { target: node, method: undefined };
     if (isPropertyAccessExpression(node) && isCallExpression(parent) && parent.expression === node) return { target: node.expression, method: node.name.text };
-    if (!isWrapper(parent) && !((isPropertyAccessExpression(parent) || isElementAccessExpression(parent)) && parent.expression === node)) return undefined;
-    node = parent;
+    const next = (isPropertyAccessExpression(parent) || isElementAccessExpression(parent)) && parent.expression === node ? parent : aroundValue(node);
+    if (next === undefined) return undefined;
+    node = next;
   }
 }
 
-function propertyOf(id: Identifier): string | undefined {
+function wholeOf(id: Identifier): Node {
   let node: Node = id;
-  while (isWrapper(node.parent)) node = node.parent;
+  for (let next = aroundValue(node); next !== undefined; next = aroundValue(node)) node = next;
+  return node;
+}
+
+function propertyOf(id: Identifier): string | undefined {
+  const node = wholeOf(id);
   const { parent } = node;
   if (isPropertyAccessExpression(parent) && parent.expression === node) return parent.name.text;
   if (isElementAccessExpression(parent) && parent.expression === node && isStringLiteral(parent.argumentExpression)) return parent.argumentExpression.text;
   return undefined;
 }
 
-function baseOf(value: Node): Identifier | undefined {
-  let node = unwrapAll(value);
-  while (isPropertyAccessExpression(node) || isElementAccessExpression(node)) node = unwrapAll(node.expression);
-  return isIdentifier(node) ? node : undefined;
-}
-
-// The values that other names are given, by where those are declared: an alias, the item of a `for … of` or of a `forEach`.
-function aliasesIn(tree: Node): ReadonlyMap<number, Node> {
-  const found = new Map<number, Node>();
-  walk(tree, (node) => {
-    if (isVariableDeclaration(node)) {
-      const value = isForOfStatement(node.parent.parent) ? node.parent.parent.expression : node.initializer;
-      if (value !== undefined) found.set(node.getStart(), value);
-    } else if (isParameterDeclaration(node)) {
-      const fn = node.parent as Node & { parameters?: readonly Node[] };
-      const call = fn.parent;
-      if (fn.parameters?.[0] === node && isCallExpression(call) && isPropertyAccessExpression(call.expression) && call.expression.name.text === "forEach") found.set(node.getStart(), call.expression.expression);
-    }
-    return undefined;
+// Where each import is declared, and the name that the other module has for it, which a namespace has not.
+function importsIn(tree: SourceFile): { at: number; specifier: string; name: string | undefined }[] {
+  return tree.statements.flatMap((statement) => {
+    if (!isImportDeclaration(statement) || !isStringLiteral(statement.moduleSpecifier)) return [];
+    const specifier = statement.moduleSpecifier.text;
+    const { name, namedBindings } = statement.importClause ?? {};
+    const whole = name === undefined ? [] : [{ at: name.getStart(), specifier, name: "default" }];
+    if (namedBindings === undefined) return whole;
+    if (isNamespaceImport(namedBindings)) return [...whole, { at: namedBindings.getStart(), specifier, name: undefined }];
+    return [...whole, ...namedBindings.elements.map((element) => ({ at: element.getStart(), specifier, name: importedName(element) }))];
   });
-  return found;
-}
-
-function isNamespace(work: Work, at: number): boolean {
-  const statement = work.input.tree.statements.find((one) => one.getStart() <= at && at < one.end);
-  const bindings = statement !== undefined && isImportDeclaration(statement) ? statement.importClause?.namedBindings : undefined;
-  return bindings !== undefined && isNamespaceImport(bindings) && bindings.getStart() === at;
 }
 
 export function changedAtLoad(work: Work, names: Names): Changes {
@@ -154,23 +102,23 @@ export function changedAtLoad(work: Work, names: Names): Changes {
   };
 
   const found: Found[] = [];
-  const visit = (root: Node, statement: Statement, call: Node | undefined, called: Set<Node>): void => {
+  const visit = (root: Node, call: Node | undefined, called: Set<Node>): void => {
     for (const id of identifiersIn(root)) {
       if (isPassedOver(id, root)) continue;
       const change = changeAt(id);
-      if (change !== undefined) found.push({ id, ...change, statement, quoted: call ?? id });
+      if (change !== undefined) found.push({ id, ...change, root, call });
       const fn = isCallee(id) && bundledAt(id) !== undefined ? functions.get(id.text) : undefined;
       if (fn === undefined || called.has(fn)) continue;
       called.add(fn);
-      visit(fn, statement, call ?? id, called);
+      visit(fn, call ?? id, called);
     }
   };
-  for (const statement of bare) visit(statement, statement, undefined, new Set());
+  for (const statement of bare) visit(statement, undefined, new Set());
   if (found.length === 0) return changes;
 
   const changing = new Set<Found>();
   const owners = new Set<Found>();
-  const isPlace = ({ id, target }: Found): boolean => target === id || isWrapper(target.parent) && unwrapAll(target) === id;
+  const isPlace = ({ id, target }: Found): boolean => target === id || target === wholeOf(id);
   retryOnce(work, () => {
     changing.clear();
     owners.clear();
@@ -182,9 +130,9 @@ export function changedAtLoad(work: Work, names: Names): Changes {
     for (const one of held) if (work.input.queries.isFunction(types.get(one.id) as Type)) owners.add(one);
   });
 
-  const aliases = aliasesIn(tree);
-  // A name that is given another value somewhere may no longer stand for the first one.
-  const moved = new Set(identifiersIn(tree).filter((id) => assignmentOf(id) !== undefined).map((id) => names.get(id)?.declaration?.start));
+  const aliases = aliasesIn(tree, names);
+  const imported = importsIn(tree);
+  const isNamespace = (at: number): boolean => imported.some((one) => one.at === at && one.name === undefined);
   const { text } = tree;
   const add = (at: number, property: string | undefined, quoted: Node): void => {
     let shown = quoted;
@@ -195,22 +143,29 @@ export function changedAtLoad(work: Work, names: Names): Changes {
     list.push({ property, text: (text.slice(start, shown.end).split("\n")[0] ?? "").trim(), line });
     changes.set(at, list);
   };
+  // A module may import one value by several names, and in its whole namespace.
+  const addAll = (at: number, property: string | undefined, quoted: Node): void => {
+    add(at, property, quoted);
+    const own = imported.find((one) => one.at === at);
+    const name = own?.name ?? property;
+    if (own === undefined || name === undefined) return;
+    const inner = own.name === undefined ? undefined : property;
+    for (const other of imported) {
+      if (other.at === at || other.specifier !== own.specifier) continue;
+      if (other.name === name) add(other.at, inner, quoted);
+      else if (other.name === undefined && inner === undefined) add(other.at, name, quoted);
+    }
+  };
   for (const one of found) {
     if (!changing.has(one)) continue;
-    const { id, target, quoted } = one;
+    const { id, target, root, call } = one;
+    const quoted = call ?? id;
     const at = bundledAt(id);
-    if (at !== undefined) {
-      add(at, owners.has(one) || isNamespace(work, at) ? propertyOf(id) : undefined, quoted);
-    }
+    if (at !== undefined) addAll(at, owners.has(one) || isNamespace(at) ? propertyOf(id) : undefined, quoted);
     if (target === id && one.method === undefined) continue;
-    const seen = new Set<Node>();
-    for (let from: Identifier | undefined = id; from !== undefined && !seen.has(from); ) {
-      seen.add(from);
-      const declared: number = names.get(from)?.declaration?.start ?? -1;
-      const value: Node | undefined = moved.has(declared) ? undefined : aliases.get(declared);
-      from = value === undefined ? undefined : baseOf(value);
-      const source = from === undefined ? undefined : bundledAt(from);
-      if (source !== undefined) add(source, undefined, quoted);
+    for (const from of aliases({ id, root, call })) {
+      const source = bundledAt(from);
+      if (source !== undefined) addAll(source, isNamespace(source) ? propertyOf(from) : undefined, quoted);
     }
   }
   return changes;

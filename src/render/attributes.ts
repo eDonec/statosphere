@@ -9,7 +9,7 @@ function write(name: string, value: string): string {
   return ` ${name}="${escapeAttribute(value)}"`;
 }
 
-function classList(value: unknown): string {
+export function classList(value: unknown): string {
   if (Array.isArray(value)) {
     return value
       .filter(Boolean)
@@ -26,7 +26,7 @@ function classList(value: unknown): string {
   return String(value);
 }
 
-function styleText(value: unknown): string {
+export function styleText(value: unknown): string {
   if (typeof value !== "object" || value === null) return String(value);
   return Object.entries(value)
     .filter(([, css]) => css !== null && css !== undefined && css !== false)
@@ -36,8 +36,16 @@ function styleText(value: unknown): string {
     .join(";");
 }
 
+// A class or a style as the browser keeps it, which joins it to others or puts it back.
+export const $words = (value: unknown, style: boolean): unknown => (typeof value !== "object" || value === null ? value : style ? styleText(value) : classList(value));
+
+function refuseFunction(name: string): never {
+  throw new Error(`The attribute \`${name}\` is given a function. An attribute is a text, so call the function and give what it returns, \`${name}={${name}(…)}\`.`);
+}
+
 export function $a(name: string, value: unknown): string {
   if (value === null || value === undefined) return "";
+  if (typeof value === "function") refuseFunction(name);
   if (typeof value === "string" && name === "class") return write(name, value);
   if (booleanAttributes.has(name)) return booleanAttribute(name, value);
   if (writesFalse(name)) return write(name, String(value));
@@ -50,6 +58,7 @@ export function $a(name: string, value: unknown): string {
 
 function checkedUrl(name: string, value: unknown, element: string): string | undefined {
   if (value === null || value === undefined || value === false) return undefined;
+  if (typeof value === "function") refuseFunction(name);
   return value === true ? "" : safeUrl(String(value), isMediaUrl(name, element));
 }
 

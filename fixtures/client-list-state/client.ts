@@ -22,6 +22,9 @@ export function $Note($root) {
   const add = () => {
     ($dirty |= 2, count += 1);
   };
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $one = ($n) => $root.querySelector("[data-r=pxod" + $n + "]");
   const $e0 = $one(0);
   const $e1 = $one(1);
@@ -33,13 +36,13 @@ export function $Note($root) {
       $e0.ariaExpanded = open;
     }
     if ($mask & 2) {
-      $e0.textContent = $d_label();
+      $text($e0, $d_label());
     }
     if ($mask & 1) {
       $e2.hidden = !open;
     }
     if ($mask & 2) {
-      $e2.textContent = `${$d_label()} for ${name}`;
+      $text($e2, `${$d_label()} for ${name}`);
     }
   };
   $root.addEventListener("click", ($ev) => {
@@ -58,7 +61,7 @@ export function $Note($root) {
 export function $Like($root) {
   let liked = false;
   const $flush = () => {
-    $root.textContent = liked ? "Liked" : "Like";
+    ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = liked ? "Liked" : "Like";
   };
   $root.addEventListener("click", () => {
     (liked = !liked);

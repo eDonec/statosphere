@@ -1,9 +1,10 @@
+import { bitsOf } from "../analyse/unarrived.ts";
 import type { ClientList, ComponentModel, ModuleModel, RowPart } from "../analyse/model.ts";
 import { listsIn } from "../analyse/rows.ts";
 import { type CopiedRange, createSplice, type Splice } from "../splice.ts";
 import { copyCode, indent, writeClientFunctions, writeDerived, writeDrops, writeState } from "./attach.ts";
-import { urlCheck } from "./bindings.ts";
-import { controlRead } from "./controls.ts";
+import { isOrderedStyle, urlCheck } from "./bindings.ts";
+import { controlRead, writeRowMeets } from "./controls.ts";
 import { writeListeners, writeRowHandlers, writeRowListeners } from "./events.ts";
 import { hasDirty, needsFlush, passesValue, usesOld, writeWrappers } from "./flush.ts";
 import { fillsText, hearName, writePartFill, writeRowState, writeRowValues, writeUrlFunction } from "./lists.ts";
@@ -54,6 +55,7 @@ function writeInstance(out: Splice, component: ComponentModel, source: string, l
   const flushes = needsFlush(component);
   const writes = flushes || (props === undefined && list.bindings.length > 0);
   if (writes) {
+    writeRowMeets(out, component, source, list, "$root", indent);
     out.insert(`${indent}const $flush = (${value ? "$v" : ""}) => {\n`);
     writeDrops(out, component, false, true, two);
     writeRowValues(out, component, source, list, "$root", two);
@@ -144,6 +146,7 @@ function writeStarted(out: Splice, component: ComponentModel, source: string, li
   out.insert(`${indent}};\n`);
   const writes = loops || needsFlush(component) || list.bindings.length > 0;
   if (writes) {
+    writeRowMeets(out, component, source, list, "$root", indent);
     writeStartedFlush(out, component, source, list);
     writeReads(out, component);
     out.insert(`${indent}$flush();\n`);
@@ -161,7 +164,7 @@ function writeStarted(out: Splice, component: ComponentModel, source: string, li
     return;
   }
   out.insert(`${indent}$kept.push([$row, ($on) => {\n${two}if (!$on) return $stop();\n${two}if ($root.isConnected) {\n`);
-  if (loops) out.insert(`${three}if (!$live) $dirty = $live = ${1 << component.states.length};\n${three}$flush();\n`);
+  if (loops) out.insert(`${three}if (!$live) $dirty = $live = ${1 << bitsOf(component)};\n${three}$flush();\n`);
   else {
     out.insert(`${writes ? `${three}$flush();\n` : ""}${three}if (!$live) {\n${three}${indent}$live = 1;\n`);
     writeFirstEffects(out, component, source, three + indent);
@@ -179,8 +182,10 @@ export function emitPart({ sourceText: source, model }: { sourceText: string; mo
   const component = model.components.find(({ live }) => live) as ComponentModel;
   const out = createSplice(source);
   const [list] = component.lists;
-  if (list?.bindings.some(({ target }) => target.kind === "url") === true) out.insert(`import { safeUrl as ${urlCheck} } from "stato:helper/safe-url";\n`);
+  const targets = listsIn(component).flatMap(({ bindings }) => bindings.map(({ target }) => target));
+  if (targets.some(({ kind }) => kind === "url")) out.insert(`import { safeUrl as ${urlCheck} } from "stato:helper/safe-url";\n`);
   out.insert(helperImport("reconcile", { text: list !== undefined && fillsText(list) }));
+  out.insert(helperImport("style", { style: targets.some(isOrderedStyle) }));
   out.insert(helperImport("pause", { pause: pauses(component) }));
   out.insert(helperImport("context", { consume: component.channels.some(({ kind }) => kind === "context") }));
   out.insert(storeHelpers(model.stores, false));

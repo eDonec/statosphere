@@ -1,7 +1,7 @@
 import type { Analysis } from "../../compiler/analyse/index.ts";
 import type { ComponentModel, MarkedElement } from "../../compiler/analyse/model.ts";
 import { listsIn } from "../../compiler/analyse/rows.ts";
-import { fieldsOf } from "../../build/report.ts";
+import { captureText, fieldsOf } from "../../build/report.ts";
 import type { DiagnosticCode } from "../../compiler/diagnostics/index.ts";
 import { guideCommand } from "../../compiler/diagnostics/print.ts";
 import { emitClient } from "../../compiler/emit-client/index.ts";
@@ -44,8 +44,9 @@ function markersOf(component: ComponentModel): { marker: number; element: Marked
 function capturesOf(source: string, component: ComponentModel): string[] {
   return [...component.captures]
     .sort((a, b) => (a.element ?? -1) - (b.element ?? -1) || a.slot - b.slot)
-    .map(({ slot, scope, expression, pick }) => {
-      const text = `${slot} ${scope} ${source.slice(expression.start, expression.end).replace(/\s*\n\s*/g, " ")}`;
+    .map((capture) => {
+      const { slot, scope, pick } = capture;
+      const text = `${slot} ${scope} ${captureText(source, component, capture)}`;
       return pick === undefined ? text : `${text}, ${pick.each ? "of each item" : "only"} { ${fieldsOf(pick.fields)} }`;
     });
 }

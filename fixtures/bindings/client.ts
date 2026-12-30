@@ -1,6 +1,9 @@
 import { safeUrl as $safeUrl } from "stato:helper/safe-url";
 export function $Bindings($root) {
   let n = 0;
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $one = ($n) => $root.querySelector("[data-r=faht" + $n + "]");
   const $e0 = $one(0);
   const $e1 = $one(1);
@@ -27,6 +30,7 @@ export function $Bindings($root) {
   const $e22 = $one(22);
   const $e23 = $one(23);
   const $e24 = $one(24);
+  const $e25 = $one(25);
   const $flush = () => {
     $root.setAttribute("data-n", n);
     $e0.hidden = n > 0;
@@ -34,7 +38,7 @@ export function $Bindings($root) {
     $e2.tabIndex = n > 0 ? 0 : -1;
     $e3.ariaPressed = n > 0;
     $e4.ariaLabel = (n > 0 ? "on" : undefined) ?? null;
-    $e5.toggleAttribute("open", n > 0);
+    $e5.toggleAttribute("open", !!(n > 0));
     $e6.hidden = n > 0 || null;
     $e7.className = n > 0 ? "on" : "off";
     { const $u = n > 0 ? "on" : undefined; ($u ?? false) === false ? $e8.removeAttribute("class") : $e8.className = $u === true ? "" : $u; }
@@ -47,14 +51,15 @@ export function $Bindings($root) {
     $e15.hidden = n > 0 && "until-found";
     $e16.style.setProperty("--n", n);
     { const $u = n > 0 ? "red" : undefined; ($u ?? false) === false ? $e16.style.removeProperty("color") : $e16.style.setProperty("color", $u); }
-    $e17.toggleAttribute("data-on", n > 0);
+    $e17.toggleAttribute("data-on", !!(n > 0));
     $e18.setAttribute("data-count", n);
     { const $u = n > 0 ? "y" : null; ($u ?? false) === false ? $e19.removeAttribute("data-maybe") : $e19.setAttribute("data-maybe", $u === true ? "" : $u); }
     $e20.setAttribute("title", n > 0 ? "a" : "b");
-    $e21.textContent = n;
-    $e22.setAttribute("href", $safeUrl(n > 0 ? "/on/" : "/off/", 0));
-    $e23.setAttribute("src", $safeUrl(n > 0 ? "/on.png" : "/off.png", 1));
-    { const $u = n > 0 ? "/on/" : null; ($u ?? false) === false ? $e24.removeAttribute("href") : $e24.setAttribute("href", $safeUrl($u === true ? "" : `${$u}`, 0)); }
+    $text($e21, n);
+    $text($e22, n);
+    $e23.setAttribute("href", $safeUrl(n > 0 ? "/on/" : "/off/", 0));
+    { const $u = $safeUrl(n > 0 ? "/on.png" : "/off.png", 1); $u === $e24.getAttribute("src") || $e24.setAttribute("src", $u); }
+    { const $u = n > 0 ? "/on/" : null; ($u ?? false) === false ? $e25.removeAttribute("href") : $e25.setAttribute("href", $safeUrl($u === true ? "" : `${$u}`, 0)); }
   };
   $root.addEventListener("click", () => {
     (n += 1);

@@ -91,6 +91,7 @@ const rows: readonly Row[] = [
   { name: "a URL attribute", target: { kind: "url", name: "href", media: false }, shapes: ["boolean", "string", "number", "general"], tag: "a", html: true, attribute: "href", compare: "attribute", more: urls, server: (v) => $url("href", v, "a") },
   { name: "a URL attribute, media", target: { kind: "url", name: "src", media: true }, shapes: ["string", "general"], tag: "img", html: true, attribute: "src", compare: "attribute", more: urls, server: (v) => $url("src", v, "img") },
   { name: "text", target: { kind: "text" }, shapes: ["string", "number"], tag: "p", html: true, attribute: "", compare: "text" },
+  { name: "text in an edited element", target: { kind: "text", edited: true }, shapes: ["string", "number"], tag: "p", html: true, attribute: "", compare: "text" },
 ];
 
 const literal = (v: unknown): string => (v === undefined ? "undefined" : JSON.stringify(v));

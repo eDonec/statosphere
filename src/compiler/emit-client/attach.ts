@@ -1,14 +1,15 @@
 import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
 import { sideOf } from "../analyse/branches.ts";
 import { isPassed, markerOf } from "../analyse/ids.ts";
-import type { Capture, ComponentModel, DerivedConstant, MarkedElement, ModuleModel, Range, Ref } from "../analyse/model.ts";
+import type { Capture, ComponentModel, Core, DerivedConstant, MarkedElement, ModuleModel, Range, Ref } from "../analyse/model.ts";
 import { formName } from "../analyse/forms.ts";
 import { isWithin } from "../analyse/index.ts";
 import { memberOf } from "../analyse/resource.ts";
+import { listsIn } from "../analyse/rows.ts";
 import { writesUnarrived } from "../analyse/unarrived.ts";
 import type { Splice } from "../splice.ts";
 import { copiesAround, copiesIn, listName, type Lookups, search, writeLookupsIn } from "./branches.ts";
-import { writeSync } from "./controls.ts";
+import { heldBack, writeMeets, writeSync, writeWakes } from "./controls.ts";
 import { islandText, orderNames, writeListFunctions, writeTextFunction } from "./lists.ts";
 import { lifecycleLocals, removedRanges, writeClients, writeDispose, writeEnd, writeFirstEffects, writePause } from "./effects.ts";
 import { writeGiven, writeListeners } from "./events.ts";
@@ -38,6 +39,8 @@ function replace(range: Range, text: string): Rewrite {
   return { ...range, write: (out) => out.insert(text, range.start) };
 }
 
+const keepsItself = ({ reads, shared }: DerivedConstant): boolean => shared.length > 0 && reads.every((read) => shared.includes(read));
+
 // Code outside a flush may read a value after an assignment, so it drops the kept one first: an argument is evaluated before the call.
 function dropFirst(component: ComponentModel, derived: DerivedConstant, isMixed: boolean): string {
   const drop = `$c_${derived.names[0]} = 0`;
@@ -55,7 +58,7 @@ function derivedRewrites(component: ComponentModel, derived: DerivedConstant, so
       const drop = isMixed || derived.outside.includes(read) ? dropFirst(component, derived, isMixed) : "";
       return replace(read.range, `${label}$d_${derived.names[0]}(${drop})${accessor}`);
     }
-    if (derived.shared.includes(read)) return replace(read.range, `${label}($c_${name} ||= $d_${name}())`);
+    if (derived.shared.includes(read) && !keepsItself(derived)) return replace(read.range, `${label}($c_${name} ||= $d_${name}())`);
     if (!derived.inlined) return replace(read.range, `${label}$d_${name}()`);
     return {
       ...read.range,
@@ -76,9 +79,9 @@ function captureRewrites(component: ComponentModel, capture: Capture, reads: rea
   return reads.flatMap((read) => {
     const text = source.slice(read.start, read.end);
     if (text === local) return [];
-    const [gap = "", next] = text.includes("?.") ? (/^((?:\s|\/\/.*|\/\*[\s\S]*?\*\/)*)(.)/.exec(source.slice(read.end))?.slice(1) ?? []) : [];
-    // Nothing may stand between the two characters of `?.`.
-    const joined = next === "." && gap !== "" ? [replace({ start: read.end, end: read.end + gap.length }, "")] : [];
+    const [gap = "", next] = text.includes("?.") ? (/^((?:[\s!]|\/\/.*|\/\*[\s\S]*?\*\/)*)(.)/.exec(source.slice(read.end))?.slice(1) ?? []) : [];
+    // Nothing may stand between the two characters of `?.`, and a `!` ends no chain.
+    const joined = (next === "." && gap !== "") || (next === "[" && gap.includes("!")) ? [replace({ start: read.end, end: read.end + gap.length }, "")] : [];
     return [replace(read, next === "." ? `${local}?` : next === "[" ? `${local}?.` : local), ...joined];
   });
 }
@@ -100,7 +103,10 @@ function componentRewrites(component: ComponentModel, source: string): Rewrite[]
   const isInConstant = within(component.loopConstants.map(({ expression }) => expression));
   for (const capture of component.captures) rewrites.push(...captureRewrites(component, capture, capture.scope === "iteration" ? capture.reads.filter((read) => !isInConstant(read)) : capture.reads, source));
   rewrites.push(...sharedRewrites(component), ...liveRewrites(component));
-  for (const { prop, reads } of component.takes) for (const { range, shorthand } of reads) rewrites.push(replace(range, `${shorthand ? `${source.slice(range.start, range.end)}: ` : ""}${givenRead(component, prop)}`));
+  for (const { prop, reads, capture } of component.takes) {
+    const read = capture === undefined ? givenRead(component, prop) : `(${givenRead(component, prop)} ?? $p${capture})`;
+    for (const { range, shorthand } of reads) rewrites.push(replace(range, `${shorthand ? `${source.slice(range.start, range.end)}: ` : ""}${read}`));
+  }
   for (const derived of component.derived) rewrites.push(...derivedRewrites(component, derived, source));
   for (const resource of component.resources) {
     for (const call of resource.calls) {
@@ -266,7 +272,7 @@ export function writeDerived(out: Splice, component: ComponentModel, source: str
     if (derived.shared.length > 0) out.insert(`${indent}let $c_${derived.names[0]};\n`);
     derived.names.forEach((name, index) => {
       if (!derived.reads.some((read) => read.name === index)) return;
-      out.insert(`${indent}const $d_${name} = () => (`, derived.declaration.start);
+      out.insert(`${indent}const $d_${name} = () => (${keepsItself(derived) ? `$c_${name} ||= ` : ""}`, derived.declaration.start);
       copyCode(out, component, source, derived.expression);
       out.insert(`)${derived.accessors[index] ?? ""};\n`);
     });
@@ -363,6 +369,8 @@ function lookups(component: ComponentModel, flush: boolean, refs: readonly Ref[]
     for (const { marker } of component.lists) used.add(marker);
   }
   const outside = new Set([...component.gives, ...component.handlers.filter((handler) => !handler.delegated)].filter(({ list }) => list === undefined).map(({ element }) => element));
+  const inRows = new Set(listsIn(component).flatMap(({ elements }) => elements.map(({ marker }) => marker)));
+  for (const marker of [...component.controls.wakes, ...component.controls.meets.map(({ binding }) => binding.element)]) if (!inRows.has(marker)) outside.add(marker);
   const inside: number[] = [];
   for (const ref of refs) {
     const marker = ref.elements[0] ?? -1;
@@ -402,7 +410,7 @@ function writeLookups(out: Splice, component: ComponentModel, source: string, fl
 }
 
 // What the build wrote for a prop with no value is not what the binding gives for it, so the first delivery writes them all.
-const keptProps = ({ receives }: ComponentModel): number => receives.reduce((all, { state }) => (state?.capture === undefined ? all : all | (1 << state.bit)), 0);
+export const keptProps = ({ receives }: ComponentModel): number => receives.reduce((all, { state }) => (state?.capture === undefined ? all : all | (1 << state.bit)), 0);
 
 // What an edit has to leave as it was for the next instance to take over the state of this one.
 function writeKept(out: Splice, component: ComponentModel, source: string, types: readonly Range[]): void {
@@ -426,14 +434,15 @@ interface CoreForm {
   local: string;
 }
 
-// The attach functions of the component that another one returns: one for each of its forms.
+export const coreNames = ({ name, forms }: Core): string[] => Array.from({ length: forms }, (_, form) => formName(name, form));
+
+// The attach functions of the component that another one returns. Where it has several forms the script is given them, since only the page knows which.
 export function coreForms({ name, core }: ComponentModel, file: string): CoreForm[] {
   if (core?.live !== true) return [];
-  return Array.from({ length: core.forms }, (_, form) => {
-    const exported = `$${formName(core.name, form)}`;
-    return { exported, local: core.file === file ? exported : `$core_${formName(name, form)}` };
-  });
+  return coreNames(core).map((form, index) => ({ exported: `$${form}`, local: core.file === file ? `$${form}` : `$core_${formName(name, index)}` }));
 }
+
+export const takesTurns = ({ core }: ComponentModel): boolean => core?.live === true && core.again && core.forms > 1;
 
 export function coreImports(components: readonly ComponentModel[], file: string): string {
   return components
@@ -442,12 +451,13 @@ export function coreImports(components: readonly ComponentModel[], file: string)
     .join("");
 }
 
-function writeCores(out: Splice, component: ComponentModel, file: string): void {
-  const calls = coreForms(component, file).map(({ local }) => `${local}($root, $core)`);
-  if (calls.length === 0) return;
-  if (calls.length === 1) out.insert(`${indent}${component.removable ? "const $end = " : ""}${calls[0]};\n`);
-  else if (component.removable) out.insert(`${indent}const $ends = [${calls.join(", ")}];\n${indent}const $end = () => $ends.forEach(($each) => $each?.());\n`);
-  else out.insert(calls.map((call) => `${indent}${call};\n`).join(""));
+function writeCores(out: Splice, component: ComponentModel, file: string, isOpen: boolean): void {
+  if (component.core?.live !== true) return;
+  const [form] = coreForms(component, file);
+  const one = takesTurns(component) ? `$turn($root, $cores, $core, "${component.id}")` : isOpen ? undefined : `${form?.local}($root, $core)`;
+  if (one !== undefined) out.insert(`${indent}${component.removable ? "const $end = " : ""}${one};\n`);
+  else if (component.removable) out.insert(`${indent}const $ends = $cores.map(($each) => $each($root, $core));\n${indent}const $end = () => $ends.forEach(($each) => $each?.());\n`);
+  else out.insert(`${indent}for (const $each of $cores) $each($root, $core);\n`);
 }
 
 // Nothing of an idle form runs, but a component that returns this one calls all its forms.
@@ -455,11 +465,12 @@ export function writeIdle(out: Splice, component: ComponentModel): void {
   out.insert(`export function $${component.name}() {}\n`);
 }
 
-export function writeAttach(out: Splice, component: ComponentModel, source: string, { file, types }: ModuleModel): void {
+export function writeAttach(out: Splice, component: ComponentModel, source: string, { file, types }: ModuleModel, isOpen: boolean): void {
   out.glue(component.fn.start);
-  out.insert(`export function $${component.name}($root${component.inner ? ", $link = $root" : ""}) {\n`);
-  if (component.inner && component.chosen) out.insert(`${indent}if (!$root.matches("[data-c=${component.id}],[data-b~=${component.id}]")) return;\n`);
-  if (component.core?.live === true) out.insert(`${indent}const $core = {};\n`);
+  out.insert(`export function $${component.name}($root${component.inner ? ", $link = $root" : ""}${isOpen ? ", $cores" : ""}) {\n`);
+  if (component.again && component.chosen) out.insert(`${indent}if (!$root) return "${component.id}";\n`);
+  else if (component.inner && component.chosen) out.insert(`${indent}if (!$root.matches("[data-c=${component.id}],[data-b~=${component.id}]")) return;\n`);
+  if (component.core?.live === true) out.insert(`${indent}const $core = {${component.controls.wakes.includes(-1) ? ' dataset: { o: "" } ' : ""}};\n`);
   if (component.removable) out.insert(`${indent}const $me = $instance();\n${indent}const $stop = new AbortController();\n`);
   writeCaptures(out, component, source);
   writeState(out, component);
@@ -469,7 +480,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   if (component.dev) writeFreeze(out, component, indent);
   if (component.dev) writeKept(out, component, source, types);
   const flush = needsFlush(component);
-  if (hasDirty(component)) out.insert(`${indent}let $dirty = ${component.late ? keptProps(component) : 0};\n`);
+  if (hasDirty(component)) out.insert(`${indent}let $dirty = ${component.late ? keptProps(component) & ~heldBack(component) : 0};\n`);
   const locals = [...lifecycleLocals(component), ...(usesOld(component) ? ["$old"] : []), ...sharedLocals(component)];
   if (locals.length > 0) out.insert(`${indent}let ${locals.join(", ")};\n`);
   writeDerived(out, component, source);
@@ -483,18 +494,20 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   if (flush && !receivesInPlace(component)) writeFlush(out, component, source);
   writeProviders(out, component, source);
   if (component.dev) writeChecks(out, component, source);
+  writeMeets(out, component, source);
   writeReceive(out, component, source);
   if (component.late && hasDirty(component) && writesUnarrived(component, keptProps(component))) out.insert(`${indent}$dirty = 0;\n`);
   writeJoin(out, component);
-  writeSync(out, component);
+  writeSync(out, component, source);
   writeFirstRows(out, component);
   writeGiven(out, component, source, flush);
+  writeWakes(out, component);
   writeListeners(out, component, source, flush);
   writeClients(out, component, source);
   writeFirstEffects(out, component, source);
   writePause(out, component, source);
   writeEnd(out, component);
-  writeCores(out, component, file);
+  writeCores(out, component, file, isOpen);
   if (component.removable) writeDispose(out, component);
   out.insert("}\n");
   out.glue(undefined);

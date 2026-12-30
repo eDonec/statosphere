@@ -9,8 +9,8 @@ import { copiesAround, copiesIn, sharedLoop, sideTest, writeConditionalBlock } f
 import { hasControls } from "./controls.ts";
 import { effectMask, hasEffectsInFlush, isReentrant, writeEffects } from "./effects.ts";
 import { keptStates } from "./resource.ts";
-import { holdsInstances, keepsSends, liveReads, pulls, sends, sharedReads, writeSeen, writeSends, writeTold } from "./shared.ts";
-import { keptText, writeClientList, writeProjection } from "./lists.ts";
+import { fieldRead, holdsInstances, keepsSends, liveReads, pulls, sends, sharedReads, writeAgain, writeSeen, writeSends, writeTold } from "./shared.ts";
+import { sharedText, writeClientList, writeProjection } from "./lists.ts";
 
 const valueSlot = "\u0000";
 
@@ -28,17 +28,53 @@ export function passesValue(component: ComponentModel): boolean {
 }
 
 export function writeValue(out: Splice, component: ComponentModel, source: string, binding: Binding): void {
-  const { target } = binding;
+  const { target, mix } = binding;
+  if (mix !== undefined) {
+    out.insert(mix.join === undefined ? `(${mix.own} ?? ` : `[${mix.join === ";" ? "" : `${mix.own}, `}`);
+    if (mix.value === undefined) {
+      const isBare = binding.held !== undefined || mix.join !== undefined;
+      if (!isBare) out.insert("(");
+      writeValue(out, component, source, { ...binding, mix: undefined });
+      if (!isBare) out.insert(")");
+    }
+    else out.insert(mix.value);
+    out.insert(mix.join === undefined ? ")" : `${mix.join === ";" ? `, ${mix.own}` : ""}].filter(Boolean).join(${JSON.stringify(mix.join)})`);
+    return;
+  }
   if (binding.held !== undefined) {
     out.insert(binding.held.local);
     return;
   }
-  if (target.kind !== "class" || target.form !== "literal") {
+  if (binding.words?.style === true) {
+    // An element of its own takes the properties, so a value can end none of them.
+    out.insert("(($i) => { ");
+    for (const { name = "", value } of binding.words.entries) {
+      const [before = "", ...after] = bindingStatement({ kind: "style", form: "literal", property: name }, "general", true, "$i", valueSlot, false).split(valueSlot);
+      out.insert(before);
+      for (const part of after) {
+        copyCode(out, component, source, value);
+        out.insert(part);
+      }
+      out.insert(after.at(-1)?.endsWith("}") === true ? " " : "; ");
+    }
+    out.insert("return $i.style.cssText; })(new Image())");
+    return;
+  }
+  if (target.kind === "style" && target.form === "ordered") {
+    target.entries.forEach((entry, at) => {
+      out.insert(`${at === 0 ? "{" : ","} ${JSON.stringify(entry.property)}: `);
+      copyCode(out, component, source, entry.value);
+    });
+    out.insert(" }");
+    return;
+  }
+  const entries = binding.words?.entries ?? (target.kind === "class" && target.form === "literal" ? target.entries : undefined);
+  if (entries === undefined) {
     copyCode(out, component, source, binding.expression);
     return;
   }
   out.insert("[");
-  target.entries.forEach((entry, at) => {
+  entries.forEach((entry, at) => {
     if (at > 0) out.insert(", ");
     if (entry.name === undefined) {
       copyCode(out, component, source, entry.value);
@@ -51,16 +87,29 @@ export function writeValue(out: Splice, component: ComponentModel, source: strin
   out.insert('].filter(Boolean).join(" ")');
 }
 
+export function writeHanded(out: Splice, component: ComponentModel, source: string, { target, expression }: Binding): void {
+  if ((target.kind === "pass" || target.kind === "part") && target.again === true) writeAgain(out, component, source, expression);
+  else copyCode(out, component, source, expression);
+}
+
 export function writePush(out: Splice, component: ComponentModel, source: string, group: readonly Binding[], el: string, depth: string): void {
   const slots = new Map(group.flatMap((binding) => (binding.target.kind === "pass" ? [[binding.target.slot, { binding, text: binding.target.text }] as const] : [])));
+  const hidden = group.reduce<number>((all, { target }) => Math.max(all, target.kind === "pass" ? (target.hidden ?? -1) : -1), -1);
   out.insert(`${depth}$push(${el}, [`);
-  for (let slot = 0; slot <= Math.max(...slots.keys()); slot += 1) {
+  for (let slot = 0; slot <= Math.max(hidden, ...slots.keys()); slot += 1) {
     if (slot > 0) out.insert(", ");
     const given = slots.get(slot);
-    if (given === undefined) out.insert("void 0");
+    if (slot === hidden) out.insert(`${el}.hidden`);
+    else if (given === undefined) out.insert("void 0");
     else if (given.text !== undefined) out.insert(given.text);
-    else if (given.binding.held !== undefined) out.insert(given.binding.held.local);
-    else copyCode(out, component, source, given.binding.expression);
+    else {
+      const { target, shape, words } = given.binding;
+      const mayLack = target.kind === "pass" && target.own === true && shape === "general" && words === undefined;
+      if (mayLack) out.insert("(");
+      if (target.kind === "pass" && target.again === true) writeHanded(out, component, source, given.binding);
+      else writeValue(out, component, source, given.binding);
+      if (mayLack) out.insert(") ?? null");
+    }
   }
   out.insert("]);\n");
 }
@@ -69,12 +118,18 @@ function isHtml(component: ComponentModel, { element }: Binding): boolean {
   return element === -1 ? component.rootHtml : (elementOf(component, element)?.html ?? true);
 }
 
-function isName(component: ComponentModel, source: string, { expression, held }: Binding): boolean {
-  return held !== undefined || (/^[\w$]+$/.test(source.slice(expression.start, expression.end)) && !component.derived.some(({ reads }) => reads.some(({ range }) => isWithin(expression, range))));
+function isName(component: ComponentModel, source: string, { expression, held, mix }: Binding): boolean {
+  return mix === undefined && held !== undefined || (/^[\w$]+$/.test(source.slice(expression.start, expression.end)) && !component.derived.some(({ reads }) => reads.some(({ range }) => isWithin(expression, range))));
+}
+
+// Chromium gives an element a new style when `hidden` is set to what it is, so where one change writes it on many, it is toggled.
+function hiddenOfMany(component: ComponentModel, { element, target, shape, mask }: Binding): boolean {
+  if (target.kind !== "property" || target.name !== "hidden" || shape !== "boolean") return false;
+  return elementOf(component, element)?.count === "many" || component.states.some(({ origin, bit }) => origin === "context" && (mask & (1 << bit)) !== 0);
 }
 
 export function writeStatement(out: Splice, component: ComponentModel, source: string, binding: Binding, el: string, depth: string, html = isHtml(component, binding)): void {
-  const statement = keptText(component, binding, el, valueSlot) ?? bindingStatement(binding.target, binding.shape, html, el, valueSlot, isName(component, source, binding));
+  const statement = sharedText(component, binding, el, valueSlot) ?? (hiddenOfMany(component, binding) ? `${el}.toggleAttribute("hidden", !!(${valueSlot}))` : bindingStatement(binding.target, binding.shape, html, el, valueSlot, isName(component, source, binding)));
   const parts = statement.split(valueSlot);
   const { unless } = binding;
   const written = unless === undefined ? undefined : component.captures.find((capture) => capture.written !== undefined && capture.expression.start === unless.start);
@@ -99,7 +154,7 @@ function groups(component: ComponentModel, indices: readonly number[]): Binding[
 }
 
 export function writeFreeze(out: Splice, component: ComponentModel, depth: string, received: readonly StateVariable[] = []): void {
-  const held = [...keptStates(component), ...received].map(({ origin, local, name }) => (origin === "store" || origin === "context" ? name : (local ?? name)));
+  const held = [...keptStates(component), ...received].map((state) => (state.origin === "store" || state.origin === "context" ? fieldRead(component, state) : (state.local ?? state.name)));
   if (held.length > 0) out.insert(`${depth}$freeze([${held.join(", ")}]);\n`);
 }
 

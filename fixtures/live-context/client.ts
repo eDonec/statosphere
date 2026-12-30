@@ -9,7 +9,7 @@ export function $Configurator($root) {
   const $e0 = [...$root.querySelectorAll("[data-r=ckyc0]")].find($own);
   const $e1 = [...$root.querySelectorAll("[data-r=ckyc1]")].find($own);
   const $flush = () => {
-    $e0.textContent = `${size}, ${colour}`;
+    ($e0.childNodes[1] || !$e0.textContent ? $e0 : $e0.lastChild).textContent = `${size}, ${colour}`;
     if ($out & 1) {
       $out &= -2;
       $y0.forEach(($f) => $f !== $flush && $f());
@@ -64,7 +64,7 @@ export function $Preview($root) {
   const config = $consume($root, "dpxlti");
   const [, $y0] = config.$;
   const $flush = () => {
-    $root.setAttribute("src", $safeUrl(`/shirt-${config.colour}.png`, 1));
+    { const $u = $safeUrl(`/shirt-${config.colour}.png`, 1); $u === $root.getAttribute("src") || $root.setAttribute("src", $u); }
   };
   $y0.add($flush);
   $flush();

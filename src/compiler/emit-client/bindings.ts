@@ -12,6 +12,10 @@ function once(value: string, isName: boolean, write: (value: string) => string):
   return isName ? write(value) : `{ const $u = ${value}; ${write("$u")}; }`;
 }
 
+// Written again with the address it has, a frame loads and a video starts from its beginning.
+const loads: ReadonlySet<string> = new Set(["src", "data", "poster"]);
+export const isOrderedStyle = (target: BindingTarget): boolean => target.kind === "style" && target.form === "ordered";
+
 export const mediaFlag = ({ media }: BindingTarget & { kind: "url" }): string => (media ? "1" : "0");
 
 const checkedUrl = (value: string, media: string): string => `${urlCheck}(${value} === true ? "" : \`\${${value}}\`, ${media})`;
@@ -23,7 +27,7 @@ export function rowUrlLines(element: string, name: string, value: string, media:
   ];
 }
 
-export const textNode = (element: string): string => `(${element}.childNodes[1] || !${element}.textContent ? ${element} : ${element}.lastChild).textContent`;
+const textNode = (element: string): string => `(${element}.childNodes[1] || !${element}.textContent ? ${element} : ${element}.lastChild).textContent`;
 
 export const textFunction = `const $text = ($el, $value) => {
     ${textNode("$el")} = $value;
@@ -45,8 +49,8 @@ export function bindingStatement(
     case "pass":
       throw new Error("A pass and a part are written by the flush and by the fill of a row.");
     case "text":
-      if (shape === "string" || shape === "number") return `${element}.textContent = ${value}`;
-      return unsupported(target, shape);
+      if (shape !== "string" && shape !== "number") return unsupported(target, shape);
+      return `${guardsText({ target, shape }) ? textNode(element) : `(${element}.childNodes[1] ? ${element} : ${element}.lastChild || ${element}).textContent`} = ${value}`;
     case "property":
       if (target.optional === true) return once(value, isName, (v) => `${v} == null || ${target.name === "value" && shape !== "string" ? `Object.is(+${element}.value, ${v}) || ` : ""}(${element}.${target.name} = ${v})`);
       if (target.name === "value" && shape === "number") return once(value, isName, (v) => `Object.is(+${element}.value, ${v}) || (${element}.value = ${v})`);
@@ -56,7 +60,7 @@ export function bindingStatement(
     case "boolean": {
       const name = JSON.stringify(target.name);
       if (target.name.toLowerCase() === "hidden" && (shape === "string" || shape === "general")) return once(value, isName, (v) => `${v} ? ${element}.setAttribute(${name}, /^until-found$/i.test(${v}) ? "until-found" : "") : ${element}.removeAttribute(${name})`);
-      return shape === "boolean" ? `${element}.toggleAttribute(${name}, ${value})` : `${element}.toggleAttribute(${name}, !!(${value}))`;
+      return `${element}.toggleAttribute(${name}, !!(${value}))`;
     }
     case "class":
       if (target.form === "string" && shape === "general") {
@@ -66,6 +70,7 @@ export function bindingStatement(
       if (target.form === "string" && shape !== "string") return unsupported(target, shape);
       return html ? `${element}.className = ${value}` : `${element}.setAttribute("class", ${value})`;
     case "style": {
+      if (target.form === "ordered") return `$style(${element}, ${value})`;
       if (target.form === "string") {
         if (shape === "string") return `${element}.style.cssText = ${value}`;
         return shape === "general" ? absentOrSet(`${element}.removeAttribute("style")`, (v) => `${element}.style.cssText = ${v}`) : unsupported(target, shape);
@@ -77,6 +82,8 @@ export function bindingStatement(
     case "url": {
       const name = JSON.stringify(target.name);
       const media = mediaFlag(target);
+      if (loads.has(target.name) && (shape === "string" || shape === "number")) return `{ const $u = ${urlCheck}(${shape === "number" ? `String(${value})` : value}, ${media}); $u === ${element}.getAttribute(${name}) || ${element}.setAttribute(${name}, $u); }`;
+      if (loads.has(target.name)) return `{ let $u = ${value}; ${rowUrlLines(element, name, "$u", media).join(" ")} }`;
       if (shape === "string") return `${element}.setAttribute(${name}, ${urlCheck}(${value}, ${media}))`;
       if (shape === "number") return `${element}.setAttribute(${name}, ${urlCheck}(String(${value}), ${media}))`;
       return absentOrSet(`${element}.removeAttribute(${name})`, (v) => `${element}.setAttribute(${name}, ${checkedUrl(v, media)})`);
@@ -87,7 +94,7 @@ export function bindingStatement(
       if (writesFalse(target.name)) {
         return once(value, isName, (v) => `${v} == null ? ${element}.removeAttribute(${name}) : ${element}.setAttribute(${name}, ${v})`);
       }
-      if (shape === "boolean") return `${element}.toggleAttribute(${name}, ${value})`;
+      if (shape === "boolean") return `${element}.toggleAttribute(${name}, !!(${value}))`;
       return absentOrSet(`${element}.removeAttribute(${name})`, (v) => `${element}.setAttribute(${name}, ${v} === true ? "" : ${v})`);
     }
   }

@@ -38,7 +38,7 @@ const inline = (body: string): string => list("rows").replace(/return .*;/, () =
 const texts: readonly (readonly [string, string, readonly string[], readonly string[]])[] = [
   ["a projection whose rows can lose focus makes the flush reentrant", list("rows.slice(n)").replace("<li ", "<li onBlur={() => (n += 1)} "), ["$busy = 1;"], []],
   ["a projection looks its data up in the island", list("rows.slice(n)"), [ 'querySelectorAll("[data-d]")].at(-1).textContent'], ["dataset.p", "$busy"]],
-  ["a derived projection read twice is computed once in a pass", list("shown", "const shown = $derived(rows.slice(n));", "<b>{shown.length}</b>"), ["$c_shown = 0;", "($c_shown ||= $d_shown())"], []],
+  ["a derived projection read twice is computed once in a pass", list("shown", "const shown = $derived(rows.slice(n));", "<b>{shown.length}</b>"), ["$c_shown = 0;", "const $d_shown = () => ($c_shown ||= rows.slice(n));", "$d_shown().length"], []],
   ["a first link that reads no state stays in the build", list("rows.filter((r) => r.tags.length > 0).slice(n)"), [".slice(n)"], ["tags"]],
   ["a function only a first link calls stays in the build", list("rows.filter((r) => allowed(r)).slice(n)", "const allowed = (r: Row): boolean => r.name !== label;"), [], ["allowed", "label"]],
   ["a list written with `?.` may be missing", list("shown?", "const shown = $derived(rows?.slice(n));"), ["?.map(($i)"], []],
@@ -55,6 +55,9 @@ const texts: readonly (readonly [string, string, readonly string[], readonly str
   ["a constant of a loop that no client code reads is not written", inline("{rows.map((r) => { const k = n + r.id; return <b title={String(n)}>x</b>; })}"), [], ["const k"]],
   ["a comment in a chain after an optional one", list("data?.rows // all\n  /* cut */.slice(n)", "const data = rows.length > 0 ? { rows } : null;"), ["$p0?.slice(n)?.map(($i)"], []],
   ["a key after an optional chain on the next line", control("<b title={data?.labels /* by */\n  [lang]} onClick={() => (lang = 'b')}>x</b>", "let lang = $state<'a' | 'b'>('a'); const data = globalThis.name ? { labels: { a: '1', b: '2' } } : null;"), ["$p0?. /* by */\n  [lang]"], []],
+  ["a chain after an optional one and a `!`", list("data?.rows! // all\n  .slice(n)", "const data = rows.length > 0 ? { rows } : null;"), ["$p0?.slice(n)?.map(($i)"], ["$p0!"]],
+  ["a key after an optional chain and a `!`", control("<b title={data?.labels![lang]} onClick={() => (lang = 'b')}>x</b>", "let lang = $state<'a' | 'b'>('a'); const data = globalThis.name ? { labels: { a: '1', b: '2' } } : null;"), ["$p0?.[lang]"], []],
+  ["a comparison after an optional chain", control("<b title={data?.labels !== undefined && lang} onClick={() => (lang = 'b')}>x</b>", "let lang = $state<'a' | 'b'>('a'); const data = globalThis.name ? { labels: { a: '1', b: '2' } } : null;"), ["$p0 !== undefined"], []],
 ];
 
 const none = "is not supported";

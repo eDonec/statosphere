@@ -1,11 +1,15 @@
 import type { Link, SiteInfo, Usage } from "../build/protocol.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
-import ss2020 from "../compiler/diagnostics/ss2020.ts";
+import ss1900 from "../compiler/diagnostics/ss1900.ts";
+import ss2020, { type Held } from "../compiler/diagnostics/ss2020.ts";
 import ss2030 from "../compiler/diagnostics/ss2030.ts";
 import ss2050 from "../compiler/diagnostics/ss2050.ts";
 import ss2070 from "../compiler/diagnostics/ss2070.ts";
+import { rootlessLoad } from "../compiler/rootless-load.ts";
+import { $given, isDeclared } from "./handlers.ts";
 import { mergeHead } from "./head.ts";
 import { add, Html, type Part } from "./html.ts";
+import { givenAt, type Island } from "./serialize.ts";
 import { byteLength } from "./tokens.ts";
 
 export interface RenderContext {
@@ -22,6 +26,9 @@ export interface HeadEntry {
 interface Names {
   readonly name: string;
   readonly above: Names | undefined;
+  readonly waits?: ReadonlySet<string>;
+  // Whether the component above hands it the `load` of its own use.
+  readonly handed?: boolean;
   // The module of the component, once it runs.
   file?: string;
 }
@@ -45,6 +52,8 @@ interface Provided {
   readonly outside: boolean;
   // Its value stays as the build wrote it, so the browser has no provider here.
   readonly still?: boolean;
+  // Where it is false the build has no value yet for some of its fields.
+  readonly fed?: boolean;
   readonly above: Provided | undefined;
 }
 
@@ -66,6 +75,8 @@ export class RenderProblem extends Error {
 export interface Outer {
   readonly id: string;
   readonly inner: string[];
+  // The component gives state or a handler to the one it returns.
+  readonly passes?: boolean;
   place(html: string, name: string): string;
 }
 
@@ -75,8 +86,13 @@ export interface Root {
   readonly load: string | undefined;
   readonly waits: Set<string>;
   readonly place?: Place;
+  // The root that its own markup is part of.
+  readonly above?: Root | undefined;
   // Whether it is a template before what the component writes, and no element around it.
   isAnchor?: boolean;
+  // Of a component that only holds functions for others: whether a script takes one from it. It is a root only then.
+  lent?: { isUsed: boolean };
+  readonly write?: () => string;
 }
 
 // The place of a component that has a `load` and nothing to start itself. It is written only where something inside waits for it.
@@ -157,6 +173,7 @@ class PageContext {
   readonly diagnostics: Diagnostic[] = [];
   readonly reflected = new Set<string>();
   readonly components = new Map<string, { loads: Set<string>; name: string; file: string }>();
+  readonly inner = new Map<string, Set<string>>();
   readonly captures: string[] = [];
   // By component, the inner ones of a shared root too, which `components` leaves out because the page entry starts only the outermost.
   readonly captureBytes = new Map<string, number>();
@@ -191,6 +208,10 @@ class PageContext {
     this.shares(id);
     component.loads.add(load === undefined ? (waits ? "within" : "eager") : strategyOf(load));
     this.components.set(id, component);
+  }
+
+  holds(id: string, inner: string): void {
+    this.inner.set(id, (this.inner.get(id) ?? new Set()).add(inner));
   }
 
   place(id: string, load: string, name: string): void {
@@ -255,11 +276,16 @@ export const nameIn = (ctx: RenderContext): string => frameOf(ctx).names?.name ?
 
 export const outerOf = (ctx: RenderContext): Outer | undefined => frameOf(ctx).outer;
 
+// Whether a live component returns the one that is written here.
+export const $inner = (ctx: RenderContext): boolean => outerOf(ctx) !== undefined;
+
 export function enter(ctx: RenderContext, name: string, load: string | undefined, outer?: Outer, inRow = false): RenderContext {
   const { page, names, root, provided, scopes, template, waits } = frameOf(ctx);
   const isEager = load === "eager" && outer === undefined;
   if (load !== undefined && load !== "eager") page.late = true;
-  return new Frame(page, { name, above: names }, isEager ? undefined : root, provided, outer, scopes, template, outer === undefined ? undefined : waits, inRow);
+  const own = outer === undefined ? new Set<string>() : waits;
+  const handed = load !== undefined && (outer !== undefined || (names?.waits === waits && root?.waits !== waits));
+  return new Frame(page, { name, above: names, waits: own, handed }, isEager ? undefined : root, provided, outer, scopes, template, own, inRow);
 }
 
 function provide(ctx: RenderContext, given: Omit<Provided, "above">): RenderContext {
@@ -294,7 +320,7 @@ export function ownWaits(ctx: RenderContext): ReadonlySet<string> {
 export function ownRoot(ctx: RenderContext, id: string, load: string | undefined): void {
   const frame = frameOf(ctx);
   ownWaits(ctx);
-  frame.root = { id, load, waits: frame.waits };
+  frame.root = { id, load, waits: frame.waits, above: frame.root };
 }
 
 const placeToken = "\uE000w\uE001";
@@ -320,6 +346,12 @@ export function takePlace(ctx: RenderContext, id: string, load: string | undefin
   return load ?? root.load;
 }
 
+// Whether the component of this frame wrote a root, or a place that may become one.
+export function hasRoot(ctx: RenderContext, html: string): boolean {
+  const { root, waits } = frameOf(ctx);
+  return root?.waits === waits && (root.place === undefined || html.includes(placeToken));
+}
+
 export function settlePlace(ctx: RenderContext, html: string, write: (root: Root, waits: ReadonlySet<string>) => string): string {
   if (!html.includes(placeToken)) return html;
   const frame = frameOf(ctx);
@@ -331,7 +363,53 @@ export function settlePlace(ctx: RenderContext, html: string, write: (root: Root
   return html.replace(placeToken, () => write(root, waits));
 }
 
+const lentToken = "\uE000l\uE001";
+const lentPlace = new RegExp(`(<template)?${lentToken}(?: data-x="[^"]*")?(?: data-o="([^"]*)")?(?:></template>)?`, "g");
+// The mark of a child that was left out, which its parent writes again when it is a root after all.
+const markToken = /\uE000([mt])([a-z]+)([0-9]+)\uE001/g;
+
+// Whether the parent whose mark is on a component, if any, may be left out as well. The marks of a giver inside itself would be mixed up.
+function isLentBy(around: Root | undefined, giver: string | undefined, own: string | undefined): boolean {
+  const mark = own === undefined ? undefined : /^ data-o="([a-z]+)[0-9]+"$/.exec(own)?.[1];
+  let isFound = own === undefined;
+  for (let root = around; root !== undefined; root = root.above) {
+    if (root.id === giver || (root.id === mark && root.lent === undefined)) return false;
+    isFound ||= root.id === mark;
+  }
+  return isFound;
+}
+
+export function $lend(ctx: RenderContext, id: string, load: string | undefined, own: string | undefined, gives: boolean, write: (data?: Island) => string, data?: Island): string {
+  const frame = frameOf(ctx);
+  if (load !== undefined || !isLentBy(frame.root, gives ? id : undefined, own) || frame.names === undefined || frame.outer !== undefined || isLate(frame.root)) return write(data);
+  // Its markup is written before its root, so a data island after it comes too late.
+  frame.root = { id, load, waits: frame.waits, lent: { isUsed: false }, write: () => write(), above: frame.root };
+  return lentToken;
+}
+
+export function lentOf(ctx: RenderContext): Root["lent"] {
+  const { root, waits } = frameOf(ctx);
+  return root?.waits === waits ? root.lent : undefined;
+}
+
+// Writes the root where a script inside takes from it or a child has its mark, and leaves it out of the page where none does.
+export function settleLent(ctx: RenderContext, html: string): string {
+  const { root } = frameOf(ctx);
+  if (root?.lent === undefined) return html;
+  const isUsed = root.lent.isUsed || html.includes(` data-o="${root.id}`);
+  const inner = html.replace(markToken, (token, kind: string, id: string, n: string) => {
+    if (id !== root.id) return token;
+    return !isUsed ? "" : kind === "t" ? `<template data-o="${id}${n}"></template>` : ` data-o="${id}${n}"`;
+  });
+  if (!isUsed) return inner.replace(lentPlace, (_, template?: string, own?: string) => (own === undefined ? "" : `\uE000${template === undefined ? "m" : "t"}${own}\uE001`));
+  const [first = "", ...rest] = inner.split(lentToken);
+  return first + (root.write?.() ?? "") + rest.join("");
+}
+
 export const templateOf = (ctx: RenderContext): Template | undefined => frameOf(ctx).template;
+
+// Whether what is written stands in the page, and not in a template that the browser shows or copies later.
+export const $shown = (ctx: RenderContext): boolean => templateOf(ctx) === undefined;
 
 export function inTemplate(ctx: RenderContext, template: Template): RenderContext {
   const { page, names, root, provided, scopes } = frameOf(ctx);
@@ -348,11 +426,11 @@ export function $x(name: string, id: string | undefined, ...fallback: readonly u
   return new Context(name, id, fallback);
 }
 
-export function $p(ctx: RenderContext, context: unknown, value: unknown, { html }: Html, file: string, position: string, still = false): Part {
+export function $p(ctx: RenderContext, context: unknown, value: unknown, { html }: Html, file: string, position: string, still = false, fed = true): Part {
   const provided = contextOf(context, "What stands before `.Provider`", file, position);
   const { root } = frameOf(ctx);
   if (typeof html === "string") return html;
-  return (at, out) => add(html, provide(at, { context: provided, value, root, outside: false, still }), out);
+  return (at, out) => add(html, provide(at, { context: provided, value, root, outside: false, still, fed }), out);
 }
 
 export function $o(contexts: readonly Context[], { html }: Html): Html {
@@ -367,18 +445,34 @@ function isOpen({ scopes, provided }: Frame, id: string): boolean {
   return found?.outside === false;
 }
 
+// A component may hand its `load` on to the one it returns, so the use is the outermost of those.
+export function refuseLoad(ctx: RenderContext): never {
+  const { names } = frameOf(ctx);
+  let use = names;
+  while (use?.handed === true && use.above !== undefined) use = use.above;
+  const tag = use?.name ?? "";
+  const author = use?.above;
+  const what = `The \`load\` attribute on \`<${tag}>\`${author === undefined ? "" : ` in \`<${author.name}>\``}, which ${use === names ? "" : `comes to \`<${names?.name}>\` and `}has no element of its own in this use,`;
+  const args = [what, ...rootlessLoad(tag)] as const;
+  throw new RenderProblem({ file: author?.file ?? names?.file ?? "", start: 0, end: 0, code: ss1900.code, severity: ss1900.severity, message: ss1900.message(...args), fix: ss1900.fix(...args) });
+}
+
 // A component with no element of its own: its template, its children, and where the same scope is open around it, the template that ends it.
 export function $anchor(names: string | undefined, attributes: Html, { html }: Html): Html {
   if (names === undefined) return new Html(html);
   const ids = names.split(" ");
   return new Html((at, out) => {
     const frame = frameOf(at);
-    const { page, names, root, provided, scopes } = frame;
-    if (root?.waits === frame.waits) root.isAnchor = true;
+    const { page, names, root, provided, scopes, template } = frame;
+    if (root?.waits === frame.waits) {
+      if (root.load !== undefined) refuseLoad(at);
+      root.isAnchor = true;
+    }
     const again = ids.filter((id) => isOpen(frame, id));
+    const lent = root?.waits === frame.waits && root.lent !== undefined ? lentToken : "";
     add(["<template", attributes.html, "></template>"], at, out);
-    add(html, new Frame(page, names, root, provided, undefined, { ids, above: scopes }), out);
-    if (again.length > 0) add(`<template data-x="${again.map((id) => `/${id}`).join(" ")}"></template>`, at, out);
+    add(html, new Frame(page, names, root, provided, undefined, { ids, above: scopes }, template), out);
+    if (again.length > 0) add(`<template${lent} data-x="${again.map((id) => `/${id}`).join(" ")}"></template>`, at, out);
   });
 }
 
@@ -389,17 +483,49 @@ const providerOf = (ctx: RenderContext, wanted: Context): Provided | undefined =
 };
 
 // Whether a reader here gets a value that never changes: that of a provider that follows nothing, or the fallback.
-export function $rests(ctx: RenderContext, context: Context): boolean {
+// A script that `takes` a function finds it at the provider alone.
+export function $rests(ctx: RenderContext, context: Context, takes = false): boolean {
   const found = providerOf(ctx, context);
-  return found === undefined || found.outside || found.still === true;
+  if (found === undefined || found.outside || found.still === true) return true;
+  const lent = found.root?.lent;
+  if (lent === undefined) return false;
+  if (takes) lent.isUsed = true;
+  return !takes;
 }
+
+export const $fills = (ctx: RenderContext, context: Context): boolean => providerOf(ctx, context)?.fed !== false;
 
 // The script reads a field that is a function, and this instance has no provider to take one from.
 export function $plain(ctx: RenderContext, value: unknown, file: string, start: number, context: string, field: string, place: string): unknown {
   if (typeof value !== "function") return value;
-  const args = ["a function", "", { component: nameIn(ctx), context, field, place }] as const;
+  const args = ["a function", "", nameIn(ctx), undefined, { component: nameIn(ctx), context, field, place }] as const;
   reportOnce(ctx, { file, start, end: start, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
   return null;
+}
+
+function report(ctx: RenderContext | undefined, diagnostic: Diagnostic): void {
+  if (ctx === undefined) throw new RenderProblem(diagnostic);
+  reportOnce(ctx, diagnostic);
+}
+
+// A member of a module object that the browser calls as well, given by one of these names.
+export function $member<Value>(ctx: RenderContext | undefined, value: Value, names: readonly (readonly [unknown, ...string[]])[], file: string, start: number, end: number, text: string, tag: string, prop: string): Value {
+  if (typeof value !== "function" || names.some((name) => isDeclared(value, name))) return value;
+  const args = ["a function", "", undefined, undefined, undefined, { text, tag, prop }] as const;
+  report(ctx, { file, start, end, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
+  return value;
+}
+
+// Leaves out a function that a use gives in an object, which the browser would call and does not have.
+export function $loose<Value>(ctx: RenderContext | undefined, value: Value, base: unknown, held: Held, file: string, start: number, end: number): Value {
+  const { props, spread } = held;
+  const at = spread ? (value as Record<string, unknown> | undefined) : { [props[0] as string]: value };
+  const found = props.filter((prop) => typeof at?.[prop] === "function" && at[prop] !== $given);
+  if (found.length === 0) return value;
+  const place = givenAt(spread ? value : base);
+  const args = ["a function", "", ctx === undefined ? "" : nameIn(ctx), undefined, undefined, undefined, { ...held, prop: found[0] as string }] as const;
+  report(ctx, { file: place?.[0] ?? file, start: place?.[1] ?? start, end: place?.[1] ?? end, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
+  return (spread ? { ...at, ...Object.fromEntries(found.map((prop) => [prop, undefined])) } : undefined) as Value;
 }
 
 // A use gives a function that only the build can call, and what the function takes changes in the browser.
@@ -489,7 +615,7 @@ export function finish(ctx: RenderContext, html: string, idPrefix = "s"): Finish
   return {
     html: resolve(html, tokens),
     usage: {
-      components: components.flatMap(([id, { loads }]) => [...loads].sort(compare).map((load) => ({ id, load }))),
+      components: components.flatMap(([id, { loads }]) => [...loads].sort(compare).map((load) => ({ id, load, ...(page.inner.has(id) && { inner: [...(page.inner.get(id) ?? [])].sort(compare) }) }))),
       branches: page.branches,
       shared: page.shared,
       nested: page.nested,

@@ -1,11 +1,15 @@
 import { relative, resolve, sep } from "node:path";
 import ss1001 from "../diagnostics/ss1001.ts";
 import {
+  attributeValue,
+  calledTags,
+  declarationAround,
   type ComponentFunction,
   exportNameOf,
   functionNameOf,
   isArrowFunction,
   isBlock,
+  isCallExpression,
   isClassLikeDeclaration,
   isComponentFunction,
   isFunctionDeclaration,
@@ -24,31 +28,34 @@ import {
   findJsxAttribute,
   jsxTagName,
   isReturnStatement,
+  sidesOf,
   type JsxTagged,
   type Node,
   type ReturnStatement,
-  holdsSeveral,
   rootLeaves,
   openingOf,
   isHostTag,
+  isIdentifier,
+  isVariableDeclaration,
   runeOf,
   providedContext,
   providedElement,
   headImportNames,
   significant,
   unwrap,
+  unwrapAll,
   walk,
 } from "../ts/nodes.ts";
 import { isLiveNode } from "./first.ts";
 import { foreignElements, rawTextElements, voidElements } from "../html-tables.ts";
-import type { Type } from "../ts/queries.ts";
+import { textLike, type Type } from "../ts/queries.ts";
 import { holdsJsx } from "./classify.ts";
 import { type ComponentSyntax, type ComponentWork, contains, type HostElement, liveComponents, rangeOf, reportAt, reportForm, type Work } from "./index.ts";
 import { isFailedTag, isInFailedCall } from "./failed.ts";
 import { factOf, mayGive } from "./load.ts";
 import { givenTo } from "./live-props.ts";
-import { formsOf, rootedLeaves, propsNeeded } from "./forms.ts";
-import type { ComponentFact } from "./facts.ts";
+import { formsOf, isUnseen, rootedLeaves, propsNeeded, splitAt } from "./forms.ts";
+import { calledProps, type ComponentFact } from "./facts.ts";
 import type { Place } from "./places.ts";
 import { reflectedBy, usesShared } from "./shared.ts";
 import { checkMembers, hostNames, isHostElement } from "./tags.ts";
@@ -67,7 +74,7 @@ export function ownNodes(fn: ComponentFunction, visit: (node: Node) => boolean |
 export const placeOf = (work: Work, fn: ComponentFunction): Place | undefined => work.input.places?.get(functionNameOf(fn) ?? "default");
 
 function isLive(work: Work, fn: ComponentFunction): boolean {
-  let live = (givenTo(work, fn)?.size ?? 0) > 0 || usesShared(work, fn) || placeOf(work, fn)?.linked === true;
+  let live = placeOf(work, fn)?.gives === true || (givenTo(work, fn)?.size ?? 0) > 0 || usesShared(work, fn);
   ownNodes(fn, (node) => {
     if (live) return false;
     if (isLiveNode(node, (opening) => isHostElement(work.tags, opening), work.functions)) live = true;
@@ -94,12 +101,15 @@ export function returnsOf(fn: ComponentFunction): ReturnStatement[] {
   return found;
 }
 
-function emptySyntax(): ComponentSyntax {
+function emptySyntax(makes: readonly string[]): ComponentSyntax {
   return {
+    makes,
     returns: [],
     returned: undefined,
     rootElement: undefined,
+    apart: false,
     initials: new Map(),
+    passed: new Map(),
     waiting: new Set(),
     derivedCalls: new Map(),
     own: new Map(),
@@ -107,10 +117,12 @@ function emptySyntax(): ComponentSyntax {
     handlers: [],
     gives: [],
     provided: [],
+    unread: new Set(),
     givenFor: new Map(),
     lifecycle: [],
     bindings: [],
     passes: [],
+    hiding: new Set(),
     handlerFor: new Map(),
     bindingFor: new Map(),
     captureNodes: new Map(),
@@ -121,7 +133,8 @@ function emptySyntax(): ComponentSyntax {
     marked: new Map(),
     direct: new Set(),
     consumers: new Map(),
-    picked: new Set(),
+    fieldUses: new Map(),
+    picked: new Map(),
     failed: new Set(),
   };
 }
@@ -140,19 +153,29 @@ function chooseForm(work: Work, component: ComponentWork): void {
   }
   const leaves = rootLeaves(fn);
   const rooted = rootedLeaves(work.input.tree, leaves);
-  const forms = formsOf(rooted, work.input.tags?.get(functionNameOf(fn) ?? "default"));
+  const values = work.input.tags?.get(functionNameOf(fn) ?? "default");
+  const forms = formsOf(rooted, values, component.live ? splitAt(placeOf(work, fn)) : []);
   component.forms = Math.max(1, forms.length);
   component.form = Math.min(work.form, component.forms - 1);
   const form = forms[component.form];
   const first = leaves[0]?.node;
   syntax.returned = form?.leaf.node ?? (first === undefined || isReturnStatement(first) ? undefined : first);
   if (form === undefined) return;
-  component.chosen = leaves.length > 1 || form.picks.length > 0;
+  const element = form.leaf.element;
+  const split = element === undefined ? undefined : placeOf(work, fn)?.split.get(openingOf(element).getStart());
+  if (split !== undefined && form.apart !== undefined) component.split = { when: split.when, own: form.apart };
+  component.chosen = leaves.length > 1 || form.picks.length > 0 || component.split !== undefined;
   for (const { leaf } of rooted) if (leaf !== form.leaf) work.hidden.add(leaf.node);
   work.needs.set(fn, propsNeeded(fn, form.leaf.node));
   if (component.chosen) component.bare = leaves.filter(({ element }) => element === undefined).map(({ node, guard }) => ({ range: rangeOf(node), guard, empty: isReturnStatement(node) }));
+  if (component.chosen) component.unseen = rooted.filter((one) => one.leaf !== form.leaf && isUnseen(one, values)).map(({ leaf, tags, tested }) => ({ range: rangeOf(leaf.node), tags: tags.filter((tag) => isUnseen({ tags: [tag], tested }, values)) }));
   const facts = new Map<string, ComponentFact>();
   for (const { tag, value } of form.picks) {
+    if ("none" in value) {
+      for (const opening of jsxOpenings(fn).filter((one) => jsxTagName(one) === tag)) work.hidden.add(isJsxSelfClosingElement(opening) ? opening : opening.parent);
+      component.picks.push({ tag, key: "", test: value.none });
+      continue;
+    }
     if ("fact" in value) facts.set(tag, value.fact);
     component.picks.push({ tag, key: "fact" in value ? `${siteFile(work, value.fact)}#${value.fact.name}` : value.element });
     const names = "fact" in value ? undefined : [value.element];
@@ -176,10 +199,29 @@ function nameElements(work: Work, component: ComponentWork, leaf: Node): void {
   }
 }
 
+// A result that is the name of an element: the mark of the instance has no place in the constant.
+function keptElement(fn: ComponentFunction): Node | undefined {
+  return rootLeaves(fn).map(({ node }) => unwrapAll(node)).find((node) => {
+    const held = isIdentifier(node) ? declarationAround(node) : undefined;
+    return held !== undefined && isVariableDeclaration(held) && held.initializer !== undefined && isJsxElementLike(unwrapAll(held.initializer));
+  });
+}
+
+function reportRoot(work: Work, at: Node, name: string): void {
+  const node = unwrapAll(at);
+  const choice = isCallExpression(node) && node.arguments.length === 1 ? unwrapAll(node.expression) : undefined;
+  if (choice !== undefined && sidesOf(choice).length > 0) reportAt(work, ss1001, at, name, choice.getText(), "choice");
+  else reportAt(work, ss1001, at, name);
+}
+
 function checkRoot(work: Work, component: ComponentWork): void {
   const { fn, syntax } = component;
-  chooseForm(work, component);
   if (syntax.returns.length > 1) return;
+  const kept = component.chosen ? keptElement(fn) : undefined;
+  if (kept !== undefined) {
+    reportAt(work, ss1001, kept, component.name);
+    return;
+  }
   const { returned } = syntax;
   const tagged = work.input.part === undefined && returned !== undefined && (isJsxElement(returned) || isJsxSelfClosingElement(returned)) ? openingOf(returned) : undefined;
   const opening = tagged === undefined || isHostTag(tagged) ? undefined : tagged;
@@ -202,7 +244,7 @@ function checkRoot(work: Work, component: ComponentWork): void {
   }
   if (opening !== undefined && isFailedTag(work, opening)) return;
   const at = syntax.returned ?? (isFunctionDeclaration(fn) && fn.name !== undefined ? fn.name : fn);
-  reportAt(work, ss1001, at, component.name);
+  reportRoot(work, at, component.name);
   if (syntax.returned !== undefined && !isJsxElementLike(syntax.returned)) syntax.failed.add(syntax.returned);
 }
 
@@ -216,14 +258,25 @@ function setRootless(component: ComponentWork, opening: JsxTagged): void {
 function checkCore(work: Work, component: ComponentWork, opening: JsxTagged): void {
   const fact = factOf(work, opening);
   const tag = jsxTagName(opening);
+  if (fact === undefined && work.input.tags?.get(functionNameOf(component.fn) ?? "default")?.tags.get(tag)?.length === 0) {
+    // No use gives the tag a value, so there is nothing to start: the build says so where it finds one after all.
+    component.live = false;
+    component.root = rangeOf(isJsxSelfClosingElement(opening) ? opening : opening.parent);
+    component.picks.push({ tag, key: "" });
+    return;
+  }
   if (fact === undefined || fact.liveness === "unknown") {
     if (isFailedTag(work, opening)) return;
-    reportAt(work, ss1001, opening, component.name, tag);
+    reportAt(work, ss1001, opening, component.name, tag, calledTags.has(opening));
     work.failed.tags.add(opening.getStart());
     return;
   }
-  if (fact.rootless || (fact.hollow && holdsSeveral(opening))) {
+  const place = placeOf(work, component.fn);
+  const isThrough = place?.through.includes(opening.getStart()) === true;
+  const split = component.split?.own === true ? place?.split.get(opening.getStart()) : undefined;
+  if (isThrough || split !== undefined || place?.apart.includes(opening.getStart()) === true) {
     setRootless(component, opening);
+    component.syntax.apart = split?.apart ?? !isThrough;
     return;
   }
   const load = findJsxAttribute(opening, "load");
@@ -238,18 +291,21 @@ function checkCore(work: Work, component: ComponentWork, opening: JsxTagged): vo
   }
   component.syntax.rootElement = (isJsxSelfClosingElement(opening) ? opening : opening.parent) as HostElement;
   component.root = rangeOf(component.syntax.rootElement);
-  component.core = { tag, file: siteFile(work, fact), name: fact.name, live: fact.liveness === "live", forms: fact.forms ?? 1 };
+  component.core = { tag, file: siteFile(work, fact), name: fact.name, live: fact.liveness === "live", forms: fact.forms ?? 1, again: fact.again };
 }
 
 export function findComponents(work: Work): void {
   const { tree, pageModule, part } = work.input;
   walk(tree, (node) => {
     if (!isComponentFunction(node, { pageModule })) return undefined;
+    const isOwnLive = part === undefined && isLive(work, node);
+    const isLink = part === undefined && !isOwnLive && placeOf(work, node)?.linked === true;
     const component: ComponentWork = {
       name: functionNameOf(node) ?? "default",
       exportName: exportNameOf(node),
       fn: node,
-      live: part === undefined ? isLive(work, node) : (functionNameOf(node) ?? "default") === part,
+      live: part === undefined ? isOwnLive || isLink : (functionNameOf(node) ?? "default") === part,
+      link: isLink,
       id: "",
       island: "never",
       dev: part === undefined && (work.input.dev ?? false),
@@ -277,28 +333,38 @@ export function findComponents(work: Work): void {
       resources: [],
       effects: [],
       clients: [],
-      controls: { reads: [], written: 0 },
+      controls: { reads: [], written: 0, meets: [], wakes: [], shown: [] },
       first: 0,
       flush: { blocks: [], reentrant: false },
       receives: [],
+      unmixed: [],
+      withheld: [],
       takes: [],
+      unforced: placeOf(work, node)?.asked.filter((prop) => placeOf(work, node)?.always.includes(prop) === false) ?? [],
       built: [],
       gives: [],
       passive: false,
       core: undefined,
       rootless: false,
+      again: part === undefined && placeOf(work, node)?.again === true,
       inner: part === undefined && placeOf(work, node)?.inner === true,
       late: part === undefined && placeOf(work, node)?.late === true,
+      unfed: part === undefined && placeOf(work, node)?.unfed === true,
+      away: part === undefined && placeOf(work, node)?.away === true,
       deep: part === undefined && placeOf(work, node)?.deep === true,
       holds: part === undefined && placeOf(work, node)?.holds === true,
       hideable: part === undefined ? placeOf(work, node)?.hideable === true : work.input.hideable === true,
+      filled: (part === undefined ? placeOf(work, node)?.filled : work.input.filled) !== false,
+      heard: (part === undefined ? placeOf(work, node)?.heard : work.input.heard) ?? { met: true, values: [], brings: true, hard: true },
       form: 0,
       forms: 1,
       picks: [],
       facts: new Map(),
+      split: undefined,
       chosen: false,
       idle: false,
       bare: [],
+      unseen: [],
       place: part === undefined ? placeOf(work, node) : undefined,
       ends: false,
       starts: [],
@@ -308,14 +374,14 @@ export function findComponents(work: Work): void {
       row: part !== undefined,
       reflects: reflectedBy(work, node),
       channels: [],
-      syntax: emptySyntax(),
+      syntax: emptySyntax(calledProps(work.input.tree, node)),
     };
     work.components.push(component);
     return undefined;
   });
-  for (const component of liveComponents(work)) {
-    checkRoot(work, component);
-  }
+  // A root asks how many forms the component it returns has, which may stand further down.
+  for (const component of liveComponents(work)) chooseForm(work, component);
+  for (const component of liveComponents(work)) checkRoot(work, component);
 }
 
 const liveRunes: ReadonlySet<string | undefined> = new Set(["$state", "$effect", "$client", "$resource"]);
@@ -334,8 +400,32 @@ export function findHeadless(work: Work): void {
     found.add(fn);
     work.failed.calls.push(fn);
     const returned = returnsOf(fn)[0]?.expression;
-    reportAt(work, ss1001, returned ?? (isFunctionDeclaration(fn) && fn.name !== undefined ? fn.name : fn), name || "default");
+    reportRoot(work, returned ?? (isFunctionDeclaration(fn) && fn.name !== undefined ? fn.name : fn), name || "default");
     return undefined;
+  });
+}
+
+// A component calls a function that it is given for an element, and this one returns a text.
+export function checkReturned(work: Work): void {
+  const { session, tree } = work.input;
+  const given = jsxOpenings(tree).flatMap((opening) => {
+    const fact = isHostTag(opening) ? undefined : factOf(work, opening);
+    if (fact?.makes === undefined || fact.liveness !== "live") return [];
+    const { makes, name } = fact;
+    return makes.flatMap((prop) => {
+      const attribute = findJsxAttribute(opening, prop);
+      const [child, second] = prop === "children" && isJsxElement(opening.parent) ? significant(opening.parent.children) : [];
+      const between = child !== undefined && second === undefined && isJsxExpression(child.node) ? child.node.expression : undefined;
+      const value = attribute === undefined ? between : attributeValue(attribute);
+      return value === undefined ? [] : [{ value: unwrap(value), prop, name }];
+    });
+  });
+  if (given.length === 0) return;
+  const returned = session.returned(given.map(({ value }) => value));
+  const isText = (type: Type): boolean => (type.isUnionType() ? (session.unionMembers(type) ?? []).every(isText) : (type.flags & textLike) !== 0);
+  given.forEach(({ value, prop, name }, at) => {
+    const type = returned[at];
+    if (type !== undefined && isText(type)) reportAt(work, ss1001, value, name, prop, "text");
   });
 }
 

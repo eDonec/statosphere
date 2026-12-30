@@ -1,6 +1,7 @@
 import ss1120 from "../compiler/diagnostics/ss1120.ts";
-import { type RenderContext, RenderProblem, reportOnce, stateOf } from "./context.ts";
-import { $t, add, type Html, join, map, type Part, write } from "./html.ts";
+import { inTemplate, type RenderContext, reportOnce, stateOf, templateOf } from "./context.ts";
+import { guarded, hiddenError } from "./hidden.ts";
+import { $t, add, type Html, join, map, type Part } from "./html.ts";
 import { type Scan, scan, type Tag } from "./scan.ts";
 
 export interface Side {
@@ -63,35 +64,8 @@ function writeSide(ctx: RenderContext, file: string, at: string, side: Side, on:
   return `${on ? text : ""}<template data-t="${side.marker}">${on ? "" : text}</template>`;
 }
 
-class HiddenSideError extends Error {}
-
-function hiddenError(error: unknown, file: string, at: string, side: Side): unknown {
-  if (error instanceof HiddenSideError || error instanceof RenderProblem) return error;
-  const reason = error instanceof Error ? error.message : String(error);
-  const found = new HiddenSideError(
-    `${file}:${at}: \`<${side.name}>\` in this branch could not be rendered: ${reason.replace(/\.$/, "")}. A side is rendered by the build whether or not it is shown, so everything it reads must have a value while it is hidden too, as in \`user?.name\`.`,
-    { cause: error },
-  );
-  const frames = error instanceof Error ? /\n {4}at [\s\S]*$/.exec(error.stack ?? "")?.[0] : undefined;
-  if (frames !== undefined) found.stack = `Error: ${found.message}${frames}`;
-  return found;
-}
-
-function guarded(make: () => Part, fail: (error: unknown) => never): Part {
-  const attempt = <T extends Part>(run: () => T): T => {
-    try {
-      return run();
-    } catch (error) {
-      return fail(error);
-    }
-  };
-  const part = attempt(make);
-  if (typeof part === "string") return part;
-  return (ctx, out) => {
-    const text = attempt(() => write(part, ctx));
-    add(typeof text === "string" ? text : text.catch(fail), ctx, out);
-  };
-}
+// A side that is not shown is written into a template.
+const hidden = (part: Part): Part => (typeof part === "string" ? part : (at, out) => add(part, inTemplate(at, templateOf(at) ?? { lists: [], ids: true }), out));
 
 export function $b(ctx: RenderContext, file: string, at: string, active: number, sides: readonly Side[], standing = false, bare = false, holds = false): Part {
   if (bare) return $t(sides[active]?.html(true));
@@ -99,9 +73,9 @@ export function $b(ctx: RenderContext, file: string, at: string, active: number,
     sides.map((side, index) => {
       const on = index === active;
       const fail = (error: unknown): never => {
-        throw on ? error : hiddenError(error, file, at, side);
+        throw on ? error : hiddenError(error, `${file}:${at}: \`<${side.name}>\` in this branch`, "A side is rendered by the build whether or not it is shown, so everything it reads must have a value while it is hidden too, as in `user?.name`.");
       };
-      return map(guarded(() => $t(side.html(on)), fail), (html) => writeSide(ctx, file, at, side, on, standing, holds, html));
+      return map(guarded(() => (on ? $t(side.html(on)) : hidden($t(side.html(on)))), fail), (html) => writeSide(ctx, file, at, side, on, standing, holds, html));
     }),
   );
 }

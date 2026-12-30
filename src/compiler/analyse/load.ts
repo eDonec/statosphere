@@ -1,9 +1,12 @@
+import { rootlessLoad } from "../rootless-load.ts";
+import { severalAt } from "./shapes.ts";
 import { readsBuiltContext } from "./shared.ts";
 import ss1210 from "../diagnostics/ss1210.ts";
 import {
+  genericProps,
   type ComponentFunction,
   componentFunctions,
-  declaredNames,
+  declaredUnder,
   findJsxAttribute,
   importedAs,
   isComponentFunction,
@@ -17,8 +20,9 @@ import {
   runeOf,
   type SourceFile,
   walk,
+  slotUses,
 } from "../ts/nodes.ts";
-import { type ComponentFact, givingOf, isLeaf, livenessOf, shareable, splitFollowed, usedAsShared } from "./facts.ts";
+import { type ComponentFact, givingOf, isLeaf, picksOf, livenessOf, shareable, splitFollowed, usedAsShared } from "./facts.ts";
 import { placeOf } from "./components.ts";
 import { isFailedTag } from "./failed.ts";
 import { contains, reportAt, reportForm, type Work } from "./index.ts";
@@ -67,7 +71,7 @@ export function factOf(work: Work, opening: JsxTagged): ComponentFact | undefine
   const picked = work.components.find(({ facts: held, fn }) => held.size > 0 && contains(fn, opening))?.facts.get(jsxTagName(opening));
   if (picked !== undefined) return picked;
   if (!isIdentifier(tagName)) return undefined;
-  const declared = declaredNames(tree).filter((name) => name.text === tagName.text);
+  const declared = declaredUnder(tree, tagName.text);
   if (declared.length !== 1) return undefined;
   const imported = importedAs(tree, tagName.text);
   if (imported !== undefined) {
@@ -77,7 +81,7 @@ export function factOf(work: Work, opening: JsxTagged): ComponentFact | undefine
   const component = work.components.find(({ fn }) => fn === declared[0]?.parent || fn.parent === declared[0]?.parent);
   if (component === undefined) return undefined;
   const forms = component.live ? component.forms : 1;
-  return { ...(forms > 1 && { forms }), kind: "component", liveness: component.live ? "live" : "static", ...splitFollowed(givenByAny(work, component.fn)), file: work.input.file, name: component.name, calls: [...(component.place?.calls ?? [])].sort(), leaf: isLeaf(component.fn) && !mayGive(work, component.fn), shared: component.channels.length > 0, built: readsBuiltContext(work, component.fn), late: component.late, rootless: component.rootless || placeOf(work, component.fn)?.rootless === true, hollow: component.place?.hollow === true, ends: component.place?.ends === true, ids: component.place?.ids === true };
+  return { ...(forms > 1 && { forms }), ...picksOf(component.fn), ...(component.syntax.makes.length > 0 && { makes: component.syntax.makes }), kind: "component", liveness: component.live ? "live" : "static", ...splitFollowed(givenByAny(work, component.fn)), file: work.input.file, name: component.name, calls: [...(component.place?.calls ?? [])].sort(), generics: genericProps(component.fn), leaf: isLeaf(component.fn) && !mayGive(work, component.fn), shared: component.channels.length > 0, built: readsBuiltContext(work, component.fn), late: component.late, several: placeOf(work, component.fn)?.several ?? (component.rootless ? [{ tests: [], sure: true }] : []), ends: component.place?.ends === true, ids: component.place?.ids === true, heard: component.place?.heard?.values ?? [], met: component.place?.heard?.met === true, again: placeOf(work, component.fn)?.again === true, asked: placeOf(work, component.fn)?.asked ?? [], always: placeOf(work, component.fn)?.always ?? [], runs: placeOf(work, component.fn)?.runs ?? [] };
 }
 
 export function checkLoad(work: Work): void {
@@ -90,19 +94,14 @@ export function checkLoad(work: Work): void {
       continue;
     }
     if (isFailedTag(work, opening)) continue;
-    if (use !== undefined) {
+    if (use !== undefined && !slotUses.has(opening)) {
       reportForm(work, use, "The `use` attribute on a component", "A behaviour runs on one element, and a component may write any.", `Write it on an element around the component: \`<div ${use.getText()}><${tag} … /></div>\`, or on the element inside \`${tag}\`.`);
     }
     if (load === undefined) continue;
     const fact = factOf(work, opening);
-    if (fact?.rootless === true && fact.liveness === "live") {
-      reportForm(
-        work,
-        load,
-        `The \`load\` attribute on \`<${tag}>\`, which has no element of its own,`,
-        "It returns a provider, and nothing of a provider can come into view or be touched. The components inside it read what it provides, so it starts with the page.",
-        `Remove \`load\`, or write it on a component inside \`<${tag}>\` that uses no live context.`,
-      );
+    // Where the props decide, the finished page tells whether the use comes to one element all the same.
+    if (fact?.liveness === "live" && severalAt(fact.several, opening)?.length === 0) {
+      reportForm(work, load, `The \`load\` attribute on \`<${tag}>\`, which has no element of its own,`, ...rootlessLoad(tag));
       continue;
     }
     const liveness = fact?.liveness;

@@ -1945,6 +1945,7 @@ the place where they are written.
 | File                           | M  | Purpose                                                                                                         |
 | ------------------------------ | -- | --------------------------------------------------------------------------------------------------------------- |
 | `src/index.ts`                 | M0 | The public entry: `defineConfig`, `Head`, `raw`, and the types `PageProps`, `LayoutProps`, `Children`, from M15 `Visitor`           |
+| `src/real-path.ts` | after M15 | The one name of a file: the path behind a link, a `subst` drive or a short name of Windows |
 | `src/types/index.d.ts`         | M0 | The package's types entry: re-exports the public types and references `runes.d.ts` and `jsx.d.ts`               |
 | `src/types/imports.d.ts`       | M1 | Declares the imports the plugin handles so author code type-checks under `stato check`: `*.css` as a side-effect import, and each asset extension of SPEC.md 15.2 as a module whose default export is the hashed URL string. Added in M1 because `stato check` prints TypeScript's diagnostics, and without it the reference site reports TS2882 for `import "./site.css"` |
 | `src/types/runes.d.ts`         | M0 | Declares the runes as globals so author code type-checks: `$state`, `$derived`, `$effect`, `$client`, `$ref`, `$id`, `$dev`, `$resource`, `$context`, `$use`, `$store`. The whole file is written in M0, because `index.d.ts` references it and `$id` is compiled in M0. A rune declared here before its milestone type-checks and is then refused by the compiler |
@@ -1987,8 +1988,13 @@ the place where they are written.
 | `src/compiler/ts/configs.ts`        | 0.8.1 | The configs that a `tsconfig.json` extends, each with a mark that changes when the file does, so that dev asks TypeScript again only then |
 | `src/compiler/ts/queries.ts`        | M1 | Type questions the rules need: members of a literal union, fields of a type, whether a type is serialisable, whether it is `any`, `unknown` or an error type |
 | `src/compiler/ts/nodes.ts`          | M0 | Syntax helpers: walk a tree, recognise JSX forms, rune calls and component functions                         |
+| `src/compiler/css-tables.ts`        | M15 | The longer names that each CSS shorthand fills in, and whether two names set the same side |
+| `src/compiler/ts/calls.ts`          | after M15 | Reads `return render({ … })` as the element `<render …>`, in the tree itself |
+| `src/compiler/ts/elements.ts`       | after M15 | Reads `<Slot of={render}>` and an element given to it as one element with the attributes of both, in the tree itself |
 | `src/compiler/html-tables.ts`       | M0 | Hand-kept lists the emitters and render helpers share: void elements (SPEC.md 7.4), boolean attributes (7.3), URL attributes (21), the media elements whose `src` admits `data:image/` and `blob:` (`img`, `video`, `audio`, `source`, `track`; 21), the React attribute names of `SS1010` with the HTML name of each (`className`, `htmlFor`, `tabIndex`, `readOnly`, `maxLength`, `minLength`, `autoFocus`, `autoComplete`, `autoPlay`, `playsInline`, `colSpan`, `rowSpan`, `srcSet`, `srcDoc`, `crossOrigin`, `httpEquiv`, `acceptCharset`, `charSet`, `encType`, `noValidate`, `formAction`, `spellCheck`, `contentEditable`, `inputMode`, `enterKeyHint`, `useMap`, `dateTime`, `allowFullScreen`, `referrerPolicy`, `hrefLang`), from M1 the non-bubbling events (9.2), the reflected properties and ARIA properties of the binding statements (8.4) and the compiler's own attributes (7.5), and from M3 the already-fired and passive events (9.2). Each list names the HTML specification section it was copied from |
 | `src/compiler/splice.ts`            | M0 | Builds output text by copying source ranges and inserting generated text, recording each copied range        |
+| `src/compiler/aliases.ts` | after M15 | Where the `paths` of the nearest `tsconfig.json` lead an import |
+| `src/compiler/rootless-load.ts` | after M15 | Why a `load` on a component with no element of its own is refused, for the compiler and the render |
 | `src/compiler/sourcemap.ts`         | M2 | Turns the recorded ranges into a source map; from M7 also for server variants (SPEC.md 16.7)                                                                  |
 | `src/compiler/site-resolve.ts`      | M2 | Records the `onResolve` callbacks of the site's plugins and asks them about one import, so that an import no plugin claims is found on disk; asks their `onLoad` callbacks for the text of a module, and lets the compiler replace what they give esbuild |
 | `src/compiler/plugin-modules.ts`    | after M15 | The modules the site's plugins write: their paths, their texts, the folder their imports start from, whether each is compiled and under which name TypeScript has it (SPEC.md 16.1) |
@@ -2029,8 +2035,10 @@ the place where they are written.
 | `src/compiler/analyse/resource.ts`     | M5 | `$resource`: its three state variables, its dependencies and its options                                |
 | `src/compiler/analyse/live-props.ts`   | M6 | The live props of a component, the state a parent passes to them (`SS1141`) and the handlers it takes, by name, as `props.name` or in a rest |
 | `src/compiler/analyse/changed.ts`      | M15 | The names that a bare top-level statement changes, which the browser would have with an older value (SPEC.md 8.8) |
+| `src/compiler/analyse/given.ts`        | M15 | The names whose value another name may stand for at a place in the code, for `changed.ts`                |
 | `src/compiler/analyse/unarrived.ts`    | M15 | Whether a flush at the start would write a live prop that has no value yet, and the bit that keeps it from it |
 | `src/compiler/analyse/passes.ts`       | M6 | Which props of which components receive state or a handler, over all the modules the pages reach, from syntax alone |
+| `src/compiler/analyse/shapes.ts`       | M14 | What each component gives back, from its text: one element, its children, or something else |
 | `src/compiler/analyse/places.ts`       | M14 | Where the site uses a component: as the root of a live one, or with live props in a side of a branch, or with elements in a side of another one, over all the modules the pages reach |
 | `src/compiler/analyse/first.ts`        | M15 | Which `$state` only keeps the first value of a prop or of a context |
 | `src/compiler/analyse/react.ts`        | M15 | Finds the names of React in a module: `SS1020` |
@@ -2038,6 +2046,10 @@ the place where they are written.
 | `src/compiler/analyse/parts.ts`        | M6 | A component as part of a client-list row, or as the row of a list: the model of its row variant, whether it keeps an instance, and what a row refuses in it |
 | `src/compiler/analyse/stores.ts`       | M6 | `$store` declarations and their options, the `key` rule (`SS1420`)                                      |
 | `src/compiler/analyse/forms.ts`        | after M15 | The forms of a component that chooses its root in the build, and the values a tag can hold |
+| `src/compiler/analyse/gifts.ts`        | after M15 | What a use of a component gives by its text, spreads included |
+| `src/compiler/analyse/failed.ts` | after M15 | The names of a declaration that has an error, so that no later stage reports a use of them |
+| `src/compiler/analyse/heard.ts` | after M15 | How a component hears what a visitor did to a control in it, at any depth, before its script started |
+| `src/compiler/analyse/starts.ts` | after M15 | Whether the build renders no row of a list, and what a part that is shown later begins with |
 | `src/compiler/analyse/shared.ts`       | M6 | The fields of stores and live contexts a component reads and assigns, as state variables, and its channels |
 
 #### 6. `src/compiler/emit-server/` and `src/compiler/emit-client/`
@@ -2053,6 +2065,7 @@ the place where they are written.
 | `src/compiler/emit-server/parts.ts`       | M6 | The skeleton of a component inside a row's template                                                |
 | `src/compiler/emit-client/index.ts`       | M1 | Writes a module's client variant: kept module-scope code plus one attach function per live component |
 | `src/compiler/emit-client/attach.ts`      | M1 | The attach function: reading captures, element lookups, the ownership check, the attach order (SPEC.md 10.2)      |
+| `src/compiler/emit-client/compose.ts` | after M15 | The module that starts a component with those that a page shows inside it, where it can return one of several |
 | `src/compiler/emit-client/flush.ts`       | M1 | The flush function and the call to it at the end of a handler; from M3 the other runs of SPEC.md 8.11 |
 | `src/compiler/emit-client/bindings.ts`    | M1 | One statement per binding, by kind; from M4 control bindings                                                                 |
 | `src/compiler/emit-client/events.ts`      | M1 | Listener registration and delegation (SPEC.md 9.2); from M3 already-fired calls and passive listeners |
@@ -2128,6 +2141,8 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/render/context.ts`    | M0 | The render context: context values, the id counter, the usage record, the parent marker; `createContext` and `finish`, which resolves the id and head tokens |
 | `src/render/tokens.ts`     | M10 | The tokens that stand for the head and for the address of an asset until a page is finished |
 | `src/render/head.ts`       | M0 | The `Head` export, `$head`, and the replace-by-identity rule (SPEC.md 6.4), applied in document order when the page is finished |
+| `src/render/slot.ts`       | after M15 | The `Slot` export, and `$slot`, which joins the attributes of a given element with those of `<Slot>` |
+| `src/render/hidden.ts` | after M15 | Renders a part that is not shown yet, a side or the row of a list, and gives an error in it a place and a way out |
 | `src/render/raw.ts`        | M0 | `raw()`                                                                                                   |
 | `src/render/keys.ts`       | M4 | Called by the list code emit-server writes: checks row keys are unique and valid (`SS2040`) and warns over 2000 rows (`SS3030`) |
 | `src/render/list.ts` | M4 | `$list`, which writes the rows of a projection in projected order and the rest with `hidden`, and gives the island the place of each row, and `$row`, a row with its key. Kept apart from `keys.ts`, which holds the key checks only. From M5 also `$rows`, which writes the rows of a client list with `data-k` and then the row template |
@@ -2212,9 +2227,16 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `src/client/reconcile.ts`  | M5 | Keyed list update: reuse, clone, remove, the fewest moves; since M8B it keeps its rows between passes and holds `text`, which writes the text of a row |
 | `src/client/safe-url.ts`   | M0 | The URL allow-list. Uses no DOM and no Node API, so `src/render/attributes.ts` imports it at build time and the browser helpers import it from M5 |
 | `src/client/props.ts`      | M6 | `push` and `receive` for live props, with one `WeakMap`                                          |
+| `src/client/turn.ts`       | after M15 | Which form of a component runs next, where one element holds the component more than once |
 | `src/client/deep.ts`       | M14 | The lookup of a component whose elements may stand in a hidden side of another: it enters templates |
 | `src/client/pause.ts`      | M14 | Runs the cleanups and the effects of a component when a branch hides and shows it |
+| `src/client/style.ts`      | M15 | Writes the entries of a style that share a side in the order of the object |
+| `src/client/early.ts`      | after M15 | Runs the handler of a control for what a visitor did before the script |
+| `src/client/early-hard.ts` | after M15 | What `early` needs for a radio button, a field with only `change` and a control in a row |
+| `src/client/early-rows.ts` | after M15 | Looks for changed controls in the rows of the build, and makes the rows only then |
+| `src/client/wake.ts`       | after M15 | Tells a component when all above it have started, and hands it the function of `early` |
 | `src/client/context.ts`    | M6 | Provider registry and consumer lookup for live contexts, with one `WeakMap`                      |
+| `src/client/context-scopes.ts` | after M15 | Finds the provider of a live context for a root, among the elements before and around it |
 | `src/client/store.ts`      | M6 | Store subscription, persistence, versions and migration, storage events                          |
 
 #### 13. `src/test/` (after 1.0)

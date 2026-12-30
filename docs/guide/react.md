@@ -21,6 +21,7 @@ What stands in the place of each React habit.
 | `onDoubleClick` | `onDblClick` |
 | `dangerouslySetInnerHTML` | `{raw(html)}` with `raw` from `statosphere`, at build time only |
 | `children` as a function or a string | The same: `<Value>{(n) => …}</Value>`, called by the build |
+| `asChild`, `cloneElement`, `useRender` | `<Slot of={render}>`: `stato guide slot` |
 | `<Link to="/about">` | `<a href="/about/">` |
 | `React.memo`, `forwardRef`, `StrictMode`, portals | Nothing. They are not needed |
 | `lazy(() => import(…))` | `<Chart load="visible" />` |

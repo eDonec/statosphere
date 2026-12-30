@@ -1,6 +1,6 @@
 import type { OnResolveArgs, PartialMessage, PluginBuild, ResolveResult } from "esbuild";
 import type { LeftOut, ModuleModel } from "./analyse/model.ts";
-import { Asking, Following } from "./site-resolve.ts";
+import { Asking, Following, OfPart } from "./site-resolve.ts";
 import { exportedComponents, exportEdges, identifiersIn, importedAt, type SourceFile, valueImports } from "./ts/nodes.ts";
 
 export interface ClientModule {
@@ -18,7 +18,7 @@ export interface ReexportOptions {
   // The module at an address, or nothing for one that is no module of the site.
   moduleAt(address: { path: string; namespace: string }): ClientModule | undefined;
   // The module scope of a module whose components are modules of their own, which is all that its own address gives.
-  scopeOf(address: ResolveResult): { path: string; suffix: string } | undefined;
+  scopeOf(address: ResolveResult): Promise<{ path: string; suffix?: string; sideEffects: boolean }> | undefined;
 }
 
 interface Found {
@@ -111,10 +111,10 @@ export function setupReexports(build: PluginBuild, { moduleAt, scopeOf, errorSou
   };
 
   build.onResolve({ filter: /.*/ }, async (args: OnResolveArgs) => {
-    if (args.kind !== "import-statement" || args.pluginData instanceof Asking || compiled.test(args.path)) return undefined;
+    if (args.kind !== "import-statement" || (args.pluginData instanceof Asking && !(args.pluginData instanceof OfPart)) || compiled.test(args.path)) return undefined;
     const importer = moduleAt({ path: args.importer, namespace: args.namespace });
     if (importer === undefined) return undefined;
-    const reads = isVariant(importer.model) ? importer.model?.clientReads : undefined;
+    const reads = args.pluginData instanceof OfPart ? args.pluginData.reads : isVariant(importer.model) ? importer.model?.clientReads : undefined;
     const names = new Set(valueImports(importer.tree).filter(({ specifier, local }) => specifier === args.path && (reads === undefined || reads.includes(local))).map(({ name }) => name));
     const target = await resolve(args.path, { path: args.importer, namespace: args.namespace }, args.resolveDir, args.pluginData);
     if (target === undefined || moduleAt(targets.get(target) as ResolveResult) === undefined) return undefined;
@@ -135,9 +135,9 @@ export function setupReexports(build: PluginBuild, { moduleAt, scopeOf, errorSou
     written.set(path, [`import ${from(target)};`, ...lines.sort(), ""].join("\n"));
     return { path, namespace: "stato" };
   });
-  build.onResolve({ filter: /^stato:at\// }, ({ path }) => {
+  build.onResolve({ filter: /^stato:at\// }, async ({ path }) => {
     const found = targets.get(path.slice("stato:at/".length));
-    return found && (scopeOf(found) ?? { path: found.path, namespace: found.namespace, suffix: found.suffix, external: found.external, sideEffects: found.sideEffects, pluginData: found.pluginData });
+    return found && ((await scopeOf(found)) ?? { path: found.path, namespace: found.namespace, suffix: found.suffix, external: found.external, sideEffects: found.sideEffects, pluginData: found.pluginData });
   });
   // As TypeScript, so that a type among the names is left out.
   build.onLoad({ filter: /^reexport\//, namespace: "stato" }, ({ path }) => ({ contents: written.get(path) ?? "", loader: "ts" }));

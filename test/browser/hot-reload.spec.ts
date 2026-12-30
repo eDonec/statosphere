@@ -1,9 +1,12 @@
 import { join } from "node:path";
-import { type ConsoleMessage, expect, type Page, test } from "@playwright/test";
+import { type ConsoleMessage, expect as base, type Page, test } from "@playwright/test";
 import { type DevProject, openDev } from "../helpers/dev.ts";
 import { hotFiles } from "../helpers/dev-site.ts";
 import { copySite, removeSite, repoRoot, writeSite } from "../helpers/site.ts";
 import { utilityFiles } from "../helpers/utility-css.ts";
+
+// An edit waits for the file system and a rebuild, which take seconds beside the other workers.
+const expect = base.configure({ timeout: 20_000 });
 
 let project: DevProject;
 let site = "";
@@ -285,7 +288,8 @@ async function openLazy(page: Page): Promise<void> {
   await page.goto("about:blank");
   project.write("src/components/mark.client.ts", markFile);
   project.write("src/pages/lazy.tsx", lazyPage);
-  await expect.poll(async () => (await fetch(`${project.url}lazy/`)).status).toBe(200);
+  const answer = (): Promise<number | string> => fetch(`${project.url}lazy/`, { signal: AbortSignal.timeout(5000) }).then(({ status }) => status, (error: Error) => `no answer: ${error.message}`);
+  await expect.poll(answer, { message: "the dev server answers for the new page", timeout: 20_000 }).toBe(200);
   await page.goto(`${project.url}lazy/`);
   await expect(page.locator("#mark")).toHaveAttribute("title", "one a");
   problems = [];

@@ -58,7 +58,8 @@ export default () => <Badge text="New" fresh />;
 - `@import` and `url()` work, and nesting is plain CSS.
 - `css: "site"` in the config makes one stylesheet for all pages.
 - With script on, `[data-enhanced]` is on every live element that has started.
-- A list of a live component may hold a `<template>` beside its rows, so `:last-child` may not match the last row. Use `:last-of-type`.
+- The stylesheets of a page arrive before its components start, so an effect may measure an element. That holds for one you link in the layout or in `<Head>` too, but not for an `@import` in a `<style>`. There are two exceptions: with `entry: "file"` Safari may start them first, and with `scripts: "inline"` no browser waits for one linked in the layout.
+- A list or a condition of a live component may keep a `<template>` beside its elements or in place of them, also while the condition is off. `:first-child`, `:last-child`, `:only-child`, `:nth-child()`, `:empty` and `+` see it, and so do prose styles such as `> :first-child` and `h1 + *`. Among elements of one tag use `:last-of-type`. Among several use `:nth-last-child(1 of :where(:not(template, script)))`, which weighs as much as `:last-child`. In Tailwind, `space-y-*` and `divide-y-*` ask for `:last-child` too, and `gap-*` does not.
 - A text that follows state gets a `<span>` around it where anything stands beside it, as in `<p>Clicked {n} times</p>`. Selectors such as `p > span` and `:first-child` see it, and it is an item of a flex box. `guide state` says when, and how to avoid it.
 
 ## Values that follow state
@@ -75,6 +76,9 @@ export function Progress() {
   );
 }
 ```
+
+- Of two entries that set the same side, the later one wins, on the page and after each change: write `margin` before `"margin-top"`. An entry that is `undefined` or `""` sets nothing.
+- Keep `!important` out of a value that follows state, and write it in the CSS. A script sets it only on entries that share a side.
 
 ## Images, fonts and other files
 

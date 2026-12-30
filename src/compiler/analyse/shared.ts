@@ -1,5 +1,6 @@
 import ss1400 from "../diagnostics/ss1400.ts";
 import {
+  functionIn,
   aliasedName,
   attributeValue,
   type BindingElement,
@@ -13,6 +14,8 @@ import {
   isBindingElement,
   isBinaryExpression,
   isCallExpression,
+  isElementAccessExpression,
+  isNonNullExpression,
   isCalling,
   isConditionalExpression,
   isLiteralInitialiser,
@@ -34,27 +37,30 @@ import {
   moduleConstants,
   namespaceImports,
   type Node,
-  propAt,
   providedContext,
   runeOf,
   unwrap,
   unwrapAll,
   valueImports,
   walk,
+  functionNameOf,
   wrapped,
+  holderOf,
+  usedOf,
 } from "../ts/nodes.ts";
 import type { NameInfo, Names } from "./captures.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { consumedBy, type ContextFact, type Fact, fieldPlace, fieldRead, isFollowed, makesLive, patternField, type SharedFact, sharedOf, usedAsShared, withMoves } from "./facts.ts";
 import { contextId } from "./ids.ts";
 import { failName, failNames } from "./failed.ts";
-import { type ComponentWork, guarded, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
-import type { Channel, ChannelField, Range, StateVariable } from "./model.ts";
+import { type ComponentWork, contains, guarded, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
+import type { Channel, ChannelField, Picked, Range, StateVariable } from "./model.ts";
 import type { Type } from "../ts/queries.ts";
 import { assignmentOf, isCallee, readMask } from "./classify.ts";
 import { isFirstValue, readsSource } from "./first.ts";
 import { logical } from "./runs.ts";
 import { accessOf, isFirst, runeCalls } from "./state.ts";
+import { bitsOf } from "./unarrived.ts";
 
 export type FieldWork = { -readonly [Key in keyof ChannelField]: ChannelField[Key] };
 
@@ -64,7 +70,7 @@ export interface ChannelWork extends Channel {
   // Entries of a value that follows which name no field: a spread, or a key in quotes.
   unnamed: Node[];
   writes: { range: Range; field: string }[];
-  picked: { range: Range; shorthand: boolean; field: string }[] | undefined;
+  picked: Picked[] | undefined;
 }
 
 const isShared = (fact: Fact): fact is SharedFact => fact.kind === "store" || fact.kind === "context";
@@ -92,9 +98,11 @@ export function sharedNames(work: Work): ReadonlyMap<string, SharedFact> {
   return found;
 }
 
+const readerOf = (work: Work, fn: ComponentFunction): string => `${work.input.path ?? work.input.file}\n${functionNameOf(fn) ?? "default"}`;
+
 export function usesShared(work: Work, fn: ComponentFunction): boolean {
   const consumed = consumedBy(fn);
-  const live = new Set([...work.shared].filter(([name, fact]) => makesLive(fact, consumed.get(name))).map(([name]) => name));
+  const live = new Set([...work.shared].filter(([name, fact]) => makesLive(fact, consumed.get(name), readerOf(work, fn))).map(([name]) => name));
   return usedAsShared(fn, live).size > 0;
 }
 
@@ -113,8 +121,18 @@ function providedBy(work: Work, opening: JsxTagged): string | undefined {
   return name !== undefined && isIdentifier(name) && work.shared.get(name.text)?.kind === "context" ? name.text : undefined;
 }
 
+// `box?.size.width`, whose rest is skipped where there is no `box`.
+const goesOn = (node: Node): boolean => {
+  if (!isPropertyAccessExpression(node) || node.questionDotToken === undefined) return false;
+  let at: Node = node;
+  while (isNonNullExpression(at.parent)) at = at.parent;
+  const { parent } = at;
+  return (isPropertyAccessExpression(parent) || isElementAccessExpression(parent) || isCallExpression(parent)) && parent.expression === at && parent.questionDotToken === undefined;
+};
+
 function fieldState(component: ComponentWork, channel: ChannelWork, field: string, at: Node, place?: string): StateVariable {
   const known = channel.fields.find(({ name }) => name === field);
+  if (channel.kind === "context" && goesOn(at)) channel.absent = true;
   const isHandler = isJsxExpression(at.parent) && isJsxAttribute(at.parent.parent) && /^on[A-Z]/.test(jsxAttributeName(at.parent.parent));
   const called = place !== undefined && (isCallee(at) || isHandler) ? { start: at.getStart(), place } : undefined;
   if (known?.state !== undefined) {
@@ -126,7 +144,7 @@ function fieldState(component: ComponentWork, channel: ChannelWork, field: strin
     name: `${channel.name}.${field}`,
     local: `$x${component.channels.indexOf(channel)}.${field}`,
     origin: channel.kind === "store" ? "store" : "context",
-    bit: component.states.length,
+    bit: bitsOf(component),
     declaration: range,
     initialiser: { start: range.end, end: range.end },
     capture: undefined,
@@ -139,7 +157,7 @@ function fieldState(component: ComponentWork, channel: ChannelWork, field: strin
 function channelOf(component: ComponentWork, kind: ChannelWork["kind"], name: string, id: string | undefined, context = name, followed?: string): ChannelWork {
   const known = component.channels.find((channel) => channel.kind === kind && channel.name === name);
   if (known !== undefined) return known;
-  const channel: ChannelWork = { kind, name, id, around: false, fields: [], writes: [], context, followed, capture: undefined, literal: undefined, unnamed: [], picked: undefined };
+  const channel: ChannelWork = { kind, name, id, around: false, fields: [], writes: [], context, followed, capture: undefined, absent: false, literal: undefined, unnamed: [], picked: undefined };
   component.channels.push(channel);
   return channel;
 }
@@ -183,8 +201,8 @@ function readProvider(work: Work, component: ComponentWork, names: Names, name: 
 
 const followedAt = (fact: SharedFact): string | undefined => (fact.kind === "context" && fact.moves?.followed === true ? fact.moves.place : undefined);
 
-export const holdsFunction = (node: Node): boolean => {
-  let found = false;
+export const holdsFunction = (work: Work, node: Node): boolean => {
+  let found = functionIn(node, work.functions).written;
   walk(node, (inner) => {
     found ||= isFunctionLike(inner);
     return found ? false : undefined;
@@ -200,8 +218,8 @@ export const isFunctionValue = (names: Names, value: Node): boolean => {
 const firstMask = (component: ComponentWork): number => component.states.reduce((mask, state) => (isFirst(component, state) ? mask | (1 << state.bit) : mask), 0);
 
 // A value with no state and no function in it is the same for as long as the page stands, so the build alone provides it.
-function hasMoving(component: ComponentWork, names: Names, value: Node): boolean {
-  return holdsFunction(value) || (readMask(component, names, value) & ~firstMask(component)) !== 0 || identifiersIn(value).some((id) => ["function", "given"].includes(names.get(id)?.own?.kind ?? ""));
+function hasMoving(work: Work, component: ComponentWork, names: Names, value: Node): boolean {
+  return holdsFunction(work, value) || (readMask(component, names, value) & ~firstMask(component)) !== 0 || identifiersIn(value).some((id) => ["function", "given"].includes(names.get(id)?.own?.kind ?? ""));
 }
 
 export const mayBeFresh = (work: Work): Node[] =>
@@ -255,7 +273,7 @@ export function settleProvided(work: Work, component: ComponentWork, names: Name
   const { syntax } = component;
   for (const channel of component.channels.filter(({ kind }) => kind === "provider")) {
     const literal = channel.literal as Node;
-    const isMoving = (value: Node): boolean => hasMoving(component, names, value);
+    const isMoving = (value: Node): boolean => hasMoving(work, component, names, value);
     const given = isObjectLiteralExpression(literal) ? [...channel.unnamed, ...syntax.provided.filter(({ field }) => channel.fields.includes(field)).map(({ value }) => value)] : [literal];
     const isStill = channel.followed !== undefined && !given.some(isMoving);
     // What a spread holds may stand in the place of a field written before it.
@@ -275,7 +293,41 @@ export function settleProvided(work: Work, component: ComponentWork, names: Name
     const isWritten = isWrittenField(work, component, field);
     if (!isFunction || isWritten) field.mask = readMask(component, names, value);
     if (isFunction && isWritten) field.fresh = isFunctionLike(unwrap(value)) ? "made" : "named";
+    if (!isFunction && isWritten && given.kept && component.states.some(({ called, bit }) => called === true && (field.mask & (1 << bit)) !== 0)) field.fresh = "handed";
   }
+}
+
+// The functions of a component that stand in such a field, or that only those call. Nothing ever runs them.
+export function unreadFunctions(work: Work, component: ComponentWork, names: Names): Set<Node> {
+  const inline = new Set<Node>();
+  const values: Node[] = [];
+  ownNodes(component.fn, (node) => {
+    if (!isJsxOpeningElement(node) && !isJsxSelfClosingElement(node)) return;
+    const name = providedBy(work, node);
+    const fact = name === undefined ? undefined : work.shared.get(name);
+    const unread = fact?.kind === "context" ? fact.moves?.unread : undefined;
+    const attribute = unread === undefined ? undefined : findJsxAttribute(node, "value");
+    const given = attribute === undefined ? undefined : attributeValue(attribute);
+    const literal = given === undefined ? undefined : unwrapAll(given);
+    if (literal === undefined || !isObjectLiteralExpression(literal)) return;
+    for (const entry of literal.properties) {
+      const { name: key, value } = entryOf(entry) ?? {};
+      if (key === undefined || value === undefined || !isIdentifier(key) || unread?.has(key.text) !== true || !isFunctionValue(names, value)) continue;
+      values.push(value);
+      if (isFunctionLike(unwrap(value))) inline.add(unwrap(value));
+    }
+  });
+  if (values.length === 0) return inline;
+  const uses = identifiersIn(component.fn).flatMap((id) => {
+    const own = names.get(id)?.own;
+    return own?.kind === "function" && !contains(own.fn.declaration, id) ? [{ id, fn: own.fn.fn as Node }] : [];
+  });
+  const named = new Set(uses.map(({ fn }) => fn));
+  for (let size = -1; size !== named.size; ) {
+    size = named.size;
+    for (const { id, fn } of uses) if (![...values, ...named].some((part) => contains(part, id))) named.delete(fn);
+  }
+  return new Set([...inline, ...named]);
 }
 
 // The site-wide search follows names, and what it could not follow would keep its first value with no word.
@@ -322,17 +374,13 @@ export function refuseLateFirsts(work: Work): void {
       if (runeOf(call) !== "$state" || initial === undefined) continue;
       let found: { name: string; what: string; why: string } | undefined;
       readsSource(initial, (id, source) => {
-        if (!isVariableDeclaration(source)) {
-          const prop = propAt(id) ?? propAt(id.parent);
-          const from = prop === undefined ? undefined : place.behind.get(prop);
-          if (prop !== undefined && from !== undefined) found ??= { name: prop, what: "prop", why: `${from} passes it from a context that follows state` };
-          return found !== undefined;
-        }
+        if (!isVariableDeclaration(source)) return false;
         const { name, initializer } = source;
-        const [context] = initializer === undefined ? [] : (unwrap(initializer) as CallExpression).arguments;
+        const used = usedOf(initializer);
+        const [context] = used?.call.arguments ?? [];
         const fact = context !== undefined && isIdentifier(context) ? work.shared.get(context.text) : undefined;
         if (!isAway || fact?.kind !== "context") return false;
-        const fields = isObjectBindingPattern(name) ? name.elements.filter((element) => element.name?.getText() === id.text).map(patternField) : (fieldRead(id) ?? []);
+        const fields = used?.field !== undefined ? [used.field] : isObjectBindingPattern(name) ? name.elements.filter((element) => element.name?.getText() === id.text).map(patternField) : (fieldRead(id) ?? []);
         for (const field of fields) {
           const from = fieldPlace(fact.moves, field);
           if (from !== undefined) found ??= { name: field, what: "field", why: `It follows state because of ${from}` };
@@ -374,12 +422,15 @@ function contextRead(work: Work, info: NameInfo): string | undefined {
 // A name that a pattern takes from a context of the build is that field, and follows it where a provider makes it follow.
 function readPicked(work: Work, component: ComponentWork, context: string, fact: SharedFact & { kind: "context" }, element: BindingElement): void {
   const field = patternField(element);
-  const place = fieldPlace(fact.moves, field);
+  const place = fieldPlace(fact.moves, field, readerOf(work, component.fn));
   if (place === undefined) return;
-  const { name, propertyName, initializer } = element;
-  if (field !== "*" && name !== undefined && isIdentifier(name) && propertyName === undefined && initializer === undefined) {
-    component.syntax.consumers.set(element.getStart(), context);
-    component.syntax.picked.add(element.getStart());
+  const { name, initializer } = element;
+  const { consumers, picked } = component.syntax;
+  const others = [...picked].filter(([start, taken]) => taken.field === field && consumers.get(start) === context);
+  const isPlain = initializer === undefined ? others.every(([, { fallback }]) => fallback === undefined) : others.length === 0 && isLiteralInitialiser(unwrap(initializer));
+  if (field !== "*" && name !== undefined && isIdentifier(name) && isPlain) {
+    consumers.set(element.getStart(), context);
+    picked.set(element.getStart(), { field, fallback: initializer?.getText() });
     return;
   }
   failNames(work.components, element);
@@ -388,10 +439,10 @@ function readPicked(work: Work, component: ComponentWork, context: string, fact:
     work,
     element,
     `\`${element.getText()}\` in a pattern on \`$use(${context})\`, where ${field === "*" ? "a field" : `\`${field}\``} follows state because of ${place},`,
-    "A name in a pattern follows its field where it is the name of the field and nothing more.",
+    "A name in a pattern follows its field. It may be another name than the field has, and have a default that is a literal, once for a field.",
     field === "*"
       ? `Name each field that is needed in the pattern, or write \`const ${variable} = $use(${context});\` and read \`${variable}.field\`. If the component wants the first value alone, let the provider keep it: \`let first = $state(value);\`.`
-      : `Take \`${field}\` alone, \`const { ${field} } = $use(${context});\`, and work out the rest from it.`,
+      : `Take \`${field}\` alone, \`const { ${field} } = $use(${context});\`, and work out the rest from it: \`const own = ${field} ?? …;\`.`,
   );
 }
 
@@ -402,12 +453,17 @@ export function readConsumers(work: Work): void {
       const [argument] = node.arguments;
       const fact = argument !== undefined && isIdentifier(argument) ? work.shared.get(argument.text) : undefined;
       if (fact?.kind !== "context" || !fact.live) return undefined;
-      const declaration = node.parent;
+      const declaration = holderOf(node);
+      const field = isVariableDeclaration(declaration) ? usedOf(declaration.initializer)?.field : undefined;
+      if (field !== undefined && isFollowed(fact)) {
+        if (fieldPlace(fact.moves, field) !== undefined) component.syntax.fieldUses.set(node, field);
+        return undefined;
+      }
       if (isFollowed(fact) && isVariableDeclaration(declaration) && isObjectBindingPattern(declaration.name)) {
         for (const element of declaration.name.elements) readPicked(work, component, (argument as Identifier).text, fact, element);
         return undefined;
       }
-      if (!isVariableDeclaration(declaration) || !isIdentifier(declaration.name)) {
+      if (field !== undefined || !isVariableDeclaration(declaration) || !isIdentifier(declaration.name)) {
         const context = (argument as Identifier).text;
         if (isVariableDeclaration(declaration)) failNames(work.components, declaration);
         refuse(
@@ -424,8 +480,6 @@ export function readConsumers(work: Work): void {
   }
 }
 
-const isPicked = ({ declaration }: NameInfo, component: ComponentWork): boolean => component.syntax.picked.has(declaration?.start ?? -1);
-
 const throughProvider = (text: string, field: string): string => {
   const on = `on${field.charAt(0).toUpperCase()}${field.slice(1)}Change`;
   return `Give a function in the value too, \`value={{ ${field}, ${on} }}\`, call it here with the new value, \`${text}.${on}(…)\`, and assign the state in the component that has it. In a \`$context.live\`, a field that is a \`$state\` of every provider can be assigned.`;
@@ -441,9 +495,27 @@ export function readOnlyFix(work: Work, component: ComponentWork, state: StateVa
   return `\`${text}\` belongs to the provider, and the body runs only in the build. Work the value out where \`<${channel?.context}.Provider>\` stands and give it in \`value\`. To change it in the browser, call a function of the provider from a handler.`;
 }
 
+// `$use(Name).field` is a constant made from the context, whose name stands where the call is.
+function followUse(work: Work, component: ComponentWork, names: Map<Node, NameInfo>, call: CallExpression, field: string): void {
+  const argument = call.arguments[0] as Identifier;
+  const fact = work.shared.get(argument.text) as SharedFact & { kind: "context" };
+  const info = names.get(argument);
+  if (info === undefined) return;
+  const place = followedAt(fact);
+  const channel = channelOf(component, "context", argument.text, contextId(work.input, fact), argument.text, place);
+  channel.picked ??= [];
+  channel.picked.push({ range: rangeOf(call), shorthand: false, field, local: undefined, fallback: undefined });
+  names.set(argument, { ...info, class: "own", own: { kind: "state", state: fieldState(component, channel, field, wrapped(call).parent, place) } });
+}
+
 export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
   for (const component of liveComponents(work)) {
     ownNodes(component.fn, guarded((node) => {
+      const usedFor = component.syntax.fieldUses.get(node);
+      if (usedFor !== undefined) {
+        followUse(work, component, names, node as CallExpression, usedFor);
+        return undefined;
+      }
       const info = isIdentifier(node) ? names.get(node) : undefined;
       if (info === undefined) return undefined;
       const text = (node as Identifier).text;
@@ -466,16 +538,17 @@ export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
       const place = context === undefined ? undefined : followedAt(context);
       const { parent } = store ? node : wrapped(node);
       if (isVariableDeclaration(parent) && parent.name === node) return undefined;
-      if (consumed !== undefined && context !== undefined && isPicked(info, component)) {
+      const taken = component.syntax.picked.get(info.declaration?.start ?? -1);
+      if (consumed !== undefined && context !== undefined && taken !== undefined) {
         if (isBindingElement(parent) && parent.name === node) return undefined;
         const channel = channelOf(component, "context", consumed, contextId(work.input, context as SharedFact & { kind: "context" }), consumed, place);
         channel.picked ??= [];
-        channel.picked.push({ range: rangeOf(node), shorthand: isShorthandRead(node as Identifier), field: text });
-        names.set(node, { ...info, class: "own", own: { kind: "state", state: fieldState(component, channel, text, node, place) } });
+        channel.picked.push({ range: rangeOf(node), shorthand: isShorthandRead(node as Identifier), local: text, ...taken });
+        names.set(node, { ...info, class: "own", own: { kind: "state", state: fieldState(component, channel, taken.field, node, place) } });
         return undefined;
       }
       // A field that no provider makes follow is a value of the build, as in a context that follows nothing.
-      if (context !== undefined && isFollowed(context) && !makesLive(context, fieldRead(node))) return undefined;
+      if (context !== undefined && isFollowed(context) && !makesLive(context, fieldRead(node), readerOf(work, component.fn))) return undefined;
       if (!isPropertyAccessExpression(parent) || unwrapAll(parent.expression) !== node || parent.name.text === "$") {
         names.set(node, failName(info));
         refuse(
@@ -513,6 +586,10 @@ export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
       if (name !== undefined && fact?.kind === "context" && fact.live) readProvider(work, component, names, name, node);
       return undefined;
     }));
+    for (const channel of component.channels.filter(({ kind, followed }) => kind === "context" && followed !== undefined)) {
+      const fact = work.shared.get(channel.context);
+      if (channel.fields.some(({ name, called }) => called !== undefined || (fact?.kind === "context" && fact.moves?.functions.has(name) === true))) channel.takes = true;
+    }
   }
 }
 

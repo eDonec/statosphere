@@ -39,7 +39,8 @@ export interface Link {
 }
 
 export interface Usage {
-  components: readonly { id: string; load: string }[];
+  // `inner` holds the ids of the components that such a root shares its element with.
+  components: readonly { id: string; load: string; inner?: readonly string[] }[];
   branches: boolean;
   shared: boolean;
   nested: boolean;

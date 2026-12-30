@@ -81,10 +81,11 @@ const cases: readonly (Advice & { page: string })[] = [
   {
     name: "a function that client code calls",
     code: "SS1131",
-    fix: /^Call it in the component body and let client code read the result: `const result = write\(…\);`\. A function that the browser has to call is a handler, and its name starts with `on`\.$/,
+    fix: /^Call it in the component body and let client code read the result: `const result = made\(…\);`\. Where the browser has to call it, write it where it is read, or give it as a prop by its name\.$/,
     page: page('<Show value="a" write={(value) => value + "!"} />', "Show"),
-    refused: reads("string", "", "write(value)"),
+    refused: reads("string", "  const made = [write][0] ?? write;\n", "made(value)"),
     applied: [
+      reads("string", "", "write(value)"),
       reads("string", "  const result = write(value);\n", "result"),
       'function Inner({ onWrite }: { onWrite?: (value: string) => void }) {\n  return <button type="button" onClick={() => onWrite?.("a")}>x</button>;\n}\nexport function Show({ value }: { value: string; write: unknown }) {\n  let shown = $state(value);\n  return <div><Inner onWrite={(next) => (shown = next)} />{shown}</div>;\n}\n',
     ],
@@ -92,42 +93,10 @@ const cases: readonly (Advice & { page: string })[] = [
   {
     name: "a function of the provider that a reader calls",
     code: "SS1131",
-    fix: /^Give what it makes as a field of its own, where `<Bar\.Provider>` stands, `value=\{\{ text: show\(…\) \}\}`, and read `bar\.text` here\. A reader in the browser can call a function of the provider only where that function reads state\.$/,
+    fix: /^Give the function by its name in an object literal, `<Bar\.Provider value=\{\{ show \}\}>`, and take it from the context itself, `const \{ show \} = \$use\(Bar\);`\. The browser can then call it\.$/,
     page: page("<Page />"),
-    refused: meter('{ value, show: (n) => n + "%", text: "" }', "bar.show(bar.value)"),
-    applied: [meter("{ value, show, text: show(value) }", "bar.text").replace("const Bar", 'const show = (n: number): string => n + "%";\nconst Bar'), meter("{ value, show: (n) => n + unit, text: \"\" }", "bar.show(bar.value)", 'let unit = $state("%");', "onClick={() => (unit += \"%\")}")],
-  },
-  {
-    name: "a function that client code calls for what it does",
-    code: "SS1131",
-    fix: /^Take it as a handler, whose name starts with `on`: `onWrite` in the place of `write`\.$/,
-    page: page("<Page />"),
-    refused: does("write"),
-    applied: [does("onWrite")],
-  },
-  {
-    name: "a function of the provider that a reader calls for what it does",
-    code: "SS1131",
-    fix: /^Give a handler prop there, where `<Bar\.Provider>` stands, `value=\{\{ pick: onPick \}\}`, or let the function read or assign state of that component\. A reader in the browser can call no other function of the provider\.$/,
-    page: page("<Page />"),
-    refused: picks("(n) => { console.log(n); }"),
-    applied: [picks("onPick"), picks("(n) => { last = n; }"), picks("(n) => { console.log(n + last); }")],
-  },
-  {
-    name: "a function of the provider that a reader takes by a pattern and calls for what it does",
-    code: "SS1131",
-    fix: /^Give a handler prop there, where `<Bar\.Provider>` stands, `value=\{\{ pick: onPick \}\}`, or/,
-    page: page("<Page />"),
-    refused: pattern(picks("(n) => { console.log(n); }")),
-    applied: [pattern(picks("onPick"))],
-  },
-  {
-    name: "a function of the provider whose name starts with on",
-    code: "SS1131",
-    fix: /^Give a handler prop there, where `<Bar\.Provider>` stands, `value=\{\{ onPick \}\}`, or/,
-    page: page("<Page />"),
-    refused: named(picks("(n) => { console.log(n); }")),
-    applied: [named(picks("onPick"))],
+    refused: meter('{ value, show: (n) => n + "%", text: "" }', "told").replace("$use(Bar);", "$use(Bar);\n  const own = bar;\n  let told = $state(\"\");").replace("<b>", "<b onClick={() => (told = own.show(1))}>").replace("value={n}", "value={1}"),
+    applied: [meter('{ value, show: (n) => n + "%", text: "" }', "bar.show(bar.value)"), meter("{ value, show, text: show(value) }", "bar.text").replace("const Bar", 'const show = (n: number): string => n + "%";\nconst Bar'), meter("{ value, show: (n) => n + unit, text: \"\" }", "bar.show(bar.value)", 'let unit = $state("%");', "onClick={() => (unit += \"%\")}"), ...["(n) => { console.log(n); }", "onPick"].map((pick) => pattern(picks(pick))), named(picks("onPick"))],
   },
   {
     name: "a condition whose text may be nothing",
@@ -138,20 +107,38 @@ const cases: readonly (Advice & { page: string })[] = [
     applied: [chosen('(on ? label : undefined) ?? ""')],
   },
   {
+    name: "a number that may be nothing",
+    code: "SS1900",
+    fix: /, `\{String\(\(on \? 1 : undefined\) \?\? ""\)\}` where that is a number,/,
+    page: page("<Page />"),
+    refused: chosen("on ? 1 : undefined"),
+    applied: [chosen('String((on ? 1 : undefined) ?? "")')],
+  },
+  ...([
+    ["a text, a number or nothing", 'on ? label : [1, null][0]', 'String((on ? label : [1, null][0]) ?? "")'],
+  ] as const).map(([name, refused, applied]) => ({
+    name,
+    code: "SS1900",
+    fix: new RegExp(`^Make one text of both: \`\\{${applied.replace(/[()[\]?]/g, "\\$&")}\\}\`\\.$`),
+    page: page("<Page />"),
+    refused: chosen(refused),
+    applied: [chosen(applied)],
+  })),
+  {
     name: "a value of an unknown type",
     code: "SS1131",
-    fix: /^Say what `value` is with a type that JSON can hold, such as `string` or `string \| null`, in the place of `unknown`\.$/,
-    page: page('<Show value="a" write={(value) => value} />', "Show"),
-    refused: reads("unknown", "", "String(value)"),
-    applied: [reads("string", "", "String(value)"), reads("string | null", "", "String(value)")],
+    fix: /^Say what `value\.a` is with a type that JSON can hold, such as `string` or `string \| null`, in the place of `unknown`\.$/,
+    page: page('<Show value={{ a: "a" }} write={(value) => value} />', "Show"),
+    refused: reads("{ a: unknown }", "", "String(value.a)"),
+    applied: [reads("{ a: string }", "", "String(value.a)"), reads("{ a: string | null }", "", "String(value.a)")],
   },
   {
     name: "a value whose type is a parameter",
     code: "SS1131",
-    fix: /^Say what `value` is with a type that JSON can hold, .* in the place of `Value`\.$/,
-    page: page('<Show value="a" write={(value) => value} />', "Show"),
-    refused: reads("Value", "", "String(value)").replace("function Show(", "function Show<Value>("),
-    applied: [reads("string", "", "String(value)")],
+    fix: /^Say what `value\.a` is with a type that JSON can hold, .* in the place of `Value`\.$/,
+    page: page('<Show value={{ a: "a" }} write={(value) => value} />', "Show"),
+    refused: reads("{ a: Value }", "", "String(value.a)").replace("function Show(", "function Show<Value>("),
+    applied: [reads("{ a: string }", "", "String(value.a)")],
   },
   {
     name: "a list of which one field may hold JSX",
@@ -175,5 +162,9 @@ describe("the fix of an error is one that builds", () => {
       assert.match(found?.fix ?? "", fix);
       for (const [way, source] of applied.entries()) assert.deepEqual(await compile(`${index}-${way}`, source, page), [], `way ${way + 1}`);
     });
+  });
+  test("needs none where client code calls a function of another component", async () => {
+    const taken = meter('{ value, show: (n) => n + "%", text: "" }', "show(value)").replace("const bar =", "const { show, value } =");
+    for (const [index, source] of [taken, does("write"), picks("(n) => { console.log(n); }"), named(picks("(n) => { console.log(n); }"))].entries()) assert.deepEqual(await compile(`none-${index}`, source, page("<Page />")), [], source);
   });
 });

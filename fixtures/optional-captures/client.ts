@@ -4,6 +4,9 @@ export function $Picker($root) {
   let other;
   let last = undefined;
   let $dirty = 0;
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $one = ($n) => $root.querySelector("[data-r=ktcu" + $n + "]");
   const $e0 = $one(0);
   const $e1 = $one(1);
@@ -13,13 +16,13 @@ export function $Picker($root) {
     $dirty = 0;
     if ($mask & 1) {
       { const $u = date === undefined ? note : date; ($u ?? false) === false ? $e0.removeAttribute("title") : $e0.setAttribute("title", $u === true ? "" : $u); }
-      $e0.textContent = date ?? "Pick a date";
+      $text($e0, date ?? "Pick a date");
     }
     if ($mask & 2) {
-      $e1.textContent = other ?? "none";
+      $text($e1, other ?? "none");
     }
     if ($mask & 4) {
-      $e3.textContent = last === undefined ? "no note" : last;
+      $text($e3, last === undefined ? "no note" : last);
     }
   };
   $root.addEventListener("click", ($ev) => {

@@ -25,6 +25,7 @@ import { failName, failNames } from "./failed.ts";
 import type { Range, Resource, StateVariable } from "./model.ts";
 import { callOf, isGenerator } from "./runs.ts";
 import { atTopLevel, declarationOf, keyword } from "./state.ts";
+import { bitsOf } from "./unarrived.ts";
 
 export interface ResourceWork extends Resource {
   reads: { range: Resource["fetcher"]; member: Resource["reads"][number]["member"] }[];
@@ -100,10 +101,10 @@ export function readResource(work: Work, component: ComponentWork | undefined, c
   const { initial, when } = given;
   const name = declaration.name.text;
   const statement = declaration.parent.parent as Statement;
-  const bit = component.states.length;
+  const bit = bitsOf(component);
   const none = { start: call.end, end: call.end };
   const state = (member: string, local: string, start: Node | undefined): StateVariable => {
-    const added = { name: `${name}.${member}`, local, bit: component.states.length, declaration: rangeOf(declaration), initialiser: start === undefined ? none : rangeOf(start), capture: undefined };
+    const added = { name: `${name}.${member}`, local, bit: bitsOf(component), declaration: rangeOf(declaration), initialiser: start === undefined ? none : rangeOf(start), capture: undefined };
     component.states.push(added);
     if (start !== undefined) component.syntax.initials.set(added, start);
     return added;

@@ -143,7 +143,7 @@ describe("a built site", () => {
 
   test("every inline script of a page is allowed by its hash and nothing else is", () => {
     for (const file of ["index.html", "about/index.html", "404.html"]) hashed(one.read(file));
-    assert.equal(inlineScripts(one.read("index.html")).length, 3);
+    assert.equal(inlineScripts(one.read("index.html")).length, 4);
   });
 
   test("a page with no live component has the speculation rules alone, for links under base", () => {
@@ -239,6 +239,7 @@ test("--emit writes the two host files and no stub", async () => {
   assert.equal(read("_redirects"), "/old/ /about/ 301\n");
   assert.equal(existsSync(join(root, "dist", "old")), false);
   const headers = read("_headers");
+  for (const script of inlineScripts(read("index.html"))) assert.ok(headers.includes(hashOf(script)), script);
   assert.match(headers, /^\/_stato\/\*\n {2}Cache-Control: public, max-age=31536000, immutable\n/);
   assert.match(headers, /\n\/about\/\n {2}Cache-Control: no-cache\n {2}Content-Security-Policy: default-src 'self'/);
   assert.match(headers, /\n\/robots\.txt\n {2}Cache-Control: public, max-age=3600\n/);

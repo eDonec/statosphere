@@ -1,13 +1,13 @@
 import { isMediaUrl, isUrlAttribute, scriptUrls, spreadProblem } from "../html-tables.ts";
-import { isIdentifier, isJsxAttribute, isJsxExpression, isJsxSelfClosingElement, isJsxSpreadAttribute, isObjectLiteralExpression, type JsxAttribute, type JsxSpreadAttribute, type JsxTagged, jsxAttributeName, jsxOpenings, jsxTagName, type Node, NodeFlags, unwrap, walk } from "../ts/nodes.ts";
+import { isOwnName, isIdentifier, isJsxAttribute, isJsxExpression, isJsxSelfClosingElement, isJsxSpreadAttribute, isObjectLiteralExpression, type JsxAttribute, type JsxSpreadAttribute, type JsxTagged, jsxAttributeName, jsxOpenings, jsxTagName, type Node, NodeFlags, unwrap, walk } from "../ts/nodes.ts";
 import { keyedValue } from "./bindings.ts";
 import { declaredAt, type Names } from "./captures.ts";
 import { failFunctions, outsideReturn, readMask } from "./classify.ts";
 import { inputType, isControl } from "./controls.ts";
 import { attempt, type ComponentWork, contains, guarded, liveComponents, rangeOf, refuse, reportForm, type Work } from "./index.ts";
-import { checkBefore, heldBy, type HeldProps, isState, passedTo, sourceOf } from "./live-props.ts";
+import { checkBefore, heldBy, type HeldProps, isKept, isState, mixOf, ownOf, passedTo, readOfHeld, sourceOf } from "./live-props.ts";
 import type { ClientListForm } from "./lists.ts";
-import type { Binding, BindingTarget, StateVariable } from "./model.ts";
+import type { Binding, BindingTarget, Mix, StateVariable } from "./model.ts";
 import { literalText } from "./parts.ts";
 import { hostNames, insideHead, isHostElement, oneAnswer } from "./tags.ts";
 
@@ -60,10 +60,10 @@ export function refuseFileValue(work: Work, at: Node): never {
   return refuse(work, at, "`value` bound to state on a file input, which a page may not set,", "The browser lets only the visitor choose a file.", "Remove `value`, and read the choice in a handler: `onChange={(e) => (file = e.currentTarget.files?.[0]?.name ?? \"\")}`.");
 }
 
-function hold(component: ComponentWork, held: HeldProps, element: Node, target: BindingTarget, state: StateVariable, prop: string, reads: number, inRow?: ClientListForm): void {
-  const { spread, base } = held;
-  const text = /^[A-Za-z_$][\w$]*$/.test(prop) ? `${base}.${prop}` : `${base}[${JSON.stringify(prop)}]`;
-  const binding: Binding = { element: -1, target, expression: rangeOf(spread.expression), shape: "general", mask: reads, held: { prop, text, local: state.local as string } };
+function hold(component: ComponentWork, held: HeldProps, element: Node, target: BindingTarget, state: StateVariable, name: string, reads: number, inRow?: ClientListForm, mix?: Mix): void {
+  const { spread } = held;
+  const { prop, text } = readOfHeld(component, held, state, name);
+  const binding: Binding = { element: -1, target, expression: rangeOf(spread.expression), shape: "general", mask: reads, held: { prop, text, local: state.local as string }, ...(mix !== undefined && { mix }) };
   (inRow?.model.bindings ?? component.bindings).push(binding);
   component.syntax.bindingFor.set(binding, { expression: spread, element, reads, value: spread.expression, control: target.kind === "property", ...(inRow && { inRow }) });
 }
@@ -76,9 +76,10 @@ export function holdBindings(work: Work, component: ComponentWork): Node[] {
     const isExpression = (entry: JsxAttribute): boolean => entry.initializer !== undefined && isJsxExpression(entry.initializer);
     const isAlone = !pass.attributes.some((entry) => entry !== undefined && !isState(entry) && isExpression(entry));
     pass.attributes.forEach((entry, slot) => {
-      if (isState(entry)) hold(component, held, element, { kind: "pass", slot, text: undefined }, entry, component.receives.find(({ state }) => state === entry)?.prop ?? "", reads, inRow);
+      if (isState(entry)) hold(component, held, element, { kind: "pass", slot, text: undefined }, entry, "", reads, inRow, pass.mixes?.[slot]);
       else if (entry !== undefined && isAlone) {
-        const binding: Binding = { element: -1, target: { kind: "pass", slot, text: literalText(entry) }, expression: rangeOf(entry), shape: "general", mask: reads };
+        const mix = pass.mixes?.[slot];
+        const binding: Binding = { element: -1, target: { kind: "pass", slot, text: mix === undefined ? literalText(entry) : undefined }, expression: rangeOf(entry), shape: "general", mask: reads, ...(mix !== undefined && { mix: { ...mix, value: literalText(entry) } }) };
         (inRow?.model.bindings ?? component.bindings).push(binding);
         syntax.bindingFor.set(binding, { expression: held.spread, element, reads, value: entry, ...(inRow && { inRow }) });
       }
@@ -88,6 +89,7 @@ export function holdBindings(work: Work, component: ComponentWork): Node[] {
     if (!isHostElement(work.tags, opening)) return;
     const { properties } = opening.attributes;
     const element = isJsxSelfClosingElement(opening) ? opening : opening.parent;
+    const own = ownOf(component, opening);
     for (const spread of properties) {
       const held = heldBy(component, spread);
       if (held === undefined || held.states.size === 0) continue;
@@ -95,7 +97,8 @@ export function holdBindings(work: Work, component: ComponentWork): Node[] {
       if (syntax.bindings.some(({ clientList }) => clientList !== undefined && contains(clientList.row, spread))) {
         refuse(work, spread, `A spread that holds a live prop in a client-list row${passedTo(work, component.fn)}`, "The browser makes these rows, so the compiler has to see each attribute.", `Write the attributes out: \`<${jsxTagName(opening)} class={${held.base}.class} title={${held.base}.title}>\`.`);
       }
-      const later = properties.find((other) => isJsxSpreadAttribute(other) && other.getStart() > spread.getStart());
+      const isOwn = own?.spread === spread;
+      const later = isOwn ? undefined : properties.find((other) => isJsxSpreadAttribute(other) && other !== own?.spread && other.getStart() > spread.getStart());
       if (later !== undefined) {
         refuse(
           work,
@@ -106,10 +109,22 @@ export function holdBindings(work: Work, component: ComponentWork): Node[] {
         );
       }
       for (const [prop, state] of held.states) {
+        // What a given element has of its own is no attribute of another one.
+        if (isOwnName(prop)) continue;
+        const others = isOwn ? properties.map((other) => (other === spread ? undefined : heldBy(component, other)?.states.get(prop))).find((found) => found !== undefined) : undefined;
         const same = properties.filter(isJsxAttribute).find((attribute) => jsxAttributeName(attribute).toLowerCase() === prop.toLowerCase());
-        if (same !== undefined) checkBefore(work, component, same, [held.spread]);
+        if (others !== undefined && same === undefined) continue;
+        if (isOwn && same !== undefined) {
+          const isText = same.initializer === undefined || !isJsxExpression(same.initializer);
+          const target = isText ? targetOf(work, component, opening, held.spread, prop) : undefined;
+          if (target !== undefined) hold(component, held, element, target, state, prop, 1 << state.bit, undefined, mixOf(component, held, prop, literalText(same)));
+          continue;
+        }
+        if (same !== undefined && !isKept(component, state)) checkBefore(work, component, same, [held.spread]);
         const target = same === undefined ? targetOf(work, component, opening, held.spread, prop) : undefined;
-        if (target !== undefined) hold(component, held, element, target, state, prop, 1 << state.bit);
+        const mixed = isOwn ? undefined : own?.states.get(prop);
+        if (target !== undefined && own !== undefined && !isOwn && mixed === undefined) component.unmixed.push({ at: opening.getStart(), name: prop });
+        if (target !== undefined) hold(component, held, element, target, state, prop, (1 << state.bit) | (mixed === undefined ? 0 : 1 << mixed.bit), undefined, own === undefined || isOwn ? undefined : mixOf(component, own, prop));
       }
       nodes.push(held.spread.expression);
     }

@@ -60,6 +60,15 @@ export function listsIn<T extends Lists<T> & { shapes: readonly T[] }>({ lists }
 // Whether the rows of a list need a first pass when the script starts, which writes what each of them holds.
 export const hasInstances = (list: ClientList): boolean => list.keeps || [list, ...list.shapes].some(({ parts }) => parts.some(({ instance }) => instance));
 
+// A component with a script of its own in a row of the build, which can start before the row is filled: the row gives it no function.
+export const wokenAlone = ({ gives, controls }: Pick<ComponentModel, "gives" | "controls">, marker: number): boolean => controls.shown.includes(marker) && !gives.some(({ element }) => element === marker);
+
+// The lists whose rows hold a control that a visitor may have changed before the script, and that need the row to be filled for it.
+export function metLists<List extends ClientList>({ lists, controls }: { lists: readonly List[] } & Pick<ComponentModel, "controls">): List[] {
+  const met = new Set(controls.meets.map(({ binding }) => binding));
+  return lists.filter((list) => listsIn({ lists: [list as ClientList] }).some(({ bindings, parts }) => parts.some((part) => part.met) || bindings.some((binding) => met.has(binding))));
+}
+
 // Whether a row that the build wrote can take the template of a list in it from the template of the row.
 export function borrowsTemplate({ lists }: Pick<ComponentModel, "lists">, outer: ClientList, inner: ClientList): boolean {
   const isTop = lists.some(({ marker }) => marker === outer.marker);

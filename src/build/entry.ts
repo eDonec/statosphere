@@ -80,10 +80,10 @@ function sharedEntry(
     loads.has("interact-by") ? watched : "",
     again ? "S=[new WeakSet,new WeakSet]," : "",
     nested
-      ? `${waiting}J=async i=>{try{M[i]=M[i]||${imported}}catch(e){reportError(e)}},K=${inside}.flatMap(k=>[k.dataset.c,...k.getAttribute("data-l-"+k.dataset.u)?[]:[k.dataset.u||[]].flat()]),`
+      ? `${waiting}J=async i=>{try{M[i]||=${imported}}catch(e){reportError(e)}},${inside}`
       : "",
     `A=(f,r,u)=>{${branches ? "if(!r.isConnected)return X.delete(r),S[u].delete(r);" : ""}const d=r.dataset,p=d.p,s=v=>v==null?delete d.p:d.p=v;try{u&&s(r.getAttribute("data-p-"+d.u));${nested ? "f&&" : ""}f(r);u||(d.enhanced="")}catch(e){reportError(e)}u&&s(p)${nested ? ";u||(d.l||d.w)&&G(E.add(r))" : ""}},`,
-    `F=(r,u)=>{const i=u?r.dataset.u:r.dataset.c,w=u&&P.get(r)${nested ? ",k=u?[]:K(r).filter(i=>!M[i])" : ""};${isStatic || nested ? `if(M[i]&&!w${nested ? "&&!k[0]" : ""})return A(M[i],r,u);` : ""}const p=(async()=>{try{${fetched}const f=${isFetched ? later : "M[i]"};await w;A(f,r,u)}catch(e){reportError(e)}})();u||P.set(r,p)},`,
+    `F=(r,u)=>{const i=u?r.dataset.u:r.dataset.c,w=u&&P.get(r)${nested ? ',k=u?[]:I(r).flatMap(k=>[k.dataset.c,!k.getAttribute("data-l-"+k.dataset.u)&&k.dataset.u]).filter(i=>i&&!M[i])' : ""};${isStatic || nested ? `if(M[i]&&!w${nested ? "&&!k[0]" : ""})return A(M[i],r,u);` : ""}const p=(async()=>{try{${fetched}const f=${isFetched ? later : "M[i]"};await w;A(f,r,u)}catch(e){reportError(e)}})();u||P.set(r,p)},`,
     `W=(r,u)=>{let n;const c=r.getAttribute("data-l"),b=r.getAttribute("data-l-"+r.dataset.u),l=u?b:c,t=!u&&l&&b==c,g=()=>n||(n=1,F(r,u),t&&F(r,1))${loads.has("interact-by") ? ",o=g" : ""};if(u&&X.has(r))return;t&&X.add(r);${waits.join("")}g()},`,
     `G=()=>[0,1].map(u=>document.querySelectorAll(u?"[data-u]":"[data-c]").forEach(r=>${again ? `${branches ? "r.isConnected&&" : ""}!S[u].has(r)&&${nested ? "N(r)&&" : ""}(S[u].add(r),W(r,u))` : "W(r,u)"}));`,
     loads.has("interact-by") ? listen : "",
@@ -92,18 +92,18 @@ function sharedEntry(
   ].join("");
 }
 
-// The roots without a `load` that wait for the late root `r`, and whether the roots that `r` waits for have started.
-const inside = '(r,s=new Set([r]))=>[...r.querySelectorAll("[data-w]:not([data-l])")].filter(k=>O(k,s,"some")&&s.add(k))';
-const waiting = `E=new WeakSet,O=(r,s,m)=>r.dataset.w?.split(" ")[m](i=>s.has(r.parentElement.closest(\`[data-c="\${i}"]\`))),N=r=>O(r,E,"every")!=0,`;
+// The roots without a `load` that wait for the late root `r`, also in its sides that are not shown, and whether the roots that `r` waits for have started.
+const inside = 'I=(r,i=r.dataset.c)=>[...(r.content||r).querySelectorAll("[data-w~="+i+"]:not([data-l]),template")].flatMap(k=>k.dataset.w?[k,...I(k)]:I(k,i)),';
+const waiting = 'E=new WeakSet,N=r=>!r.dataset.w?.split(" ").some(i=>!E.has(r.parentElement.closest("[data-c="+i+"]"))),';
 
 function nestedEntry(components: readonly { load: string }[], load: LoadConfig, { branches, isFetched, hasEager, fetched }: Forms & { hasEager: boolean }): string {
   const loads = new Set(components.map((component) => component.load));
   return [
     `S=new WeakSet,${waiting}`,
     loads.has("interact-by") ? watched : "",
-    `D=r=>{const f=M[r.dataset.c];try{f&&(f(r),r.dataset.enhanced="")}catch(e){reportError(e)}E.add(r);G()},`,
-    isFetched ? `J=async({dataset:{c}})=>{try{M[c]=M[c]||${fetched("c")}}catch(e){reportError(e)}},` : "",
-    isFetched ? `I=${inside},F=async r=>{await Promise.all([r,...I(r)].map(J));${branches ? "r.isConnected?D(r):S.delete(r)" : "D(r)"}},` : "F=r=>(D(r),1),",
+    `D=(r,f=M[r.dataset.c])=>{try{f&&(f(r),r.dataset.enhanced="")}catch(e){reportError(e)}E.add(r);G()},`,
+    isFetched ? `J=async({dataset:{c}})=>{try{M[c]||=${fetched("c")}}catch(e){reportError(e)}},` : "",
+    isFetched ? `${inside}F=async r=>{await Promise.all([r,...I(r)].map(J));${branches ? "r.isConnected?D(r):S.delete(r)" : "D(r)"}},` : "F=r=>(D(r),1),",
     `Q=(s,f)=>document.querySelectorAll(s).forEach(r=>${branches ? "r.isConnected&&" : ""}!S.has(r)&&N(r)&&(S.add(r),f(r))),`,
     "G=()=>{",
     hasEager ? 'Q("[data-c]:not([data-l]):not([data-w])",r=>{try{M[r.dataset.c](r);r.dataset.enhanced=""}catch(e){reportError(e)}});' : "",

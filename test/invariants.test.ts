@@ -7,12 +7,15 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { type BuildOptions, build as esbuild } from "esbuild";
 import { build } from "../src/build/index.ts";
+import { compileSite } from "../src/cli/commands/check.ts";
 import { listFiles } from "../src/build/write.ts";
-import { rowUrlLines } from "../src/compiler/emit-client/bindings.ts";
+import { bindingStatement, rowUrlLines } from "../src/compiler/emit-client/bindings.ts";
 import { compilerAttributes, voidElements } from "../src/compiler/html-tables.ts";
 import { runes } from "../src/compiler/ts/nodes.ts";
+import { openEmitter } from "./helpers/emit.ts";
 import { freeNames, pageNames } from "./helpers/free-names.ts";
 import { copySite, removeSite, repoRoot } from "./helpers/site.ts";
+import { strayValues } from "./helpers/slots.ts";
 
 type Tree = ReadonlyMap<string, Buffer>;
 
@@ -23,7 +26,7 @@ function scriptElements(html: string): number {
 }
 
 function compilerScripts(html: string): number {
-  return (html.match(/<script type="module">|<link rel="modulepreload"/g) ?? []).length;
+  return (html.match(/<script type="module">|<link rel="modulepreload"|<script>document\.currentScript\.remove\(\)<\/script>/g) ?? []).length;
 }
 
 function staticPageScripts(html: string): number {
@@ -175,9 +178,32 @@ function runeCalls(code: string): string[] {
   return [...code.matchAll(/(?<![\w$.])(\$\w+)(?:\.\w+)?\(/g)].map(([, name]) => name as string).filter((name) => (runes as readonly string[]).includes(name));
 }
 
+function callEnd(code: string, open: number): number {
+  const token = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`|[()]/g;
+  token.lastIndex = open;
+  let depth = 0;
+  for (let match = token.exec(code); match !== null; match = token.exec(code)) {
+    if (match[0] === "(") depth += 1;
+    if (match[0] === ")") depth -= 1;
+    if (depth === 0) return token.lastIndex;
+  }
+  return code.length;
+}
+
+// Takes out each address that is loaded, `{ const $u = $safeUrl(…); … }`, where the call is all that `$u` is given.
+function withoutLoaded(code: string): string {
+  const start = "{ const $u = $safeUrl(";
+  const rest = /^; \$u === (\$\w+)\.getAttribute\(("[^"]+")\) \|\| \1\.setAttribute\(\2, \$u\); \}/;
+  const [before = "", ...blocks] = code.split(start);
+  return before + blocks.map((block) => {
+    const after = block.slice(callEnd(`(${block}`, 0) - 1);
+    return rest.test(after) ? after.replace(rest, "") : start + block;
+  }).join("");
+}
+
 function uncheckedUrls(code: string): string[] {
   const compared = /if \(\((\$u\d*) = \$safeUrl\(\1 === true \? "" : `\$\{\1\}`, (?:[01]|\$media)\)\) !== (\$\w+)\.getAttribute\(("[^"]+"|\$name)\)\) \2\.setAttribute\(\3, \1\);/g;
-  return [...code.replace(compared, "").matchAll(/\.setAttribute\((?:"(href|src|action|formaction|poster|xlink:href)"|(\$name)),(?!\s*\$safeUrl\()/gi)].map((match) => (match[1] ?? match[2]) as string);
+  return [...withoutLoaded(code.replace(compared, "")).matchAll(/\.setAttribute\((?:"(href|src|data|action|formaction|poster|xlink:href)"|(\$name)),(?!\s*\$safeUrl\()/gi)].map((match) => (match[1] ?? match[2]) as string);
 }
 
 // `data-x` stands on a root alone. A `data-o` may stand where a component has nothing live, and names a root the page opened before it.
@@ -288,6 +314,7 @@ describe("the output of examples/site", () => {
 
   test("the static-page scan finds the compiler's entry and preloads, and passes an author script and a live page", () => {
     assert.equal(staticPageScripts('<head><link rel="modulepreload" href="/_stato/a.js"><script type="module">x</script></head>'), 2);
+    assert.equal(staticPageScripts("<body><p>x</p><script>document.currentScript.remove()</script></body>"), 1);
     assert.equal(staticPageScripts('<script type="application/ld+json">{}</script><p>&lt;script type="module"&gt;</p>'), 0);
     assert.equal(staticPageScripts('<script type="module">x</script><div data-c="abcd"></div>'), 0);
   });
@@ -362,6 +389,41 @@ function g(): Promise<Missing> { return new Promise((done) => setTimeout(done, 1
     assert.deepEqual(freeNames(new Map([["a.ts", sound], ["b.ts", "export const n = a;"]])), ["b.ts: a"]);
     assert.deepEqual(freeNames(new Map([["page.ts", `export default [${pageNames.join(", ")}];`]])), []);
     assert.throws(() => freeNames(new Map([["c.ts", "a?\n.b"]])), /c\.ts/);
+    assert.deepEqual(freeNames(new Map([["c.ts", "const a = 1; export { a, lost as b, type Kind }; export { c } from \"./c.ts\";"], ["d.ts", "Object.is(k, 1); let k = 0;"], ["e.js", "const a = 1, c = 2; export default a<lost>(c);"]])), ["c.ts: lost", "d.ts: k", "e.js: lost"]);
+    const named = new Map([["f.ts", "export const n = history.value + location.href;"], ["g.ts", "history.back();"]]);
+    assert.deepEqual(freeNames(named), []);
+    assert.deepEqual(freeNames(named, new Map([["f.ts", new Set(["history"])]])), ["f.ts: history"]);
+  });
+
+  test("every first value that a script of an example reads has the number under which the server writes it", async () => {
+    let count = 0;
+    for (const [name, skip] of [["site", []], ["todomvc", []], ["block-kit", ["editor"]], ["edge-cases", []]] as const) {
+      const root = copySite(`stray-${name}`, join(repoRoot, "examples", name), ["node_modules", "dist", "package-lock.json", ...skip]);
+      const { server } = await compileSite(root, undefined, { types: false });
+      removeSite(`stray-${name}`);
+      assert.ok(server !== undefined, name);
+      for (const { model } of server.models.values()) {
+        assert.deepEqual(strayValues(model), [], `${name}/${model.file}`);
+        count += model.components.flatMap(({ states }) => states.filter(({ capture }) => capture !== undefined)).length;
+      }
+    }
+    assert.ok(count > 0);
+  });
+
+  test("the check of numbers finds a value that was dropped, one that has the number of another, and a gap", () => {
+    const emitter = openEmitter("stray-values", { "a.tsx": 'export function Two({ first, second, third }: { first: string; second: number; third: string }) {\n  let one = $state(first);\n  let two = $state(second);\n  return <button type="button" onClick={() => { one += third; two += 1; }}>{one}{two}</button>;\n}\n' });
+    const { model } = emitter.emit("a.tsx");
+    emitter.close();
+    const [two] = model?.components ?? [];
+    assert.ok(two !== undefined);
+    const [first, second, third] = two.captures;
+    assert.ok(first !== undefined && second !== undefined && third !== undefined);
+    const found = (captures: typeof two.captures, states = two.states) => strayValues({ components: [{ ...two, captures, states }] });
+    assert.deepEqual(found(two.captures), []);
+    // `one` keeps the number of a capture that is gone, and `second` moved up to it.
+    assert.deepEqual(found([{ ...second, slot: 0 }, { ...third, slot: 1 }], two.states.map((state) => (state.capture === 1 ? { ...state, capture: 0 } : state))), ["Two: one", "Two: two"]);
+    assert.deepEqual(found([first]), ["Two: two"]);
+    assert.deepEqual(found([first, second, { ...third, slot: 3 }]), ["Two: a number is left out"]);
   });
 
   test("every URL attribute a fixture's client code sets goes through safeUrl", () => {
@@ -376,6 +438,17 @@ function g(): Promise<Missing> { return new Promise((done) => setTimeout(done, 1
   test("the URL scan finds an attribute set without safeUrl, and passes a checked one and other names", () => {
     assert.deepEqual(uncheckedUrls('$e0.setAttribute("href", to);\n$e1.setAttribute("SRC",(a, $safeUrl(b, 1)));'), ["href", "SRC"]);
     assert.deepEqual(uncheckedUrls('$e0.setAttribute("href", $safeUrl(to, 0)); $e1.setAttribute("srcset", a); $e2.setAttribute("title", b);'), []);
+  });
+
+  test("the URL scan reads the form of an address that is loaded, and finds one that is not checked", () => {
+    const code = bindingStatement({ kind: "url", name: "src", media: true }, "string", true, "$e0", "to");
+    assert.ok(code.includes("$safeUrl(to, 1)"));
+    assert.deepEqual(uncheckedUrls(code), []);
+    assert.deepEqual(uncheckedUrls(code.replace("$safeUrl(to, 1)", "to")), ["src"]);
+    assert.deepEqual(uncheckedUrls(code.replace('"src", $u)', '"src", to)')), ["src"]);
+    for (const joined of ["$safeUrl(a, 1) + raw(to, 1)", "$safeUrl(a, 1) && pick(to, 0)"]) assert.deepEqual(uncheckedUrls(code.replace("$safeUrl(to, 1)", joined)), ["src"], joined);
+    for (const value of ['on ? "/a;x=1" : "/b)"', "(a, b)(`)`)"]) assert.deepEqual(uncheckedUrls(code.replace("(to, 1)", `(${value}, 1)`)), [], value);
+    assert.deepEqual(uncheckedUrls(`${code} $e0.setAttribute("src", to); $e1.setAttribute("data", to);`), ["src", "data"]);
   });
 
   test("the URL scan reads the form that compares and the function a row's attributes share", () => {

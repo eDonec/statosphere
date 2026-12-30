@@ -5,17 +5,17 @@ State, derived values, conditions, form controls and props that follow state.
 ## State and derived values
 
 - `let x = $state(first)` at the top level of a component, one name, at most 31 in a component.
-- Assign to change it, `=`, `+=`, `++`, only in handlers, effects, `$client` and functions these call.
+- Assign to change it, only in handlers, effects, `$client` and functions these call.
 - Replace, never mutate: `rows = [...rows, row]`, `user = { ...user, name }`. `push`, `sort`, `splice` and `user.name = …` are `SS1102`.
 - `const y = $derived(expression)` takes an expression, not a function: `$derived(total(rows, rate))`. Read by three bindings or by rows, it is computed once per change and kept, so never change its value in place: write `shown.toReversed()` or `[...shown]`.
-- `$state<string>()` begins as `undefined`.
+- `$state<string>()` is `undefined`.
 - A `$state` made from a prop takes its first value only.
 
 ## What client code may read
 
 - State, derived values, props, locals of the component, imports and browser globals.
-- A prop or local that client code reads is written into the page as JSON: a string, number, boolean, `null`, array or plain object, of any depth. An optional prop may be `undefined`. A `Date`, `Map` or function is `SS1131`: pass a string or a number.
-- For `film.title` only `title` is written. A value read whole, given to a function, or an array read by number (`films[index]`) is written with every field it has at run time, also those that `Omit<User, "password">` leaves out. Keep secrets out: build an object of what you need.
+- A prop or local that client code reads is written into the page as JSON: a string, number, boolean, `null`, array or plain object. An optional prop may be `undefined`. A `Date`, `Map` or function is `SS1131`: pass a string or a number.
+- For `film.title` only `title` is written. A value read whole, given to a function, or an array read by number (`films[index]`) is written with every field it has, also those that `Omit<User, "password">` leaves out. Keep secrets out: build an object of what you need.
 - `$id()` gives an id unique in the page, for `for` and `aria-controls`. Write it in the body: `const id = given ?? $id();`. It is no default of a parameter, nor for a handler, an effect or a row of a list in state: make that row a component. Nor is JSX with an `href`, a `src`, a spread or a `use` such a default.
 
 ## Conditions
@@ -44,18 +44,18 @@ export function Details({ text }: { text: string }) {
 }
 ```
 
-- Each side of a condition on state is one element, one component, another condition or `null`. Wrap a fragment, or a text beside an element, in an element.
+- Each side of a condition on state is one element, component or condition, or `null`. Wrap a fragment, or a text beside an element.
 - Only the shown side is evaluated, so `{error && <p>{error.message}</p>}` is safe.
-- A side may be any component. It keeps its state while hidden. Its `load` starts when it is first shown.
-- `hidden={…}` keeps the element. Add `[hidden] { display: none !important; }` to the CSS. For a text the browser's search should find, write `hidden={open ? false : "until-found"}` and use `[hidden]:not([hidden="until-found"])`.
+- A component there keeps its state while hidden. Its `load` starts when it is first shown.
+- `hidden={…}` keeps the element. Add `[hidden] { display: none !important; }` to the CSS. For text that the browser's search finds: `hidden={open ? false : "until-found"}` and `[hidden]:not([hidden="until-found"])`.
 
 ## Classes, styles and text
 
 - `class` takes a string, an array `["tab", active && "is-active"]` or an object `{ tab: true, "is-active": active }`.
 - `style={{ "--progress": pct, width: `${pct}%` }}` with CSS names, or a string. `undefined` leaves a `class` or `style` out.
-- `true` and `false` on `aria-*` are written as words.
+- `aria-*` writes `true` and `false`.
 - A text that follows state is a string or a number. For a boolean: `{on ? "yes" : "no"}`.
-- A text that follows state and has anything beside it, `<p>Clicked {n} times</p>`, gets a `<span>` of its own. To avoid it, and always inside `<option>`, `<textarea>`, `<title>` and SVG, write one template string: ``<p>{`Clicked ${n} times`}</p>``.
+- A text that follows state and has anything beside it, `<p>Clicked {n} times</p>`, gets a `<span>` of its own. Else, and always inside `<option>`, `<textarea>`, `<title>` and SVG, write one template string: ``<p>{`Clicked ${n} times`}</p>``.
 
 ## Forms
 
@@ -86,12 +86,12 @@ export function Order() {
 ```
 
 - State bound to `value` is a string or a number, to `checked` a boolean (`SS1142`).
-- A component may take an optional `value` or `checked` and give it to its control as it is, alone or in a spread. A use without one leaves the control to the visitor. State that becomes `undefined` does too, so the last text or tick stays; `""` or `false` empties it.
-- A value the browser restores after a reload goes into the state.
+- A component may take an optional `value` or `checked` and give it to its control as it is, alone or in a spread. A use without one leaves the control to the visitor. So does `undefined`, and the last text or tick stays; `""` or `false` empties it.
+- Text typed before the script, or restored by the browser, goes into the state. For a prop or an expression, `onInput` or `onChange` runs once, but not while it is `null` or `undefined`. In a row, only a control with its own `name` keeps text over a reload.
 
 ## Props that follow state
 
-Pass state to a component like any value. The child reads it like state.
+Pass state to a component like any value.
 
 ```tsx
 function Meter({ value, label }: { value: number; label: string }) {
@@ -110,7 +110,7 @@ export function Volume() {
 }
 ```
 
-- Such a prop is read-only (`SS1141`). To change it, give a handler too: `npx statosphere guide events`.
+- It is read-only (`SS1141`). To change it, give a handler too: `npx statosphere guide events`.
 - Destructure it in the parameter, not in the body, read `props.value`, or pass `{...props}` and `{...rest}` on in JSX.
-- A default for it is a literal.
+- Its default is a literal.
 - `children` may hold state of the parent. The child cannot read `children` in client code.

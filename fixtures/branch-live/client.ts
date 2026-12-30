@@ -22,7 +22,7 @@ export function $Card($root) {
       $text($e0, (name.toUpperCase()));
     }
     if ($mask & 4) {
-      $e1.textContent = open ? "Less" : "More";
+      $text($e1, open ? "Less" : "More");
     }
     let $m2 = $mask;
     if ($mask & 4) {
@@ -53,7 +53,7 @@ export function $Panel($root) {
   const $own = ($el) => $el.closest("[data-c=rtlw]") === $root;
   const $e0 = [...$root.querySelectorAll("[data-r=rtlw0]")].find($own);
   const $flush = () => {
-    $e0.textContent = hits;
+    ($e0.childNodes[1] ? $e0 : $e0.lastChild || $e0).textContent = hits;
   };
   $e0.addEventListener("click", () => {
     (hits += 1);

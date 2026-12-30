@@ -1,10 +1,11 @@
-import type { Channel, ChannelField, ClientList, ComponentModel, FlushBlock, RowPart, StateVariable } from "../analyse/model.ts";
+import { isPushed } from "../analyse/flush.ts";
+import type { Range, Channel, ChannelField, ClientList, ComponentModel, FlushBlock, RowPart, StateVariable } from "../analyse/model.ts";
 import { hasInstances } from "../analyse/rows.ts";
 import { sendsOf } from "../analyse/shared.ts";
 import type { Splice } from "../splice.ts";
 import { copyCode, indent, linkOf, type Rewrite } from "./attach.ts";
 import { keptStates } from "./resource.ts";
-import { hasControls } from "./controls.ts";
+import { hasControls, meetsControls, writeHold } from "./controls.ts";
 import { effectMask, isReentrant } from "./effects.ts";
 import { hasDirty, needsFlush, writeBlocks } from "./flush.ts";
 import { takesNodes } from "./lists.ts";
@@ -14,6 +15,9 @@ export const partsOf = (list: ClientList): RowPart[] => [list, ...list.shapes].f
 export const hasStarted = (list: ClientList): boolean => partsOf(list).some(({ started }) => started);
 
 export const holdsInstances = ({ lists }: ComponentModel): boolean => lists.some(hasInstances);
+
+// Outside every provider a context may have no value, `Channel.absent`.
+export const fieldRead = ({ channels }: ComponentModel, { name }: StateVariable): string => (channels.some((channel) => channel.absent && name.startsWith(`${channel.name}.`)) ? name.replace(".", "?.") : name);
 
 const isShared = ({ origin }: StateVariable): boolean => origin === "store" || origin === "context";
 
@@ -79,13 +83,14 @@ export function sharedLocals(component: ComponentModel): string[] {
 export function writeChannels(out: Splice, component: ComponentModel): void {
   const told = heard(component);
   component.channels.forEach((channel, at) => {
-    const { kind, name, id, writes, capture } = channel;
+    const { kind, name, id, writes, capture, absent } = channel;
     if (kind === "provider") return;
-    if (kind === "context") out.insert(`${indent}const ${name} = ${capture === undefined ? "" : `$p${capture} ?? `}$consume(${component.row ? "$at" : "$root"}, "${id}");\n`);
+    const mayMiss = absent && capture !== undefined;
+    if (kind === "context") out.insert(`${indent}const ${name} = ${mayMiss ? "(" : ""}${capture === undefined ? "" : `$p${capture} ?? `}$consume(${component.row ? "$at" : "$root"}, "${id}")${mayMiss ? ") || undefined" : ""};\n`);
     const readers = told.includes(channel) || writes.length > 0;
     if (!readers) return;
     if (capture !== undefined) {
-      out.insert(`${indent}const $y${at} = ${name}.$?.[1] ?? new Set();\n`);
+      out.insert(`${indent}const $y${at} = ${name}${mayMiss ? "?." : "."}$?.[1] ?? new Set();\n`);
       return;
     }
     out.insert(`${indent}const [${writes.length > 0 ? `$x${at}` : ""}, $y${at}] = ${name}.$;\n`);
@@ -108,6 +113,14 @@ export function writeKeyed(out: Splice, component: ComponentModel, name: string,
   out.insert("]))[0];\n");
 }
 
+// A reader skips what is the same as before, so a function that may answer otherwise is given as a new one.
+export function writeAgain(out: Splice, component: ComponentModel, source: string, expression: Range): void {
+  const isPlain = component.takes.some(({ capture, reads }) => capture === undefined && reads.some(({ range }) => range.start === expression.start && range.end === expression.end));
+  if (!isPlain) out.insert("(($given) => $given?.bind?.() ?? $given)(");
+  copyCode(out, component, source, expression);
+  out.insert(isPlain ? "?.bind()" : ")");
+}
+
 export function writeProviders(out: Splice, component: ComponentModel, source: string): void {
   const provided = component.channels.map((channel, at) => ({ ...channel, at })).filter(({ kind }) => kind === "provider");
   if (provided.length === 0) return;
@@ -118,7 +131,8 @@ export function writeProviders(out: Splice, component: ComponentModel, source: s
     for (const { name, value, mask, fresh } of fields) {
       if (fresh === undefined || value === undefined) continue;
       writeKeyed(out, component, `${id}_${name}`, mask, value.start, () => {
-        copyCode(out, component, source, value);
+        if (fresh === "handed") writeAgain(out, component, source, value);
+        else copyCode(out, component, source, value);
         if (fresh === "named") out.insert(".bind()");
       });
     }
@@ -154,7 +168,7 @@ function marksOf(component: ComponentModel, bit: number): string {
 }
 
 export function writeSeen(out: Splice, component: ComponentModel, depth: string): void {
-  for (const { bit, name } of sharedReads(component)) out.insert(`${depth}Object.is($z${bit}, $z${bit} = ${name}) || (${marksOf(component, bit)});\n`);
+  for (const state of sharedReads(component)) out.insert(`${depth}Object.is($z${state.bit}, $z${state.bit} = ${fieldRead(component, state)}) || (${marksOf(component, state.bit)});\n`);
 }
 
 // With no mask to compare for, every pass tells the readers of what is computed from another context or a store.
@@ -164,7 +178,7 @@ export function writeTold(out: Splice, component: ComponentModel, depth: string)
 }
 
 export function writePull(out: Splice, component: ComponentModel): void {
-  if (!pulls(component) || !isReentrant(component)) return;
+  if (!pulls(component) || !(isReentrant(component) || meetsControls(component))) return;
   out.insert(`${indent}const $pull = () => {\n`);
   writeSeen(out, component, indent.repeat(2));
   out.insert(`${indent}${indent}return $dirty;\n${indent}};\n`);
@@ -172,7 +186,7 @@ export function writePull(out: Splice, component: ComponentModel): void {
 
 export function writeMoved(out: Splice, component: ComponentModel): void {
   if (!pulls(component)) return;
-  const seen = sharedReads(component).map(({ bit, name }) => `Object.is($z${bit}, $z${bit} = ${name}) || (${marksOf(component, bit)})`);
+  const seen = sharedReads(component).map((state) => `Object.is($z${state.bit}, $z${state.bit} = ${fieldRead(component, state)}) || (${marksOf(component, state.bit)})`);
   out.insert(`${indent}const $pull = () => [${seen.join(", ")}].some(($n) => $n !== true);\n`);
 }
 
@@ -198,10 +212,11 @@ export function writeJoin(out: Splice, component: ComponentModel): void {
     if (channel.kind !== "provider" && told.includes(channel)) out.insert(`${indent}$y${at}.add($flush);\n`);
   });
   const rows = component.lists.filter(hasInstances);
-  const marks = rows.length > 0 && hasDirty(component) ? `${indent}$dirty |= ${component.first || rows.reduce((all, { mask }) => all | mask, 0)};\n` : "";
+  const listed = rows.length === 0 ? 0 : component.first || rows.reduce((all, { mask }) => all | mask, 0);
+  const marks = listed !== 0 && hasDirty(component) ? `${indent}$dirty |= ${listed};\n` : "";
   const later = hasControls(component);
   if (!later) out.insert(marks);
-  if (later ? marks === "" && sharedReads(component).length > 0 : sharedReads(component).length > 0 || rows.length > 0) out.insert(`${indent}$flush();\n`);
+  if (later ? marks === "" && !meetsControls(component) && sharedReads(component).length > 0 : sharedReads(component).length > 0 || rows.length > 0) out.insert(`${indent}$flush();\n`);
   if (later) out.insert(marks);
 }
 
@@ -217,13 +232,17 @@ export function leaves(component: ComponentModel): string[] {
 export function sharedRewrites(component: ComponentModel): Rewrite[] {
   return component.channels.flatMap(({ name, writes, picked = [] }, at) => [
     ...writes.map(({ range, field }): Rewrite => ({ ...range, write: (out) => out.insert(`$x${at}.${field}`, range.start) })),
-    ...picked.map(({ range, shorthand, field }): Rewrite => ({ ...range, write: (out) => out.insert(`${shorthand ? `${field}: ` : ""}${name}.${field}`, range.start) })),
+    ...picked.map(({ range, shorthand, field, local, fallback }): Rewrite => {
+      if (local === undefined) return { ...range, write: (out) => out.insert(name, range.start) };
+      const read = `${name}.${field}`;
+      return { ...range, write: (out) => out.insert(`${shorthand ? `${local}: ` : ""}${fallback === undefined ? read : `(${read} === undefined ? ${fallback} : ${read})`}`, range.start) };
+    }),
   ]);
 }
 
 export function liveRewrites(component: ComponentModel): Rewrite[] {
   return component.receives.flatMap(({ state, reads }) =>
-    state?.local === undefined ? [] : reads.map((range): Rewrite => ({ ...range, write: (out) => out.insert(state.local as string, range.start) })),
+    state?.local === undefined || state.called === true ? [] : reads.map((range): Rewrite => ({ ...range, write: (out) => out.insert(state.local as string, range.start) })),
   );
 }
 
@@ -233,20 +252,27 @@ const isPlain = (block: FlushBlock): boolean => block.mask === undefined;
 
 export const passesDown = (component: ComponentModel): boolean => component.gives.length > 0 || component.bindings.some(({ target }) => target.kind === "pass");
 
-// Code that runs after a delivery, in a handler or a getter of one, may read a prop, which then has to be kept.
-const readsLater = ({ handlers, gives }: ComponentModel): boolean => handlers.some(({ source }) => source.kind !== "given") || gives.some(({ source }) => source.kind === "expression");
+// Code that runs after a delivery, in a handler, a getter of one or a function that is given, may read a prop, which then has to be kept.
+const readsLater = ({ handlers, gives }: ComponentModel): boolean => handlers.some(({ source }) => source.kind !== "given") || gives.some(({ source }) => source.kind === "expression" || (source.kind === "function" && source.reads !== 0));
 
 export function receivesInPlace(component: ComponentModel): boolean {
-  return component.passive && component.channels.length === 0 && !readsLater(component) && component.lists.length + component.projections.length === 0 && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0);
+  return component.passive && component.channels.length === 0 && !readsLater(component) && component.conditionals.every(({ each }) => each === "one") && component.lists.length + component.projections.length === 0 && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0) && component.receives.every(({ spare }) => spare !== true);
 }
+
+// The functions of the component stand before `$receive`, outside the scope of the names it takes.
+const isReadOutside = ({ clientFunctions }: ComponentModel, { bit }: StateVariable): boolean => clientFunctions.some(({ reads }) => (reads & (1 << bit)) !== 0);
 
 // JSON has no `undefined`, which the default of a prop needs.
 const isPassedOn = (component: ComponentModel, { local }: StateVariable): boolean => local !== undefined && component.bindings.some(({ held, target }) => held?.local === local && target.kind === "pass");
 
 export function writeLiveState(out: Splice, component: ComponentModel): void {
-  if (receivesInPlace(component)) return;
+  const inPlace = receivesInPlace(component);
   for (const { state } of component.receives) {
-    if (state === undefined) continue;
+    if (state === undefined || (inPlace && !isReadOutside(component, state))) continue;
+    if (inPlace) {
+      out.insert(`${indent}let ${localOf(state)};\n`, state.declaration.start);
+      continue;
+    }
     const start = state.capture === undefined ? (hasDirty(component) ? " = $root" : "") : ` = $p${state.capture}${isPassedOn(component, state) ? " ?? void 0" : ""}`;
     out.insert(`${indent}let ${localOf(state)}${start};\n`, state.declaration.start);
   }
@@ -271,22 +297,27 @@ function writeStarts(out: Splice, component: ComponentModel, source: string, dep
 
 export function writeReceive(out: Splice, component: ComponentModel, source: string): void {
   const { receives } = component;
-  if (receives.every(({ state }) => state === undefined)) return;
+  if (!isPushed(component)) return;
   const inPlace = receivesInPlace(component);
   const two = indent.repeat(2);
+  // A condition in the same body has `$n0` for the side that comes next.
+  const taken = (state: StateVariable, slot: number): string => (!inPlace ? `$n${slot}` : isReadOutside(component, state) ? `$g${slot}` : localOf(state));
   const last = receives.reduce((found, { state }, slot) => (state === undefined ? found : slot), 0);
   out.insert(`${indent}$receive(${linkOf(component)}, ([`);
-  receives.slice(0, last + 1).forEach(({ state, fallback }, slot) => {
+  receives.slice(0, last + 1).forEach(({ state, fallback, spare }, slot) => {
     if (slot > 0) out.insert(", ");
     if (state === undefined) return;
-    out.insert(inPlace ? localOf(state) : `$n${slot}`);
+    out.insert(taken(state, slot));
+    if (spare === true) out.insert(` = ${localOf(state)}`);
     if (fallback === undefined) return;
     out.insert(" = ");
     out.copy(fallback.start, fallback.end);
   });
   out.insert(takesNodes(component) ? "], [$node = $root, $more] = $root.childNodes) => {\n" : "]) => {\n");
-  if (inPlace) writeBlocks(out, component, source, component.flush.blocks, "$mask", two);
-  else {
+  if (inPlace) {
+    for (const [slot, { state }] of receives.entries()) if (state !== undefined && isReadOutside(component, state)) out.insert(`${two}${localOf(state)} = ${taken(state, slot)};\n`);
+    writeBlocks(out, component, source, component.flush.blocks, "$mask", two);
+  } else {
     receives.forEach(({ state }, slot) => {
       if (state === undefined) return;
       const local = localOf(state);
@@ -294,6 +325,7 @@ export function writeReceive(out: Splice, component: ComponentModel, source: str
       out.insert(marks !== "" ? `${two}Object.is(${local}, ${local} = $n${slot}) || (${marks});\n` : `${two}${local} = $n${slot};\n`);
     });
     writeStarts(out, component, source, two);
+    writeHold(out, component, two);
     if (needsFlush(component) && (component.dev || liveReads(component) || waits(component))) out.insert(`${two}$flush();\n`);
   }
   out.insert(`${indent}});\n`);

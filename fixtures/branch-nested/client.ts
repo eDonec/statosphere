@@ -3,6 +3,9 @@ export function $Loader($root) {
   let error = null;
   let tries = 0;
   let $dirty = 0;
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $e4 = $root.querySelector("[data-r=aawr4]");
   const $t4 = document.createElement("template");
   const $t6 = $root.querySelector("[data-t=aawr6]");
@@ -30,17 +33,17 @@ export function $Loader($root) {
     }
     if ($i4 === 0) {
       if ($m4 & 4) {
-        $e5.textContent = tries;
+        $text($e5, tries);
       }
     }
     if ($i4 === 1) {
       if ($m4 & 2) {
         $e7.setAttribute("title", error.message);
-        $e7.textContent = error.message;
+        $text($e7, error.message);
       }
     }
     if ($mask & 4) {
-      $e10.textContent = tries;
+      $text($e10, tries);
     }
   };
   $root.addEventListener("click", ($ev) => {
@@ -68,6 +71,9 @@ export function $Nested($root) {
   let more = false;
   let n = 0;
   let $dirty = 0;
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $e3 = $root.querySelector("[data-r=nlzv3]");
   const $t3 = document.createElement("template");
   let $on3 = true;
@@ -91,7 +97,7 @@ export function $Nested($root) {
       }
       if ($m3 & 4) {
         $e3.style.setProperty("--n", n);
-        $e4.textContent = n;
+        $text($e4, n);
       }
       let $m5 = $m3;
       if ($m3 & 2) {
@@ -103,7 +109,7 @@ export function $Nested($root) {
       if ($on5) {
         if ($m5 & 4) {
           $e5.hidden = n > 5;
-          $e5.textContent = n;
+          $text($e5, n);
         }
       }
     }
@@ -307,7 +313,7 @@ export function $Rename($root) {
           if (!!(editing) !== $on0) ($on0 = !$on0) ? $t0.replaceWith($e0) : $e0.replaceWith($t0);
         }
         if ($mask & 2) {
-          $e1.textContent = saves;
+          ($e1.childNodes[1] ? $e1 : $e1.lastChild || $e1).textContent = saves;
         }
       } while ($dirty);
     } finally {
@@ -332,6 +338,9 @@ export function $Picks($root) {
   let open = false;
   let n = 0;
   let $dirty = 0;
+  const $text = ($el, $value) => {
+    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+  };
   const $q4 = [...$root.querySelectorAll("[data-r=zoql4],[data-t=zoql4]")];
   const $k2 = [...$root.querySelectorAll("[data-r=zoql2],[data-t=zoql2]")].map(($f2, $at) => {
     const $on2 = !$f2.dataset.t;
@@ -358,7 +367,7 @@ export function $Picks($root) {
       }
       if ($i2 === 0) {
         if ($m2 & 4) {
-          ($e3.childNodes[1] ? $e3 : $e3.lastChild || $e3).textContent = n;
+          $text($e3, n);
         }
       }
     };
@@ -412,7 +421,7 @@ export function $Picks($root) {
     }
     if ($i8 === 1) {
       if ($m8 & 4) {
-        $e9.textContent = n;
+        $text($e9, n);
       }
     }
   };
@@ -461,7 +470,7 @@ export function $Draft($root) {
           }
         }
         if ($mask & 2) {
-          $e2.textContent = saves;
+          ($e2.childNodes[1] ? $e2 : $e2.lastChild || $e2).textContent = saves;
         }
       } while ($dirty);
     } finally {
@@ -505,7 +514,7 @@ export function $Leave($root) {
           }
         }
         if ($mask & 2) {
-          $e3.textContent = left;
+          ($e3.childNodes[1] ? $e3 : $e3.lastChild || $e3).textContent = left;
         }
       } while ($dirty);
     } finally {

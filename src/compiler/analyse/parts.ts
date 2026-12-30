@@ -1,7 +1,11 @@
 import { relative, resolve, sep } from "node:path";
 import {
+  attributeValue,
   type ComponentFunction,
   componentFunctions,
+  elementTags,
+  findJsxAttribute,
+  hiding,
   isArrowFunction,
   isBlock,
   isFunctionDeclaration,
@@ -26,6 +30,8 @@ import {
   type Node,
   runeOf,
   significant,
+  type SlotUse,
+  slotUses,
   SyntaxKind,
   type SourceFile,
   unwrap,
@@ -35,9 +41,10 @@ import {
 import { decodeReferences } from "../html-tables.ts";
 import { isFunctionLike } from "./components.ts";
 import type { ComponentFact } from "./facts.ts";
-import { type ComponentWork, type HostElement, rangeOf, refuse, type Work } from "./index.ts";
+import { contains, type ComponentWork, type HostElement, rangeOf, refuse, type Work } from "./index.ts";
 import { type ClientListForm, plainList, rowBindings, whyBuildOnly } from "./lists.ts";
 import type { Names } from "./captures.ts";
+import { isRendered } from "./controls.ts";
 import type { RowPart } from "./model.ts";
 import { holdsJsx } from "./classify.ts";
 import { isHtml } from "./markers.ts";
@@ -90,9 +97,12 @@ export function keepsInstance(fn: ComponentFunction): boolean {
 
 const holdsAttribute = (fn: ComponentFunction, name: RegExp): boolean => holds(fn, (node) => isJsxAttribute(node) && name.test(jsxAttributeName(node)));
 
+// The module of the list and the one of the component both ask, so a form that hides a part of the component must not change the answer.
+export const wholeRow = (fn: ComponentFunction): HostElement | undefined => hiding(new Set(), () => rowRoot(fn));
+
 export function partElement(tree: SourceFile, name: string): HostElement {
   const fn = componentFunctions(tree).get(name === "default" ? "" : name);
-  const found = fn === undefined ? undefined : rowRoot(fn);
+  const found = fn === undefined ? undefined : wholeRow(fn);
   if (found === undefined) throw new Error(`\`${name}\` cannot be written into the row of a client list.`);
   return found;
 }
@@ -130,12 +140,38 @@ export function rowRoot(fn: ComponentFunction): HostElement | undefined {
   return fits ? root : undefined;
 }
 
-export function elementOfComponent(work: Work, fact: ComponentFact | undefined): { element: HostElement; tree: SourceFile; file: string } | undefined {
+interface Slotted {
+  element: HostElement;
+  isGiven: boolean;
+}
+
+// The element that a `<Slot>` writes for this use: the one it is given, or the one behind `??`. Of another value, the attribute that gives it.
+function slottedElement(slot: SlotUse, use: JsxTagged): Slotted | JsxAttribute | undefined {
+  const given = slot.prop === undefined ? undefined : findJsxAttribute(use, slot.prop);
+  const value = given !== undefined ? attributeValue(given) : slot.prop === undefined ? slot.value : slot.spare;
+  const shown = value === undefined ? undefined : unwrapAll(value);
+  const element = shown === undefined ? undefined : (elementTags.get(shown)?.whole ?? shown);
+  return element !== undefined && (isJsxElement(element) || isJsxSelfClosingElement(element)) && isHostTag(openingOf(element)) ? { element, isGiven: given !== undefined } : given;
+}
+
+interface Written {
+  element: HostElement;
+  file: string;
+  fn: ComponentFunction;
+  slotted?: Slotted;
+}
+
+export function elementOfComponent(work: Work, fact: ComponentFact | undefined, use: JsxTagged): Written | { given: JsxAttribute } | undefined {
   if (fact === undefined) return undefined;
-  const { tree, file, fn } = declarationOf(work, fact);
+  const { file, fn } = declarationOf(work, fact);
   const result = fn === undefined ? undefined : onlyResult(fn);
   const root = result === undefined ? undefined : unwrapAll(result);
-  return root !== undefined && (isJsxElement(root) || isJsxSelfClosingElement(root)) && isHostTag(openingOf(root)) ? { element: root, tree, file } : undefined;
+  if (fn === undefined || root === undefined || !(isJsxElement(root) || isJsxSelfClosingElement(root))) return undefined;
+  const slot = slotUses.get(openingOf(root));
+  if (slot === undefined) return isHostTag(openingOf(root)) ? { element: root, file, fn } : undefined;
+  const slotted = slottedElement(slot, use);
+  if (slotted === undefined) return undefined;
+  return "element" in slotted ? { element: root, file, fn, slotted } : { given: slotted };
 }
 
 function onlyResult({ body }: ComponentFunction): Node | undefined {
@@ -242,7 +278,7 @@ export const onlyRow = (tag: string): [why: string, fix: string] => [
 // Whether a row holds the component whole for what it is itself. `inner` is a row in the row of another list.
 export function isWholeFact(work: Work, fact: ComponentFact, inner: boolean): boolean {
   const { fn } = declarationOf(work, fact);
-  return fn === undefined || fact.built || rowRoot(fn) === undefined || takesUnnamed(fn) || (inner && (fact.shared || keepsInstance(fn)));
+  return fn === undefined || fact.built || wholeRow(fn) === undefined || takesUnnamed(fn) || (inner && (fact.shared || keepsInstance(fn)));
 }
 
 export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact, isRow: boolean): { part: RowPart; filled: JsxAttribute[] } {
@@ -254,6 +290,7 @@ export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact, is
   const started = fact.shared || (live && fn !== undefined && calls(fn, starting));
   const controls = fn !== undefined && holdsAttribute(fn, /^(?:value|checked|open)$/i);
   const hears = live && !started && fn !== undefined && holdsAttribute(fn, /^on/i);
+  const around = work.components.find((component) => contains(component.fn, opening));
   const filled: JsxAttribute[] = [];
   const literals: { name: string; text: string }[] = [];
   for (const attribute of opening.attributes.properties) {
@@ -266,7 +303,7 @@ export function readPart(work: Work, opening: JsxTagged, fact: ComponentFact, is
       filled.push(attribute);
     } else literals.push({ name, text: literalText(attribute) });
   }
-  return { part: { marker: -1, tag, file, name: fact.name, literals, local: `${live ? "$$" : "$"}${tag}`, instance: started || (fn !== undefined && keepsInstance(fn)), started, consumes, controls, hears }, filled };
+  return { part: { marker: -1, tag, file, name: fact.name, literals, local: `${live ? "$$" : "$"}${tag}`, instance: started || (fn !== undefined && keepsInstance(fn)), started, consumes, controls, hears, met: fact.met && (around === undefined || isRendered(work, around, opening)) }, filled };
 }
 
 export function literalText({ initializer }: JsxAttribute): string {

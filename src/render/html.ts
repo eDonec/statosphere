@@ -1,6 +1,8 @@
+import ss1001 from "../compiler/diagnostics/ss1001.ts";
 import ss2006 from "../compiler/diagnostics/ss2006.ts";
-import { asWritten, enter, mayStartAlone, type Outer, type RenderContext, stateOf } from "./context.ts";
+import { asWritten, enter, lentOf, mayStartAlone, type Outer, type RenderContext, RenderProblem, settleLent, stateOf } from "./context.ts";
 import { settled } from "./serialize.ts";
+import { awaitUse, tagOf } from "./slot.ts";
 import { $tag } from "./spread.ts";
 import { inert, withoutHeads } from "./tokens.ts";
 
@@ -125,11 +127,17 @@ export interface HeldName {
 }
 
 // What a tag that is a name in the component holds: a component is called as it is, and the name of an element keeps the place of the tag.
-export function $held(tag: unknown, file: string, start: number, position: string): unknown {
+function refuseMarkup(value: unknown, file: string, position: string): void {
+  if (value instanceof Html) throw new Error(`${file}:${position}: This place takes the element that a component is given, and adds to it. The element came in a way the compiler does not follow. Write it where the component is used, such as \`render={<a href="/x" />}\`, and hand that prop on by its name.`);
+}
+
+export function $held(given: unknown, file: string, start: number, position: string): unknown {
+  const tag = tagOf(given);
   if (typeof tag === "function") return tag;
   if (typeof tag === "string" && elementName.test(tag)) return { name: tag, file, start, position } satisfies HeldName;
-  const given = typeof tag === "string" ? JSON.stringify(tag) : tag === null ? "null" : typeof tag === "object" ? "an object" : String(tag);
-  throw new Error(`${file}:${position}: This tag holds ${given}, and takes a component or the name of an HTML element in lower case.`);
+  refuseMarkup(tag, file, position);
+  const found = typeof tag === "string" ? JSON.stringify(tag) : tag === null ? "null" : typeof tag === "object" ? "an object" : String(tag);
+  throw new Error(`${file}:${position}: This tag holds ${found}, and takes a component or the name of an HTML element in lower case.`);
 }
 
 export const $at = Symbol("the render context");
@@ -154,18 +162,29 @@ export function $bare(own: string | undefined, value: unknown, kind?: "element" 
 const named = new WeakMap<object, string>();
 
 // Gives a component the name that a tag which may hold it knows it by.
-export function $named(component: object, key: string): void {
+export function $named<T extends object>(component: T, key: string): T {
   named.set(component, key);
+  return component;
 }
 
+const howToGive = "Give it a function that is written at that place, or one that is declared by a name, `const box = (props) => <div {...props} />`, and not the result of a call or a field of an object. Or give it an element.";
+
 // The place in `keys` of what a tag holds: a component by its name, or the name of an element.
-export function $which(tag: unknown, keys: readonly string[], file: string, position: string): number {
+// A tag that is a call says where it stands too, because a function that makes no element is the fault of the one that gives it.
+export function $which(given: unknown, keys: readonly string[], file: string, position: string, call?: readonly [component: string, prop: string, start: number, end: number]): number {
+  const tag = tagOf(given);
   const key = typeof tag === "function" ? named.get(tag) : tag;
   const found = typeof key === "string" ? keys.indexOf(key) : -1;
   if (found !== -1) return found;
+  refuseMarkup(tag, file, position);
   const nameOf = (known: string): string => (known.includes("#") ? `\`${known.split("#")[1]}\`` : JSON.stringify(known));
-  const given = typeof tag === "function" ? `a component that no page or component of the site gives it by name${tag.name === "" ? "" : `, \`${tag.name}\``}` : typeof tag === "string" ? JSON.stringify(tag) : String(tag);
-  throw new Error(`${file}:${position}: This tag holds ${given}. Client code of the component around it reaches the tag, so the compiler has to see each value where it is given. It has seen ${keys.map(nameOf).join(", ")}.`);
+  const seen = keys.some((known) => known !== "") ? `It has seen ${keys.filter((known) => known !== "").map(nameOf).join(", ")}.` : "No page or component of the site gives it one that it can see.";
+  if (call !== undefined && typeof tag === "function") {
+    const [component, prop, start, end] = call;
+    throw new RenderProblem({ file, start, end, code: ss1001.code, severity: ss1001.severity, message: `${ss1001.message(component, prop, true)} ${seen}`, fix: ss1001.fix(component, prop, true) });
+  }
+  const holds = typeof tag === "function" ? `a component that no page or component of the site gives it by name${tag.name === "" ? "" : `, \`${tag.name}\``}` : typeof tag === "string" ? JSON.stringify(tag) : String(tag);
+  throw new Error(`${file}:${position}: This tag holds ${holds}. Client code of the component around it reaches the tag, so the compiler has to see each value where it is given. ${seen}${typeof tag === "function" ? ` ${howToGive}` : ""}`);
 }
 
 // Two tags of one component hold values that the compiler has seen, and never in one use.
@@ -174,9 +193,14 @@ export function $apart(tags: Readonly<Record<string, unknown>>, file: string, po
   throw new Error(`${file}:${position}: ${held.join(" and ")}, and the compiler has seen no use that gives them together. Client code of the component around these tags reaches them, so each use has to name the values where it gives them.`);
 }
 
+// Stands for a mark in a component that is the root of another, which passes it something.
+export const passing = "  ";
+
+export const $passes = (outer: Outer): Outer => ({ ...outer, passes: true });
+
 // A parent reaches the element that carries its mark, and this one has nothing that takes what the parent passes.
 export function $lost(own: string | undefined, file: string, position: string): void {
-  if (own?.includes(" data-o=") === true) throw new Error(`${file}:${position}: a component around this one passes it state or a handler, and the compiler has seen no use with that which comes to this \`return\`. Give the props that lead here by their names where the component is used, not in an object.`);
+  if (own === passing || own?.includes(" data-o=") === true) throw new Error(`${file}:${position}: a component around this one passes it state or a handler, and the compiler has seen no use with that which comes to this \`return\`. Give the props that lead here by their names where the component is used, not in an object. In a library that use has to be in the library itself.`);
 }
 
 type Component = (props: object, ctx: RenderContext, load?: string, own?: string, fed?: boolean | number) => unknown;
@@ -200,7 +224,9 @@ export function $k(tag: unknown, props: object, load?: string, own?: string | Ou
     const ctx = enter(at, tag.name, load, outer, own === "");
     const all = stateOf(at).late ? given(props, at) : props;
     // A component with nothing live in this usage tells by `own` that a parent needs it, so the space stands for one.
-    const part = $t((tag as Component)(all, ctx, start, typeof own === "object" ? " " : own, (mayStartAlone(ctx) ? undefined : sent) ?? (fed && true)));
+    const made = (tag as Component)(all, ctx, start, typeof own === "object" ? (own.passes === true ? passing : " ") : own, (mayStartAlone(ctx) ? undefined : sent) ?? (fed && true));
+    const written = (value: unknown): Part => (lentOf(ctx) === undefined ? $t(value) : map($t(value), (html) => settleLent(ctx, html)));
+    const part = awaitUse(props, made instanceof Promise ? later(made, written) : written(made));
     const isPlace = start !== undefined && own === undefined;
     add(outer !== undefined ? map(part, (html) => outer.place(html, tag.name)) : isPlace ? map(part, (html) => settled(ctx, html)) : part, ctx, out);
   };
@@ -222,9 +248,12 @@ export function $m(mark: readonly string[], part: Part | Html): Part {
   });
 }
 
-export function $n(value: unknown, members: readonly string[], file: string, position: string): string {
+export function $n(held: unknown, members: readonly string[], file: string, position: string): string {
+  const value = tagOf(held);
+  refuseMarkup(value, file, position);
   const found = members.find((member) => member === value);
   if (found !== undefined) return found;
+  if (typeof value === "function") throw new Error(`${file}:${position}: This tag holds a function that the compiler did not see where it is given${value.name === "" ? "" : `, \`${value.name}\``}. A script of the component around it reaches the tag, so each value has to be seen. ${howToGive}`);
   const given = typeof value === "string" ? JSON.stringify(value) : typeof value;
   const allowed = members.map((member) => JSON.stringify(member)).join(" or ");
   throw new Error(`${file}:${position}: The value of this tag is ${given}, which its type does not allow. It can be ${allowed}.`);

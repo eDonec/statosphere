@@ -1,7 +1,7 @@
 import { JSDOM } from "jsdom";
 
 const { window } = new JSDOM("", { url: "https://example.com/" });
-Object.assign(globalThis, { window, document: window.document, localStorage: window.localStorage, Element: window.Element, Event: window.Event, addEventListener: window.addEventListener.bind(window) });
+Object.assign(globalThis, { window, document: window.document, localStorage: window.localStorage, Element: window.Element, Event: window.Event, InputEvent: window.InputEvent, reportError: console.error, addEventListener: window.addEventListener.bind(window) });
 
 export function show(html: string): HTMLElement {
   document.body.innerHTML = html;

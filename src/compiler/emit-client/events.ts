@@ -29,6 +29,10 @@ function usesEvent(source: string, { currentTargets }: Handler, body: Range, nam
 function writeCall(out: Splice, component: ComponentModel, source: string, handler: Handler, depth: string, el: string): void {
   const from = handler.source;
   const extra = hitRewrites(handler, el);
+  if (handler.before !== undefined) {
+    const event = from.kind === "inline" && from.spliced && !handler.delegated ? (from.parameter ?? "$ev") : "$ev";
+    out.insert(`${depth}${givenRead(component, handler.before)}?.(${event});\n${depth}if (${event}.defaultPrevented) return;\n`);
+  }
   if (from.kind === "named") {
     out.insert(from.readsThis ? `${depth}${from.name}.call(${el}, $ev);\n` : `${depth}${from.name}($ev);\n`);
   } else if (from.kind === "refresh") {
@@ -131,8 +135,26 @@ function isShared(component: ComponentModel, name: string): boolean {
   return component.clientFunctions.some((fn) => fn.name === name && fn.wrapper !== undefined);
 }
 
+const isMet = ({ controls }: ComponentModel, handler: Handler): boolean => controls.meets.some(({ handlers }) => handlers.includes(handler));
+
+export const metName = (component: ComponentModel, handler: Handler, flush: boolean): string => registeredName(component, handler, flush) ?? `$h${component.handlers.indexOf(handler)}`;
+
+// The handler as a function of its event alone, for a control that calls it before a listener could.
+export function writeMet(out: Splice, component: ComponentModel, source: string, handler: Handler, flush: boolean, depth: string): void {
+  if (registeredName(component, handler, flush) !== undefined) return;
+  out.insert(`${depth}const ${metName(component, handler, flush)} = `);
+  if (isCopied(component, handler, flush)) {
+    copyCode(out, component, source, (handler.source as { fn: Range }).fn);
+    out.insert(";\n");
+    return;
+  }
+  out.insert("($ev) => {\n");
+  writeBody(out, component, source, { ...handler, delegated: true, list: handler.delegated ? handler.list : undefined }, `${depth}${indent}`, flush, "$ev.currentTarget");
+  out.insert(`${depth}};\n`);
+}
+
 function registeredName(component: ComponentModel, handler: Handler, flush: boolean): string | undefined {
-  if (handler.source.kind !== "named") return undefined;
+  if (handler.source.kind !== "named" || handler.before !== undefined) return undefined;
   const { name } = handler.source;
   if (!flush || handler.assignsMask === 0) return name;
   return isShared(component, name) ? `$w_${name}` : undefined;
@@ -140,7 +162,7 @@ function registeredName(component: ComponentModel, handler: Handler, flush: bool
 
 function isCopied(component: ComponentModel, handler: Handler, flush: boolean): boolean {
   const from = handler.source;
-  return from.kind === "inline" && !from.spliced && !(flush && handler.assignsMask !== 0) && !readsLoop(component, handler.element, bodyRanges(handler));
+  return from.kind === "inline" && handler.before === undefined && !from.spliced && !(flush && handler.assignsMask !== 0) && !readsLoop(component, handler.element, bodyRanges(handler));
 }
 
 function writeFunction(out: Splice, component: ComponentModel, source: string, handler: Handler, flush: boolean, target: string, depth: string): void {
@@ -149,22 +171,23 @@ function writeFunction(out: Splice, component: ComponentModel, source: string, h
     copyCode(out, component, source, from.fn);
     return;
   }
-  const parameter = from.kind === "refresh" ? "" : from.kind === "inline" && from.spliced ? (from.parameter ?? "") : "$ev";
+  const unnamed = handler.before === undefined ? "" : "$ev";
+  const parameter = from.kind === "refresh" ? unnamed : from.kind === "inline" && from.spliced ? (from.parameter ?? unnamed) : "$ev";
   out.insert(`(${parameter}) => {\n`);
   writeBody(out, component, source, handler, `${depth}${indent}`, flush, target);
   out.insert(`${depth}}`);
 }
 
 function writeListener(out: Splice, component: ComponentModel, source: string, handler: Handler, flush: boolean, target: string, depth: string): void {
-  const name = registeredName(component, handler, flush);
+  const name = isMet(component, handler) ? metName(component, handler, flush) : registeredName(component, handler, flush);
   out.insert(`${target}.addEventListener(${JSON.stringify(handler.event)}, `);
   if (name === undefined) writeFunction(out, component, source, handler, flush, target, depth);
   else out.insert(name);
   out.insert(`${listenerOptions(component, handler.event, handler.capture, handler.passive)})`);
 }
 
-function takesEvent({ source }: Handler): boolean {
-  return source.kind === "named" || source.kind === "given" || (source.kind === "inline" && source.takesEvent);
+function takesEvent({ source, before }: Handler): boolean {
+  return before !== undefined || source.kind === "named" || source.kind === "given" || (source.kind === "inline" && source.takesEvent);
 }
 
 function firedCall(component: ComponentModel, handler: Handler, flush: boolean, target: string, name: string): string {
@@ -232,20 +255,38 @@ export function writeGivenTo(out: Splice, component: ComponentModel, source: str
   for (const given of group) {
     const inside = depth + indent;
     const from = given.source;
+    const own = given.before !== undefined && given.wins === true ? `${givenRead(component, given.before)} ?? ` : "";
+    if (given.before !== undefined && own === "") {
+      const inner = inside + indent;
+      out.insert(`${inside}${propertyName(given.prop)}: ($ev) => {\n${inner}${givenRead(component, given.before)}?.($ev);\n`);
+      if (from.kind !== "refresh") writeLoopConstants(out, component, source, given.element, [given.value], inner);
+      out.insert(`${inner}if (!$ev.defaultPrevented) `);
+      if (from.kind === "refresh") out.insert(`$rf_${from.resource}()`);
+      else if (from.kind === "given") out.insert(`${givenRead(component, from.prop)}?.($ev)`);
+      else {
+        out.insert("(");
+        copyCode(out, component, source, given.value);
+        out.insert(")?.($ev)");
+      }
+      out.insert(`;\n${inside}},\n`);
+      continue;
+    }
     if (from.kind === "refresh") {
       out.insert(`${inside}${propertyName(given.prop)}: () => {\n`);
       writeRun(out, inside + indent, flush, false, false, (inner) => out.insert(`${inner}$rf_${from.resource}();\n`));
       out.insert(`${inside}},\n`);
       continue;
     }
-    const isGetter = from.kind !== "function" || readsConstant(component, [given.value]);
+    const isGetter = own !== "" || from.kind !== "function" || readsConstant(component, [given.value]);
     out.insert(`${inside}${isGetter ? "get " : ""}${propertyName(given.prop)}${isGetter ? "() {" : ": "}`);
     if (isGetter) {
       writeLoopConstants(out, component, source, given.element, [given.value], " ");
       out.insert(" return ");
     }
+    out.insert(own === "" ? "" : `${own}(`);
     if (from.kind === "given") out.insert(givenRead(component, from.prop));
     else copyCode(out, component, source, given.value);
+    out.insert(own === "" ? "" : ")");
     out.insert(isGetter ? "; },\n" : ",\n");
   }
   out.insert(`${depth}};\n`);

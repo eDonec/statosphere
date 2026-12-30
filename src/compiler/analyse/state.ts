@@ -34,9 +34,11 @@ import {
   SyntaxKind,
   type VariableDeclaration,
   walk,
+  isHandlerProp,
   wrapped,
 } from "../ts/nodes.ts";
 import type { NameInfo, Names } from "./captures.ts";
+import { followsState } from "./passes.ts";
 import { assignmentOf, holdsJsx, isCallee, isClientCode, isPureWrite, type Region, regionOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { givenTo, passedTo } from "./live-props.ts";
@@ -46,6 +48,7 @@ import { attempt, type ComponentWork, contains, guarded, liveComponents, rangeOf
 import type { DerivedConstant, Range, StateVariable } from "./model.ts";
 import { readResource } from "./resource.ts";
 import { readOnlyFix } from "./shared.ts";
+import { bitsOf } from "./unarrived.ts";
 
 export const accessOf = (id: Node, { local, origin, name }: StateVariable): Node =>
   local === undefined || (origin === "context" && !name.startsWith(`${(id as { text?: string }).text}.`)) ? id : wrapped(id).parent;
@@ -173,7 +176,7 @@ export function readState(work: Work): void {
       if (rune === "$state") {
         const state = {
           name: (declaration.name as Identifier).text,
-          bit: component.states.length,
+          bit: bitsOf(component),
           declaration: rangeOf(declaration),
           initialiser,
           capture: undefined,
@@ -213,7 +216,7 @@ function readPlain(work: Work, component: ComponentWork): void {
 // A component cannot know that a page gives it state, so a plain constant made from its live props alone follows them as a `$derived` does.
 function followsProps(work: Work, component: ComponentWork, declaration: VariableDeclaration, names: Names): boolean {
   const { initializer: value, name } = declaration;
-  if (value === undefined || component.late || keyword(declaration) !== "const" || !atTopLevel(component, declaration) || holdsJsx(value)) return false;
+  if (value === undefined || keyword(declaration) !== "const" || !atTopLevel(component, declaration) || holdsJsx(value)) return false;
   if (!isIdentifier(name) && (!isObjectBindingPattern(name) || name.elements.some(({ propertyName, initializer, dotDotDotToken, name: inner }) => propertyName !== undefined || initializer !== undefined || dotDotDotToken !== undefined || inner === undefined || !isIdentifier(inner)))) return false;
   return identifiersIn(value).every((id) => {
     const own = names.get(id)?.own;
@@ -227,7 +230,7 @@ const isFollowedField = (component: ComponentWork, own: NameInfo["own"]): boolea
   own?.kind === "state" && own.state.origin === "context" && component.channels.some((channel) => channel.followed !== undefined && channel.fields.some(({ state }) => state === own.state));
 
 const isWaiting = (work: Work, component: ComponentWork, value: Node): boolean =>
-  component.late && readsFollowed(value, (prop) => givenTo(work, component.fn)?.get(prop)?.handler === false);
+  component.late && readsFollowed(value, (prop) => followsState(givenTo(work, component.fn)?.get(prop)));
 
 export function isFirst(component: ComponentWork, state: StateVariable): boolean {
   const initial = component.syntax.initials.get(state);
@@ -237,9 +240,12 @@ export function isFirst(component: ComponentWork, state: StateVariable): boolean
 }
 
 export function checkStateCount(work: Work): void {
-  for (const { name, states } of liveComponents(work)) {
-    const over = states[31];
-    if (over !== undefined) reportAt(work, ss1103, over.declaration, name, states.length);
+  for (const component of liveComponents(work)) {
+    const { fn, name, receives, states } = component;
+    const over = states.find(({ bit }) => bit > 30);
+    if (over === undefined) continue;
+    if (!work.crowded.has(fn.getStart()) && receives.filter(({ kept }) => kept === true).length > 1) work.crowded.add(fn.getStart());
+    else reportAt(work, ss1103, over.declaration, name, bitsOf(component));
   }
 }
 
@@ -468,9 +474,10 @@ export function checkState(work: Work, names: Map<Node, NameInfo>): void {
       if (own === undefined || own.kind === "ref" || own.kind === "failed") return undefined;
       const region = regionOf(component, node);
       if (region.kind === "failed" && own.kind !== "state") return undefined;
+      if (region.kind === "unread" && own.kind !== "state") return undefined;
       if (own.kind === "given") {
         const read = isPropertyAccessExpression(node.parent) && node.parent.expression === node ? node.parent : node;
-        if (isServer(region) && isInCall(read)) {
+        if (isHandlerProp(own.taken.prop) && isServer(region) && isInCall(read)) {
           refuse(
             work,
             read,
@@ -501,7 +508,7 @@ export function checkState(work: Work, names: Map<Node, NameInfo>): void {
           reportAt(work, ss1102, changed.range, name, changed.method, replacingFix(work, component, node, own.state, changed, isServer(region)));
           return undefined;
         }
-        if (region.kind === "failed") return undefined;
+        if (region.kind === "failed" || region.kind === "unread") return undefined;
         const assignment = assignmentOf(access);
         if (assignment !== undefined && isServer(region)) {
           reportAt(work, ss1101, assignment, name);

@@ -44,6 +44,7 @@ export function Counter({ start = 0, step = 1 }: { start?: number; step?: number
   "src/dom.ts": `type Listener = (event: { target: unknown }) => void;
 
 export class FakeElement {
+  childNodes: readonly unknown[] = [];
   dataset: Record<string, string> = {};
   textContent: unknown = "";
   parts = new Map<string, FakeElement>();
@@ -260,4 +261,12 @@ describe("statosphere/register and statosphere/test", () => {
     const { output } = run(root, "--input-type=module", "-e", 'import { render } from "statosphere/test"; await render(undefined);');
     assert.match(output, /--import statosphere\/register/);
   });
+});
+
+test("a site that a test removes has no script that reads a name nothing declares", () => {
+  const chunk = (code: string): Record<string, string> => ({ "dist/_stato/chunk-a.js": code, "node_modules/kit/_stato/b.js": "lost();" });
+  writeSite("names-lost", chunk("const kept=1;export const a=()=>kept+lost;"));
+  assert.throws(() => removeSite("names-lost"), /chunk-a\.js: lost/);
+  writeSite("names-kept", chunk("const kept=1;export const a=()=>kept;"));
+  removeSite("names-kept");
 });

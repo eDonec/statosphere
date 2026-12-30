@@ -54,7 +54,7 @@ export function $Products($root) {
           $root.ariaBusy = $rl_products;
         }
         if ($mask & 1) {
-          $e2.textContent = asked;
+          $text($e2, asked);
         }
         if ($mask & 8) {
           if (!!($re_products) !== $on3) ($on3 = !$on3) ? $t3.replaceWith($e3) : $e3.replaceWith($t3);
@@ -136,7 +136,7 @@ export function $Search($root) {
           $e0.value = query;
         }
         if ($mask & 2) {
-          $e1.textContent = open ? "Hide" : "Show";
+          $text($e1, open ? "Hide" : "Show");
         }
         let $m2 = $mask;
         if ($mask & 4) {
@@ -197,7 +197,7 @@ export function $Report($root) {
   const $e0 = $root.querySelector("[data-r=oehh0]");
   const $e1 = $root.querySelector("[data-r=oehh1]");
   const $flush = () => {
-    $e1.textContent = $rv_report;
+    ($e1.childNodes[1] || !$e1.textContent ? $e1 : $e1.lastChild).textContent = $rv_report;
   };
   $e0.addEventListener("click", () => {
     $rf_report();

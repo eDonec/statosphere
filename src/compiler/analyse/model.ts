@@ -1,3 +1,4 @@
+import type { Heard } from "./heard.ts";
 export interface Range {
   start: number;
   end: number;
@@ -7,6 +8,24 @@ export interface TagUse {
   opening: number;
   tag: string;
   names: readonly string[] | undefined;
+}
+
+export interface GivenMember {
+  range: Range;
+  prop: string;
+  tag: string;
+  names: readonly { base: string; keys: readonly string[] }[];
+}
+
+// A value whose type may hold a function, which each use answers for in the render.
+export interface LooseGiven {
+  range: Range;
+  props: readonly string[];
+  tag: string;
+  spread: boolean;
+  // Where the object that holds it starts, and the prop that this object is, if it is one.
+  base: string;
+  own: boolean;
 }
 
 export interface ModuleModel {
@@ -25,6 +44,15 @@ export interface ModuleModel {
   clientOnlyImports: readonly Range[];
   // The imports known to be functions, which a component may take as handlers.
   functions: readonly string[];
+  // Where a row that writes a component in place gives it a function, which the build may call as well.
+  rowGives: readonly number[];
+  // Functions that the browser does not call in that use, which passes something else.
+  kept: readonly number[];
+  // The functions given by the name of a member, which code that no text shows may have set again.
+  members: readonly GivenMember[];
+  loose: readonly LooseGiven[];
+  // Where the values start that a use gives a prop declared `unknown`, and that JSON may not hold.
+  untold: readonly number[];
   stores: readonly StoreModel[];
   contexts: readonly ContextModel[];
   // The types this module declares, which tell the dev client whether a value from before an edit still fits.
@@ -98,7 +126,13 @@ export interface ComponentModel {
   // The bit that has only the rows filled that need a pass at the start, where the bits of their list would write a prop that has not arrived.
   first: number;
   receives: readonly Received[];
+  // What a `<Slot>` changes in the browser with no value of the given element beside it, by where its opening starts.
+  unmixed: readonly { at: number; name: string }[];
+  // Names that a spread of the props, by its start, must not hold in the build, because the browser takes them from what stands before it.
+  withheld: readonly { at: number; name: string }[];
   takes: readonly Taken[];
+  // Props that the browser calls only in a use that passes something.
+  unforced: readonly string[];
   built: readonly BuiltCall[];
   gives: readonly Given[];
   passive: boolean;
@@ -107,24 +141,37 @@ export interface ComponentModel {
   // Which of the things it may return this is compiled for. The first one has the plain name.
   form: number;
   picks: readonly TagPick[];
+  split: SplitRoot | undefined;
   // The build chooses between more than one, or the value of a tag.
   chosen: boolean;
   // Nothing in this form is live, so it is written as in a static component.
   idle: boolean;
   // What the component returns that is no element, component or provider.
   bare: readonly { range: Range; guard: boolean; empty: boolean }[];
+  // What it returns only where a tag holds something that no use was seen to give.
+  unseen: readonly { range: Range; tags: readonly string[] }[];
   // It returns a provider, so an empty template before its children is its root.
   rootless: boolean;
+  again: boolean;
+  // It is static, and live only where it stands between a live component and the one that it returns.
+  link: boolean;
   // A live component returns this one, so its attach function also takes the object that links it to that one.
   inner: boolean;
   // The build may render it before its live props have a value.
   late: boolean;
+  // The build may render it before the fields it reads of a context have one.
+  unfed: boolean;
+  // As in `Place`.
+  away: boolean;
   // Its elements may stand in a side of another component, in a template, so its lookups go into those.
   deep: boolean;
   // Its sides may hold elements of another component, so one that is not shown is kept in its template.
   holds: boolean;
   // It may stand in a side at any depth, or in a component that does, so its effects stop while it is out of the page.
   hideable: boolean;
+  // Its rows may be in the page when its script runs.
+  filled: boolean;
+  heard: Heard;
   // It may stand in a row of a client list and holds work that ends with the row.
   ends: boolean;
   // The state whose first value is read from a live prop, so the browser computes it where the build had none.
@@ -147,23 +194,41 @@ export interface Core {
   name: string;
   live: boolean;
   forms: number;
+  // It may stand on the element again, further in.
+  again: boolean;
+}
+
+// A root that is the element of the component it returns, or in the uses where `when`, code of the build, is true, one of its own.
+export interface SplitRoot {
+  when: string;
+  own: boolean;
 }
 
 // The value of a tag in the form that is compiled: the component `key` names, or an element.
 export interface TagPick {
   tag: string;
   key: string;
+  // It has no value, which the component tests like this before it comes to the tag.
+  test?: "function" | "given";
 }
 
 export interface Received {
   state: StateVariable | undefined;
   prop?: string;
+  // No use gives it state, so it keeps its first value.
+  kept?: true;
+  // As in `Follow`.
+  text?: "class" | "style";
+  // The element after `??` has it, so a use that gives none keeps the first value.
+  spare?: true;
   fallback: Range | undefined;
   reads: Range[];
 }
 
 export interface Taken {
   prop: string;
+  // Of a function under another name than `on*`, holds what a use gives in its place.
+  capture?: number | undefined;
   reads: readonly { range: Range; shorthand: boolean }[];
 }
 
@@ -173,8 +238,12 @@ export interface Given {
   list: number | undefined;
   prop: string;
   value: Range;
+  // The handler that a given element has of its own, which runs before. With `wins` it is another function, called in place of this one.
+  before?: string;
+  wins?: true;
   // Of an expression, `settled` says that the build knows whether it gives a handler, because no condition in it reads state.
-  source: { kind: "function" } | { kind: "refresh"; resource: string } | { kind: "expression"; settled: boolean } | { kind: "given"; prop: string };
+  // A function has the states it reads.
+  source: { kind: "function"; reads: number } | { kind: "refresh"; resource: string } | { kind: "expression"; settled: boolean } | { kind: "given"; prop: string };
 }
 
 // Consumers assign the state of a field, and only read one that is an expression of the provider.
@@ -183,8 +252,8 @@ export interface ChannelField {
   state: StateVariable | undefined;
   value: Range | undefined;
   mask: number;
-  // Its expression makes a new object or function at each read, and a reader compares what it reads while it writes. `named` is a function of the component.
-  fresh?: "made" | "named" | undefined;
+  // Its expression makes a new object or function at each read, and a reader compares what it reads while it writes. `named` is a function of the component, `handed` one of a use that may answer otherwise.
+  fresh?: "made" | "named" | "handed" | undefined;
   // Of a consumer: where it calls the field or gives it to an element as a handler, and the provider that makes it follow.
   called?: { start: number; place: string };
 }
@@ -202,15 +271,34 @@ export interface Channel {
   followed: string | undefined;
   // Of a consumer of such a context: where the build writes the fields it reads if the provider around it follows nothing.
   capture: number | undefined;
+  // Of such a consumer: whether a field it reads may be a function, which only the provider has.
+  takes?: boolean;
+  // A read goes on behind `?.`, as in `box?.size.width`, so where no value is the script needs none either.
+  absent: boolean;
   writes: readonly { range: Range; field: string }[];
   // The names that a pattern takes from the context, where they are read.
-  picked: readonly { range: Range; shorthand: boolean; field: string }[] | undefined;
+  picked: readonly Picked[] | undefined;
 }
 
 // State that starts from what its control holds at attach, and the mask of the other controls, which are written then.
 export interface Controls {
   reads: readonly ControlRead[];
   written: number;
+  meets: readonly Meeting[];
+  // The components that have to know when this one has started, by their markers.
+  wakes: readonly number[];
+  // Those of them that the page may hold before the script runs.
+  shown: readonly number[];
+}
+
+// A control that is written, and the handlers on it that take what a visitor did before the script.
+export interface Meeting {
+  binding: Binding;
+  // It may be left alone at the start: a radio button for the one of its group that was chosen, a field with only `change` for the browser.
+  waits: boolean;
+  // It may be a radio button, whose group may hold another one that was chosen.
+  radio: boolean;
+  handlers: readonly Handler[];
 }
 
 export interface ControlRead {
@@ -303,7 +391,18 @@ export interface StateVariable {
   capture: number | undefined;
   // A live prop that no use gives as `undefined`, so a test for that is fixed for each use.
   settled?: boolean;
+  // Of a live prop that is a function: what is pushed says only that the function may answer otherwise.
+  called?: boolean;
   absent?: true;
+}
+
+// A read of `local`, which a pattern takes from `field`, with the text of its default. With no `local` it is the call in `$use(Name).field`.
+export interface Picked {
+  range: Range;
+  shorthand: boolean;
+  field: string;
+  local: string | undefined;
+  fallback: string | undefined;
 }
 
 export interface DerivedConstant {
@@ -332,6 +431,8 @@ export interface DerivedRead {
 
 export interface ClientFunction {
   name: string;
+  // The states it reads, also through what it calls.
+  reads: number;
   declaration: Range;
   keyword: string | undefined;
   values: readonly { range: Range; shorthand: boolean }[];
@@ -440,6 +541,8 @@ export interface RowPart {
   // It writes what a visitor changes, so every pass that evaluates the list calls it.
   controls: boolean;
   hears: boolean;
+  // It holds a control that a visitor may have changed before the script.
+  met: boolean;
 }
 
 export interface RowParameter {
@@ -458,11 +561,22 @@ export type BindingTarget =
   | { kind: "class"; form: "literal"; entries: readonly ClassEntry[] }
   | { kind: "style"; form: "string" }
   | { kind: "style"; form: "literal"; property: string }
+  // Entries of which a later one may decide over an earlier one, so they are written together, in the order of the object.
+  | { kind: "style"; form: "ordered"; entries: readonly StyleEntry[] }
   | { kind: "text"; edited?: true }
-  | { kind: "pass"; slot: number; text: string | undefined }
-  | { kind: "part"; prop: string | undefined };
+  // `own` is what a given element has: `undefined` there is a value, and in a use that gives none it is not.
+  // `hidden` is the slot that takes what the element has: a projection sets it on its row.
+  // `again` is a function from the root of this component, the same one also where the state that it reads has changed.
+  | { kind: "pass"; slot: number; text: string | undefined; hidden?: number; again?: true; own?: true }
+  | { kind: "part"; prop: string | undefined; text?: string; again?: true };
 
 export type Shape = "string" | "number" | "boolean" | "general";
+
+export interface StyleEntry {
+  property: string;
+  value: Range;
+  mask: number;
+}
 
 export interface ClassEntry {
   name: string | undefined;
@@ -492,11 +606,26 @@ export interface Binding {
   called?: true | string;
   // The condition by which the build may have written this text itself.
   unless?: Range;
+  mix?: Mix;
+  // An object or an array of class names or style properties, of which the browser makes one text.
+  words?: { style: boolean; entries: readonly ClassEntry[] };
+}
+
+// What a given element has of its own under the same name. It wins, or for a class or a style given as text stands beside the other.
+export interface Mix {
+  own: string;
+  // As in `Binding.held`: what the build reads.
+  text: string;
+  join?: " " | ";";
+  // The text that a `<Slot>` writes, where that follows nothing.
+  value?: string;
 }
 
 export interface Handler {
   element: number;
   list: number | undefined;
+  // As in `Given`.
+  before?: string;
   event: string;
   capture: boolean;
   delegated: boolean;
@@ -526,6 +655,8 @@ export interface Capture {
   pick: { each: boolean; fields: Fields } | undefined;
   // It may be `undefined`, so it is written in an array of its own.
   optional: boolean;
+  // Of a prop declared `unknown`: its name, and the use that makes it follow state if there is one.
+  open?: { prop: string; place: string | undefined };
   // An expression the build evaluates: client code reads it under a generated name.
   built: boolean;
   // The call of `$id()` in a constant that follows a prop, which the build makes once, before the constant.
@@ -536,6 +667,8 @@ export interface Capture {
   text?: string;
   // A use may give no value, which is written as `null`.
   absent?: true;
+  // A use may give a function, which reaches the browser another way.
+  called?: true;
 }
 
 export interface Fields {

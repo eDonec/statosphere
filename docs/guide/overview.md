@@ -81,6 +81,8 @@ StatoSphere has a feature for each of these. Read its topic before you write you
 - State that lasts between visits, is the same in all tabs, has an older format to convert, or colours the page before the first paint: `shared`
 - Several components that work on one form or panel: `shared`
 - Components whose parts a page puts together or controls, such as a dialog or tabs: `components`
+- An element that the user gives and your component adds to, `render={<a href="/x" />}`: `slot`
+- Types of props, of children and of the attributes that go on to an element, and `[data-x]` in CSS: `types`
 - Values for a whole page, such as its language: `shared`
 - A request with loading, errors and refresh: `data`
 - Search, sorting and pages of a list that is complete without script: `lists`

@@ -7,7 +7,7 @@ import { libraryFiles, buildOk } from "./library.ts";
 import { removeSite, writeSite } from "./site.ts";
 
 export const mountFiles: Readonly<Record<string, string>> = {
-  "src/index.ts": `export * from "./live";\nexport * from "./plain";\nexport * from "./shared";\nexport * from "./rows";\n`,
+  "src/index.ts": `export * from "./live";\nexport * from "./plain";\nexport * from "./shared";\nexport * from "./rows";\nexport * from "./given";\n`,
   "src/plain.tsx": `
 import logo from "./logo.svg";
 import { Counter } from "./live";
@@ -53,6 +53,13 @@ const log = (what: string) => ((window as never as { log?: string[] }).log ??= [
 export function Counter({ label, start = 0 }: { label: string; start?: number }) {
   let n = $state(start);
   return <button class="counter" aria-label={label} title={n > 2 ? logo : "low"} onClick={() => n++}>{n}</button>;
+}
+export function Draft() {
+  let text = $state("");
+  return <p class="draft"><Typed value={text} onInput={(e) => (text = e.currentTarget.value)} /><output>{text}</output></p>;
+}
+export function Typed(props: { value?: string; onInput?: (e: InputEvent & { currentTarget: HTMLInputElement }) => void }) {
+  return <input {...props} />;
 }
 export function Reveal({ name }: { name: string }) {
   let open = $state(false);
@@ -133,6 +140,13 @@ export function Lines({ start }: { start: string[] }) {
     </div>
   );
 }
+`,
+  "src/given.tsx": `
+function Days({ late }: { late: (day: number) => boolean }) {
+  let first = $state(1);
+  return <p class="days"><button onClick={() => (first += 1)}>{first}</button><b data-off={late(first)} /></p>;
+}
+export const Given = ({ last }: { last: number }) => <div class="given"><Days late={(day) => day > last} /></div>;
 `,
   "src/mark.client.ts": `
 export default (root: HTMLElement, { text }: { text: string }) => {

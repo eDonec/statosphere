@@ -1,19 +1,24 @@
 import ss1131 from "../diagnostics/ss1131.ts";
 import ss1300 from "../diagnostics/ss1300.ts";
+import { chosenIn, severalAt } from "./shapes.ts";
 import type { Diagnostic } from "../diagnostics/index.ts";
 import ss1301 from "../diagnostics/ss1301.ts";
 import ss1310, { type RowProblem } from "../diagnostics/ss1310.ts";
 import { decodeReferences, voidElements } from "../html-tables.ts";
 import {
+  slotUses,
   type ArrowFunction,
   attributeValue,
   type CallExpression,
+  type ComponentFunction,
+  declarationAround,
   declaredNames,
   findJsxAttribute,
   type FunctionExpression,
   type Identifier,
   identifiersIn,
   isArrowFunction,
+  isBindingElement,
   isBlock,
   isCallExpression,
   isElementAccessExpression,
@@ -30,6 +35,8 @@ import {
   isLiteralInitialiser,
   isMapCallback,
   isObjectBindingPattern,
+  isParameterDeclaration,
+  isPlacedFunction,
   isPropertyAccessExpression,
   isReturnStatement,
   isStringLiteral,
@@ -53,7 +60,7 @@ import {
 import type { Type } from "../ts/queries.ts";
 import { type BranchForm, branchForm, type SideElement, type Test, testOf } from "./branches.ts";
 import { accessedFrom, awaitIn, chainOf, type FieldRead, type Names, reportCaptureAssigned } from "./captures.ts";
-import { assignmentOf, holdsJsx, hostOf, readMask } from "./classify.ts";
+import { assignmentOf, changesState, givenMask, holdsJsx, hostOf, readMask, readsRow } from "./classify.ts";
 import { isFunctionLike } from "./components.ts";
 import { attempt, type BindingSyntax, type ComponentWork, contains, type HostElement, leave, type PartWork, rangeOf, refuse, reportAt, reportForm, rootedComponents, type Work } from "./index.ts";
 import { isFailedTag } from "./failed.ts";
@@ -61,7 +68,7 @@ import { innerLoop, isHtml, placeOf } from "./markers.ts";
 import type { ComponentFact } from "./facts.ts";
 import { factOf } from "./load.ts";
 import type { Binding, ClientList, Conditional, DerivedConstant, MarkedElement, RowParameter } from "./model.ts";
-import { heldBy, isGiven, isState, passOf } from "./live-props.ts";
+import { heldBy, isCalled, isGiven, isState, passOf } from "./live-props.ts";
 import { elementOfComponent, isWholeFact, onlyRow, readPart } from "./parts.ts";
 import { isWholeUse } from "./rows.ts";
 import { memberOf } from "./resource.ts";
@@ -212,7 +219,7 @@ export function isGivenCall(node: Node | undefined): node is CallExpression {
 }
 
 // What a component that is the row and puts its own props on its element makes of `hidden`, or undefined for another object.
-function hiddenThrough(work: Work, opening: JsxTagged, spread: JsxSpreadAttribute, fact: ComponentFact | undefined): "free" | (() => void) | undefined {
+function hiddenThrough(work: Work, opening: JsxTagged, spread: JsxSpreadAttribute, fact: ComponentFact | undefined, fn: ComponentFunction, passes: boolean): "free" | (() => void) | undefined {
   const base = propsBase(spread.expression);
   if (base === undefined) return undefined;
   if (base.except.includes("hidden")) return "free";
@@ -224,23 +231,28 @@ function hiddenThrough(work: Work, opening: JsxTagged, spread: JsxSpreadAttribut
     return () =>
       reportForm(work, given, isObject ? "A spread attribute on the row of a projection" : "A `hidden` attribute on the row of a projection, which sets it,", isObject ? `${why} The object could hold one too.` : why, isObject ? `Write out the attributes that \`${given.getText()}\` holds.` : "Leave the row out in the list, `.filter((item) => …)`, or put `hidden` on an element inside the row.");
   }
-  if (fact?.live.includes("hidden") !== true) return "free";
-  return () => reportForm(work, opening.tagName, `${name} as the row of a projection, where another use passes it a \`hidden\` that follows state,`, `${why} The script of the component would set it as well.`, "Give the row a component of its own, or show and hide the other use with a condition.");
+  if (fact?.hidden === undefined || !passes || !readsHidden(fn, spread, base.name)) return "free";
+  return () => reportForm(work, opening.tagName, `${name} as the row of a projection, where ${fact.hidden} passes it a \`hidden\` that follows state,`, `${why} The row passes it state too, and the component reads \`hidden\` for more than the attribute, so the script of the component would need the value that the projection sets.`, "Give the row a component of its own, or show and hide the other use with a condition.");
 }
 
-function rowOf(work: Work, callback: ArrowFunction | FunctionExpression, client: boolean, returned: Node | undefined = resultOf(callback)): { row: SideElement; keyed: boolean } | undefined {
+const readsHidden = (fn: ComponentFunction, spread: JsxSpreadAttribute, base: string): boolean =>
+  identifiersIn(fn).some((id) => id.text === base && id !== spread.expression && !isParameterDeclaration(id.parent) && !isBindingElement(id.parent) && !(isPropertyAccessExpression(id.parent) && (id.parent.name === id || id.parent.name.text !== "hidden")));
+
+function rowOf(work: Work, callback: ArrowFunction | FunctionExpression, client: boolean, returned: Node | undefined = resultOf(callback), projection?: { component: ComponentWork; names: Names }): { row: SideElement; keyed: boolean } | undefined {
   const result = returned === undefined ? undefined : unwrapAll(returned);
   const isElement = result !== undefined && (isJsxElement(result) || isJsxSelfClosingElement(result));
   const isHost = isElement && isHostElement(work.tags, openingOf(result));
   const fact = isElement && !isHost ? factOf(work, openingOf(result)) : undefined;
-  const written = elementOfComponent(work, fact);
+  const found = isElement && !client ? elementOfComponent(work, fact, openingOf(result)) : undefined;
+  const written = found === undefined || "given" in found ? undefined : found;
   if (client && isGivenCall(result)) {
     reportAt(work, ss1310, result, { kind: "given", text: result.getText() });
     return undefined;
   }
-  if (!isElement || (!isHost && (client ? fact === undefined || (fact.rootless && fact.liveness === "live") : written === undefined))) {
+  const several = client && isElement && fact?.liveness === "live" ? severalAt(fact.several, openingOf(result)) : undefined;
+  if (!isElement || (!isHost && (client ? fact === undefined || several !== undefined : written === undefined))) {
     if (isElement && isFailedTag(work, openingOf(result))) return undefined;
-    reportAt(work, ss1300, result ?? callback, nameOfResult(result), isElement);
+    reportAt(work, ss1300, result ?? callback, `${nameOfResult(result)}${isElement && several !== undefined ? chosenIn(several) : ""}`, isElement, found !== undefined && "given" in found ? jsxAttributeName(found.given) : undefined);
     return undefined;
   }
   const opening = openingOf(result);
@@ -255,10 +267,26 @@ function rowOf(work: Work, callback: ArrowFunction | FunctionExpression, client:
       written?.file,
     );
   }
-  const spreads = client ? [] : (written === undefined ? opening : openingOf(written.element)).attributes.properties.filter(isJsxSpreadAttribute);
-  const spread = spreads.find((each) => written === undefined || hiddenThrough(work, opening, each, fact) !== "free");
+  const { slotted } = written ?? {};
+  const own = slotted === undefined ? undefined : openingOf(slotted.element).attributes.properties.find((given) => isJsxSpreadAttribute(given) || jsxAttributeName(given as JsxAttribute).toLowerCase() === "hidden");
+  if (own !== undefined) {
+    const isObject = isJsxSpreadAttribute(own);
+    reportForm(
+      work,
+      own,
+      `A ${isObject ? "spread" : "`hidden`"} attribute on the element that \`<${jsxTagName(opening)}>\` gives \`<Slot>\` as the row of a projection, which sets \`hidden\`,`,
+      isObject ? "The object could hold one too." : "The projection hides the rows it leaves out with this attribute.",
+      isObject ? `Write out the attributes that \`${own.getText()}\` holds.` : "Leave the row out in the list, `.filter((item) => …)`, or put `hidden` on an element inside the row.",
+      slotted?.isGiven === true ? undefined : written?.file,
+    );
+  }
+  const top = written === undefined ? opening : openingOf(written.element);
+  const spreads = client ? [] : top.attributes.properties.filter(isJsxSpreadAttribute).filter(({ expression }) => slotUses.get(top)?.value !== expression);
+  const passes = projection !== undefined && opening.attributes.properties.filter(isJsxAttribute).some((given) => !isGiven(work, projection.component, given) && readsState(projection.component, projection.names, given));
+  const spread = spreads.find((each) => written === undefined || hiddenThrough(work, opening, each, fact, written.fn, passes) !== "free");
+  if (spread === undefined && spreads.length > 0 && fact?.hidden !== undefined) projection?.component.syntax.hiding.add(opening);
   if (spread !== undefined) {
-    const through = written === undefined ? undefined : hiddenThrough(work, opening, spread, fact);
+    const through = written === undefined ? undefined : hiddenThrough(work, opening, spread, fact, written.fn, passes);
     if (typeof through === "function") through();
     else reportForm(
       work,
@@ -327,7 +355,7 @@ export function listForm(work: Work, component: ComponentWork, names: Names, exp
   }
   if (root.kind !== "source") return "reported";
   if (callback.parameters.length > 2) refuse(work, callback, "The callback of a projection with a third parameter", "The browser moves the rows and has no list of them to pass.", `Read what is needed from \`${short(root.node)}\` before the list: \`const total = ${short(root.node)}.length;\`.`);
-  const found = rowOf(work, callback, false);
+  const found = rowOf(work, callback, false, undefined, { component, names });
   return found?.keyed !== true ? "reported" : { site, list, source: root.node, row: found.row };
 }
 
@@ -388,7 +416,14 @@ function checkRowTag(work: Work, names: Names, opening: JsxTagged, fact: Compone
 function checkRowValue(work: Work, value: Node): "reported" | undefined {
   const waits = awaitIn(value);
   if (waits !== undefined) return reportRow(work, waits, { kind: "await" });
-  return holdsJsx(value) ? reportRow(work, value, { kind: "jsx" }) : undefined;
+  if (!holdsJsx(value)) return undefined;
+  const made = unwrapAll(value);
+  if (!isPlacedFunction(made)) return reportRow(work, value, { kind: "jsx" });
+  const read = identifiersIn(made).find((id) => {
+    const declaration = declarationAround(id);
+    return declaration !== undefined && !contains(made, declaration);
+  });
+  return read === undefined ? undefined : reportRow(work, read, { kind: "made", text: read.text, prop: isJsxAttribute(value.parent.parent) ? jsxAttributeName(value.parent.parent) : "children" });
 }
 
 // Why a row takes no such attribute, and what to write.
@@ -435,13 +470,13 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
     const { part: model, filled } = found;
     if (filled.length > 0 || model.instance) form.model.parts.push(model);
     if (filled.length === 0 && model.instance) bindings.push({ expression: tag as JsxExpression, element, reads: 0, parts: [], inRow: form, part: model, bare: true });
-    for (const { initializer } of filled) {
-      const expression = initializer as JsxExpression;
+    for (const attribute of filled) {
+      const expression = attribute.initializer as JsxExpression;
       if (checkRowValue(work, expression.expression as Node) === "reported") reported = true;
-      else bindings.push({ expression, element, reads: readMask(component, names, expression.expression as Node), inRow: form, part: model });
+      else bindings.push({ expression, element, reads: givenMask(work, component, names, attribute), inRow: form, part: model });
     }
   };
-  const isRead = (node: Node): boolean => readMask(component, names, node) !== 0 || identifiersIn(node).some((id) => names.get(id)?.class === "row");
+  const isRead = (node: Node): boolean => readMask(component, names, node) !== 0 || readsRow(names, node);
   const whole = (node: Node, opening: JsxTagged, fact: ComponentFact | undefined): void => {
     const { model } = form;
     const reading = new Set<JsxAttribute>();
@@ -455,19 +490,25 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
       if (name === "key" && node !== form.row) refuse(work, given, `A \`key\` attribute on \`<${jsxTagName(opening)}>\` in a client-list row`, ...onlyRow(jsxTagName(opening)));
       if (buildOnly.has(name)) refuse(work, given, `A \`${name}\` attribute on \`<${jsxTagName(opening)}>\` in a client-list row`, ...whyBuildOnly(name));
       const value = attributeValue(given);
-      if (name === "key" || value === undefined || isStringLiteral(value) || isLiteralInitialiser(unwrap(value)) || isGiven(work, component, given)) continue;
+      if (name === "key" || value === undefined || isStringLiteral(value) || isLiteralInitialiser(unwrap(value))) continue;
+      if (isGiven(work, component, given)) {
+        if (isCalled(work, given) && isRead(value) && !changesState(component, names, value)) reading.add(given);
+        continue;
+      }
       const inner = unwrapAll(value);
       if (isJsxElement(inner) || isJsxSelfClosingElement(inner) || isJsxFragment(inner)) {
         model.places = true;
         walk(inner, visit);
+      } else if (isPlacedFunction(inner)) {
+        if (checkRowValue(work, value) === "reported") reported = true;
       } else if (isRead(value)) {
         if (checkRowValue(work, value) === "reported") reported = true;
         else reading.add(given);
       }
     }
-    const pass = passOf(work, component, opening, (given) => reading.has(given));
+    const pass = passOf(work, component, opening, (given) => reading.has(given), true);
     const given = pass?.attributes.filter((entry) => entry !== undefined) ?? [];
-    const reads = given.reduce((mask, entry) => mask | (isState(entry) ? 1 << entry.bit : readMask(component, names, attributeValue(entry) ?? entry)), 0);
+    const reads = given.reduce((mask, entry) => mask | (isState(entry) ? 1 << entry.bit : givenMask(work, component, names, entry)), pass?.reads ?? 0);
     const held = opening.attributes.properties.map((spread) => heldBy(component, spread)).find((found) => found !== undefined);
     if (pass !== undefined && held !== undefined) component.syntax.passes.push({ element: node, reads, pass, held, inRow: form });
     for (const entry of given) {
@@ -501,6 +542,7 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
       attribute(node);
       return false;
     }
+    if (isJsxSpreadAttribute(node) && slotUses.has(node.parent.parent)) refuse(work, node.parent.parent, "`<Slot>` in a client-list row, with an attribute that follows the item or state,", "The browser makes the rows, and what a component is given is known only to the build.", "Write the component that has the `<Slot>` in the row, and give it the element there: `<li key={item.id}><Item render={<a href={item.href} />}>{item.name}</Item></li>`.");
     if (isJsxSpreadAttribute(node)) refuse(work, node, "A spread attribute in a client-list row", "The browser makes the rows, and the compiler writes one statement for each attribute it can see.", `Write out the attributes that \`${node.getText()}\` holds, such as \`title={item.title}\`.`);
     if (isJsxExpression(node)) {
       if (node.expression === undefined || isLiteralInitialiser(unwrap(node.expression))) return false;
@@ -510,6 +552,7 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
       else if (inner === "reported") reported = true;
       else if (inner !== undefined) bindings.push(...inner);
       else if (checkRowValue(work, node.expression) === "reported") reported = true;
+      else if (isPlacedFunction(unwrapAll(node.expression))) return false;
       else keep(node, hostOf(node));
       return false;
     }

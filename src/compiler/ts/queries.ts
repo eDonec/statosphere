@@ -31,8 +31,23 @@ export interface Queries {
   plain(type: Type): boolean;
   // Whether every value is a string or a number, so that it can name a row.
   names(type: Type, field?: string): boolean;
+  // Whether some values are strings and the others numbers, and whether it may be nothing besides.
+  mixed(type: Type): { empty: boolean } | undefined;
   // Whether it is a function, or a function that may be missing.
   callable(type: Type): boolean;
+  // The other members of a type that has a function among them, without `undefined`.
+  besidesFunctions(type: Type): readonly Type[] | undefined;
+  // Whether a value of the type, or the member of it with this name, may be a function.
+  mayCall(type: Type, member?: string): boolean;
+  // Whether every value of the type, or its member with this name, is a function.
+  mustCall(type: Type, member?: string): boolean;
+  // Whether the type says nothing: `any`, or an error type.
+  loose(type: Type): boolean;
+  // `unknown`, or arrays of it.
+  // With `generic`, of a type parameter too.
+  open(type: Type, generic?: boolean): boolean;
+  // A function that may be absent.
+  maybeCallable(type: Type): boolean;
   // The same for a type that nothing has fetched yet.
   isFunction(type: Type): boolean;
   // Whether a method of that name changes the value: one of an array, a `Map`, a `Set` and the like, or any of a type that is not known.
@@ -61,6 +76,8 @@ const arrayChanges: ReadonlySet<string> = new Set(["push", "pop", "shift", "unsh
 const keyedChanges: ReadonlySet<string> = new Set(["set", "add", "append", "delete", "clear", "sort"]);
 const accepted =
   TypeFlags.StringLike | TypeFlags.NumberLike | TypeFlags.BooleanLike | TypeFlags.Null | TypeFlags.EnumLike;
+// What a page shows as text or not at all.
+export const textLike = accepted | TypeFlags.Undefined | TypeFlags.Void | TypeFlags.BigIntLike;
 const notComponent = TypeFlags.AnyOrUnknown | TypeFlags.StringLike | TypeFlags.Never | TypeFlags.Instantiable;
 const rank: readonly Verdict[] = ["unknown", "html", "promise", "no", "yes"];
 const htmlFile = fileURLToPath(new URL("../../../dist/render/html.d.ts", import.meta.url));
@@ -268,6 +285,40 @@ export function createQueries(session: Session): Queries {
       current();
       return callableType(type);
     },
+    besidesFunctions(type) {
+      current();
+      const members = (type.flags & TypeFlags.Union) !== 0 ? (about(type).members ?? []) : [type];
+      const others = members.filter((member) => !callableType(member));
+      return others.length === members.length ? undefined : others.filter(({ flags }) => (flags & (TypeFlags.Undefined | TypeFlags.Void)) === 0);
+    },
+    open(type, generic = false) {
+      current();
+      const isOpen = (inner: Type): boolean => (inner.flags & TypeFlags.Unknown) !== 0 || (generic && inner.isTypeParameter());
+      const isOpenArray = (inner: Type): boolean => (generic && inner.isTypeParameter()) || (inner.isObjectType() && ((element) => element !== undefined && isOpen(element))(about(inner).elements?.[0]) && about(inner).elements?.length === 1);
+      if ((type.flags & TypeFlags.Union) === 0) return isOpen(type) || isOpenArray(type);
+      const present = (about(type).members ?? []).filter(({ flags }) => (flags & (TypeFlags.Null | TypeFlags.Undefined)) === 0);
+      return present.length > 0 && present.every(isOpenArray);
+    },
+    loose: (type) => (type.flags & TypeFlags.Any) !== 0,
+    mayCall(type, name) {
+      current();
+      const may = (inner: Type): boolean => ((inner.flags & TypeFlags.Union) !== 0 ? (about(inner).members ?? []).some(may) : callableType(inner));
+      if (name === undefined) return may(type);
+      const every = (type.flags & TypeFlags.Union) !== 0 ? (about(type).members ?? []) : (type.flags & TypeFlags.Intersection) !== 0 ? (about(type).parts ?? []) : [type];
+      return every.some((one) => one.isObjectType() && about(one).object?.members.some((member) => member.name === name && may(member.type)) === true);
+    },
+    mustCall(type, name) {
+      current();
+      const must = (inner: Type): boolean => ((inner.flags & TypeFlags.Union) !== 0 ? (about(inner).members ?? []).every(must) : callableType(inner));
+      if (name === undefined) return must(type);
+      const holds = (one: Type): boolean => one.isObjectType() && about(one).object?.members.some((member) => member.name === name && must(member.type)) === true;
+      if ((type.flags & TypeFlags.Union) !== 0) return (about(type).members ?? []).every(holds);
+      return (type.flags & TypeFlags.Intersection) !== 0 ? (about(type).parts ?? []).some(holds) : holds(type);
+    },
+    maybeCallable(type) {
+      current();
+      return callableType(type) && (about(type).members ?? []).some(({ flags }) => (flags & (TypeFlags.Null | TypeFlags.Undefined)) !== 0);
+    },
     prime(types) {
       current();
       fetching = true;
@@ -332,6 +383,13 @@ export function createQueries(session: Session): Queries {
     plain(type) {
       current();
       return plainType(type);
+    },
+    mixed(type) {
+      current();
+      const members = (type.flags & TypeFlags.Union) === 0 ? [] : (about(type).members ?? []);
+      const present = members.filter(({ flags }) => (flags & (TypeFlags.Null | TypeFlags.Undefined)) === 0);
+      const shapes = new Set(present.map(shapeOf));
+      return shapes.size === 2 && shapes.has("string") && shapes.has("number") ? { empty: present.length < members.length } : undefined;
     },
     names(type, field) {
       current();

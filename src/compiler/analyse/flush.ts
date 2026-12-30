@@ -1,19 +1,22 @@
 import { sideOf } from "./branches.ts";
 import { isComputedConstant } from "./classify.ts";
 import { type ComponentWork, liveComponents, type Work } from "./index.ts";
-import { hasInstances, listsIn } from "./rows.ts";
-import type { Binding, ConditionalBlock, FlushBlock } from "./model.ts";
+import { hasInstances, listsIn, metLists } from "./rows.ts";
+import type { Binding, ComponentModel, ConditionalBlock, FlushBlock } from "./model.ts";
 import { ownBitOf, writesUnarrived } from "./unarrived.ts";
 
 // The events Chromium fires in the middle of moving an element that has focus.
 const removalEvents: ReadonlySet<string> = new Set(["blur", "change", "focusout"]);
+
+// Whether some parent passes it state. One that only holds values which no use changes gets no push.
+export const isPushed = ({ receives }: Pick<ComponentModel, "receives">): boolean => receives.some(({ state, kept }) => state !== undefined && kept !== true);
 
 function movesRunHandlers(component: ComponentWork): boolean {
   if (component.conditionals.length === 0 && component.projections.length === 0 && component.lists.length === 0) return false;
   return (
     component.handlers.some((handler) => removalEvents.has(handler.event)) ||
     component.runs.length > 0 ||
-    (component.lists.length > 0 && (component.channels.length > 0 || component.receives.length > 0)) ||
+    (component.lists.length > 0 && (component.channels.length > 0 || isPushed(component))) ||
     component.lists.some(({ parts }) => parts.some(({ started }) => started)) ||
     component.clientFunctions.some((fn) => fn.wrapper !== undefined && fn.values.length > 0)
   );
@@ -69,7 +72,8 @@ function conditionalBlock(component: Planned, index: number, masked: boolean): C
 }
 
 function setFirst(component: ComponentWork): void {
-  const filled = component.lists.filter(hasInstances);
+  const met = metLists(component);
+  const filled = component.lists.filter((list) => hasInstances(list) || met.includes(list));
   if (!writesUnarrived(component, filled.reduce((all, { mask }) => all | mask, 0), filled)) return;
   component.first = ownBitOf(component);
   for (const list of filled) {
@@ -81,10 +85,14 @@ function setFirst(component: ComponentWork): void {
 export function planFlush(work: Work): void {
   for (const component of liveComponents(work)) {
     if (work.input.part === undefined) setFirst(component);
+    if (!isPushed(component)) {
+      const kept = component.receives.reduce((all, { state }) => (state === undefined ? all : all | (1 << state.bit)), 0);
+      for (const binding of component.bindings) binding.mask &= ~kept;
+    }
     const masks = new Set([...component.bindings, ...component.conditionals, ...component.projections, ...component.lists].map(({ mask }) => mask));
     const reentrant = movesRunHandlers(component);
     const selects = component.lists.some(({ given, mask }) => (mask & ~given) !== 0);
-    const masked = masks.size > 1 || reentrant || selects || (component.receives.length > 0 && !(component.passive && component.lists.length + component.projections.length === 0)) || component.effects.some((effect) => effect.mask !== 0) || component.derived.some((derived) => derived.mixed.length > 0 || isComputedConstant(work, component, derived));
+    const masked = (work.input.part === undefined && (component.controls.meets.length > 0 || metLists(component).length > 0)) || masks.size > 1 || reentrant || selects || (isPushed(component) && !(component.passive && component.lists.length + component.projections.length === 0)) || component.effects.some((effect) => effect.mask !== 0) || component.derived.some((derived) => derived.mixed.length > 0 || isComputedConstant(work, component, derived));
     for (const list of listsIn(component)) {
       const { elements, bindings, conditionals, lists } = list;
       list.fill = blocksOf({ elements, bindings, conditionals, projections: [], lists, syntax: component.syntax }, undefined, false);

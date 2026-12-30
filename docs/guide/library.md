@@ -102,7 +102,7 @@ await writeFile("out/index.html", html);
 for (const file of files) await copyFile(`dist/_stato/${file}`, `out/blocks/${file}`);
 ```
 
-- `assets` is the address where you serve the files of `dist/_stato/`: a path from the root of the host, such as `/blocks/`, or a whole `https://` address. A relative one, `./blocks/`, is refused. The scripts, stylesheets and imported images of the page point there: `import photo from "./photo.jpg"` in a block becomes `/blocks/photo-<hash>.jpg`. `files` lists those this page needs, images too.
+- `assets` is the address where you serve the files of `dist/_stato/`: a path from the root of the host, such as `/blocks/`, or a whole `https://` address. A relative one, `./blocks/`, is refused. The scripts, stylesheets and imported images of the page point there, and `files` lists those it needs.
 - `csp: {}` writes the default policy, no `csp` none.
 - An error rejects, with a `code`, and stops only this page. Check your data first: props are trusted. Links are not checked.
 - Inside the package itself, `my-blocks` is imported by its own name, through `exports`.
@@ -126,7 +126,7 @@ A package with `"statosphere": true` in its `package.json` ships `.tsx` files, n
 - What the kit imports goes into the `dependencies` of the kit. It is looked for from the kit's own folder, so a site in the same workspace needs none of it, and may have another version. A package that each site must choose, such as `shiki`, goes into `peerDependencies`: where it is not installed for the kit, it is found from the site. pnpm installs a peer for a kit of the workspace as well, in the version that fits the kit, and then the kit uses that one. `statosphere` alone is always the site's.
 - Any other package is used as it is: only plain functions, no components.
 
-A component of a kit often lets the page hold its state. Its provider then takes the state and a handler as props, and its parts read both:
+Often the page holds the state of a kit's component. Its provider takes the state and a handler, and its parts read both:
 
 ```tsx src/components/menu.tsx
 import type { Children } from "statosphere";
