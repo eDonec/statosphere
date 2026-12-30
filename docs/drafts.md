@@ -5,3 +5,6 @@ Pages of www.statosphere.dev that are written as drafts, or changed in a draft, 
 One entry is one line. A page is its address as the check prints it. A file that a guide does not show yet is the address of the guide, a space, and the path of the file under `examples/guides/`. Add an entry when the draft is written, not before, and take it off when the page is live. The check names what can come off.
 
 - https://statosphere.dev/diagnostics/ss2070
+- https://www.statosphere.dev/docs/getting-started examples/guides/getting-started/report.txt
+- https://www.statosphere.dev/docs/tutorial examples/guides/tutorial/report.txt
+- https://www.statosphere.dev/docs/tutorial examples/guides/tutorial/files.txt
