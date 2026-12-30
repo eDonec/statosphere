@@ -9,6 +9,7 @@ import {
   functionNameOf,
   isArrowFunction,
   isBlock,
+  isCallExpression,
   isClassLikeDeclaration,
   isComponentFunction,
   isFunctionDeclaration,
@@ -27,6 +28,7 @@ import {
   findJsxAttribute,
   jsxTagName,
   isReturnStatement,
+  sidesOf,
   type JsxTagged,
   type Node,
   type ReturnStatement,
@@ -205,6 +207,13 @@ function keptElement(fn: ComponentFunction): Node | undefined {
   });
 }
 
+function reportRoot(work: Work, at: Node, name: string): void {
+  const node = unwrapAll(at);
+  const choice = isCallExpression(node) && node.arguments.length === 1 ? unwrapAll(node.expression) : undefined;
+  if (choice !== undefined && sidesOf(choice).length > 0) reportAt(work, ss1001, at, name, choice.getText(), "choice");
+  else reportAt(work, ss1001, at, name);
+}
+
 function checkRoot(work: Work, component: ComponentWork): void {
   const { fn, syntax } = component;
   if (syntax.returns.length > 1) return;
@@ -235,7 +244,7 @@ function checkRoot(work: Work, component: ComponentWork): void {
   }
   if (opening !== undefined && isFailedTag(work, opening)) return;
   const at = syntax.returned ?? (isFunctionDeclaration(fn) && fn.name !== undefined ? fn.name : fn);
-  reportAt(work, ss1001, at, component.name);
+  reportRoot(work, at, component.name);
   if (syntax.returned !== undefined && !isJsxElementLike(syntax.returned)) syntax.failed.add(syntax.returned);
 }
 
@@ -391,7 +400,7 @@ export function findHeadless(work: Work): void {
     found.add(fn);
     work.failed.calls.push(fn);
     const returned = returnsOf(fn)[0]?.expression;
-    reportAt(work, ss1001, returned ?? (isFunctionDeclaration(fn) && fn.name !== undefined ? fn.name : fn), name || "default");
+    reportRoot(work, returned ?? (isFunctionDeclaration(fn) && fn.name !== undefined ? fn.name : fn), name || "default");
     return undefined;
   });
 }
