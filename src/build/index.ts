@@ -3,13 +3,14 @@ import { createHash } from "node:crypto";
 import { join, posix, resolve } from "node:path";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import { markWritten } from "../compiler/plugin-modules.ts";
-import { publicPath, toRootPath } from "../compiler/plugin.ts";
+import { filesOfForms, formsShown } from "../compiler/emit-client/compose.ts";
+import { componentKey, type LiveComponent, publicPath, toRootPath } from "../compiler/plugin.ts";
 import { sourcePackageOf } from "../compiler/source-packages.ts";
 import { openSession, type Session } from "../compiler/ts/session.ts";
 import { defaults } from "../config/defaults.ts";
 import { configFileName, loadConfig } from "../config/load.ts";
 import { asciiUrl, redirectClash, redirectLinks, redirectStub, redirectsOf, redirectTarget } from "../router/redirects.ts";
-import { matchRoute, outputFile, withBase } from "../router/routes.ts";
+import { byCodeUnit, matchRoute, outputFile, withBase } from "../router/routes.ts";
 import { budgetReport, checkBudgets, gzipBytes, type Measured } from "./budgets.ts";
 import { buildClient, type ClientBuild } from "./client-graph.ts";
 import { buildCss } from "./css-graph.ts";
@@ -69,7 +70,19 @@ function pageClash(from: string, { routes, urls }: SiteInfo, built: ReadonlyMap<
 
 const failed = (diagnostics: readonly Diagnostic[]): BuildResult => ({ ok: false, diagnostics, report: { pages: [], budgets: budgetReport(defaults().budgets, []) } });
 
-function pageChunks(client: ClientBuild | undefined, components: Usage["components"]): { eager: string[]; preloads: string[]; lazy: string[] } {
+type Starts = Pick<ClientBuild, "chunks" | "names" | "imports">;
+
+// The chunks of one page, by the ids that its roots have.
+function startsOf({ chunks, names, imports }: ClientBuild, components: readonly LiveComponent[]): Starts {
+  const of = (all: ReadonlyMap<string, string>): Map<string, string> =>
+    new Map(components.flatMap((component) => {
+      const found = all.get(componentKey(component));
+      return found === undefined ? [] : [[component.id, found]];
+    }));
+  return { chunks: of(chunks), names: of(names), imports };
+}
+
+function pageChunks(client: Starts | undefined, components: Usage["components"]): { eager: string[]; preloads: string[]; lazy: string[] } {
   const reach = (found: Usage["components"]): { entries: string[]; imported: string[] } => {
     const entries = [...new Set(found.flatMap(({ id }) => client?.chunks.get(id) ?? []))].sort();
     const imported = [...new Set(entries.flatMap((url) => client?.imports.get(url) ?? []))].filter((url) => !entries.includes(url)).sort();
@@ -130,11 +143,20 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const used = new Set(rendered.flatMap((page) => page.usage.components.map((component) => component.id)));
     const live = server.components.filter((component) => used.has(component.id));
     const late = new Set(rendered.flatMap((page) => page.usage.components.filter(({ load }) => load !== "eager").map(({ id }) => id)));
-    const split = new Set(live.filter(({ id }) => late.has(id)).map(({ file }) => file));
+    const split = new Set([...live.filter(({ id }) => late.has(id)).map(({ file }) => file), ...filesOfForms(server.models)]);
+    const shownOn = (components: Usage["components"]): LiveComponent[] => {
+      const inner = new Map(components.map(({ id, inner = [] }) => [id, new Set(inner)]));
+      return live.filter(({ id }) => inner.has(id)).map((component) => {
+        const shown = formsShown(server.models, component.file, component.name, inner.get(component.id) ?? new Set());
+        return shown === undefined ? component : { ...component, shown };
+      });
+    };
+    const shown = new Map(rendered.flatMap((page) => shownOn(page.usage.components)).map((component) => [componentKey(component), component]));
+    const started = [...shown].sort(([a], [b]) => byCodeUnit(a, b)).map(([, component]) => component);
     const client =
       live.length === 0
         ? undefined
-        : await buildClient({ config, root, session, components: live, models: server.models, split, direct: true, sourceMaps: options.sourceMaps === true && !inline });
+        : await buildClient({ config, root, session, components: started, models: server.models, split, direct: true, sourceMaps: options.sourceMaps === true && !inline });
     if (client !== undefined && hasError(client.diagnostics)) return failed(client.diagnostics);
     const prefix = publicPath(config.base);
     const serverAssets = new Set(server.assets.map((file) => file.path));
@@ -167,9 +189,10 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       const relative = inline && page.route.kind === "page";
       const stylesheets = relative ? linkedHere.map((url) => posix.relative(posix.dirname(page.file), url.slice(prefix.length))) : linkedHere;
       const layout = page.route.layouts[0] === rootLayout ? rootLayout : undefined;
-      const text = client === undefined ? undefined : pageEntry(page.usage.components, client.chunks, config.load, { whole: inline, branches: page.usage.branches, shared: page.usage.shared, nested: page.usage.nested, names: client.names, imports: client.imports });
+      const here = client && startsOf(client, shownOn(page.usage.components));
+      const text = here === undefined ? undefined : pageEntry(page.usage.components, here.chunks, config.load, { whole: inline, branches: page.usage.branches, shared: page.usage.shared, nested: page.usage.nested, names: here.names, imports: here.imports });
       const entry = text === undefined ? undefined : await entryOf(text);
-      const { eager, preloads, lazy } = pageChunks(client, page.usage.components);
+      const { eager, preloads, lazy } = pageChunks(here, page.usage.components);
       const result = finalisePage(page.html, page.usage, {
         stylesheets,
         layout,
@@ -239,7 +262,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
             config.links === "warn" ? "warning" : "error",
           );
     const measured: Measured[] = [
-      ...measuredComponents(live.filter(({ id }) => client?.names.has(id) !== true), server.models, (id) => chunkFiles.get(client?.chunks.get(id) ?? "")),
+      ...measuredComponents(started.filter((component) => client?.names.has(componentKey(component)) !== true), server.models, (key) => chunkFiles.get(client?.chunks.get(key) ?? "")),
       ...pages.flatMap(({ url: at, source: file, report }): Measured[] => [
         { budget: "pageJs", at, file, bytes: report.scriptGzipBytes },
         { budget: "pageHtml", at, file, bytes: report.htmlGzipBytes },

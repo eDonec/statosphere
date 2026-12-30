@@ -231,6 +231,7 @@ function innerAttributes(ctx: RenderContext, { id: outermost, inner }: Outer, id
     throw new Error(`${file}: \`${nameIn(ctx)}\` stands twice on one element with the same component on it. The script finds what a component holds on an element by those two. Write one of the two around the other, or leave one out.`);
   }
   inner.push(id);
+  stateOf(ctx).holds(outermost, id);
   stateOf(ctx).shares(id);
   return json === undefined ? "" : captured(ctx, innerCaptures(id), id, json, file, at);
 }

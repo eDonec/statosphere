@@ -146,7 +146,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
       absWorkingDir: root,
       entryPoints: [
         ...components.map((component) => ({
-          in: componentEntryPath(component.id),
+          in: componentEntryPath(component),
           out: `${config.assetsDir}/${entryName(component, components)}${mount ? ".mount" : ""}`,
         })),
         ...(mount ? [{ in: frameEntryPath, out: `${config.assetsDir}/frame.mount` }] : []),

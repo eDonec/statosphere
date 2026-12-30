@@ -16,6 +16,7 @@ import { givenPlaces, type Followed, followPasses, heldIn, type ModulePasses, mo
 import type { GivenPlace } from "./ts/elements.ts";
 import { followPlaces, type Places } from "./analyse/places.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
+import { composed, isOpen } from "./emit-client/compose.ts";
 import { corePrefix, devModule, emitClient, emitWhole, ownPrefix } from "./emit-client/index.ts";
 import { emitPart, partPrefix } from "./emit-client/parts.ts";
 import { type ClientModule, hasVariant, setupReexports } from "./reexports.ts";
@@ -111,6 +112,8 @@ export interface ServerPluginOptions {
 
 export interface LiveComponent {
   id: string;
+  // The forms that a page shows inside it, by their ids. Without it, all of them.
+  shown?: readonly string[];
   file: string;
   name: string;
   behaviour?: true;
@@ -854,8 +857,11 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
 
 export const frameEntryPath = "stato:own/frame";
 
-export function componentEntryPath(id: string): string {
-  return `stato:component/${id}`;
+// One component has an entry for each set of forms that a page shows inside it.
+export const componentKey = ({ id, shown }: Pick<LiveComponent, "id" | "shown">): string => (shown === undefined ? id : [id, ...shown].join("+"));
+
+export function componentEntryPath(component: Pick<LiveComponent, "id" | "shown">): string {
+  return `stato:component/${componentKey(component)}`;
 }
 
 const ownFile = fileURLToPath(import.meta.url);
@@ -879,8 +885,8 @@ const stub = (part: string) => ({ contents: `export const $${part} = () => {};\n
 function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   const { root, session } = options;
   const aliases = aliasesOf(root, session);
-  const byId = new Map(options.components.map((component) => [component.id, component]));
-  const emitted = new WeakMap<Analysis, Map<string | undefined, string>>();
+  const byId = new Map(options.components.map((component) => [componentKey(component), component]));
+  const emitted = new WeakMap<Analysis, Map<string, string>>();
   build.onStart(() => options.siteResolve?.forget());
 
   build.onResolve({ filter: /.*/ }, async (args) => {
@@ -943,6 +949,8 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   build.onLoad({ filter: /^component\//, namespace: "stato" }, (args) => {
     const component = byId.get(args.path.slice("component/".length));
     if (component === undefined) throw new Error(`No live component has the id in ${args.path}.`);
+    const whole = component.behaviour === true ? undefined : composed(options.models(), component.file, component.name, component.shown && new Set(component.shown));
+    if (whole !== undefined) return { contents: whole, resolveDir: root, loader: "js" };
     const module = writtenAt(component.file) === undefined ? resolve(root, component.file).split(sep).join("/") : `stato:written/${component.file}`;
     return {
       contents:
@@ -1046,14 +1054,17 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     const { model, source } = analysis;
     if (!hasVariant(model)) return undefined;
     const names = splitNames(file);
-    const variants = emitted.get(analysis) ?? new Map<string | undefined, string>();
+    const variants = emitted.get(analysis) ?? new Map<string, string>();
     emitted.set(analysis, variants);
-    let contents = variants.get(own);
+    const open = new Set(model.components.filter((component) => isOpen(options.models(), component)));
+    // Whether a component returns one of several depends on other modules too.
+    const variant = JSON.stringify([own, ...[...open].map(({ name }) => name)]);
+    let contents = variants.get(variant);
     if (contents === undefined) {
       const isSplit = names !== undefined && own !== undefined;
-      const { code, ranges } = names !== undefined && own === undefined ? { code: emitWhole({ sourceText: source, model }), ranges: [] } : emitClient({ sourceText: source, model, ...(isSplit ? { split: { names, own } } : {}) });
+      const { code, ranges } = names !== undefined && own === undefined ? { code: emitWhole({ sourceText: source, model }), ranges: [] } : emitClient({ sourceText: source, model, open, ...(isSplit ? { split: { names, own } } : {}) });
       contents = options.sourceMaps === true ? withSourceMap(basename(path), source, code, ranges) : code;
-      variants.set(own, contents);
+      variants.set(variant, contents);
     }
     return { contents, loader: "ts", resolveDir };
   };
