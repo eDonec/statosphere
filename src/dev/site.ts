@@ -26,7 +26,7 @@ import ss4005 from "../compiler/diagnostics/ss4005.ts";
 import ss4006 from "../compiler/diagnostics/ss4006.ts";
 import { layoutShell } from "../compiler/emit-server/head.ts";
 import { configAbove } from "../compiler/aliases.ts";
-import { type Compiled, configErrorSource, createSiblingCache, isSiteModule, isTyped, locatedText, publicPath, type SiblingCache, syntaxErrorSource, toRootPath } from "../compiler/plugin.ts";
+import { type Compiled, configErrorSource, createSiblingCache, isSiteModule, isTyped, locatedText, publicPath, routeFiles, type SiblingCache, syntaxErrorSource, toRootPath } from "../compiler/plugin.ts";
 import { markWritten } from "../compiler/plugin-modules.ts";
 import { sourcePackageOf } from "../compiler/source-packages.ts";
 import { openSession, type Session, type SessionOptions } from "../compiler/ts/session.ts";
@@ -380,6 +380,8 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       components: usage.components.map(({ id }) => buildId(id)),
       client: await comparedClient(build, opened.session),
       ...readBy(root, opened.session),
+      modules: build.server.modules,
+      starts: routeFiles(build.routes),
       trace: (keys, declarations) => trace(build.server.entryUrl, reachable(build.server), keys, declarations),
     });
   };

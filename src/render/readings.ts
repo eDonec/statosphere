@@ -4,6 +4,10 @@ export interface Reading {
   path: readonly string[];
   at?: string;
   isHanded?: boolean;
+  // The value that is copied, where only its items are kept.
+  copied?: readonly string[];
+  // Where only a text, a number or the like is kept.
+  isDone?: boolean;
   writes?: "value" | "contents";
 }
 
@@ -77,6 +81,36 @@ export function plainIn(old: Contents): readonly string[] {
     return true;
   });
   return plain;
+}
+
+const flat = `${between}*`;
+const given = `${between}?`;
+const held = `${between}#`;
+
+// What the members were: a list or an object that holds no other one, an object whose members are all known, and what is no plain value.
+export function shapeIn(old: Contents): readonly string[] {
+  const found: string[] = [];
+  let count = 0;
+  const add = (one: unknown, path: string): void => {
+    count += 1;
+    if (!isHeld(one)) return;
+    found.push(`${path}${held}`);
+    if (typeof one !== "function" && old.get(one)?.every((item) => !isHeld(item)) === true) found.push(`${path}${flat}`);
+    if (isOrdinary(one) && !Array.isArray(one)) found.push(`${path}${given}`);
+  };
+  add(old.get(undefined)?.[0], "");
+  walkMembers(old, false, (one, path) => {
+    add(one, path);
+    return true;
+  });
+  return count < most ? found : found.filter((one) => !one.endsWith(given));
+}
+
+// Whether what was read before a change is finished, and does not follow it.
+export function isFinished({ path, copied, isDone }: Reading, plain: readonly string[], shape: readonly string[]): boolean {
+  const text = path.join(between);
+  if (isDone === true || plain.includes(text) || (copied !== undefined && shape.includes(`${copied.join(between)}${flat}`))) return true;
+  return path.length > 0 && shape.includes(`${path.slice(0, -1).join(between)}${given}`) && !shape.includes(`${text}${held}`);
 }
 
 export function isPlain(own: Pick<Own, "read">): boolean {

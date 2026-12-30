@@ -5,7 +5,7 @@ import { removableEnd, removableStart } from "../compiler/emit-server/index.ts";
 import { isFunctionDeclaration, topLevelNames } from "../compiler/ts/nodes.ts";
 import type { Session } from "../compiler/ts/session.ts";
 import { keyOf, type Moved, type Statement, type Traced } from "../render/changed.ts";
-import { isRead, partLeft, type Reading } from "../render/readings.ts";
+import { type Change, isFinished, isRead, partLeft, type Reading } from "../render/readings.ts";
 import { byCodeUnit } from "../router/routes.ts";
 import type { ClientBuild } from "./client-graph.ts";
 import { readScript, type Script } from "./script-reads.ts";
@@ -67,11 +67,30 @@ export interface MovedInput {
   read(script: string): Script;
   source(file: string): string;
   trace(keys: readonly string[], declarations: readonly string[]): Promise<Traced>;
+  // The files of the routes, in the order of the render entry, and what each module imports.
+  starts: readonly string[];
+  modules: ServerBuild["modules"];
 }
 
 const always = new Map<string, number>();
 
-export async function changesUnseen({ moved, components, client, read, source, trace }: MovedInput): Promise<Diagnostic[]> {
+// Where each module runs by the imports of the source, with those that the build leaves to the browser.
+function placesOf(starts: readonly string[], modules: ServerBuild["modules"]): ReadonlyMap<string, number> {
+  const places = new Map<string, number>();
+  const seen = new Set<string>();
+  const run = (file: string): void => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const { imports = [], reads = [] } = modules.get(file) ?? {};
+    for (const one of imports) if (one.kind === "module") run(one.file);
+    for (const one of reads) run(one);
+    places.set(file, places.size);
+  };
+  for (const start of starts) run(start);
+  return places;
+}
+
+export async function changesUnseen({ moved, components, client, read, source, trace, starts, modules }: MovedInput): Promise<Diagnostic[]> {
   if (moved.length === 0) return [];
   const scripts = [...new Set(components)].flatMap((id) => {
     const text = client.sources.get(id);
@@ -83,15 +102,22 @@ export async function changesUnseen({ moved, components, client, read, source, t
   }) })).filter(({ scripts }) => scripts.length > 0);
   if (readers.length === 0) return [];
   const declarations = readers.flatMap(({ scripts }) => scripts.flatMap(({ readings }) => readings.flatMap(({ at }) => at ?? [])));
-  const { changes, times: seen } = await trace(readers.map(({ one }) => keyOf(one)), [...new Set(declarations)]);
-  const [traced, times] = [new Map(changes), new Map(seen)];
+  const { changes, times: seen, ran } = await trace(readers.map(({ one }) => keyOf(one)), [...new Set(declarations)]);
+  const [traced, times, known, places] = [new Map(changes), new Map(seen), new Set(ran), placesOf(starts, modules)];
+  // A module that only the browser loads has read the value before a change that comes after its place.
+  const isOnlyThere = (at: string | undefined): at is string => at !== undefined && !known.has(at.slice(0, at.lastIndexOf("#")));
+  const isBefore = ({ file, isWhole, isUnsure }: Statement) => (at: string | undefined): boolean => {
+    const [from, to] = isOnlyThere(at) ? [places.get(at.slice(0, at.lastIndexOf("#"))), places.get(file)] : [];
+    return isWhole && !isUnsure && from !== undefined && to !== undefined && from < to;
+  };
+  const isReadIn = (readings: readonly Reading[], change: Change, { plain, shape }: Moved, isBeforeIt: (at: string | undefined) => boolean): boolean => isRead(readings.filter((reading) => !(isBeforeIt(reading.at) && isFinished(reading, plain, shape))), change, times, plain);
   const found = readers.flatMap(({ one, scripts }) => {
     const statements = traced.get(keyOf(one)) ?? [];
     const runs = ({ file, isWhole, isMeant, declares }: Statement, { script, holds }: (typeof scripts)[number]): boolean => isMeant || (isWhole ? holds?.has(file) === true : declares.some((name) => script.declares(keyOf({ file, name }))));
-    const unseen = statements.filter((statement) => scripts.some((script) => isRead(script.readings, statement, times, one.plain) && !runs(statement, script)));
+    const unseen = statements.filter((statement) => scripts.some((script) => isReadIn(script.readings, statement, one, isBefore(statement)) && !runs(statement, script)));
     const part = partLeft(one.name, scripts.flatMap(({ readings }) => readings), one.same, one.plain);
     const isExplained = statements.length > 0 && !one.isLate;
-    const isLeft = !isExplained && scripts.some(({ readings }) => isRead(readings, one.isLate ? { same: one.sameSince, after: Number.POSITIVE_INFINITY } : { same: one.same, after: 0 }, times, one.plain));
+    const isLeft = !isExplained && scripts.some(({ readings }) => (one.isLate ? isReadIn(readings, { same: one.sameSince, after: Number.POSITIVE_INFINITY }, one, isOnlyThere) : isRead(readings, { same: one.same, after: 0 }, times, one.plain)));
     return [...unseen.map((statement) => (statement.isUnsure ? without(one, statement.declares.length > 0 ? "warning" : ss2020.severity, true, part) : atStatement(one.name, statement, source(statement.file), part))), ...(isLeft ? [without(one, ss2020.severity, false, part)] : [])];
   });
   const isError = found.filter(({ severity }) => severity === "error");
@@ -122,7 +148,7 @@ export async function valuesKept(server: Pick<ServerBuild, "components" | "modul
     const script = read(source);
     const found = own.map(keyOf).filter((key) => script.declares(key));
     const partly = found.flatMap((key) => {
-      const readings = [...new Map(script.readings(key).map((one) => [JSON.stringify(one), one])).values()];
+      const readings = [...new Map(script.readings(key).map(({ copied: _copied, isDone: _isDone, ...one }) => [JSON.stringify(one), one])).values()];
       return readings.some(({ path, at, writes }) => path.length === 0 && at === undefined && writes === undefined) ? [] : [[key, readings] as const];
     });
     if (partly.filter(([, readings]) => readings.length === 0).length === found.length) continue;

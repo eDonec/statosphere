@@ -297,10 +297,10 @@ function idsFor(ids: ReadonlyMap<string, string>, srcDir: SourceRoot, path: stri
   return JSON.stringify([...ids].filter(([key]) => key.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
+export const routeFiles = (routes: readonly Route[]): string[] => [...new Set(routes.flatMap((route) => [route.file, ...route.layouts]))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
 function renderEntrySource(routes: readonly Route[]): string {
-  const files = [...new Set(routes.flatMap((route) => [route.file, ...route.layouts]))].sort((a, b) =>
-    a < b ? -1 : a > b ? 1 : 0,
-  );
+  const files = routeFiles(routes);
   const names = new Map(files.map((file, index) => [file, `m${index}`]));
   const lines = files.map((file) => `import * as ${names.get(file)} from ${JSON.stringify(`./${file}`)};`);
   const entries = routes.map(

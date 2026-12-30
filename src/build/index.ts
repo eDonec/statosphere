@@ -5,7 +5,7 @@ import type { ClientList, ComponentModel } from "../compiler/analyse/model.ts";
 import { type Diagnostic, unique } from "../compiler/diagnostics/index.ts";
 import { markWritten } from "../compiler/plugin-modules.ts";
 import { filesOfForms, formsShown } from "../compiler/emit-client/compose.ts";
-import { componentKey, type LiveComponent, publicPath, toRootPath } from "../compiler/plugin.ts";
+import { componentKey, type LiveComponent, publicPath, routeFiles, toRootPath } from "../compiler/plugin.ts";
 import { sourcePackageOf } from "../compiler/source-packages.ts";
 import { openSession, type Session } from "../compiler/ts/session.ts";
 import { defaults } from "../config/defaults.ts";
@@ -191,6 +191,8 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
             components: [...client.holds.keys()],
             client: await buildClient({ config, root, session, components: started, models, split, named: true }),
             ...readBy(root, session),
+            modules: server.modules,
+            starts: routeFiles(routes),
             trace: (keys, declarations) => trace(server.entryUrl, noted, keys, declarations),
           });
     const prefix = publicPath(config.base);

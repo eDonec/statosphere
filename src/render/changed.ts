@@ -1,4 +1,4 @@
-import { isPlain, plainIn, sameIn } from "./readings.ts";
+import { isPlain, plainIn, sameIn, shapeIn } from "./readings.ts";
 
 export interface Statement {
   file: string;
@@ -26,6 +26,7 @@ export interface Moved {
   same?: readonly string[] | undefined;
   sameSince?: readonly string[] | undefined;
   plain: readonly string[];
+  shape: readonly string[];
 }
 
 export type Contents = ReadonlyMap<object | undefined, readonly unknown[]>;
@@ -210,10 +211,12 @@ export function note(files: readonly string[]): void {
 // An object whose member is refused where it is given needs no second message.
 export const tell = (value: unknown): void => void told.add(value);
 
-function movedNow(): Map<Own, Moved> {
+type Found = Omit<Moved, "shape">;
+
+function movedNow(): Map<Own, Found> {
   const changed = new Set<object>();
   for (const [value, { held }] of noted) if (!isSame(held, heldIn(value))) changed.add(value);
-  const found = new Map<Own, Moved>();
+  const found = new Map<Own, Found>();
   for (const [file, names] of owned) {
     for (const [name, own] of names) {
       if (Object.is(current(own), own.value) && !leadsTo(own.value, changed)) continue;
@@ -257,7 +260,7 @@ export function moved(): readonly Moved[] {
     if ((own.isCache && (then === undefined || isGrown(own, isHeld(own.value) ? noted.get(own.value)?.held : undefined))) || leadsTo(own.value, told)) return [];
     const declared = notedAt(own.value);
     const same = sameIn(declared, own);
-    return [{ ...one, isLate, same, sameSince: then === undefined ? same : sameIn(then, own), plain: plainIn(declared) }];
+    return [{ ...one, isLate, same, sameSince: then === undefined ? same : sameIn(then, own), plain: plainIn(declared), shape: shapeIn(declared) }];
   });
 }
 
@@ -269,6 +272,8 @@ export function watch(keys: readonly string[], declarations: readonly string[]):
 export interface Traced {
   changes: readonly (readonly [key: string, statements: readonly Statement[]])[];
   times: readonly (readonly [key: string, count: number])[];
+  // The modules that ran.
+  ran: readonly string[];
 }
 
-export const seen = (): Traced => ({ changes: [...(watched ?? [])].map(([key, { statements }]) => [key, statements]), times: [...times] });
+export const seen = (): Traced => ({ ran: [...owned.keys()], changes: [...(watched ?? [])].map(([key, { statements }]) => [key, statements]), times: [...times] });

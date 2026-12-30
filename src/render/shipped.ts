@@ -36,7 +36,7 @@ export function $passed(library: string, file: string, start: number, end: numbe
   }
 }
 
-interface ShippedMove extends Omit<Moved, "plain"> {
+interface ShippedMove extends Omit<Moved, "plain" | "shape"> {
   statement?: Statement;
   part: string | undefined;
 }

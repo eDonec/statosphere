@@ -47,9 +47,11 @@ export interface Script {
   readings(key: string): readonly Reading[];
 }
 
-const givesPlain = /^(?:String|Number|Boolean|BigInt|parseInt|parseFloat|isNaN|isFinite|encodeURI|encodeURIComponent|decodeURI|decodeURIComponent|JSON\.stringify|(?:Math|Number)\.\w+|Array\.isArray)$/;
-const givesCopy = /^(?:structuredClone|Object\.(?:keys|values|entries|fromEntries)|Array\.(?:from|of)|new (?:Set|Map|Date|Array))$/;
+const givesPlain = /^(?:String|Number|Boolean|BigInt|parseInt|parseFloat|isNaN|isFinite|encodeURI|encodeURIComponent|decodeURI|decodeURIComponent|JSON\.stringify|Object\.keys|(?:Math|Number)\.\w+|Array\.isArray)$/;
+const givesCopy = /^(?:structuredClone|Object\.(?:values|entries|fromEntries)|Array\.(?:from|of)|new (?:Set|Map|Date|Array))$/;
 const callsAtOnce = new Set(["map", "filter", "some", "every", "find", "findIndex", "findLast", "findLastIndex", "reduce", "reduceRight", "flatMap", "sort", "toSorted", "replace", "replaceAll"]);
+
+const givesItself = new Set(["sort", "reverse", "fill", "copyWithin", "add", "set", "valueOf"]);
 
 const adds = new Set(["push", "unshift", "add", "set", "delete", "clear"]);
 
@@ -132,13 +134,21 @@ export function readScript(tree: SourceFile, declared: (file: string) => readonl
   const passesOn = (node: Node): boolean =>
     [isPropertyAccessExpression, isElementAccessExpression, isParenthesizedExpression, isArrayLiteralExpression, isObjectLiteralExpression, isPropertyAssignment, isShorthandPropertyAssignment, isSpreadElement, isSpreadAssignment, isConditionalExpression, isBinaryExpression, isReturnStatement].some((is) => is(node)) || node.kind === SyntaxKind.Block;
 
-  type When = { at: readonly string[]; isHanded: boolean } | undefined;
+  const copies = (parent: Node, node: Node): boolean => {
+    if (isSpreadElement(parent) || isSpreadAssignment(parent)) return true;
+    if (!isCallExpression(parent) && !isNewExpression(parent)) return false;
+    return parent.expression === node ? isPropertyAccessExpression(node) && !givesItself.has(node.name.text) && !methods.has(node.name.text) : isOf(givesCopy, parent);
+  };
+
+  type When = { at: readonly string[]; isHanded: boolean; isCopied: boolean; isDone: boolean } | undefined;
   const asked = new Set<string>();
   type Calls = ReadonlyMap<Node, Node>;
 
   const whenOf = (from: Node, calls: Calls = new Map()): When => {
     let isHanded = false;
     let isPlain = false;
+    let isCopied = false;
+    let isDone = false;
     for (let node = from, next = from; ; node = next) {
       const { parent } = node;
       next = parent;
@@ -146,10 +156,10 @@ export function readScript(tree: SourceFile, declared: (file: string) => readonl
       if (isVariableDeclaration(parent) && isVariableStatement(parent.parent.parent) && parent.parent.parent.parent === tree) {
         const names = topLevelNames(parent.parent.parent);
         const at = names.flatMap((name) => locals.get(name)?.key || []);
-        return at.length === names.length ? { at, isHanded } : undefined;
+        return at.length === names.length ? { at, isHanded, isCopied, isDone } : undefined;
       }
       const followed = isPlain ? undefined : isVariableDeclaration(parent) && isIdentifier(parent.name) ? { uses: usesIn(parent.name), calls } : parameterOf(parent, node, calls);
-      const found = followed === undefined ? undefined : combined(followed.uses.map((use) => whenOf(use, followed.calls)), isHanded);
+      const found = followed === undefined ? undefined : combined(followed.uses.map((use) => whenOf(use, followed.calls)), isHanded, isCopied, isDone);
       if (found !== undefined) return found;
       if (isFunction(parent)) {
         if (isAsync(parent)) return undefined;
@@ -159,12 +169,16 @@ export function readScript(tree: SourceFile, declared: (file: string) => readonl
           continue;
         }
         const call = parent.parent;
-        if (!(isCallExpression(call) && call.expression !== parent && isPropertyAccessExpression(call.expression) && callsAtOnce.has(call.expression.name.text) && !methods.has(call.expression.name.text))) return combined(calledFrom(parent), isHanded);
+        if (!(isCallExpression(call) && call.expression !== parent && isPropertyAccessExpression(call.expression) && callsAtOnce.has(call.expression.name.text) && !methods.has(call.expression.name.text))) return combined(calledFrom(parent), isHanded, isCopied, isDone);
         next = call;
       } else if (isClassDeclaration(parent) || isClassExpression(parent)) return undefined;
       else if (isBinaryExpression(parent) && isAssignmentOperator(parent.operatorToken.kind)) return undefined;
-      else if ((isBinaryExpression(parent) && isPlainOperator(parent.operatorToken.kind)) || isTemplateSpan(parent) || isPrefixUnaryExpression(parent) || ((isCallExpression(parent) || isNewExpression(parent)) && parent.expression !== node && isOf(givesPlain, parent))) isPlain = true;
+      else if ((isBinaryExpression(parent) && isPlainOperator(parent.operatorToken.kind)) || isTemplateSpan(parent) || isPrefixUnaryExpression(parent) || ((isCallExpression(parent) || isNewExpression(parent)) && parent.expression !== node && isOf(givesPlain, parent))) {
+        isPlain = true;
+        isDone ||= !isHanded;
+      }
       else if (!isPlain && !(isCallExpression(parent) || isNewExpression(parent) ? isCleanCall(parent, node) : passesOn(parent))) isHanded = true;
+      if (!isHanded && copies(parent, node)) isCopied = true;
     }
   };
   const usesIn = (name: Node): readonly Node[] => {
@@ -191,7 +205,7 @@ export function readScript(tree: SourceFile, declared: (file: string) => readonl
     if (names.length === 0 || !names.every((name) => name !== undefined && isIdentifier(name))) return undefined;
     return { uses: names.flatMap((name) => usesIn(name as Node)), calls: new Map([...calls, [body, call]]) };
   };
-  const combined = (all: readonly When[], isHanded: boolean): When => (all.length === 0 || all.includes(undefined) ? undefined : { at: all.flatMap((one) => one?.at ?? []), isHanded: isHanded || all.some((one) => one?.isHanded === true) });
+  const combined = (all: readonly When[], isHanded: boolean, isCopied: boolean, isDone: boolean): When => (all.length === 0 || all.includes(undefined) ? undefined : { at: all.flatMap((one) => one?.at ?? []), isHanded: isHanded || all.some((one) => one?.isHanded === true), isCopied: isCopied || all.every((one) => one?.isCopied === true), isDone: isDone || all.every((one) => one?.isDone === true) });
   const calledFrom = (body: Node): readonly When[] => {
     const [name] = [...locals].find(([, local]) => local.body === body) ?? [];
     if (name === undefined || asked.has(name)) return [undefined];
@@ -217,6 +231,12 @@ export function readScript(tree: SourceFile, declared: (file: string) => readonl
     }
   };
 
+  const isMethodOf = (use: Node, path: readonly string[]): boolean => {
+    let node = use;
+    for (let left = path.length; left > 0; node = node.parent) if (isPropertyAccessExpression(node.parent) || isElementAccessExpression(node.parent)) left -= 1;
+    return path.length > 0 && isCallExpression(node.parent) && node.parent.expression === node;
+  };
+
   const writesOnly = (use: Node): "value" | "contents" | undefined => {
     let node = use;
     while ((isPropertyAccessExpression(node.parent) || isElementAccessExpression(node.parent)) && node.parent.expression === node) node = node.parent;
@@ -234,7 +254,7 @@ export function readScript(tree: SourceFile, declared: (file: string) => readonl
       const written = writesOnly(use);
       if (written !== undefined) return pathsOf(use).map((path) => ({ path: written === "value" ? path : path.slice(0, -1), writes: written }));
       const when = whenOf(use);
-      return pathsOf(use).flatMap((path): Reading[] => (when === undefined ? [{ path }] : when.at.map((at) => ({ path, at, ...(when.isHanded ? { isHanded: true } : {}) }))));
+      return pathsOf(use).flatMap((path): Reading[] => (when === undefined ? [{ path }] : when.at.map((at) => ({ path, at, ...(when.isHanded ? { isHanded: true } : {}), ...(when.isCopied ? { copied: isMethodOf(use, path) ? path.slice(0, -1) : path } : {}), ...(when.isDone ? { isDone: true } : {}) }))));
     });
   return {
     declares: (key) => keys.has(key),

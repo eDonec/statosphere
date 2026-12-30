@@ -178,7 +178,7 @@ export async function trace(url: string, noted: readonly string[], keys: readonl
   const lane = openLane(defaultRenderTimeoutMs, () => 1);
   try {
     const [answer] = answersOf(await Promise.allSettled([lane.send({ kind: "trace", url, noted, keys, declarations }, "Loading the render entry again")]), (one) => one);
-    return answer?.kind === "trace" ? answer.seen : { changes: [], times: [] };
+    return answer?.kind === "trace" ? answer.seen : { changes: [], times: [], ran: [] };
   } finally {
     await lane.terminate();
   }

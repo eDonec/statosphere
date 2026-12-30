@@ -249,3 +249,41 @@ describe("a value that another place changes, wherever client code reads it", ()
 
   it("builds right code", async () => deepEqual([...(await folders("right", Object.values(right)))].map(([at, said]) => [Object.keys(right)[at], said]), []));
 });
+
+describe("a value that is read as the modules load", () => {
+  const held = { "src/held.ts": 'export const held: { seen: string; list: string[]; all: Map<string, string>; more?: string } = { seen: "b", list: ["a"], all: new Map([["a", "b"]]) };\nexport const change = (): void => { held.seen = "c"; held.list.push("c"); held.all.set("a", "c"); held.more = "c"; };\n' };
+  const reads: Readonly<Record<string, string>> = { member: "held.seen", names: "Object.keys(held).length", spread: "[...held.list].length", object: "{ ...held.list }", get: 'held.all.get("a")', joined: "held.list.join()", branch: 'held.more ?? "none"' };
+  const changes: Readonly<Record<string, readonly [other: string, jsx?: string, page?: string]>> = {
+    module: ['import { change } from "./held.ts";\nchange();\nexport {};\n'],
+    timer: ['import { change } from "./held.ts";\nsetTimeout(() => change(), 0);\nexport {};\n'],
+    page: ["export {};\n", "<Change />", 'import { change } from "../held.ts";\nfunction Change() {\n  change();\n  return <i>x</i>;\n}\n'],
+  };
+  const places: Readonly<Record<string, readonly [part: string, more?: Files]>> = {
+    handler: ['import { start } from "./start.ts";\nexport function Part() {\n  let n = $state("");\n  return <button type="button" onClick={() => (n = JSON.stringify(start))}>{n}</button>;\n}\n'],
+    effect: ['import { start } from "./start.ts";\nexport function Part() {\n  let n = $state(0);\n  let m = $state("");\n  $effect(() => { m = n + JSON.stringify(start); });\n  return <button type="button" onClick={() => (n += 1)}>{m}</button>;\n}\n'],
+    client: ['import { start } from "./start.ts";\nexport function Part() {\n  const me = $ref<HTMLElement>();\n  $client(() => { me.title = JSON.stringify(start); });\n  return <b ref={me}>x</b>;\n}\n'],
+    behaviour: ['import show from "./show.client.ts";\nexport const Part = () => <b use={show}>x</b>;\n', { "src/show.client.ts": 'import { start } from "./start.ts";\nexport default (at: HTMLElement): void => { at.title = JSON.stringify(start); };\n' }],
+    text: ['import { start } from "./start.ts";\nexport function Part() {\n  let n = $state(0);\n  return <button type="button" onClick={() => (n += 1)}>{n + JSON.stringify(start)}</button>;\n}\n'],
+  };
+  const site = (read: string, [other, jsx = "", own = ""]: readonly [string, string?, string?], [part, more = {}]: readonly [string, Files?], isFirst = false): Files => ({
+    ...held,
+    ...more,
+    "src/start.ts": `import { held } from "./held.ts";\nexport const start = ${read};\n`,
+    "src/other.ts": other,
+    "src/part.tsx": part,
+    "src/pages/index.tsx": `${isFirst ? 'import "../other.ts";\n' : ""}import { Part } from "../part.tsx";\n${isFirst ? "" : 'import "../other.ts";\n'}${own}export default () => <main>${jsx}<Part /></main>;\n`,
+  });
+
+  it("is right in the browser where the change comes later, also in a module that only the browser runs", async () => {
+    const cells = Object.entries(reads).flatMap(([read, text]) => Object.entries(changes).flatMap(([by, change]) => Object.entries(places).map(([place, at]) => ({ name: `${read} ${by} ${place}`, files: site(text, change, at) }))));
+    deepEqual([...(await folders("early-read", cells.map(({ files }) => files)))].map(([at, said]) => [cells[at]?.name, said]), []);
+  });
+
+  it("is refused where the change comes first, or where what it keeps changes with it", async () => {
+    const [change, handler] = [changes.module as readonly [string], places.handler as readonly [string]];
+    const kept: Readonly<Record<string, string>> = { whole: "held", list: "held.list", object: "{ ...held }", inside: "[held.list]", closure: "((to: typeof held) => ({ toJSON: () => to.seen }))(held)", sorted: "held.list.sort()" };
+    const files = [...Object.values(reads).map((read) => site(read, change, handler, true)), ...Object.values(kept).map((read) => site(read, change, handler))];
+    const said = await folders("late-read", files);
+    deepEqual([...Object.keys(reads), ...Object.keys(kept)].map((name, at) => [name, said.get(at)?.every((one) => one.startsWith("SS2020 error Client code reads `held`, which "))]), [...Object.keys(reads), ...Object.keys(kept)].map((name) => [name, true]));
+  });
+});
