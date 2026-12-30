@@ -566,7 +566,8 @@ export function passOf(work: Work, component: ComponentWork, opening: JsxTagged,
   const reading = attributes.filter(isRead);
   const spreads = opening.attributes.properties.filter(isJsxSpreadAttribute);
   const all = spreads.flatMap((spread) => heldBy(component, spread) ?? []);
-  const held = all.find((found) => found.states.size > 0);
+  // A tag without a fact takes no state from any use, so what is only kept beside state may go to it.
+  const held = all.find((found) => (fact === undefined ? [...found.states.values()].some((state) => !isKept(component, state)) : found.states.size > 0));
   const own = ownOf(component, opening);
   const others = all.filter(({ spread }) => slotUses.get(opening)?.value !== spread.expression);
   const first = reading[0] ?? held?.spread;
@@ -603,12 +604,13 @@ export function passOf(work: Work, component: ComponentWork, opening: JsxTagged,
     if (!fact.live.includes(name)) {
       if (isRefusedIn(work, attribute)) return leave();
       const value = attribute.initializer?.getText() ?? "";
+      const local = name.replace(/\W+(\w)/g, (_, letter: string) => letter.toUpperCase());
       refuse(
         work,
         attribute,
         `State that reaches the prop \`${name}\` of \`<${tag}>\` by a way the compiler does not follow`,
         "It follows a value from `$state`, `$derived`, a resource, a store, a live context or a live prop, by the name it has in this component.",
-        isHandlerName(name) ? `Write a function in place, which calls it when the event comes: \`${name}={() => ${value.replace(/^\{|\}$/g, "")}?.()}\`.` : `Name the value first, \`const ${name} = $derived(${value.replace(/^\{|\}$/g, "")});\`, and pass \`${name}={${name}}\`.`,
+        isHandlerName(name) ? `Write a function in place, which calls it when the event comes: \`${name}={() => ${value.replace(/^\{|\}$/g, "")}?.()}\`.` : `Name the value first, \`const ${local} = $derived(${value.replace(/^\{|\}$/g, "")});\`, and pass \`${name}={${local}}\`.`,
       );
     }
   }

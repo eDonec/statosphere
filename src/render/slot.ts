@@ -69,7 +69,7 @@ function joined(one: unknown, other: unknown, textOf: (value: unknown) => string
 // What `<Slot>` writes: what it has itself, under what the given element has of its own.
 export function $slot(added: Props, given: Props | undefined, prop: string | undefined, value: unknown, file: string, position: string, unmixed: readonly string[] = [], urls: readonly string[] = []): Props {
   const own = { ...(value instanceof Own ? value.props : {}), ...(prop === undefined ? {} : $as(given, prop, undefined)) };
-  const all: Record<string | symbol, unknown> = Object.fromEntries(Object.entries(added).filter(([name, one]) => !name.includes("/") && !(name === prop && one === given?.[name])));
+  const all: Record<string | symbol, unknown> = Object.fromEntries(Object.entries(added).filter(([name, one]) => one !== undefined && !name.includes("/") && !(name === prop && one === given?.[name])));
   if (own.use !== undefined && own.use !== null && all.use !== undefined && all.use !== null) {
     throw new Error(`${file}:${position}: Both the element in \`${prop ?? "of"}\` and this \`<Slot>\` have a behaviour in \`use\`, and an element has one. Leave \`use\` out on one of them, or write one behaviour that starts both.`);
   }

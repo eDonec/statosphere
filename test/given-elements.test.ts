@@ -393,6 +393,23 @@ export function Fold({ of }: { of: JSX.Element }) { let open = $state(false); re
     await rejects(mainOf(siteOf(parts, around("<parts.Trigger aria-expanded={true} render={<parts.Plain />} />"))), /of the route `\/` \(src\/pages\/index\.tsx\) failed: src\/parts\.tsx:\d+:\d+: `Trigger` is given the attribute `aria-expanded`\. .* Leave `aria-expanded` out where `<Trigger>` is used, or write it after the spread in `Trigger`\./);
   });
 
+  it("refuses an attribute that another part adds where the given one writes it from state before the props", async () => {
+    const parts = `export const Tip = ({ render, open, ...rest }: Props & { open?: boolean }) => <Slot of={render ?? <button type="button" />} data-state={open ? "open" : undefined} {...rest} />;
+export const Bare = ({ render, ...rest }: Props) => <Slot of={render ?? <button type="button" />} data-kind="tip" {...rest} />;
+export const Trigger = ({ render, active, ...rest }: Props & { active?: boolean }) => <Slot of={render ?? <button type="button" />} data-state={active ? "on" : undefined} {...rest} />;`;
+    const around = (use: string): string => `function Demo() { let n = $state(1); return <p><b onClick={() => (n += 1)} />${use}</p>; }\n${page("<Demo />")}`;
+    match(await mainOf(siteOf(parts, around("<parts.Bare render={<parts.Trigger active={n > 0} />} />"))), /<button [^>]*data-kind="tip"[^>]*data-state="on"|<button [^>]*data-state="on"[^>]*data-kind="tip"/);
+    match(await mainOf(siteOf(parts, around("<parts.Tip render={<parts.Trigger active={n > 0} />} />"))), /<button [^>]*data-state="on"/);
+    await rejects(mainOf(siteOf(parts, around("<parts.Tip open render={<parts.Trigger active={n > 0} />} />"))), /`Trigger` is given the attribute `data-state`\. Its `<button>` takes that attribute from state/);
+  });
+
+  it("builds a component that hands its props to a part and to a `<Slot>` of its own", async () => {
+    const parts = `export const Button = ({ render, ...props }: Props) => <Slot of={render ?? <button type="button" />} {...props} />;
+export const Twice = ({ render, title, ...rest }: Props) => <span><Button {...rest} title={title} /><Slot of={render ?? <button type="button" />} {...rest} /></span>;`;
+    const demo = `function Demo() { let n = $state(0); return <p><b onClick={() => (n += 1)} /><parts.Button data-track={"s" + n} /><parts.Twice title={"t" + n} /></p>; }\n${page("<Demo />")}`;
+    match(await mainOf(siteOf(parts, demo)), /<span[^>]*><button [^>]*title="t0"[^>]*><\/button><button type="button"><\/button><\/span>/);
+  });
+
   it("reads a prop by a name in brackets, where no use gives it state", async () => {
     const parts = `export const Bar = ({ value, ...props }: { value: number; "aria-label"?: string; title?: string }) => <i lang={props["aria-label"] ? "a" : "b"} {...props} aria-valuenow={value} />;`;
     const around = (use: string): string => `function Demo() { let n = $state(0); return <p><b onClick={() => (n += 1)} />${use}</p>; }\n${page("<Demo />")}`;
@@ -441,7 +458,7 @@ export default function Page() { let n = $state(0); return <main onClick={() => 
     try {
       const { model } = emitter.emit("src/parts.tsx");
       const found = (model?.components ?? []).filter(({ form }) => form === 0).map(({ name, receives }) => [name, receives.map(({ prop, kept }) => (kept === true ? `${prop} kept` : prop)).sort()]);
-      deepEqual(Object.fromEntries(found), { Button: ["data-track kept", "id"], Dialog: ["data-track kept", "id"], Popup: ["data-track", "id kept"], Tip: ["id kept", "track"] });
+      deepEqual(Object.fromEntries(found), { Button: ["id"], Dialog: ["id"], Popup: ["data-track", "id kept"], Tip: ["id kept", "track"] });
     } finally {
       emitter.close();
     }

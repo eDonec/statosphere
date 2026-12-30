@@ -571,21 +571,29 @@ function withoutEnd(tag: string, names: readonly string[], spread: JsxSpreadAttr
   return `, ${literal(tag)}, [${names.map(literal).join(", ")}], $file, ${positionOf(spread)}${part === undefined ? "" : `, ${literal(part)}`})`;
 }
 
+function isBound(e: ServerEmit, property: JsxAttribute | JsxSpreadAttribute): boolean {
+  const value = isJsxAttribute(property) && property.initializer !== undefined && isJsxExpression(property.initializer) ? property.initializer.expression : undefined;
+  return value !== undefined && e.live?.isBinding(value) === true;
+}
+
+const boundBefore = (e: ServerEmit, given: readonly (JsxAttribute | JsxSpreadAttribute)[], spread: JsxSpreadAttribute): string[] =>
+  given.slice(0, given.indexOf(spread)).filter(isJsxAttribute).filter((attribute) => isBound(e, attribute)).map(jsxAttributeName);
+
+// A spread of an object that must not hold these names.
+function writeWithout(e: ServerEmit, tag: string, names: readonly string[], spread: JsxSpreadAttribute, write = (): void => e.emitNode(spread.expression)): void {
+  if (names.length > 0) e.helpers.add("$without");
+  e.out.insert(names.length > 0 ? "...$without(" : "...");
+  write();
+  if (names.length > 0) e.out.insert(withoutEnd(tag, names, spread));
+}
+
 // Attributes before the last spread go into its object, where a later one wins; the names written after it are taken out.
 function writeSpread(e: ServerEmit, tag: string, spread: Node, given: readonly (JsxAttribute | JsxSpreadAttribute)[], names: readonly string[]): void {
-  const isBound = (property: JsxAttribute | JsxSpreadAttribute): boolean => {
-    const value = isJsxAttribute(property) && property.initializer !== undefined && isJsxExpression(property.initializer) ? property.initializer.expression : undefined;
-    return value !== undefined && e.live?.isBinding(value) === true;
-  };
   e.out.insert(`${literal(tag)}, { `);
-  given.filter((property) => e.side !== "off" || !isBound(property)).forEach((property, index) => {
+  given.filter((property) => e.side !== "off" || !isBound(e, property)).forEach((property, index) => {
     if (index > 0) e.out.insert(", ");
     if (isJsxSpreadAttribute(property)) {
-      const names = given.slice(0, given.indexOf(property)).filter(isJsxAttribute).filter(isBound).map(jsxAttributeName);
-      if (names.length > 0) e.helpers.add("$without");
-      e.out.insert(names.length > 0 ? "...$without(" : "...");
-      e.emitNode(property.expression);
-      if (names.length > 0) e.out.insert(withoutEnd(tag, names, property));
+      writeWithout(e, tag, boundBefore(e, given, property), property);
     } else {
       checkName(e, property);
       e.out.insert(`${propertyKey(jsxAttributeName(property))}: `);
@@ -609,8 +617,7 @@ function writeSlot(e: ServerEmit, tag: string, opening: JsxTagged, slot: SlotUse
   e.out.insert(`${literal(tag)}, $slot({`);
   const entries: (() => void)[] = given.filter((property) => !isJsxSpreadAttribute(property) || property.expression !== slot.value).map((property) => () => {
     if (isJsxSpreadAttribute(property)) {
-      e.out.insert("...");
-      e.emitNode(property.expression);
+      writeWithout(e, tag, boundBefore(e, given, property), property);
       return;
     }
     checkName(e, property);
@@ -849,17 +856,16 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
       const { expression } = attribute;
       const group = groups.get(expression);
       const rename = group?.rename ?? renamings.get(expression);
-      const withheld = [...new Set(e.live?.withheld(attribute) ?? [])];
-      if (withheld.length > 0) e.helpers.add("$without");
-      e.out.insert(withheld.length > 0 ? "...$without(" : "...");
-      if (rename !== undefined) {
-        e.helpers.add("$as");
-        e.out.insert("$as(");
-      }
-      if (group?.rename?.from !== undefined) e.out.insert(group.name);
-      else e.emitNode(expression);
-      if (rename !== undefined) e.out.insert(`, ${rename.from === undefined ? "undefined" : literal(rename.from)}, ${literal(rename.to ?? "")})`);
-      if (withheld.length > 0) e.out.insert(withoutEnd(jsxTagName(opening), withheld, attribute));
+      const withheld = [...new Set([...(e.live?.withheld(attribute) ?? []), ...(slot === undefined ? [] : boundBefore(e, opening.attributes.properties, attribute))])];
+      writeWithout(e, jsxTagName(opening), withheld, attribute, () => {
+        if (rename !== undefined) {
+          e.helpers.add("$as");
+          e.out.insert("$as(");
+        }
+        if (group?.rename?.from !== undefined) e.out.insert(group.name);
+        else e.emitNode(expression);
+        if (rename !== undefined) e.out.insert(`, ${rename.from === undefined ? "undefined" : literal(rename.from)}, ${literal(rename.to ?? "")})`);
+      });
     } else {
       e.out.insert(`${propertyKey(jsxAttributeName(attribute))}: `);
       const { written, functions } = handlerIn(attribute, e.functions);
