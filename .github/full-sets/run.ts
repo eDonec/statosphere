@@ -5,13 +5,13 @@ import type { Result } from "./shared.ts";
 // usage: run.ts <set> <engine> <mode> <count> <seed>...   with OLD, NEW, REF and OUT. What is wrong on NEW runs on OLD too.
 const [set, engine, mode, count, ...seeds] = process.argv.slice(2) as [string, string, string, string, ...string[]];
 const { OLD, NEW, REF, OUT } = process.env as Record<string, string>;
-const script = { handed: "handed.ts", values: "values.ts", rows: "rows.mjs", first: "first.ts", "bytes-handed": "bytes.ts", "bytes-pages": "bytes.ts" }[set];
+const script = { handed: "handed.ts", values: "values.ts", played: "values.ts", slots: "slots.ts", rows: "rows.mjs", first: "first.ts", "bytes-handed": "bytes.ts", "bytes-pages": "bytes.ts" }[set];
 if (script === undefined || !OLD || !NEW || !OUT) throw new Error("usage");
 mkdirSync(OUT, { recursive: true });
 
 const once = (repo: string, seed: string, only?: string[]): Promise<Result | { failed: string }> =>
   new Promise((done) => {
-    const child = spawn(process.execPath, [`${import.meta.dirname}/${script}`, repo, seed, count, ...(only && set === "rows" ? [only.join(",")] : [])], { env: { ...process.env, ENGINE: engine, DEV: mode === "dev" ? "1" : "", KIND: set.slice(6), ...(set === "handed" && { CASES: OLD }) } });
+    const child = spawn(process.execPath, [`${import.meta.dirname}/${script}`, repo, seed, count, ...(only && set === "rows" ? [only.join(",")] : [])], { env: { ...process.env, ENGINE: engine, DEV: mode === "dev" ? "1" : "", KIND: set.slice(6), PLAY: set === "played" ? "1" : "", ...(set === "handed" && { CASES: OLD }) } });
     let text = "";
     for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (part: string) => (text += part));
     child.on("close", (code, signal) => {

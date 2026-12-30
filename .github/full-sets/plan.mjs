@@ -9,6 +9,8 @@ const run = (set, engine, mode, count, seeds) => ({ set, engine, mode, count, se
 export const jobs = [
   { name: "bytes", engine: "none", runs: [run("bytes-handed", "none", "build", 200, from(96, 10)), run("bytes-pages", "none", "build", 220, [901, 907, 1002, 1003, 1004, 1005])] },
   ...[[5001, 5002], [6001, 6002]].map((seeds, part) => ({ name: `bytes slots ${part + 1}/2`, engine: "none", runs: [run("bytes-pages", "none", "build", 100, seeds)] })),
+  { name: "slots chromium", engine: "chromium", runs: [run("slots", "chromium", "build", 100, [1, 2])] },
+  { name: "played chromium", engine: "chromium", runs: [run("played", "chromium", "build", 40, [5001, 6001])] },
   ...engines.flatMap((engine) => [
     { name: `handed ${engine}`, engine, runs: [run("handed", engine, "build", 200, from(96, 10)), run("handed", engine, "dev", 200, from(96, 5)), run("handed", engine, "build", 200, [121])] },
     { name: `values ${engine} 1/3`, engine, runs: [run("values", engine, "build", 160, [41, 42, 43])] },

@@ -1,7 +1,8 @@
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { names, only } from "./plan.mjs";
 
-// A known failure holds what the page showed, or what the build said when it stopped. What is accepted is another page than before, and a right one. Another fault of the same case is a finding.
+// `mended` is the code that the case is refused with once it is mended.
+// A known failure holds what the page showed, or what the build said when it stopped. Another fault of the same case is a finding.
 const known = JSON.parse(readFileSync(new URL("known.json", import.meta.url), "utf8"));
 const [folder, title] = process.argv.slice(2);
 const results = new Map(readdirSync(folder, { recursive: true }).filter((file) => file.endsWith(".json")).map((file) => JSON.parse(readFileSync(`${folder}/${file}`, "utf8"))).map((one) => [one.name, one]));
@@ -26,8 +27,8 @@ for (const { name, refused } of all) for (const { id, what } of refused) {
 }
 for (const { set, engine, mode, seed, findings } of all) for (const { id, what, old } of findings) {
   const name = `${set}-${engine}-${mode}-${seed}-${id}`;
-  const accepted = known[name]?.accepted;
-  if (accepted !== undefined ? /\n +second (.*)/.exec(what)?.[1].includes(accepted) : known[name] !== undefined && /GOT +(.*)/.exec(what)?.[1] === known[name]) {
+  const first = known[name]?.first;
+  if (first !== undefined ? what.startsWith(`${first}\n`) : known[name] !== undefined && /GOT +(.*)/.exec(what)?.[1] === known[name]) {
     still.add(name);
     continue;
   }
@@ -39,10 +40,11 @@ for (const { set, engine, mode, seed, findings } of all) for (const { id, what, 
 for (const [key, { where, what, old }] of merged) lines.push(`### ${key} (${where.join(", ")})`, "", `On 0.10.0: ${old || "not asked"}`, "", "```", what, "```", "");
 const ran = Object.keys(known).filter((name) => all.some((one) => name.startsWith(`${one.name}-`)));
 const gone = ran.filter((name) => !still.has(name) && !all.some(({ name: run, findings, refused }) => [...findings, ...refused].some(({ id }) => name === `${run}-${id}`)));
-const changed = ran.filter((name) => !still.has(name) && !gone.includes(name));
+const stopped = ran.filter((name) => known[name].mended !== undefined && !still.has(name) && all.some(({ name: run, refused }) => refused.some(({ id, what }) => name === `${run}-${id}` && what.includes(known[name].mended))));
+const changed = ran.filter((name) => !still.has(name) && !gone.includes(name) && !stopped.includes(name));
 const at = lines.indexOf("## Notes");
-lines.splice(at, 0, `Findings: ${merged.size}`, "", "## Known failures", "", ...Object.keys(known).map((name) => `- ${name}: ${still.has(name) ? (known[name].accepted ? "differs as accepted" : "still fails") : gone.includes(name) ? "PASSES NOW, take it off known.json" : changed.includes(name) ? "FAILS OR IS REFUSED IN ANOTHER WAY" : "no result"}`), "");
+lines.splice(at, 0, `Findings: ${merged.size}`, "", "## Known failures", "", ...Object.keys(known).map((name) => `- ${name}: ${still.has(name) ? "still fails" : gone.includes(name) ? "PASSES NOW, take it off known.json" : stopped.includes(name) ? `REFUSED WITH ${known[name].mended} NOW, take it off known.json` : changed.includes(name) ? "FAILS OR IS REFUSED IN ANOTHER WAY" : "no result"}`), "");
 const text = lines.join("\n");
 console.log(text);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text.length > 900_000 ? `${text.slice(0, 900_000)}\n\nCut here; the log has the rest.` : text);
-if (missing.length + merged.size + gone.length + changed.length > 0) process.exit(1);
+if (missing.length + merged.size + gone.length + stopped.length + changed.length > 0) process.exit(1);

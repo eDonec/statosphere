@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { buildKept, engineOf, finish, isDev, listed, loader, serve } from "./shared.ts";
-import { type Case, caseOf, moduleOf, steps } from "./values-cases.ts";
+import type { Case } from "./values-cases.ts";
 
+// PLAY=1 plays the pages of pages-cases.ts, from seed 5000 those with `<Slot>`.
+const { caseOf, moduleOf, steps }: { caseOf(n: number, seed: number): Case; moduleOf(one: Case, step: number | undefined): string; steps: number } = await import(process.env.PLAY === "1" ? "./pages-cases.ts" : "./values-cases.ts");
 const [repo, seedText, countText] = process.argv.slice(2) as [string, string, string];
 const load = loader(repo);
 const { devFiles } = await load("test/helpers/dev-site.ts");
@@ -38,10 +40,11 @@ const normal = `(section) => {
   const ids = new Map();
   const own = /^data-(c|p|o|r|x|b|k|t|d|q|s|l|enhanced)$|^data-(p|o|r)-/;
   const name = (value) => value.replace(/\\bs\\d+(-r[\\d_]+)*\\b/g, (id) => { if (!ids.has(id)) ids.set(id, "#" + ids.size); return ids.get(id); });
+  const css = (value) => { const one = document.createElement("i"); one.style.cssText = value; return one.style.cssText.replace(/\\s+|;$/g, ""); };
   const write = (node) => {
     if (node.nodeType === 3) return name(node.data);
     if (node.nodeType !== 1 || node.localName === "template" || node.localName === "script") return "";
-    const attributes = [...node.attributes].filter(({ name }) => !own.test(name) && !(node.localName === "input" && name === "value")).map(({ name: key, value }) => key + "=" + JSON.stringify(name(key === "style" ? value.replace(/\\s+|;$/g, "") : value))).sort();
+    const attributes = [...node.attributes].filter(({ name }) => !own.test(name) && !(name === "class" && node.getAttribute("class") === "") && !(node.localName === "input" && name === "value")).map(({ name: key, value }) => key + "=" + JSON.stringify(name(key === "style" ? css(value) : value))).sort();
     if (node.localName === "input") attributes.push("VALUE=" + name(node.value));
     if (node.localName === "span" && attributes.length === 0) return [...node.childNodes].map(write).join("");
     return "<" + [node.localName, ...attributes].join(" ") + ">" + [...node.childNodes].map(write).join("") + "</>";

@@ -3,49 +3,88 @@
   "rows-webkit-build-855-c86": "t=has v= k= s= x= i= , t=has v= k= s= x= i= , t=has v= k= s= x= i= || togs  || app mbb2v0",
   "rows-webkit-build-855-c92": "t=has v=v k=0 s= x= i= , t=lacks v=v k=0 s= x= i= || togs false,false || app mb0",
   "rows-webkit-build-862-c93": "t= v=v k=1 s=none x= i= , t= v=v k= s=- x= i= , t= v=v k=1 s=none x= i= || togs  || app mb1",
-  "rows-chromium-build-856-c47": {
-    "refused": "RENDER ERROR `<div>` in this branch could not be rendered: c.fn is not a function."
+  "slots-chromium-build-1-0": {
+    "first": "step 0 use 0: the text is \"icon\", want \"t0\"",
+    "mended": "SS1900"
   },
-  "rows-firefox-build-856-c47": {
-    "refused": "RENDER ERROR `<div>` in this branch could not be rendered: c.fn is not a function."
+  "slots-chromium-build-1-1": {
+    "first": "step 0 use 0: the text is \"icon\", want \"t0\"",
+    "mended": "SS1900"
   },
-  "rows-webkit-build-856-c47": {
-    "refused": "RENDER ERROR `<div>` in this branch could not be rendered: c.fn is not a function."
+  "slots-chromium-build-1-29": {
+    "first": "step 1 use 0: the text is \"icon\", want \"t1\"",
+    "mended": "SS1900"
   },
-  "handed-chromium-build-103-118": {
-    "refused": "failed: src/cases/k118.tsx:14:13: The prop `fn` holds a function the build cannot send to the browser."
+  "slots-chromium-build-1-33": {
+    "first": "step 0 use 0: a click is 0, want 1",
+    "mended": "SS1900"
   },
-  "handed-firefox-build-103-118": {
-    "refused": "failed: src/cases/k118.tsx:14:13: The prop `fn` holds a function the build cannot send to the browser."
+  "slots-chromium-build-1-37": {
+    "first": "step 0 use 1: class is null, want \"t0\"",
+    "mended": "SS1900"
   },
-  "handed-webkit-build-103-118": {
-    "refused": "failed: src/cases/k118.tsx:14:13: The prop `fn` holds a function the build cannot send to the browser."
+  "slots-chromium-build-1-40": {
+    "first": "step 1 use 0: the text is \"icon\", want \"t1\"",
+    "mended": "SS1900"
   },
-  "values-chromium-build-52-63": {
-    "refused": "failed: src/cases/k63.tsx:22:364: `<article>` in this branch could not be rendered: src/cases/k63.tsx:2:15: The function between the tags cannot be sent to the browser from here"
+  "slots-chromium-build-1-44": {
+    "first": "step 0 use 0: the text is \"icon\", want \"t0\"",
+    "mended": "SS1900"
   },
-  "values-firefox-build-52-63": {
-    "refused": "failed: src/cases/k63.tsx:22:364: `<article>` in this branch could not be rendered: src/cases/k63.tsx:2:15: The function between the tags cannot be sent to the browser from here"
+  "slots-chromium-build-1-50": {
+    "first": "step 1 use 0: class is null, want \"t1\"",
+    "mended": "SS1900"
   },
-  "values-webkit-build-52-63": {
-    "refused": "failed: src/cases/k63.tsx:22:364: `<article>` in this branch could not be rendered: src/cases/k63.tsx:2:15: The function between the tags cannot be sent to the browser from here"
+  "slots-chromium-build-1-54": {
+    "first": "step 0 use 0: the text is \"icon\", want \"t0\"",
+    "mended": "SS1900"
   },
-  "bytes-handed-none-build-98-k163/index.html": {
-    "accepted": "title=\"m1\""
+  "slots-chromium-build-1-64": {
+    "first": "step 0 use 0: the text is \"icon\", want \"t0\"",
+    "mended": "SS1900"
   },
-  "bytes-handed-none-build-99-k114/index.html": {
-    "accepted": "data-p-ezwl=\"[&quot;m0&quot;]\""
+  "slots-chromium-build-1-65": {
+    "first": "step 0 use 0: data-q is null, want \"t0\"",
+    "mended": "SS1900"
   },
-  "bytes-handed-none-build-99-k140/index.html": {
-    "accepted": ">m1</b>"
+  "slots-chromium-build-1-70": {
+    "first": "step 1 use 0: the text is \"icon\", want \"t1\"",
+    "mended": "SS1900"
   },
-  "bytes-handed-none-build-100-k174/index.html": {
-    "accepted": "data-p-lkye=\"[&quot;m0&quot;]\""
+  "slots-chromium-build-1-71": {
+    "first": "step 0 use 0: the text is \"icon\", want \"t0\"",
+    "mended": "SS1900"
   },
-  "bytes-handed-none-build-101-k198/index.html": {
-    "accepted": ">m0</u>"
+  "slots-chromium-build-1-79": {
+    "first": "step 0 use 1: the text is \"icon\", want \"t0\"",
+    "mended": "SS1900"
   },
-  "bytes-handed-none-build-104-k180/index.html": {
-    "accepted": ">has</b>"
+  "slots-chromium-build-1-84": {
+    "first": "step 0 use 0: the text is \"icon\", want \"t0\"",
+    "mended": "SS1900"
+  },
+  "slots-chromium-build-1-85": {
+    "first": "step 1 use 1: the text is \"icon\", want \"t1\"",
+    "mended": "SS1900"
+  },
+  "slots-chromium-build-1-36": {
+    "refused": "changes this part of its row. It is in `children` of",
+    "mended": "SS1900"
+  },
+  "slots-chromium-build-1-48": {
+    "refused": "changes this part of its row. It is in `children` of",
+    "mended": "SS1900"
+  },
+  "slots-chromium-build-1-80": {
+    "refused": "changes this part of its row. It is in `children` of",
+    "mended": "SS1900"
+  },
+  "slots-chromium-build-1-86": {
+    "refused": "changes this part of its row. It is in `children` of",
+    "mended": "SS1900"
+  },
+  "slots-chromium-build-1-92": {
+    "refused": "changes this part of its row. It is in `children` of",
+    "mended": "SS1900"
   }
 }

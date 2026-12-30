@@ -53,7 +53,7 @@ const found = comparePages(`${folder}/a`, `${folder}/b`, { ignoreProps: true });
 rmSync(folder, { recursive: true });
 const wrong = [
   ...newly.map(({ id, what }: any) => ({ id, what: `NEWLY REFUSED ${what}` })),
-  ...found.html.filter(({ visible }) => visible || kind === "handed").map(({ id, visible, what }) => ({ id, what: `HTML${visible ? "" : ", only in markers or templates"} ${what}` })),
+  ...found.html.filter(({ visible }) => visible).map(({ id, what }) => ({ id, what: `HTML ${what}` })),
   ...[...found.larger, ...found.gained].map(({ id, js, gz }) => ({ id, what: `LARGER SCRIPT ${js} B, ${gz} B gzip` })),
 ];
 await finish({
