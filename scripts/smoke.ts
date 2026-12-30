@@ -3,9 +3,10 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { listFiles } from "../src/build/write.ts";
-import { repoRoot } from "../test/helpers/site.ts";
 
+const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const npmCli = process.env.npm_execpath;
 if (npmCli === undefined) throw new Error("Run this with `npm run smoke`, which says where npm is.");
 
