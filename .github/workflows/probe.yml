@@ -26,5 +26,6 @@ jobs:
       - run: npm run build
       - run: npm install && npm install --prefix ../ui-kit && npm install --prefix ../block-kit
         working-directory: examples/site
-      - run: sudo apt-get install -y -q gdb > /dev/null
+      - run: |
+          sudo apt-get update -q > /dev/null && sudo apt-get install -y -q --no-install-recommends gdb > /dev/null || echo "no gdb"
       - run: bash probe.sh ${{ matrix.what }} 1500
