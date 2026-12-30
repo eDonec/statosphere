@@ -1,4 +1,4 @@
-import { $a, $anchor, $c, $get, $given, $h, $k, $lend, $o, $p, $t, $takes, $x, type RenderContext } from "statosphere/render";
+import { $a, $anchor, $c, $get, $given, $h, $k, $o, $p, $t, $takes, $x, type RenderContext } from "statosphere/render";
 import type { Children } from "statosphere";
 const $file = "input.tsx";
 
@@ -8,7 +8,7 @@ export function Root({ open, size = "m", onOpenChange, children }: { open: boole
   $ctx.used($file), $takes({ onOpenChange: onOpenChange }, $file, "5:22");
   const label = open ? "Close" : "Open";
   const toggle = () => onOpenChange?.(!open);
-  return $anchor("kknh ubptfu", $h($lend($ctx, "kknh", $load, $own, false, () => $c($ctx, "kknh", $file, [open, size], [215, 491], $load)), " data-x=\"ubptfu\"", $own ?? ""), $o([Menu], $h($p($ctx, Menu, { open, size, label, onOpenChange, toggle }, $h($t(children)), $file, "8:11"))));
+  return $anchor("kknh ubptfu", $h($c($ctx, "kknh", $file, [open, size], [215, 491], $load), " data-x=\"ubptfu\"", $own ?? ""), $o([Menu], $h($p($ctx, Menu, { open, size, label, onOpenChange, toggle }, $h($t(children)), $file, "8:11"))));
 }
 
 export function Trigger($props: unknown, $ctx: RenderContext, $load?: string, $own?: string) {

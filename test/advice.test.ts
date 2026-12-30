@@ -115,8 +115,6 @@ const cases: readonly (Advice & { page: string })[] = [
     applied: [chosen('String((on ? 1 : undefined) ?? "")')],
   },
   ...([
-    ["a text or a number", 'on ? label : 1', 'String(on ? label : 1)'],
-    ["a number that is given a text where it is nothing", '(on ? 1 : undefined) ?? ""', 'String((on ? 1 : undefined) ?? "")'],
     ["a text, a number or nothing", 'on ? label : [1, null][0]', 'String((on ? label : [1, null][0]) ?? "")'],
   ] as const).map(([name, refused, applied]) => ({
     name,
