@@ -1,4 +1,4 @@
-import { inTemplate, nameIn, type RenderContext, stateOf, templateOf } from "./context.ts";
+import { $marks, inTemplate, nameIn, type RenderContext, stateOf, templateOf } from "./context.ts";
 import { guarded, hiddenError } from "./hidden.ts";
 import { add, escapeAttribute, type Html, join, later, map, type Part } from "./html.ts";
 import { checkCount, checkKeys, type ListPlace } from "./keys.ts";
@@ -127,7 +127,7 @@ export function $rows<T>(
     (rows) => {
       checkKeys(place, undefined, rows.map(({ key }) => key));
       const written = rows.map(({ key, html }) => withAttribute(html, `data-k="${escapeAttribute(String(key))}"`));
-      return join([...written, `<template data-t="${marker}">`, template, "</template>"]);
+      return join([...written, $marks(ctx, join([`<template data-t="${marker}">`, template, "</template>"]))]);
     },
   );
 }

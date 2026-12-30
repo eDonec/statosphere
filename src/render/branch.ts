@@ -1,5 +1,5 @@
 import ss1120 from "../compiler/diagnostics/ss1120.ts";
-import { inTemplate, type RenderContext, reportOnce, stateOf, templateOf } from "./context.ts";
+import { $marks, inTemplate, type RenderContext, reportOnce, stateOf, templateOf } from "./context.ts";
 import { guarded, hiddenError } from "./hidden.ts";
 import { $t, add, type Html, join, map, type Part } from "./html.ts";
 import { type Scan, scan, type Tag } from "./scan.ts";
@@ -61,7 +61,7 @@ function writeSide(ctx: RenderContext, file: string, at: string, side: Side, on:
     text = html.slice(0, root.end) + side.mark.join("") + html.slice(root.end);
   }
   if (on && !standing) return text;
-  return `${on ? text : ""}<template data-t="${side.marker}">${on ? "" : text}</template>`;
+  return (on ? text : "") + $marks(ctx, `<template data-t="${side.marker}">${on ? "" : text}</template>`);
 }
 
 // A side that is not shown is written into a template.

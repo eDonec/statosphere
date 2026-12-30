@@ -8,7 +8,7 @@ import ss2070 from "../compiler/diagnostics/ss2070.ts";
 import { rootlessLoad } from "../compiler/rootless-load.ts";
 import { $given, isDeclared } from "./handlers.ts";
 import { mergeHead } from "./head.ts";
-import { add, Html, type Part } from "./html.ts";
+import { add, Html, join, type Part } from "./html.ts";
 import { givenAt, type Island } from "./serialize.ts";
 import { byteLength } from "./tokens.ts";
 
@@ -91,7 +91,7 @@ export interface Root {
   // Whether it is a template before what the component writes, and no element around it.
   isAnchor?: boolean;
   // Of a component that only holds functions for others: whether a script takes one from it. It is a root only then.
-  lent?: { isUsed: boolean };
+  lent?: { isUsed: boolean; readonly cuts: number[] };
   readonly write?: () => string;
 }
 
@@ -186,6 +186,7 @@ class PageContext {
   // Whether a root has a `load`, and whether another waits for one.
   late = false;
   nested = false;
+  cuts = 0;
   holes: Set<string> | undefined;
   readonly inline: { scripts: string[]; styles: string[] } = { scripts: [], styles: [] };
 
@@ -383,8 +384,35 @@ export function $lend(ctx: RenderContext, id: string, load: string | undefined, 
   const frame = frameOf(ctx);
   if (!arrived || load !== undefined || !isLentBy(frame.root, gives ? id : undefined, own) || frame.names === undefined || frame.outer !== undefined || isLate(frame.root)) return write(data);
   // Its markup is written before its root, so a data island after it comes too late.
-  frame.root = { id, load, waits: frame.waits, lent: { isUsed: false }, write: () => write(), above: frame.root };
+  frame.root = { id, load, waits: frame.waits, lent: { isUsed: false, cuts: [] }, write: () => write(), above: frame.root };
   return lentToken;
+}
+
+// A space goes before the first, which would else belong to the name of the tag it stands in.
+const cutAt = (n: number, isEnd: boolean): string => (isEnd ? `\uE000d${n}\uE001` : ` \uE000c${n}\uE001`);
+
+// What only the script of a lent root looks for: it goes with the root where that is left out.
+export function $marks(ctx: RenderContext, part: string): string;
+export function $marks(ctx: RenderContext, part: Part): Part;
+export function $marks(ctx: RenderContext, part: Part): Part {
+  const lent = lentOf(ctx);
+  if (lent === undefined || part === "") return part;
+  const page = stateOf(ctx);
+  page.cuts += 1;
+  lent.cuts.push(page.cuts);
+  return join([cutAt(page.cuts, false), part, cutAt(page.cuts, true)]);
+}
+
+function settleCuts(html: string, { isUsed, cuts }: NonNullable<Root["lent"]>): string {
+  let text = html;
+  for (const n of cuts) {
+    const [start, end] = [cutAt(n, false), cutAt(n, true)];
+    const from = text.indexOf(start);
+    if (from === -1) continue;
+    const to = text.indexOf(end, from);
+    text = text.slice(0, from) + (isUsed ? text.slice(from + start.length, to) : "") + text.slice(to + end.length);
+  }
+  return text;
 }
 
 export function lentOf(ctx: RenderContext): Root["lent"] {
@@ -396,8 +424,9 @@ export function lentOf(ctx: RenderContext): Root["lent"] {
 export function settleLent(ctx: RenderContext, html: string): string {
   const { root } = frameOf(ctx);
   if (root?.lent === undefined) return html;
-  const isUsed = root.lent.isUsed || html.includes(` data-o="${root.id}`);
-  const inner = html.replace(markToken, (token, kind: string, id: string, n: string) => {
+  root.lent.isUsed ||= html.includes(` data-o="${root.id}`);
+  const { isUsed } = root.lent;
+  const inner = settleCuts(html, root.lent).replace(markToken, (token, kind: string, id: string, n: string) => {
     if (id !== root.id) return token;
     return !isUsed ? "" : kind === "t" ? `<template data-o="${id}${n}"></template>` : ` data-o="${id}${n}"`;
   });

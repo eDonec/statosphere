@@ -17,6 +17,8 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - Fixed: an assignment to a state that only handlers read wrote the page again in a component where all that follows state reads the same one. In `<details open={menu.open} onClick={() => (pressed = true)}>` the details closed as soon as a visitor opened it. Such an assignment does nothing to the page, and the script is smaller by it.
 - Fixed: a function that a component gives to a context provider is called with its value where the build writes a side that is hidden or a row without an item. The build stopped with `SS1131`, or with an error of the component that read it.
 - Fixed: a component that takes no props, `const Own = () => <i>Custom</i>`, given where another component passes state, `<Calendar nav={Own} />` with `<Nav month={month} />` inside, or used so in place, threw "Invalid value used as weak map key" at the first change, and what stood after it in that change was not updated.
+- Fixed: a component that takes children, gives a function to a context and writes a prop in its own elements stopped the build with an internal error where a use with fixed values stands in a side that is shown later and another use gives it state, `{on && <section><Root word="q" /></section>}`. `stato check` passed the same site. A use of such a component with fixed values has no marks in the page now, and no script unless something in it calls the function.
+- The fix of `SS1131` for a function of a `$context.live` that is given on by its name, `fn={c.fn}`, says to write `fn={(n) => c.fn(n)}`.
 
 ## 0.10.0 (2026-12-30)
 
