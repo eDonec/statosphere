@@ -29,5 +29,23 @@
   },
   "values-webkit-build-52-63": {
     "refused": "failed: src/cases/k63.tsx:22:364: `<article>` in this branch could not be rendered: src/cases/k63.tsx:2:15: The function between the tags cannot be sent to the browser from here"
+  },
+  "bytes-handed-none-build-98-k163/index.html": {
+    "accepted": "title=\"m1\""
+  },
+  "bytes-handed-none-build-99-k114/index.html": {
+    "accepted": "data-p-ezwl=\"[&quot;m0&quot;]\""
+  },
+  "bytes-handed-none-build-99-k140/index.html": {
+    "accepted": ">m1</b>"
+  },
+  "bytes-handed-none-build-100-k174/index.html": {
+    "accepted": "data-p-lkye=\"[&quot;m0&quot;]\""
+  },
+  "bytes-handed-none-build-101-k198/index.html": {
+    "accepted": ">m0</u>"
+  },
+  "bytes-handed-none-build-104-k180/index.html": {
+    "accepted": ">has</b>"
   }
 }

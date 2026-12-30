@@ -8,10 +8,12 @@ const run = (set, engine, mode, count, seeds) => ({ set, engine, mode, count, se
 
 export const jobs = [
   { name: "bytes", engine: "none", runs: [run("bytes-handed", "none", "build", 200, from(96, 10)), run("bytes-pages", "none", "build", 220, [901, 907, 1002, 1003, 1004, 1005])] },
+  { name: "bytes slots", engine: "none", runs: [run("bytes-pages", "none", "build", 220, [5001, 5002, 5003, 6001, 6002, 6003])] },
   ...engines.flatMap((engine) => [
     { name: `handed ${engine}`, engine, runs: [run("handed", engine, "build", 200, from(96, 10)), run("handed", engine, "dev", 200, from(96, 5)), run("handed", engine, "build", 200, [121])] },
     { name: `values ${engine} 1/2`, engine, runs: [run("values", engine, "build", 160, [41, 42, 43])] },
     { name: `values ${engine} 2/2`, engine, runs: [run("values", engine, "build", 160, [51, 52]), run("values", engine, "dev", 160, [41])] },
+    { name: `slots ${engine}`, engine, runs: [run("values", engine, "build", 160, [5001, 5002, 6001, 6002])] },
     ...[0, 1, 2].map((part) => ({ name: `rows ${engine} ${part + 1}/3`, engine, runs: [run("rows", engine, "build", 100, from(851, 12).filter((_, at) => at % 3 === part))] })),
     { name: `rows dev ${engine}`, engine, runs: [run("rows", engine, "dev", 100, [851, 852])] },
     { name: `first ${engine}`, engine, runs: [run("first", engine, "build", 20, [4, 24, 44, 64, 84, 104]), run("first", engine, "dev", 20, [4])] },
