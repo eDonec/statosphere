@@ -1,90 +1,18 @@
 {
   "rows-webkit-build-853-c65": "t=i1 v= k= s= x= i= , t=i1 v= k= s= x= i= , t=i1 v= k= s= x= i= || togs  || app mbbbb2",
   "rows-webkit-build-855-c86": "t=has v= k= s= x= i= , t=has v= k= s= x= i= , t=has v= k= s= x= i= || togs  || app mbb2v0",
-  "rows-webkit-build-855-c92": "t=has v=v k=0 s= x= i= , t=lacks v=v k=0 s= x= i= || togs false,false || app mb0",
+  "rows-webkit-build-855-c92": "t=has v=v k=0 s= x= i= , t= v=v k= s= x= i= || togs false,false || app mb0",
   "rows-webkit-build-862-c93": "t= v=v k=1 s=none x= i= , t= v=v k= s=- x= i= , t= v=v k=1 s=none x= i= || togs  || app mb1",
-  "slots-chromium-build-1-0": {
-    "first": "step 0 use 0: the text is \"icon\", want \"t0\"",
-    "mended": "SS1900"
+  "bytes-pages-none-build-5001-4": {
+    "first": "NEWLY REFUSED SS2070 `<Show0>` is given `children`, a function that the build calls with `value`, which follows state here."
   },
-  "slots-chromium-build-1-1": {
-    "first": "step 0 use 0: the text is \"icon\", want \"t0\"",
-    "mended": "SS1900"
+  "bytes-pages-none-build-5001-6": {
+    "first": "NEWLY REFUSED SS2070 `<Show1>` is given `children`, a function that the build calls with `value`, which follows state here."
   },
-  "slots-chromium-build-1-29": {
-    "first": "step 1 use 0: the text is \"icon\", want \"t1\"",
-    "mended": "SS1900"
+  "played-chromium-build-5001-4": {
+    "first": "NEWLY REFUSED SS2070 `<Show0>` is given `children`, a function that the build calls with `value`, which follows state here."
   },
-  "slots-chromium-build-1-33": {
-    "first": "step 0 use 0: a click is 0, want 1",
-    "mended": "SS1900"
-  },
-  "slots-chromium-build-1-37": {
-    "first": "step 0 use 1: class is null, want \"t0\"",
-    "mended": "SS1900"
-  },
-  "slots-chromium-build-1-40": {
-    "first": "step 1 use 0: the text is \"icon\", want \"t1\"",
-    "mended": "SS1900"
-  },
-  "slots-chromium-build-1-44": {
-    "first": "step 0 use 0: the text is \"icon\", want \"t0\"",
-    "mended": "SS1900"
-  },
-  "slots-chromium-build-1-50": {
-    "first": "step 1 use 0: class is null, want \"t1\"",
-    "mended": "SS1900"
-  },
-  "slots-chromium-build-1-54": {
-    "first": "step 0 use 0: the text is \"icon\", want \"t0\"",
-    "mended": "SS1900"
-  },
-  "slots-chromium-build-1-64": {
-    "first": "step 0 use 0: the text is \"icon\", want \"t0\"",
-    "mended": "SS1900"
-  },
-  "slots-chromium-build-1-65": {
-    "first": "step 0 use 0: data-q is null, want \"t0\"",
-    "mended": "SS1900"
-  },
-  "slots-chromium-build-1-70": {
-    "first": "step 1 use 0: the text is \"icon\", want \"t1\"",
-    "mended": "SS1900"
-  },
-  "slots-chromium-build-1-71": {
-    "first": "step 0 use 0: the text is \"icon\", want \"t0\"",
-    "mended": "SS1900"
-  },
-  "slots-chromium-build-1-79": {
-    "first": "step 0 use 1: the text is \"icon\", want \"t0\"",
-    "mended": "SS1900"
-  },
-  "slots-chromium-build-1-84": {
-    "first": "step 0 use 0: the text is \"icon\", want \"t0\"",
-    "mended": "SS1900"
-  },
-  "slots-chromium-build-1-85": {
-    "first": "step 1 use 1: the text is \"icon\", want \"t1\"",
-    "mended": "SS1900"
-  },
-  "slots-chromium-build-1-36": {
-    "refused": "changes this part of its row. It is in `children` of",
-    "mended": "SS1900"
-  },
-  "slots-chromium-build-1-48": {
-    "refused": "changes this part of its row. It is in `children` of",
-    "mended": "SS1900"
-  },
-  "slots-chromium-build-1-80": {
-    "refused": "changes this part of its row. It is in `children` of",
-    "mended": "SS1900"
-  },
-  "slots-chromium-build-1-86": {
-    "refused": "changes this part of its row. It is in `children` of",
-    "mended": "SS1900"
-  },
-  "slots-chromium-build-1-92": {
-    "refused": "changes this part of its row. It is in `children` of",
-    "mended": "SS1900"
+  "played-chromium-build-5001-6": {
+    "first": "NEWLY REFUSED SS2070 `<Show1>` is given `children`, a function that the build calls with `value`, which follows state here."
   }
 }

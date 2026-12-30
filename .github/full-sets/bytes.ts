@@ -61,5 +61,5 @@ await finish({
   right: found.same - 1,
   wrong,
   refused: second.refused,
-  notes: [`${found.pages} pages, ${found.same} the same, ${found.html.length} with other HTML (${found.html.filter(({ visible }) => visible).length} of them visible), ${found.larger.length} with a larger script, ${found.smaller.length} with a smaller one, ${found.sameSize.length} with another of the same size; script ${found.bytes.join(" -> ")} B gzip; ${first.refused.length} refused by the first, ${second.refused.length} by the second, ${freed.length} no longer refused`],
+  notes: [`${found.pages} pages, ${found.same} the same, ${found.html.length} with other HTML (${found.html.filter(({ visible }) => visible).length} of them visible), ${found.larger.length} with a larger script, ${found.renamed.length} larger by names alone, ${found.smaller.length} with a smaller one, ${found.sameSize.length} with another of the same size; script ${found.bytes.join(" -> ")} B gzip; ${first.refused.length} refused by the first, ${second.refused.length} by the second, ${freed.length} no longer refused`],
 });
