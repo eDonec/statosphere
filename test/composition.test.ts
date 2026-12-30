@@ -642,6 +642,12 @@ describe("a first value that nothing assigns", () => {
     assert.match(htmlOf("still-provided"), /<template [^>]*>.*<i data-c="[a-z]+"><\/i>.*<\/template>/);
   });
 
+  test("gives a component a constant that is made from it with `$derived`", async () => {
+    const result = await built("still-derived", box(`const loud = $derived(first + "!");\n  return <p><Show text={loud} />${count}</p>;`));
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("still-derived"), /<i[^>]*>zzz!<\/i>/);
+  });
+
   test("is given to another component as before", async () => {
     const result = await built("still-given", box(`return <p><Show text={first} />${count}</p>;`));
     assert.deepEqual(result.diagnostics, []);

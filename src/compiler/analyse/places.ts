@@ -380,7 +380,7 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
     }
     for (const [name, found] of module.provides) {
       const takes = (origin: Origin): boolean => origin.kind === "context" || (origin.kind !== "state" && isMoving(file, name, { when: [origin] }));
-      fills.set(keyOf(file, name), found.filter(({ fields }) => fields.some(({ from }) => from.some(takes))).flatMap(({ context }) => contextOf(file, context) ?? []));
+      fills.set(keyOf(file, name), found.filter(({ fields }) => fields.some(({ from, first }) => [...from, ...first].some(takes))).flatMap(({ context }) => contextOf(file, context) ?? []));
     }
   }
   const unfed = new Map<string, string>();

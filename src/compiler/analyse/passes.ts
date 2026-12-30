@@ -488,12 +488,14 @@ function originsIn(tree: SourceFile, fn: ComponentFunction, inJsx = false): { of
       if (fixed) firsts?.push(...enter(value));
       return [{ kind: "state", fixed }];
     }
-    return rune === "$resource" ? [{ kind: "state" }] : enter(value).filter((origin) => origin.kind !== "state" || origin.fixed !== true);
+    return rune === "$resource" ? [{ kind: "state" }] : rune === "$derived" ? enter(value) : enter(value).filter((origin) => origin.kind !== "state" || origin.fixed !== true);
   };
   // An item comes from its list, and in a row of another list also from the browser, as that row does.
   const itemOf = (parameter: Node, seen: Set<Node>): Origin[] => {
     const found: Origin[] = [];
-    for (let node = parameter; node.parent !== undefined && node !== fn; node = node.parent) {
+    const own = parameter.parent;
+    if (!isCallExpression(own.parent) || mapCallbackOf(own.parent) !== own) return found;
+    for (let node = own; node.parent !== undefined && node !== fn; node = node.parent) {
       const { parent } = node;
       if (!isCallExpression(parent) || mapCallbackOf(parent) !== node || !isPropertyAccessExpression(parent.expression)) continue;
       const within = new Set(seen);

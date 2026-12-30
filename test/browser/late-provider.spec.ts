@@ -15,6 +15,7 @@ const readers: Readonly<Record<string, readonly [reader: string, shown: (start: 
   Test: ['const { start } = $use(Shared); return <b class={start === "a" ? "one" : "other"}>{start === "a" ? "one" : "other"}</b>;', (start) => (start === "a" ? "one" : "other")],
   Branch: ['const { start } = $use(Shared); return <b>{start === "a" ? <i>one</i> : <u>other</u>}</b>;', (start) => (start === "a" ? "one" : "other")],
   List: ['const { all } = $use(Shared); return <b>{all.map((one) => <i key={one}>{one}</i>)}</b>;', (start) => `${start}x`],
+  Asks: ['const { all } = $use(Shared); return <b title={String(all.length)}>{all.some((one) => one === "a") ? "has" : "lacks"}</b>;', (start) => (start === "a" ? "has" : "lacks")],
   Moving: ['const { start, off } = $use(Shared); return <b hidden={off}>{start}{off ? "true" : "false"}</b>;', (start) => `${start}false`],
   Onward: ['const { start } = $use(Shared); return <Shown word={start} />;', (start) => start],
   Follows: ['const { start } = $use(Shared); const loud = $derived(start + "!"); return <b>{loud}</b>;', (start) => `${start}!`],
@@ -44,6 +45,21 @@ function Picks({ value, children }: { value: string; children?: Children }) {
   let open = $state(false);
   return <Shared.Provider value={{ start: first, all: [first, "x"], off: false, id: "", loud: "" }}><Live.Provider value={{ picked }}><p class="picks" title={open ? "open" : "shut"} onDoubleClick={() => (open = !open)}>{children}</p></Live.Provider></Shared.Provider>;
 }
+function Loud({ label, value }: { label: (one: string) => string; value: string }) {
+  const loud = label(value);
+  if (!loud) throw new Error("no text");
+  return <b>{loud}</b>;
+}
+function Said({ label, value }: { label: (one: string) => string; value: string }) {
+  let n = $state(0);
+  const said = label(value);
+  return <b onClick={() => (n += 1)}>{said}</b>;
+}
+function Holds({ value }: { value: string }) {
+  let first = $state(value);
+  const loud = $derived(first + "?");
+  return <u><Shown word={loud} /></u>;
+}
 function Shown({ word }: { word: string }) { return <b>{word}</b>; }
 function Pick() {
   const live = $use(Live);
@@ -63,7 +79,7 @@ function Rows() {
     <button type="button" class="other" onClick={() => (rows = rows.map((row) => ({ ...row, name: "c", off: !row.off })))}>other</button>
     <button type="button" class="word" onClick={() => (word = "b")}>word</button>
     <button type="button" class="turn" onClick={() => (on = !on)}>turn</button>
-    <ul>{rows.map((row) => <li key={row.id}><Part value={row.name} off={row.off}>${names.map((name) => `<${name} />`).join("")}</Part><Picks value={row.name}><Pick /></Picks><i class="bare"><Bare value={row.name}><Text /></Bare></i></li>)}</ul>
+    <ul>{rows.map((row) => <li key={row.id}><Part value={row.name} off={row.off}>${names.map((name) => `<${name} />`).join("")}</Part><Picks value={row.name}><Pick /></Picks><i class="bare"><Bare value={row.name}><Text /></Bare></i><i class="calls"><Loud value="z" label={(one) => one.toUpperCase()} /><Said value={row.name} label={(one) => one.toUpperCase()} /><Holds value={row.name} /></i></li>)}</ul>
     <div class="side">{on && <Part value={word}>${names.map((name) => `<${name} />`).join("")}</Part>}</div>
   </section>;
 }
@@ -111,12 +127,15 @@ for (const mode of ["build", "dev"] as const) {
       await expect(page.locator("ul [data-got]")).toHaveCount(2);
       expect(await page.locator("ul [data-got]").evaluateAll((all) => all.map((one) => one.getAttribute("data-got")))).toEqual(["atrue", "btrue"]);
 
+      await expect(page.locator("ul .calls")).toHaveText(["ZAa?", "ZBb?"]);
+
       await click("other");
       const moved = (start: string) => all(start).map((text, at) => (names[at] === "Moving" ? `${start}true` : text));
       await expect.poll(() => row(1)).toEqual(moved("a"));
       expect(await row(2)).toEqual(moved("b"));
 
       await expect(page.locator("ul .bare")).toHaveText(["a", "b"]);
+      await expect(page.locator("ul .calls")).toHaveText(["ZCa?", "ZCb?"]);
 
       await page.locator("ul .count").nth(1).click();
       await expect(page.locator("ul .count").nth(1)).toHaveText("b1");

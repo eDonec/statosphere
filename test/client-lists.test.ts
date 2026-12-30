@@ -103,6 +103,7 @@ const accepted: readonly (readonly [string, string, readonly string[]])[] = [
   ["a component in a row that holds a component", box(row("<Pair a={p.name} />"), "", pair("<b><Plain /></b>")), []],
   ["a component in a row that holds a branch", box(row("<Pair a={p.name} />"), "", pair("<b>{a && <i />}</b>")), ['$push($e2, [p.name]);']],
   ["a component in a row with text beside a value", box(row("<Pair a={p.name} />"), "", pair("<b>by {a}</b>")), []],
+  ["a function that reads nothing, called in a statement of a component in a row", box(row('<Says of={(one) => one.trim()} />'), "", "function Says({ of }: { of: (one: string) => string }) {\n  const said = of('x');\n  if (!said) throw new Error();\n  return <b>{said}</b>;\n}"), []],
   ["a component in a row with a statement", box(row("<Two a={p.name} />"), "", "function Two({ a }: { a: string }) {\n  const b = 'x'.padEnd(2);\n  return <b title={b}>{a}</b>;\n}"), []],
   ["a component in a row that calls `$id`", box(row("<Pair a={p.name} />"), "", pair("<b id={$id()}>{a}</b>")), ['$row.dataset.k ?? $fresh($row, ++$n1);']],
   ["a component with state as a side", box(row("{p.done && <Live />}")), []],

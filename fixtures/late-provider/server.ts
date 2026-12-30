@@ -1,4 +1,4 @@
-import { $a, $c, $d, $get, $h, $island, $k, $late, $p, $rests, $row, $rows, $t, $x, type RenderContext } from "statosphere/render";
+import { $a, $c, $d, $fills, $get, $h, $island, $k, $late, $p, $rests, $row, $rows, $t, $x, type RenderContext } from "statosphere/render";
 import type { Children } from "statosphere";
 const $file = "input.tsx";
 
@@ -13,10 +13,10 @@ function Part({ value, children }: { value: string; children?: Children }, $ctx:
   );
 }
 
-function Name($props: unknown, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $still = $rests($ctx, Shared)) {
+function Name($props: unknown, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $still = $rests($ctx, Shared), $fed = $fills($ctx, Shared)) {
   $ctx.used($file);
   const { start } = $get($ctx, Shared, $file, 449, 461, "18:21");
-  return $h("<b", $still ? $late($ctx, "rhry", $load, $own) : $c($ctx, "rhry", $file, [], [], $load), ">", $t(start), "</b>");
+  return $h("<b", $still ? $late($ctx, "rhry", $load, $own) : $c($ctx, "rhry", $file, [], [], $load), ">", $t($fed ? start : null), "</b>");
 }
 
 function Rows($props: unknown, $ctx: RenderContext, $load?: string) {

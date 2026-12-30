@@ -8,6 +8,8 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A behaviour may be given a first value in a row of a list in state and in a side that is shown later, `let first = $state(open);` with `use={popover.with({ open: first })}`. The browser writes it to the element before the behaviour starts. It was `SS1900`.
 - A component may give such a first value to a context of the build there, `<Field.Provider value={{ start }}>` with `let start = $state(value);`. Its readers take the value once, when the row or the side starts, and may give it to a behaviour. It was `SS1900`. A site without such a row or side pays nothing. A site with one pays on each page that shows the component, as with any live prop: 447 B more script, gzipped, for a small component with a state of its own.
 - Fixed: what such a function made in a row did not end with the row. An `$effect` of a component in it went on after the row was removed, and a component that calls `$id` there stopped the build.
+- Fixed: a function written in the use of a component in a row, `<Box label={(one) => one.toUpperCase()} />`, was taken for one that reads the row. A component that called it in its body, `const shown = label(value);`, was refused with `SS1131` or `SS1104`.
+- Fixed: a constant made with `$derived` from a first value, `let first = $state(value);`, may be given to a component. It was `SS1900`, with the advice to write the `$derived` that was there.
 - Fixed: a function that a component gives to a context provider is called with its value where the build writes a side that is hidden or a row without an item. The build stopped with `SS1131`, or with an error of the component that read it.
 
 ## 0.10.0 (2026-12-30)
