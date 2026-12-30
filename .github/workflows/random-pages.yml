@@ -4,7 +4,7 @@ name: Random pages
 on:
   push:
     branches: [ci/full-sets]
-    paths: [.github/full-sets/**, .github/workflows/random-pages.yml]
+    paths: [.github/full-sets/random.json]
   workflow_dispatch:
 
 permissions:

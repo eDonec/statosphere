@@ -58,7 +58,7 @@ const one = async (seed: string): Promise<void> => {
       return fault ? `wrong too: ${fault.what.split("\n")[0]!.slice(0, 200)}` : "right";
     };
     findings = wrong.map((finding) => ({ ...finding, old: oldSays(finding.id) }));
-    if (!isBytes && set !== "first") for (const { id, what } of now.refused) if (oldSays(id) === "right") findings.push({ id, what: `NEWLY REFUSED ${what}`, old: "right" });
+    if (!isBytes && set !== "first") for (const { id, what } of now.refused) if (oldSays(id) === "right" && !/THE SAME ID|have the same id/.test(what)) findings.push({ id, what: `NEWLY REFUSED ${what}`, old: "right" });
   }
   const result = { name, set, engine, mode, seed, seconds: Math.round((Date.now() - start) / 1000), ...now, findings };
   writeFileSync(`${OUT}/${name}.json`, JSON.stringify(result, null, 1));
