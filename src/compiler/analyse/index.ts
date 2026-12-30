@@ -411,6 +411,9 @@ export function rangeOf(node: Node): Range {
 
 export const isWithin = (outer: Range, inner: Range): boolean => outer.start <= inner.start && inner.end <= outer.end;
 
+// A second message on the same value says nothing that helps.
+export const isRefusedIn = (work: Work, node: Node): boolean => work.diagnostics.some((one) => one.severity === "error" && one.file === work.input.file && isWithin(rangeOf(node), one));
+
 export function contains(outer: Node, inner: Node): boolean {
   return outer.getStart() <= inner.getStart() && inner.end <= outer.end;
 }
