@@ -562,8 +562,7 @@ async function working(page: Page): Promise<string[]> {
   await page.evaluate("calls.length = 0; dispatchEvent(new Event('ping')); new BroadcastChannel('probe').postMessage(1);");
   for (const width of [450, 900]) {
     await page.setViewportSize({ width, height: 700 });
-    await page.evaluate("for (const root of document.querySelectorAll('section')) root.style.display = root.style.display === 'none' ? '' : 'none';");
-    await page.waitForTimeout(80);
+    await page.evaluate("for (const root of document.querySelectorAll('section')) root.style.display = root.style.display === 'none' ? '' : 'none'; new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))");
   }
   const calls = (await page.evaluate("calls")) as string[];
   return [...new Set(calls)].map((call) => call.slice(0, call.lastIndexOf(" "))).sort();
