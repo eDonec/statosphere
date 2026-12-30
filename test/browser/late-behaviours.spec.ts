@@ -36,7 +36,7 @@ const parts = Object.entries(shapes).map(([name, [root]]) => `function ${name}${
 const lists = Object.entries(shapes).map(([name, [, given = ""]]) => `function ${name}Rows() {
   let rows = $state([1]);
   let at = $state(5);
-  return <section id="${name}"><button type="button" class="more" onClick={() => (rows = [...rows, rows.length + 1])}>more</button><button type="button" class="other" onClick={() => (rows = rows.map((row) => row + 10))}>other</button><button type="button" class="turn" onClick={() => (at = -at)}>turn</button><button type="button" class="up" onClick={() => (at += 1)}>up</button><ul>{rows.map((row, index) => <li key={index}><${name} open={row} ${given} /></li>)}</ul><div class="side">{at < 0 ? <${name} open={-at} ${given} /> : null}</div><div class="late">{at < 0 ? <${name} open={-at} ${given} load="visible" /> : null}</div></section>;
+  return <section id="${name}"><button type="button" class="more" onClick={() => (rows = [...rows, rows.length + 1])}>more</button><button type="button" class="other" onClick={() => (rows = rows.map((row) => row + 10))}>other</button><button type="button" class="turn" onClick={() => (at = -at)}>turn</button><button type="button" class="up" onClick={() => (at += 1)}>up</button><ul>{rows.map((row, index) => <li key={index}><${name} open={row} ${given} /></li>)}</ul><div class="side">{at < 0 ? <${name} open={-at} ${given} /> : null}</div><div style="height: 2000px"></div><div class="late">{at < 0 ? <${name} open={-at} ${given} load="visible" /> : null}</div></section>;
 }`).join("\n");
 
 const page = `import { Slot, type Children } from "statosphere";
@@ -86,6 +86,7 @@ for (const mode of ["build", "dev"] as const) {
         await page.goto(url);
         const click = (what: string) => page.locator(`#${name} .${what}`).click();
         const rows = () => values(page, `#${name} ul`);
+        const late = page.locator(`#${name} .late`);
         await expect.poll(rows).toEqual([got(1)]);
         await click("more");
         await click("more");
@@ -95,10 +96,16 @@ for (const mode of ["build", "dev"] as const) {
         await expect.poll(rows).toEqual([got(1), got(2), got(3), got(4)]);
 
         await click("turn");
-        for (const side of ["side", "late"]) await expect.poll(() => values(page, `#${name} .${side}`)).toEqual([got(5)]);
+        await expect.poll(() => values(page, `#${name} .side`)).toEqual([got(5)]);
+        await expect(late.locator("[data-l]").first()).toBeAttached();
+        await page.waitForTimeout(200);
+        expect(await values(page, `#${name} .late`)).toEqual([]);
+        await late.scrollIntoViewIfNeeded();
+        await expect.poll(() => values(page, `#${name} .late`)).toEqual([got(5)]);
         await click("turn");
         await click("up");
         await click("turn");
+        await late.scrollIntoViewIfNeeded();
         for (const side of ["side", "late"]) await expect.poll(() => values(page, `#${name} .${side}`)).toEqual([got(5)]);
 
         await page.reload();
