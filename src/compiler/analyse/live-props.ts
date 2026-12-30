@@ -799,12 +799,19 @@ export function setPassive(work: Work): void {
       const { marker } = list;
       list.keeps = list.lists.length > 0 || component.gives.some((given) => given.list === marker) || handlers.some((handler) => handler.list === marker && !handler.delegated);
     }
+    const starts = component.starts.reduce((all, { bit }) => all | (1 << bit), 0);
+    for (const channel of channels) {
+      const given = component.syntax.provided.filter(({ field }) => channel.fields.includes(field));
+      const mask = channel.fields.reduce((all, field) => all | field.mask, 0);
+      channel.first = channel.kind === "provider" && channel.followed !== undefined && mask !== 0 && (mask & ~starts) === 0 && given.every(({ value }) => !holdsFunction(work, value));
+    }
+    const isFirst = (state: StateVariable): boolean => component.starts.includes(state) && channels.some(({ first, fields }) => first === true && fields.some(({ mask }) => (mask & (1 << state.bit)) !== 0));
     const follows = channels.filter(({ followed }) => followed !== undefined);
     component.idle = component.chosen && isIdle(component);
     if (component.idle) component.rootless = false;
     // What it writes is called only where a use of it passes something.
     const isOptional = placeOf(work, component.fn)?.gives === false;
-    component.passive = !component.idle && (receives.length + takes.length + follows.length > 0 || (component.chosen && component.core?.live === true)) && states.every((state) => isLive(state) || follows.some(({ fields }) => fields.some((field) => field.state === state))) && follows.length === channels.length && component.syntax.provided.every(({ value }) => !holdsFunction(work, value) || (isOptional && isFunctionLike(unwrap(value)))) && handlers.every(({ source, idle }) => source.kind === "given" || idle === true) && component.syntax.gives.every(({ attribute }) => (isOptional && !isHandlerName(jsxAttributeName(attribute))) || !handlerIn(attribute, work.functions).written) && [effects, clients, resources].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0) && listsIn(component).every(({ parts }) => parts.every(({ instance, hears }) => !instance && !hears));
+    component.passive = !component.idle && (receives.length + takes.length + follows.length > 0 || (component.chosen && component.core?.live === true)) && states.every((state) => isLive(state) || isFirst(state) || follows.some(({ fields }) => fields.some((field) => field.state === state))) && follows.length === channels.length && component.syntax.provided.every(({ value }) => !holdsFunction(work, value) || (isOptional && isFunctionLike(unwrap(value)))) && handlers.every(({ source, idle }) => source.kind === "given" || idle === true) && component.syntax.gives.every(({ attribute }) => (isOptional && !isHandlerName(jsxAttributeName(attribute))) || !handlerIn(attribute, work.functions).written) && [effects, clients, resources].every(({ length }) => length === 0) && refs.every(({ reads }) => reads.length === 0) && listsIn(component).every(({ parts }) => parts.every(({ instance, hears }) => !instance && !hears));
     // With a second source, an instance may run although the provider around it follows nothing.
     if (!component.passive || receives.length + takes.length > 0 || follows.filter(({ kind }) => kind === "context").length > 1) continue;
     component.captures = component.captures.filter(({ slot, scope }) => scope !== "instance" || !channels.some(({ capture }) => capture === slot));

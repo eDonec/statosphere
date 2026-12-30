@@ -8,6 +8,7 @@ import {
   isComponentFunction,
   isElementAccessExpression,
   isHostTag,
+  isIdentifier,
   isJsxAttribute,
   isJsxElement,
   isJsxExpression,
@@ -25,6 +26,7 @@ import {
   runeOf,
   significant,
   slotUses,
+  unwrapAll,
   walk,
 } from "../ts/nodes.ts";
 import { isLiveNode } from "./first.ts";
@@ -79,6 +81,13 @@ function mayBeLive({ input: { tree, followed, places }, shared }: Work): boolean
   return found;
 }
 
+// The browser has the element and what it is given, and not the behaviour, so which one it is has to be of the build.
+export const givenToBehaviour = (value: Node): Node | undefined => {
+  const call = unwrapAll(value);
+  const [given, ...more] = isCallExpression(call) && isPropertyAccessExpression(call.expression) && call.expression.name.text === "with" && isIdentifier(call.expression.expression) ? call.arguments : [];
+  return more.length === 0 ? given : undefined;
+};
+
 export function nodesTypesStepMayAsk(work: Work): Node[] {
   const { tree, pageModule } = work.input;
   const found: Node[] = [...identifiersIn(tree)];
@@ -86,7 +95,7 @@ export function nodesTypesStepMayAsk(work: Work): Node[] {
     if (isPropertyAccessExpression(node)) found.push(node, node.expression);
     else if (isElementAccessExpression(node)) found.push(node, node.expression, node.argumentExpression);
     else if (isBindingElement(node) && node.name !== undefined) found.push(node.name);
-    else if (isJsxExpression(node) && node.expression !== undefined) found.push(node.expression);
+    else if (isJsxExpression(node) && node.expression !== undefined) found.push(node.expression, givenToBehaviour(node.expression) ?? node.expression);
     else if (isJsxSpreadAttribute(node)) found.push(node.expression);
     else if (isPropertyAssignment(node)) found.push(node.initializer);
     else if (runeOf(node) === "$state" && isCallExpression(node) && node.arguments[0] !== undefined) found.push(node.arguments[0]);

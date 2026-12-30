@@ -38,9 +38,7 @@ import {
   SyntaxKind,
   significant,
   unwrap,
-  unwrapAll,
   isCallExpression,
-  isPropertyAccessExpression,
   propAt,
   walk,
   attributeValue,
@@ -62,7 +60,7 @@ import type { Mix, Binding, BindingTarget, ClassEntry, Shape, StateVariable } fr
 import { givenTo, isPassedOn, mixOf, ownOf, isCalled, isState, passedTo } from "./live-props.ts";
 import { stateOf } from "./resource.ts";
 import { holdBindings, refuseFileValue } from "./spreads.ts";
-import { hostNames, isHostElement, oneAnswer } from "./tags.ts";
+import { givenToBehaviour, hostNames, isHostElement, oneAnswer } from "./tags.ts";
 
 const unwrappable: ReadonlySet<string> = new Set(["option", "textarea", "title"]);
 
@@ -93,12 +91,13 @@ export function checkStyleNames(work: Work): void {
   });
 }
 
-// The browser has the element and what it is given, and not the behaviour, so which one it is has to be of the build.
-const givenToBehaviour = (value: Node): Node | undefined => {
-  const call = unwrapAll(value);
-  const [given, ...more] = isCallExpression(call) && isPropertyAccessExpression(call.expression) && call.expression.name.text === "with" && isIdentifier(call.expression.expression) ? call.arguments : [];
-  return more.length === 0 ? given : undefined;
-};
+// A field that no provider changes once it has given it.
+const isGivenOnce = (work: Work, component: ComponentWork, state: StateVariable): boolean =>
+  component.channels.some(({ kind, name, fields }) => {
+    const field = kind === "context" ? fields.find((one) => one.state === state) : undefined;
+    const fact = work.shared.get(name);
+    return field !== undefined && fact?.kind === "context" && fact.moves?.first.has(field.name) === true;
+  });
 
 export function refuseBuildAttribute(work: Work, attribute: JsxAttribute, read?: { waiting?: StateVariable | undefined; prop?: string | undefined }): never {
   const name = jsxAttributeName(attribute);
@@ -392,14 +391,15 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         const lower = name.toLowerCase();
         if (name === "use" || name === "load") {
           const read = component.states.filter(({ bit }) => (found.reads & (1 << bit)) !== 0);
-          const given = name === "use" && read.every((one) => component.syntax.waiting.has(one)) ? givenToBehaviour(value) : undefined;
+          const isWaiting = read.every((one) => component.syntax.waiting.has(one) || isGivenOnce(work, component, one));
+          const given = name === "use" && isWaiting ? givenToBehaviour(value) : undefined;
           if (given !== undefined) {
             add(component, nodes, found, { kind: "behaviour", given: !isHostElement(work.tags, parent.parent.parent as JsxTagged) }, given, found.reads);
             return;
           }
           const [state] = read;
           const prop = component.receives.some((received) => received.state === state) ? state?.name : undefined;
-          refuseBuildAttribute(work, parent, { waiting: read.every((one) => component.syntax.waiting.has(one)) ? state : undefined, prop });
+          refuseBuildAttribute(work, parent, { waiting: isWaiting ? state : undefined, prop });
         }
         const tags = hostNames(work.tags, opening) ?? [];
         const control = oneAnswer(work, opening, (name) => isControl(name, lower), `\`${lower}\` bound to state`);

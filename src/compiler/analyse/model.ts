@@ -269,6 +269,8 @@ export interface Channel {
   context: string;
   // The first provider that makes a context of the build follow state.
   followed: string | undefined;
+  // Of such a provider: it gives first values only, so it follows nothing where the build has them.
+  first?: boolean;
   // Of a consumer of such a context: where the build writes the fields it reads if the provider around it follows nothing.
   capture: number | undefined;
   // Of such a consumer: whether a field it reads may be a function, which only the provider has.

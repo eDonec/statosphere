@@ -3,7 +3,7 @@ import { fieldPlace, isFunctionAt, makesLive, withMoves } from "./facts.ts";
 import { followHeard, type Heard } from "./heard.ts";
 import { contrary, type PropTest, type Tests } from "./forms.ts";
 import { type Given, isPossible, type Known, knownIn, meets, type Results, type Shape, testIn, testText } from "./shapes.ts";
-import { type Find, followsState, isFixedTest, isWhole, lengthLimit, type LiveUse, type ModulePasses, type Origin, type Reached, type SitePasses, type Slot, type Target, type Traits, type Tuck, type Use } from "./passes.ts";
+import { type Find, followPasses, followsState, isFixedTest, isWhole, lengthLimit, type LiveUse, type ModulePasses, type Origin, type Reached, type SitePasses, type Slot, type Target, type Traits, type Tuck, type Use } from "./passes.ts";
 import type { StoreField } from "./starts.ts";
 import { isHandlerProp } from "../ts/nodes.ts";
 
@@ -493,4 +493,17 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
     byFile.set(file, (byFile.get(file) ?? new Map<string, Place>()).set(name, { gives: givers.has(key), written: written.get(key) ?? new Set<number>(), unused: unused.has(key), asked: [...(asked.get(key) ?? [])].sort(), always: [...(always.get(key) ?? [])].sort(), runs: [...(runs.get(key) ?? [])].sort(([one], [other]) => (one < other ? -1 : 1)), gets: gets.get(key) ?? new Set<string>(), inner: inner.has(key), linked: inner.has(key) && roots.has(key), late: late.has(key), lateBy: late.get(key), unfed: unfed.has(key), deep: deep.has(key), holds: holds.has(key), hideable: hideable.has(key), several: [...(several.get(key)?.values() ?? [])], ...(settled.get(key) ?? { apart: [], through: [], split: new Map() }), rowed: rowed.has(key), ends: ends.has(key), ids: ids.has(key), again: again.has(key), controls: controls.get(key) ?? new Map(), away: away.has(key), calls: calls.get(key) ?? new Set(), heard: heard.get(key), filled: filled.has(key) }));
   }
   return byFile;
+}
+
+// A first value that a component provides is still to come where the build renders the component late, so its readers take it then.
+export function followSite(modules: ReadonlyMap<string, ModulePasses>, find: Find, given: SitePasses & Reached): SitePasses & Reached & { places: ReadonlyMap<string, Places> } {
+  const giving = [...modules].flatMap(([file, { provides }]) => [...provides].flatMap(([name, found]) => (found.some(({ fields }) => fields.some(({ first }) => first.length > 0)) ? [{ file, name }] : [])));
+  let found = { ...given, places: followPlaces(modules, find, given) };
+  for (let size = 0; ; ) {
+    const late = new Set(giving.filter(({ file, name }) => found.places.get(file)?.get(name)?.late === true).map(({ file, name }) => keyOf(file, name)));
+    if (late.size <= size) return found;
+    size = late.size;
+    const again = followPasses(modules, find, late);
+    found = { ...again, places: followPlaces(modules, find, again) };
+  }
 }

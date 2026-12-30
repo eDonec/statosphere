@@ -635,11 +635,11 @@ describe("a first value that nothing assigns", () => {
     assert.match(htmlOf("still-known"), /<p title="K"/);
   });
 
-  test("is refused in a context of the build in such a side, where it has no value yet", async () => {
-    const source = 'import type { Children } from "statosphere";\nconst Ctx = $context<{ first: string }>({ first: "" });\nfunction Root({ value, children }: { value: string; children: Children }) {\n  let first = $state(value);\n  return <Ctx.Provider value={{ first }}>{children}</Ctx.Provider>;\n}\nfunction Read() {\n  const { first } = $use(Ctx);\n  return <i>{first}</i>;\n}\nexport function App() {\n  let at = $state("");\n  return <div onClick={() => (at = "b")}>{at && <Root value={at}><Read /></Root>}</div>;\n}\n';
-    const { diagnostics } = await built("still-provided", source);
-    assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1900"]);
-    assert.match(diagnostics[0]?.message ?? "", /The first value of `first` in the value of `<Ctx\.Provider>`/);
+  test("goes to the readers of a context of the build in such a side, where the build has no value for it", async () => {
+    const source = 'import type { Children } from "statosphere";\nconst Ctx = $context<{ first: string }>({ first: "" });\nfunction Root({ value, children }: { value: string; children: Children }) {\n  let first = $state(value);\n  return <Ctx.Provider value={{ first }}>{children}</Ctx.Provider>;\n}\nfunction Read() {\n  const { first } = $use(Ctx);\n  return <i>{first}</i>;\n}\nexport function App() {\n  let at = $state("");\n  return <div onClick={() => (at = "b")}>{at && <p><Root value={at}><Read /></Root></p>}</div>;\n}\n';
+    const result = await built("still-provided", source);
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("still-provided"), /<template [^>]*>.*<i data-c="[a-z]+"><\/i>.*<\/template>/);
   });
 
   test("is given to another component as before", async () => {

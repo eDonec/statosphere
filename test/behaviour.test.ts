@@ -294,6 +294,23 @@ describe("what a build refuses in use and load", () => {
 
   const first = (use: string, given: string): string => `import spin from "../spin.client.ts";\nfunction Leaf({ n }: { n: number }) {\n  let first = $state(n);\n  return <div title={String(n)}><p use={spin.with({ n: ${given} })}>x</p></div>;\n}\nfunction App() {\n  let n = $state(3);\n  return <section onClick={() => (n += 1)}>${use}</section>;\n}`;
 
+  test("a field of a context, where no provider changes it once it has given it", async () => {
+    const field = (given: string, more = ""): string => `import spin from "../spin.client.ts";
+const Shared = $context<{ n: number }>();
+function Give({ n }: { n: number }) {
+  let first = $state(n);
+  return <Shared.Provider value={{ n: ${given} }}><div><Leaf /></div></Shared.Provider>;
+}
+function Leaf() { const { n } = $use(Shared); return <p use={spin.with({ n })}>x</p>; }
+function App() {
+  let n = $state(1);
+  return <div><button type="button" onClick={() => (n += 1)}>more</button>{n > 3 && <Give n={n} />}${more}</div>;
+}`;
+    assert.equal(await failure("behaviour-field-first", field("first"), "<App />"), "");
+    assert.equal(await failure("behaviour-field-follows", field("n"), "<App />"), "SS1900 src/pages/index.tsx");
+    assert.equal(await failure("behaviour-field-other", field("first", "<Shared.Provider value={{ n }}><p><Leaf /></p></Shared.Provider>"), "<App />"), "SS1900 src/pages/index.tsx");
+  });
+
   test("a prop that follows state, where the first value of it is one of the build", async () => {
     assert.equal(await failure("behaviour-follows", first("<Leaf n={n} />", "n"), "<App />"), "SS1900 src/pages/index.tsx");
     assert.equal(await failure("behaviour-first", first("<Leaf n={n} />", "first"), "<App />"), "");

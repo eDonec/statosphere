@@ -515,8 +515,11 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       if (name === undefined || input.model?.follows.includes(name.getText()) !== true) return undefined;
       // A provider may stand around the root as well as inside it.
       const component = shown.find(({ live, root }) => live && (isWithin(root, rangeOf(opening)) || isWithin(rangeOf(opening.parent), root)));
-      const provides = component?.channels.some(({ kind, context }) => kind === "provider" && context === name.getText()) === true;
-      return component === undefined || !provides ? "true" : component.passive ? stillTest(component) : undefined;
+      const provider = component?.channels.find(({ kind, context }) => kind === "provider" && context === name.getText());
+      if (component === undefined || provider === undefined) return "true";
+      const arrived = provider.first ? arrivedTest(component, provider.fields.reduce((all, { mask }) => all | mask, 0)) : undefined;
+      if (arrived !== undefined) return `!!(${arrived})`;
+      return component.passive ? stillTest(component) : undefined;
     },
     functions: new Set(input.model?.functions),
     untold: input.model?.untold ?? [],

@@ -343,17 +343,6 @@ export function checkBuiltProvider(work: Work, component: ComponentWork, names: 
   const isUnread = (id: Node): boolean => isObjectLiteralExpression(literal) && literal.properties.some((entry) => entry.getStart() <= id.getStart() && id.end <= entry.end && unread.has(nameIn(entry)));
   const read = identifiersIn(value).find((id) => !isInJsx(id, value) && !isUnread(id) && (readMask(component, names, id) & ~firstMask(component)) !== 0);
   if (read === undefined) return;
-  const own = names.get(read)?.own;
-  if (own?.kind === "state" && component.syntax.waiting.has(own.state)) {
-    refuse(
-      work,
-      read,
-      `The first value of \`${own.state.name}\` in the value of \`<${name}.Provider>\`, in a component that the build may render in a branch that is hidden,`,
-      "It comes from a prop that follows state and has no value there yet, and what the build provides is not worked out again.",
-      `Give the prop itself, which the readers follow, in the place of \`${own.state.name}\`.`,
-    );
-    return;
-  }
   refuse(
     work,
     read,

@@ -6,6 +6,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 
 - A function that makes elements may stand between the tags of a component in a row of a list in state, `<List>{(item) => <Item value={item} />}</List>`, as it may in an attribute. It was `SS1310`. One that reads the row is still refused, and the message says to give the component what it reads.
 - A behaviour may be given a first value in a row of a list in state and in a side that is shown later, `let first = $state(open);` with `use={popover.with({ open: first })}`. The browser writes it to the element before the behaviour starts. It was `SS1900`.
+- A component may give such a first value to a context of the build there, `<Field.Provider value={{ start }}>` with `let start = $state(value);`. Its readers take the value once, when the row or the side starts, and may give it to a behaviour. It was `SS1900`. A site without such a row or side pays nothing. A site with one pays on each page that shows the component, as with any live prop: 447 B more script, gzipped, for a small component with a state of its own.
 - Fixed: what such a function made in a row did not end with the row. An `$effect` of a component in it went on after the row was removed, and a component that calls `$id` there stopped the build.
 - Fixed: a function that a component gives to a context provider is called with its value where the build writes a side that is hidden or a row without an item. The build stopped with `SS1131`, or with an error of the component that read it.
 
