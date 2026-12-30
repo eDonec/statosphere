@@ -1,6 +1,6 @@
 const random = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 export const steps = 4;
-export interface Case { n: number; name: string; files: Record<string, string>; wants: string[][]; expect: "build" | "refuse" | "either"; apart?: string }
+export interface Case { n: number; name: string; files: Record<string, string>; wants: string[][]; expect: "build" | "refuse" | "either"; apart?: string; still?: string }
 type Next = () => number;
 const pick = <T>(next: Next, list: readonly T[]): T => list[Math.floor(next() * list.length)] as T;
 
