@@ -46,6 +46,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A text that something else has split, wrapped or put a comment beside shows the new value everywhere.
 - A component that uses others hundreds of times builds faster.
 - A text that follows state may be a `string` in one case and a `number` in another, `{textOf ? textOf(count) : count}` or `{count ?? ""}`. It was `SS1900`.
+- A function around one that follows state may be given on beside other state, `<Row k={k} textOf={(n) => textOf(n)} />` or `children({ k, textOf: (n) => textOf(n) })`. It was `SS1131`.
 - The build report and `stato explain` name a context among the captures of a component, `basket { unit }`. The name was empty.
 - The fix of `SS1900` for state that is read in a function given to a component names the prop: `children({ …, n })` between the tags. It always said `render({ …, ...rest })`.
 - The fix of `SS1900` for a text that is a string in some cases and a number in others is one that builds, `{String(count ?? "")}`. It began with `{count ?? ""}`, which is refused too, also where that was what stood there.

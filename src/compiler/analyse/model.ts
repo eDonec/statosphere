@@ -252,8 +252,8 @@ export interface ChannelField {
   state: StateVariable | undefined;
   value: Range | undefined;
   mask: number;
-  // Its expression makes a new object or function at each read, and a reader compares what it reads while it writes. `named` is a function of the component.
-  fresh?: "made" | "named" | undefined;
+  // Its expression makes a new object or function at each read, and a reader compares what it reads while it writes. `named` is a function of the component, `handed` one of a use that may answer otherwise.
+  fresh?: "made" | "named" | "handed" | undefined;
   // Of a consumer: where it calls the field or gives it to an element as a handler, and the provider that makes it follow.
   called?: { start: number; place: string };
 }

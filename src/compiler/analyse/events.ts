@@ -2,6 +2,7 @@ import ss1200 from "../diagnostics/ss1200.ts";
 import { bubblingEvents, firedEvents, passiveEvents } from "../html-tables.ts";
 import {
   slotUses,
+  runeOf,
   sourceName,
   type ArrowFunction,
   attributeValue,
@@ -335,8 +336,16 @@ function unfollowedFields(work: Work, opening: JsxTagged, context: Node): Unfoll
 
 // Whether the browser may work the function out itself: the component has nothing to call before a push, and the value is no constant of a component.
 function isFindable(work: Work, { node, opening, props }: Unfollowed): boolean {
-  if (providedContext(opening) !== undefined || props.some((prop) => factOf(work, opening)?.runs.some(([name]) => name === prop) !== false)) return false;
-  return localOf(node) === undefined;
+  if (providedContext(opening) !== undefined) return false;
+  const local = localOf(node);
+  if (props.some((prop) => factOf(work, opening)?.runs.some(([name]) => name === prop) !== false)) return false;
+  return local === undefined;
+}
+
+// The browser reads the field of a context where the function is called.
+function isOfContext({ node, opening }: Unfollowed): boolean {
+  const local = providedContext(opening) === undefined ? localOf(node) : undefined;
+  return local !== undefined && isVariableDeclaration(local) && local.initializer !== undefined && runeOf(unwrapAll(local.initializer)) === "$use";
 }
 
 // The declaration in a function that the value takes its name from.
@@ -361,7 +370,7 @@ export function refuseUnfollowed(work: Work, types: ReadonlyMap<Node, Type>, fou
     const type = isLoose(use) ? declared[loose.indexOf(node)] : types.get(node);
     const prop = type === undefined ? undefined : spread ? props.find((name) => queries.mayCall(type, name)) : queries.mayCall(type) ? props[0] : undefined;
     if (prop === undefined) continue;
-    if (type !== undefined && !spread && queries.mustCall(type) && isFindable(work, use)) {
+    if (type !== undefined && !spread && ((queries.mustCall(type) && isFindable(work, use)) || (queries.callable(type) && isOfContext(use)))) {
       work.callable.add(node.getStart());
       continue;
     }
@@ -420,7 +429,7 @@ export function findGiven(work: Work, names: Names): void {
       checkBefore(work, component, attribute, opening.attributes.properties.filter(isJsxSpreadAttribute).filter((spread) => heldBy(component, spread)?.handlers.includes(prop) === true && spread !== ownOf(component, opening)?.spread));
       const inner = unwrap(value);
       const resource = refreshOf(names, inner);
-      const isFunction = isArrowFunction(inner) || isFunctionExpression(inner) || (isIdentifier(inner) && givenIn(work, attribute).functions.includes(inner));
+      const isFunction = isArrowFunction(inner) || isFunctionExpression(inner) || (isIdentifier(inner) && names.get(inner)?.own?.kind !== "state" && givenIn(work, attribute).functions.includes(inner));
       const source: Given["source"] = resource !== undefined ? { kind: "refresh", resource: resource.name } : isFunction ? { kind: "function", reads: readMask(component, names, value) } : { kind: "expression", settled: isSettled(work, names, attribute, value) };
       if (!isHandlerName(prop)) checkFunction(work, component, names, attribute, value);
       const before = beforeAt(component, opening, prop);

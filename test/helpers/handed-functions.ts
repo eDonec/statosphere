@@ -1,4 +1,4 @@
-type Wrapper = "pass" | "row" | "rowbuild" | "shut" | "open" | "given" | "slot";
+type Wrapper = "pass" | "context" | "live" | "row" | "rowbuild" | "shut" | "open" | "given" | "slot";
 type Leaf = "text" | "attr" | "handler" | "both" | "test" | "testboth";
 type Kind = "required" | "optional" | "nullable";
 type Given = keyof typeof givenCode;
@@ -19,7 +19,7 @@ export interface Step {
   want: string;
 }
 
-const wrappers: readonly Wrapper[] = ["pass", "row", "rowbuild", "shut", "open", "given", "slot"];
+const wrappers: readonly Wrapper[] = ["pass", "context", "live", "row", "rowbuild", "shut", "open", "given", "slot"];
 const leaves: readonly Leaf[] = ["text", "attr", "handler", "both", "test", "testboth"];
 const givenCode = { state: "(x) => mark + x", plain: "shout", inline: '(x) => "i" + x', swap: "mark.length > 1 ? shout : hush", none: undefined, choice: "n % 2 ? shout : undefined", null: "null", choicenull: "n % 2 ? shout : null" };
 const always: readonly Given[] = ["state", "plain", "inline", "swap"];
@@ -75,6 +75,9 @@ export function handedModule({ n, chain, kind, leaf, given, isLive }: HandedCase
     const next = at + 1 < chain.length ? `W${at + 1}` : "Leaf";
     const inner = `<${next} fn={fn} val={val} k={k} />`;
     if (wrapper === "pass") return `function W${at}(${props}) { return <div class="pass">${inner}</div>; }`;
+    if (wrapper === "context" || wrapper === "live") return `const B${at} = $context${wrapper === "live" ? ".live" : ""}<{ fn${type}; val: string; k?: number }>();
+function R${at}() { ${wrapper === "live" ? `const c = $use(B${at}); return <div class="read"><${next} fn={${kind === "required" ? "(x) => c.fn(x)" : 'c.fn ? (x) => c.fn?.(x) ?? "none" : undefined'}} val={c.val} k={c.k} /></div>;` : `const { fn, val, k } = $use(B${at}); return <div class="read"><${next} fn={${kind === "required" && at % 2 === 0 ? "(x) => fn(x)" : "fn"}} val={val} k={k} /></div>;`} }
+function W${at}(${props}) { return <div class="held"><B${at}.Provider value={{ fn, val, k }}><R${at} /></B${at}.Provider></div>; }`;
     if (wrapper === "row") return `function W${at}(${props}) {
   let rows = $state([1]);
   return <div><button type="button" class="more" onClick={() => (rows = [...rows, rows.length + 1])}>more</button><ul>{rows.map((row) => <li key={row}>${inner}</li>)}</ul></div>;
@@ -141,7 +144,7 @@ export function handedSteps({ n, chain, leaf, given, isLive }: HandedCase, seed:
         if (presses(leaf)) add("leaf", () => held.set(path, say(2)));
         const shown = leaf === "handler" ? "" : leaf.startsWith("test") ? (fn ? "has" : "lacks") : say(1);
         rows.push(`t=${shown} v=${isLive ? `${mark}${count}` : "v"} k=${k} s=${presses(leaf) ? at(path, "-") : ""}`);
-      } else if (wrapper === "pass") inner("p");
+      } else if (wrapper === "pass" || wrapper === "context" || wrapper === "live") inner("p");
       else if (wrapper === "rowbuild") for (const step of ["b1", "b2"]) inner(step);
       else if (wrapper === "row") {
         const length = at(path, 1);

@@ -90,6 +90,7 @@ import {
   rootedComponents,
   type Work,
   type TakenWork,
+  isRefusedIn,
 } from "./index.ts";
 import { fieldsOfItems, holdsIsland, namesOfSource } from "./lists.ts";
 import type { ChannelWork } from "./shared.ts";
@@ -795,6 +796,9 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     const elements = elementsOfRead(component, names, id);
     const loop = declaringLoop(id, key);
     if (elements.length === 0 || loop === undefined || elements.some((element) => innerLoop(element, root) !== loop)) {
+      let holder: Node = id;
+      while (holder.parent !== root && !isJsxExpression(holder)) holder = holder.parent;
+      if (isRefusedIn(work, holder)) continue;
       reportForm(
         work,
         id,

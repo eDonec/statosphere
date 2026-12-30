@@ -56,7 +56,7 @@ import type { NameInfo, Names } from "./captures.ts";
 import { isFunctionLike, ownNodes, placeOf } from "./components.ts";
 import { refuseBuildAttribute } from "./bindings.ts";
 import { failNames, isFailedTag } from "./failed.ts";
-import { contains, attempt, type ComponentWork, guarded, leave, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
+import { contains, attempt, type ComponentWork, guarded, isRefusedIn, leave, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
 import { factOf } from "./load.ts";
 import { fieldPlace, type SharedFact, splitFollowed } from "./facts.ts";
 import type { Binding, Mix, StateVariable } from "./model.ts";
@@ -601,6 +601,7 @@ export function passOf(work: Work, component: ComponentWork, opening: JsxTagged,
       );
     }
     if (!fact.live.includes(name)) {
+      if (isRefusedIn(work, attribute)) return leave();
       const value = attribute.initializer?.getText() ?? "";
       refuse(
         work,
