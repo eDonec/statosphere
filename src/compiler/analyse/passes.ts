@@ -1887,11 +1887,20 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
   // What only tests a function needs it in a new row too.
   const testers = withGivers(new Set([...modules].flatMap(([file, { asks }]) => [...asks].flatMap(([name, found]) => found.filter(({ handed }) => !handed).flatMap(({ from }) => from.flatMap((origin) => (origin.kind === "prop" ? [`${keyOf(file, name)}\n${origin.name}`] : [])))))));
   const functionProps = new Set<string>();
+  const holdsFunction = (key: string, file: string, { written, functions, props }: Called): boolean =>
+    written || functions.some((one) => isFunction(one, file)) || props.some((origin) => {
+      if (origin.kind === "prop") return functionProps.has(`${key}\n${origin.name}`);
+      const context = origin.kind === "context" || origin.kind === "import" ? contextKey(file, origin.kind === "context" ? { local: origin.name } : origin) : undefined;
+      return context !== undefined && "fields" in origin && (origin.fields ?? []).some((field) => functionProps.has(`${context}\n${field}`));
+    });
   for (let size = -1; size !== functionProps.size; ) {
     size = functionProps.size;
+    for (const { file, key, provider, context } of provided) {
+      for (const { name, called } of provider.fields) if (called !== undefined && holdsFunction(key, file, called)) functionProps.add(`context\n${keyOf(context.file, context.name)}\n${name}`);
+    }
     for (const [key, found] of edges) {
       for (const { file, to, prop, except, called, rename } of found) {
-        if (called !== undefined && (called.written || called.functions.some((one) => isFunction(one, file)) || called.props.some((origin) => origin.kind === "prop" && functionProps.has(`${key}\n${origin.name}`)))) functionProps.add(`${to}\n${prop}`);
+        if (called !== undefined && holdsFunction(key, file, called)) functionProps.add(`${to}\n${prop}`);
         if (except !== undefined) for (const one of [...functionProps]) {
           const given = one.startsWith(`${key}\n`) ? one.slice(key.length + 1) : undefined;
           const name = given === undefined || except.includes(given) ? undefined : renamed(given, rename);

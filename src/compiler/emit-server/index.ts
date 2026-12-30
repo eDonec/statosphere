@@ -350,7 +350,8 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
     // Only a value that a flush delivers can wait for one.
     fed(opening: JsxTagged) {
       const at = opening.getStart();
-      const component = live.find(({ fed }) => fed.includes(at));
+      // A function between the tags is a component inside the one that writes it.
+      const component = live.filter(({ fed }) => fed.includes(at)).sort((one, other) => one.fn.end - one.fn.start - (other.fn.end - other.fn.start))[0];
       if (component === undefined) return undefined;
       const marker = elementsOf(component).find(({ opening }) => opening.start === at)?.marker ?? (component.core !== undefined && component.root.start === at ? -1 : undefined);
       const passed = [component, ...listsIn(component)].flatMap((list) => list.bindings).filter(({ element, target }) => target.kind === "pass" && element === marker);

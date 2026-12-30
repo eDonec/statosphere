@@ -21,6 +21,9 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - Fixed: a component that takes no props, `const Own = () => <i>Custom</i>`, given where another component passes state, `<Calendar nav={Own} />` with `<Nav month={month} />` inside, or used so in place, threw "Invalid value used as weak map key" at the first change, and what stood after it in that change was not updated.
 - Fixed: a component that takes children, gives a function to a context and writes a prop in its own elements stopped the build with an internal error where a use with fixed values stands in a side that is shown later and another use gives it state, `{on && <section><Root word="q" /></section>}`. `stato check` passed the same site. A use of such a component with fixed values has no marks in the page now, and no script unless something in it calls the function.
 - The fix of `SS1131` for a function of a `$context.live` that is given on by its name, `fn={c.fn}`, says to write `fn={(n) => c.fn(n)}`.
+- Fixed: a function chosen by state, `<Give fn={n > 1 ? loud : quiet} />` in `{open ? … : null}`, stopped the build where `Give` hands it to a live context or into the object of a function between its tags: "c.fn is not a function". What is worked out from it is left out of the hidden side, as for any live prop.
+- Fixed: what a function between the tags gives to the component it returns was written into a hidden side before it had a value, `null + 1` as `1`, and stood there until the script of that component started.
+- Fixed: a row of a list in state may test a function that comes from a context, `{format ? "yes" : "no"}`. The build stopped with "holds a function the build cannot send to the browser".
 
 ## 0.10.0 (2026-12-30)
 

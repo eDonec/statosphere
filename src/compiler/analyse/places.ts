@@ -346,7 +346,7 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
         const to = targetOf(file, target);
         if (to === undefined) continue;
         const [toFile = "", toName = ""] = to.split("\n");
-        const live = [...(followed.get(toFile)?.get(toName) ?? [])].filter(([given, { handler }]) => !handler && (except === undefined ? given === prop : !except.includes(given)));
+        const live = [...(followed.get(toFile)?.get(toName) ?? [])].filter(([given, follow]) => followsState(follow) && (except === undefined ? given === prop : !except.includes(given)));
         if (live.length === 0) continue;
         const key = keyOf(file, name);
         passes.set(key, [...(passes.get(key) ?? []), { to, hidden }]);
