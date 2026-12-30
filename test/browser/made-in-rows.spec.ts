@@ -33,7 +33,7 @@ const items = {
   Between: "<Many>{(item) => <Item value={item}>{item}</Item>}</Many>",
   Attribute: "<Many children={(item) => <Item value={item}>{item}</Item>} />",
   Named: "<Many>{near}</Many>",
-  Imported: "<Many children={itemOf} />",
+  Imported: "<Many>{itemOf}</Many>",
 };
 const heard = {
   HeardBetween: "<Many>{(item) => <Heard value={item} />}</Many>",
@@ -43,7 +43,6 @@ const heard = {
 
 const pageOf = (lists: Readonly<Record<string, string>>) => `import { Heard, heardOf, Item, itemOf, Many } from "../parts";
 const near = (item: string) => <Item value={item}>{item}</Item>;
-void Heard; void heardOf; void Item; void itemOf; void near;
 ${Object.entries(lists).map(([name, row]) => list(name, row)).join("\n")}
 export default () => <main>${Object.keys(lists).map((name) => `<${name} />`).join("")}</main>;
 `;
@@ -57,7 +56,7 @@ for (const mode of ["build", "dev"] as const) {
     let close: () => Promise<unknown>;
 
     test.beforeAll(async () => {
-      const root = writeSite(site, mode === "dev" ? { ...devFiles, ...sources } : sources);
+      const root = writeSite(site, { ...devFiles, ...sources });
       if (mode === "dev") {
         const dev = await openDev(root);
         [url, close] = [dev.url, () => dev.close()];

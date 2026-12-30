@@ -134,6 +134,8 @@ export interface LiveParts {
   withheld(spread: Node): readonly string[];
   // Whether the child is given a function that the build calls with the value: always, or by this test.
   calledAt(expression: Node): true | string | undefined;
+  // For what a behaviour is given in this place: the marker that it writes, where no component takes one.
+  behaviourAt(expression: Node): readonly Piece[] | undefined;
   urlsOf(spread: Node): readonly { prop: string; text: string }[];
   // The marker of a side that is a component, and the highest marker inside a side.
   mark(marker: number, side: Node): readonly Piece[] | undefined;

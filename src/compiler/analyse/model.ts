@@ -564,6 +564,8 @@ export type BindingTarget =
   // Entries of which a later one may decide over an earlier one, so they are written together, in the order of the object.
   | { kind: "style"; form: "ordered"; entries: readonly StyleEntry[] }
   | { kind: "text"; edited?: true }
+  // What a behaviour is given, where a first value in it comes with the first pass. `given` is one on the element of a component.
+  | { kind: "behaviour"; given: boolean }
   // `own` is what a given element has: `undefined` there is a value, and in a use that gives none it is not.
   // `hidden` is the slot that takes what the element has: a projection sets it on its row.
   // `again` is a function from the root of this component, the same one also where the state that it reads has changed.

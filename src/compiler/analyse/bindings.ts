@@ -38,7 +38,9 @@ import {
   SyntaxKind,
   significant,
   unwrap,
+  unwrapAll,
   isCallExpression,
+  isPropertyAccessExpression,
   propAt,
   walk,
   attributeValue,
@@ -47,7 +49,7 @@ import {
 import { isFunctionLike } from "./components.ts";
 import { factOf } from "./load.ts";
 import { checkBranchPosition } from "./branches.ts";
-import type { Names } from "./captures.ts";
+import { checkJson, type Names } from "./captures.ts";
 import { isHeldFunction, pushedName, readMask, readsRow } from "./classify.ts";
 import { inputType, isControl, isOptional } from "./controls.ts";
 import { placeInFlush } from "./flush.ts";
@@ -91,18 +93,25 @@ export function checkStyleNames(work: Work): void {
   });
 }
 
+// The browser has the element and what it is given, and not the behaviour, so which one it is has to be of the build.
+const givenToBehaviour = (value: Node): Node | undefined => {
+  const call = unwrapAll(value);
+  const [given, ...more] = isCallExpression(call) && isPropertyAccessExpression(call.expression) && call.expression.name.text === "with" && isIdentifier(call.expression.expression) ? call.arguments : [];
+  return more.length === 0 ? given : undefined;
+};
+
 export function refuseBuildAttribute(work: Work, attribute: JsxAttribute, read?: { waiting?: StateVariable | undefined; prop?: string | undefined }): never {
   const name = jsxAttributeName(attribute);
   return refuse(
     work,
     attribute,
     `State read in the \`${name}\` attribute, which only the build evaluates,`,
-    name === "key" ? "The build writes the key once, and it names the same component for as long as it exists." : name === "use" ? `A behaviour starts once, with the values the build gives it${read?.waiting === undefined ? "" : `, and \`${read.waiting.name}\` may have none there: its component may stand in a branch or a row that is shown later`}.` : "The build decides when a script starts, before there is any state.",
+    name === "key" ? "The build writes the key once, and it names the same component for as long as it exists." : name === "use" ? `A behaviour starts once, with the values the build gives it${read?.waiting === undefined ? "" : `, and \`${read.waiting.name}\` may have none there: its component may stand in a branch or a row that is shown later. The browser gives it then, and which behaviour starts has to be known before`}.` : "The build decides when a script starts, before there is any state.",
     name === "load"
       ? 'Write one of the literals, such as `load="visible"`. To show something later, put a condition around it: `{open && <Panel />}`.'
       : name === "use"
         ? read?.waiting !== undefined
-          ? "Keep the part in the page from the start and hide it: `<div hidden={!open}>` in the place of `{open && <div>}`. Or run the code in `$effect(() => { … })` with a `$ref` to the element."
+          ? `Write the behaviour itself with the value inside, \`use={name.with({ … ${read.waiting.name} … })}\`, and let the behaviour do nothing for the values where it should not run.`
           : `${read?.prop === undefined ? "Give the behaviour values that do not change" : `Where the first value is enough, keep it, \`let first = $state(${read.prop});\`, and give \`first\` to the behaviour`}, or follow the state in \`$effect(() => { … })\` with a \`$ref\` to the element.`
         : "Take the key from a value of the build, such as `key={item.id}`.",
   );
@@ -383,9 +392,14 @@ export function findBindings(work: Work, names: Names): readonly Node[] {
         const lower = name.toLowerCase();
         if (name === "use" || name === "load") {
           const read = component.states.filter(({ bit }) => (found.reads & (1 << bit)) !== 0);
+          const given = name === "use" && read.every((one) => component.syntax.waiting.has(one)) ? givenToBehaviour(value) : undefined;
+          if (given !== undefined) {
+            add(component, nodes, found, { kind: "behaviour", given: !isHostElement(work.tags, parent.parent.parent as JsxTagged) }, given, found.reads);
+            return;
+          }
           const [state] = read;
           const prop = component.receives.some((received) => received.state === state) ? state?.name : undefined;
-          refuseBuildAttribute(work, parent, { waiting: read.find((one) => component.syntax.waiting.has(one)), prop });
+          refuseBuildAttribute(work, parent, { waiting: read.every((one) => component.syntax.waiting.has(one)) ? state : undefined, prop });
         }
         const tags = hostNames(work.tags, opening) ?? [];
         const control = oneAnswer(work, opening, (name) => isControl(name, lower), `\`${lower}\` bound to state`);
@@ -507,6 +521,10 @@ export function setShapes(work: Work, types: ReadonlyMap<Node, Type>, names: Nam
       if (binding.target.kind === "property" && type !== undefined) binding.shape = work.input.queries.givenShape(type);
       if (binding.target.kind === "text" && binding.shape === "general" && type !== undefined && work.input.queries.names(type, undefined)) binding.shape = "string";
       const { target, shape } = binding;
+      if (target.kind === "behaviour") {
+        if (type !== undefined) checkJson(work, node, type);
+        return;
+      }
       if (target.kind === "text" && found.inRow !== undefined && !isRowText(work, node, type)) return;
       if (target.kind === "text" && (isArrowFunction(unwrap(node)) || isFunctionExpression(unwrap(node)))) {
         refuse(

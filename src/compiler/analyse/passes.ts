@@ -1026,7 +1026,7 @@ function passesOf(tree: SourceFile, file: string, fn: ComponentFunction, opening
       if (!isJsxAttribute(attribute)) continue;
       const prop = jsxAttributeName(attribute);
       const given = attributeValue(attribute);
-      if (given === undefined || isStringLiteral(given) || prop === "key" || prop === "load") continue;
+      if (given === undefined || isStringLiteral(given) || prop === "key" || prop === "load" || (prop === "use" && slotUses.has(opening))) continue;
       const inner = unwrap(given);
       const own = optionalPropAt(given);
       const alone = own === undefined ? {} : { alone: own };

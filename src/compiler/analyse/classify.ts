@@ -45,7 +45,9 @@ import {
   type JsxExpression,
   type JsxTagged,
   jsxOpenings,
+  findJsxAttribute,
   jsxAttributeName,
+  slotUses,
   importedName,
   type Node,
   NodeFlags,
@@ -937,6 +939,9 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
     }
     for (const opening of passes) attempt(() => {
       const element = isJsxSelfClosingElement(opening) ? opening : opening.parent;
+      const use = slotUses.has(opening) ? findJsxAttribute(opening, "use") : undefined;
+      const started = use === undefined ? undefined : attributeValue(use);
+      if (use !== undefined && started !== undefined && readMask(component, names, started) !== 0) syntax.bindings.push({ expression: use.initializer as JsxExpression, element, reads: readMask(component, names, started) });
       const maskIn = (attribute: JsxAttribute): number => {
         const value = attributeValue(attribute);
         if (isCalled(work, attribute)) return value === undefined || changesState(component, names, value) ? 0 : readMask(component, names, value);

@@ -562,7 +562,7 @@ export function passOf(work: Work, component: ComponentWork, opening: JsxTagged,
   const attributes = opening.attributes.properties.filter(isJsxAttribute);
   const fact = factOf(work, opening);
   // No use that passes state gives `<Slot>` a component that does not follow it.
-  const isRead = (attribute: JsxAttribute): boolean => reads(attribute) && !(slotUses.has(opening) && fact?.live.includes(jsxAttributeName(attribute)) === false);
+  const isRead = (attribute: JsxAttribute): boolean => reads(attribute) && !(slotUses.has(opening) && (jsxAttributeName(attribute) === "use" || fact?.live.includes(jsxAttributeName(attribute)) === false));
   const reading = attributes.filter(isRead);
   const spreads = opening.attributes.properties.filter(isJsxSpreadAttribute);
   const all = spreads.flatMap((spread) => heldBy(component, spread) ?? []);

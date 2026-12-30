@@ -297,7 +297,15 @@ describe("what a build refuses in use and load", () => {
   test("a prop that follows state, where the first value of it is one of the build", async () => {
     assert.equal(await failure("behaviour-follows", first("<Leaf n={n} />", "n"), "<App />"), "SS1900 src/pages/index.tsx");
     assert.equal(await failure("behaviour-first", first("<Leaf n={n} />", "first"), "<App />"), "");
-    assert.equal(await failure("behaviour-late", first("{n > 3 && <Leaf n={n} />}", "first"), "<App />"), "SS1900 src/pages/index.tsx");
+    assert.equal(await failure("behaviour-late", first("{n > 3 && <Leaf n={n} />}", "first"), "<App />"), "");
+  });
+
+  test("a first value that comes with a side of the page", async () => {
+    const late = (given: string): string => first("{n > 3 && <Leaf n={n} />}", given);
+    assert.equal(await failure("behaviour-late-type", late("new Date(first)"), "<App />"), "SS1131 src/pages/index.tsx");
+    assert.equal(await failure("behaviour-late-any", late("first as any"), "<App />"), "SS1131 src/pages/index.tsx");
+    assert.equal(await failure("behaviour-late-choice", late("first").replace("use={spin.with({ n: first })}", "use={first > 4 ? spin.with({ n: first }) : undefined}"), "<App />"), "SS1900 src/pages/index.tsx");
+    assert.equal(await failure("behaviour-late-state", late("first + n"), "<App />"), "SS1900 src/pages/index.tsx");
   });
 
   test("props JSON cannot hold", async () => {
