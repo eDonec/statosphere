@@ -6,7 +6,8 @@ const from = (first, count) => Array.from({ length: count }, (_, at) => first + 
 const run = (set, engine, mode, count, seeds) => ({ set, engine, mode, count, seeds });
 
 export const jobs = [
-  { name: "bytes", engine: "none", runs: [run("bytes-handed", "none", "build", 200, from(96, 10)), run("bytes-pages", "none", "build", 220, [901, 907, 1002, 1003, 1004, 1005])] },
+  { name: "bytes handed", engine: "none", runs: [run("bytes-handed", "none", "build", 200, from(96, 10))] },
+  { name: "bytes pages", engine: "none", runs: [run("bytes-pages", "none", "build", 220, [901, 907, 1002, 1003, 1004, 1005])] },
   ...[[5001, 5002], [6001, 6002]].map((seeds, part) => ({ name: `bytes slots ${part + 1}/2`, engine: "none", runs: [run("bytes-pages", "none", "build", 100, seeds)] })),
   { name: "slots chromium", engine: "chromium", runs: [run("slots", "chromium", "build", 100, [1, 2])] },
   { name: "played chromium", engine: "chromium", runs: [run("played", "chromium", "build", 40, [5001, 6001])] },
@@ -18,6 +19,7 @@ export const jobs = [
     ...[0, 1, 2].map((part) => ({ name: `rows ${engine} ${part + 1}/3`, engine, runs: [run("rows", engine, "build", 100, from(851, 12).filter((_, at) => at % 3 === part))] })),
     { name: `rows dev ${engine}`, engine, runs: [run("rows", engine, "dev", 100, [851, 852])] },
     { name: `starts ${engine}`, engine, runs: [run("starts", engine, "build", 100, [1, 2, 3, 4]), run("starts", engine, "dev", 100, [1, 2])] },
+    { name: `more ${engine}`, engine, runs: [run("spreads", engine, "build", 100, [1, 2]), run("modules", engine, "build", 100, [1, 2])] },
     { name: `first ${engine}`, engine, runs: [run("first", engine, "build", 20, [4, 24, 44, 64, 84, 104]), run("first", engine, "dev", 20, [4])] },
   ]),
 ]
