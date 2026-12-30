@@ -617,7 +617,21 @@ describe("a first value that nothing assigns", () => {
     assert.ok(props("still-followed").every((text) => text === '[["q"]]'), props("still-followed").join());
   });
 
+  for (const [name, inside, html] of [
+    ["list", "{[...first].map((one, at) => <i key={at} title={first}>{one}</i>)}", /<i title="zzz">z<\/i><i title="zzz">z<\/i>/],
+    ["branch", "{first ? <i>{first}</i> : <u>none</u>}", /<p><i>zzz<\/i><\/p>/],
+    ["choice", '<select>{[first].map((one) => <option key={one} value={one} selected={one === "zzz"} />)}</select>', /<option value="zzz" selected><\/option>/],
+  ] as const) {
+    test(`makes nothing live in a ${name}`, async () => {
+      const result = await built(`still-${name}`, box(`void n;\n  return <p>${inside}</p>;`).replace("  let n = $state(0);\n  void n;\n", ""));
+      assert.deepEqual(result.diagnostics, []);
+      assert.match(htmlOf(`still-${name}`), html);
+      assert.doesNotMatch(htmlOf(`still-${name}`), /<script|data-[a-z]+=|<template/);
+    });
+  }
+
   for (const [name, body, data] of [
+    ["stays state in the control of a list", `let all = $state([start]);\n  return <p>{all.map((one) => <input key={one} value={one} />)}${count}</p>;`, '["zzz",["a"]]'],
     ["is captured once where client code reads it", `return <p title={first} onClick={() => console.log(first, first)}>${count}</p>;`, '["zzz"]'],
     ["stays state in a control, which the browser may restore", `return <p><input value={first} />${count}</p>;`, '["zzz"]'],
   ] as const) {
