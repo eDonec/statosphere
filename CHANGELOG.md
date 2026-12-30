@@ -2,6 +2,12 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- A function that makes elements may stand between the tags of a component in a row of a list in state, `<List>{(item) => <Item value={item} />}</List>`, as it may in an attribute. It was `SS1310`. One that reads the row is still refused, and the message says to give the component what it reads.
+- Fixed: what such a function made in a row did not end with the row. An `$effect` of a component in it went on after the row was removed, and a component that calls `$id` there stopped the build.
+- Fixed: a function that a component gives to a context provider is called with its value where the build writes a side that is hidden or a row without an item. The build stopped with `SS1131`, or with an error of the component that read it.
+
 ## 0.10.0 (2026-12-30)
 
 - To change: give a value of the module scope its whole content where it is declared, or change a copy, `let cur = [...list];`. The build sees more of the bare statements that change such a value as the module loads, and code in the browser that reads it is `SS1134`. It silently had another value than the page.

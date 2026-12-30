@@ -70,6 +70,8 @@ const refused: readonly (readonly [string, string, string, string, string])[] = 
   ["a tag read from the item", box(row("<p.tag>x</p.tag>")), "p.tag", "A tag read from the item of a client-list row", none],
 ];
 
+const many = 'const Many = ({ children }: { children: (one: string) => JSX.Element }) => <p>{["a"].map((one) => children(one))}</p>;';
+
 const reported: readonly (readonly [string, string, string, string])[] = [
   ["a row that is a fragment", box("<ul>{items.map((p) => <>{p.name}</>)}</ul>"), "SS1300", "<>{p.name}"],
   ["a row that is a condition with nothing on one side", box("<ul>{items.map((p) => p.done && <li key={p.id}>a</li>)}</ul>"), "SS1300", "p.done"],
@@ -83,6 +85,8 @@ const reported: readonly (readonly [string, string, string, string])[] = [
   ["a child of type `any`", box(row("{p.loose}")), "SS1310", "p.loose"],
   ["a child of type `unknown`", box(row("{p.hidden}")), "SS1310", "p.hidden"],
   ["JSX in an expression that is no branch", box(row("{[<b>x</b>]}")), "SS1310", "[<b>"],
+  ["a function between the tags of a component that reads the item", box(row("<Many>{(one) => <b>{one}{p.name}</b>}</Many>"), "", many), "SS1310", "p.name}</b>"],
+  ["a function in an attribute that reads the item", box(row("<Many children={(one) => <b>{one}{p.name}</b>} />"), "", many), "SS1310", "p.name}</b>"],
   ["`await`", box("<ul>{items.map(async (p) => <li key={p.id}>{await Promise.resolve(p.name)}</li>)}</ul>"), "SS1310", "await Promise"],
   ["a side that is text", box(row('{p.done ? <b>x</b> : "none"}')), "SS1310", "p.done"],
   ["a side of a type nothing is known of", box(row("{p.done && <b>{p.loose}</b>}")), "SS1310", "p.loose"],
