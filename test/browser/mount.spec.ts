@@ -234,6 +234,13 @@ test.describe("an update", () => {
     await expect(page.locator(".counter")).toHaveText("1");
   });
 
+  test("a value that the modules of the library change as they load rejects where a script keeps it, a later change does not", async ({ page }) => {
+    const [code, message, text] = await run<string[]>(page, 'const said = await show("Filled", {}).then(() => ({}), (error) => error); await show("Changed", {}); return [said.code, said.message, at.textContent]');
+    expect(code).toBe("SS2020");
+    expect(message).toContain("Client code reads `kept`");
+    expect(text).toBe("5");
+  });
+
   test("a component that throws rejects and leaves the last content", async ({ page }) => {
     expect(await run(page, 'const m = await show("Fails", { text: "good" }); const why = await m.update({ text: "bad" }).catch((e) => e.message); const kept = at.textContent; await m.update({ text: "better" }); return [why, kept, at.textContent]')).toEqual(["bad text", "good", "better"]);
   });

@@ -1,6 +1,6 @@
 import { decodeReferences } from "../html-tables.ts";
-import { cachesIn, cachesOf, changesInPlace } from "../analyse/changed.ts";
-import { assignmentOf, holdsJsx } from "../analyse/classify.ts";
+import { cachesIn, cachesOf, changesInPlace, isExported } from "../analyse/changed.ts";
+import { assignmentOf, holdsJsx, isCallee } from "../analyse/classify.ts";
 import { sideOf } from "../analyse/branches.ts";
 import type { Binding, ClientList, ComponentModel, GivenMember, HandlerMember, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
 import { isHanded, isPassed, isSideComponent, markerOf } from "../analyse/ids.ts";
@@ -24,7 +24,10 @@ import {
   type CallExpression,
   type ComponentFunction,
   componentFunctions,
+  identifiersIn,
   isAmbient,
+  isArrowFunction,
+  isFunctionExpression,
   isAwaitExpression,
   isBlock,
   isCallExpression,
@@ -87,12 +90,12 @@ export interface EmitServerInput {
   pageModule?: boolean;
   rootLayout?: boolean;
   library?: boolean;
-  package?: string | undefined;
   // Whether a specifier leads to a module of the site.
   isSite?: (specifier: string) => boolean;
   comparesHandlers?: boolean;
   // Whether the values of the module are noted, to be compared with what the browser has.
   comparesValues?: boolean;
+  package?: string | undefined;
   // The components of the module that a tag of a live component may hold.
   named?: readonly string[];
   treeOf(file: string): SourceFile;
@@ -424,13 +427,28 @@ function classesIn(statement: Statement): { name: string; node: Node }[] {
   return statement.declarationList.declarations.flatMap(({ name, initializer }) => (isIdentifier(name) && initializer !== undefined && isClassExpression(initializer) ? [{ name: name.text, node: initializer }] : []));
 }
 
+function onlyCalled(tree: SourceFile): Set<string> {
+  const found = new Set(
+    tree.statements.flatMap((statement) =>
+      isVariableStatement(statement) && (statement.declarationList.flags & NodeFlags.Const) !== 0 && !isExported(statement)
+        ? statement.declarationList.declarations.flatMap(({ name, initializer }) => (isIdentifier(name) && initializer !== undefined && (isArrowFunction(initializer) || isFunctionExpression(initializer)) ? [name.text] : []))
+        : [],
+    ),
+  );
+  if (found.size > 0) for (const id of identifiersIn(tree)) if (found.has(id.text) && !isCallee(id) && !(isVariableDeclaration(id.parent) && id.parent.name === id)) found.delete(id.text);
+  return found;
+}
+
+export const removableStart = "/*stato:";
+export const removableEnd = "/*:stato*/";
+
 // The variables at the top of a module that can have another value or other contents later.
 function ownIn({ tree }: EmitServerInput): { statement: Statement; names: string[] }[] {
-  const skipped = new Set([...componentFunctions(tree).keys(), ...moduleConstants(tree).filter(({ value }) => runeOf(value) !== undefined).map(({ name }) => name)]);
+  const skipped = new Set<unknown>([...componentFunctions(tree).keys(), ...onlyCalled(tree), ...moduleConstants(tree).filter(({ value }) => runeOf(value) !== undefined).map(({ name }) => name)]);
   return tree.statements.flatMap((statement) => {
     if (!isVariableStatement(statement) || holdsJsx(statement) || isAmbient(statement)) return [];
     const { flags, declarations } = statement.declarationList;
-    const settled = new Set((flags & NodeFlags.Const) === 0 ? [] : declarations.filter(({ initializer }) => initializer !== undefined && isLiteralInitialiser(initializer) && !/^[[{]/.test(initializer.getText())).map(({ name }) => name.getText()));
+    const settled = new Set((flags & NodeFlags.Const) === 0 ? [] : declarations.filter((one) => (one.initializer !== undefined && isLiteralInitialiser(one.initializer) && !/^[[{]/.test(one.initializer.getText()))).map(({ name }) => name.getText()));
     const names = topLevelNames(statement).filter((name) => !skipped.has(name) && !settled.has(name));
     return names.length === 0 ? [] : [{ statement, names }];
   });
@@ -471,10 +489,13 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const ownOf = ({ statement, names }: { statement: Statement; names: readonly string[] }): string => names.map((name) => `${name}: [() => ${name}, ${statement.getStart()}, ${statement.end}]`).join(", ");
   const listed = caches.length === 0 ? "" : `, ${JSON.stringify(caches)}`;
   const made = input.comparesValues === true ? tree.statements.flatMap((statement) => classesIn(statement).map((one) => ({ statement, ...one }))) : [];
-  for (const { statement, name, node } of made) insert(statement.end, `;$class(${name}, ${JSON.stringify(cachesOf(node))});`);
-  if (!hasWhole) for (const [at, one] of own.entries()) insert(one.statement.end, `;$own($file, { ${ownOf(one)} }, ${at === 0}${listed});`);
+  const { package: shippedIn } = input;
+  const removable = (what: string, code: string): string => (shippedIn === undefined ? code : `${removableStart}${what}*/${code}${removableEnd}`);
+  const notedIn = ({ statement, names }: { statement: Statement; names: readonly string[] }): string => names.map((name) => removable(`own ${name}`, `;$noted(${literal(shippedIn ?? "")}, $file, ${literal(name)}, () => ${name}, ${statement.getStart()}, ${statement.end}, ${caches.includes(name)});`)).join("");
+  for (const { statement, name, node } of made) insert(statement.end, removable("class", `;$class(${name}, ${JSON.stringify(cachesOf(node))});`));
+  if (!hasWhole) for (const [at, one] of own.entries()) insert(one.statement.end, shippedIn === undefined ? `;$own($file, { ${ownOf(one)} }, ${at === 0}${listed});` : notedIn(one));
   for (const statement of runs) {
-    insert(statement.end, `;$ran($file, ${statement.getStart()}, ${statement.end - (source[statement.end - 1] === ";" ? 1 : 0)}, ${JSON.stringify(changesInPlace(statement) ? [] : topLevelNames(statement))}, ${hasWhole}${/\btypeof\s+(window|document)\b/.test(statement.getText()) ? ", true" : ""});`);
+    insert(statement.end, removable(hasWhole ? "ran whole" : "ran", `;${shippedIn === undefined ? "$ran(" : `$passed(${literal(shippedIn)}, `}$file, ${statement.getStart()}, ${statement.end - (source[statement.end - 1] === ";" ? 1 : 0)}, ${JSON.stringify(changesInPlace(statement) ? [] : topLevelNames(statement))}, ${hasWhole}${/\btypeof\s+(window|document)\b/.test(statement.getText()) ? ", true" : ""});`));
   }
   const headNames = headImportNames(tree);
   const diagnostics: Diagnostic[] = [];
@@ -510,7 +531,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     const at = isFunctionLikeDeclaration(fn) ? fn.parameters[0] : undefined;
     const called = [...new Set(handlerMembers.filter(({ range }) => componentAround(range) === fn).map((member) => `, $member($ctx, ${member.text}${memberText(member, member)}`))];
     const shows = (input.model?.components ?? []).some((component) => component.fn.start === fn.getStart() && showsLate(component));
-    return `$ctx.used($file${input.package === undefined ? "" : `, ${literal(input.package)}`})${shows ? ", $shows($ctx, $got)" : ""}${called.join("")}${at === undefined ? "" : check(taken.filter(([prop]) => !loose.has(prop)), at)}${at === undefined ? "" : check(taken.filter(([prop]) => loose.has(prop)), at, "$own === undefined || ")}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
+    return `$ctx.used($file${shippedIn === undefined ? "" : `, ${literal(shippedIn)}`})${shows ? ", $shows($ctx, $got)" : ""}${called.join("")}${at === undefined ? "" : check(taken.filter(([prop]) => !loose.has(prop)), at)}${at === undefined ? "" : check(taken.filter(([prop]) => loose.has(prop)), at, "$own === undefined || ")}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
   };
   // A function written in a component may be called by the build too, which gives it no render context.
   const isInside = (fn: Node): boolean => !isFunctionDeclaration(fn) && components.some(({ body }) => body !== undefined && body !== (fn as ComponentFunction).body && body.getStart() <= fn.getStart() && fn.end <= body.end);
@@ -1041,8 +1062,8 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
 
   emitRange(0, source.length, tree);
   for (const text of insertions.get(source.length) ?? []) out.insert(text);
-  if (runs.length > 0) e.helpers.add("$ran");
-  if (own.length > 0) e.helpers.add("$own");
+  if (runs.length > 0) e.helpers.add(shippedIn === undefined ? "$ran" : "$passed");
+  if (own.length > 0) e.helpers.add(shippedIn === undefined ? "$own" : "$noted");
   if (made.length > 0) e.helpers.add("$class");
   const declared = componentFunctions(tree);
   for (const name of [...(input.named ?? [])].filter((name) => declared.has(name) && ![...placed.values()].includes(name)).sort()) {
@@ -1053,7 +1074,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     e.helpers.add("$kept");
     out.insert("\n$kept($file);");
   }
-  if (hasWhole && own.length > 0) out.insert(`\n$own($file, { ${own.map(ownOf).join(", ")} }, true${listed});`);
+  if (hasWhole && own.length > 0) out.insert(shippedIn === undefined ? `\n$own($file, { ${own.map(ownOf).join(", ")} }, true${listed});` : `\n${own.map(notedIn).join("")}`);
   const body = out.finish();
 
   const names = [...e.helpers].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));

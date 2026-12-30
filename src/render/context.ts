@@ -7,6 +7,7 @@ import ss2050 from "../compiler/diagnostics/ss2050.ts";
 import ss2070 from "../compiler/diagnostics/ss2070.ts";
 import { rootlessLoad } from "../compiler/rootless-load.ts";
 import { tell } from "./changed.ts";
+import { readFrom } from "./comparison.ts";
 import { $given, isDeclared } from "./handlers.ts";
 import { mergeHead } from "./head.ts";
 import { add, Html, join, type Part } from "./html.ts";
@@ -601,7 +602,9 @@ export function $member<Value>(ctx: RenderContext | undefined, value: Value, nam
       }
     }
   }
-  report(ctx, { file, start, end, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
+  const found: Diagnostic = { file, start, end, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) };
+  readFrom.set(found, names.map(([base]) => base));
+  report(ctx, found);
   return value;
 }
 

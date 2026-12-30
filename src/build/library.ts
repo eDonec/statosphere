@@ -10,6 +10,7 @@ import { buildClient, type ClientBuild } from "./client-graph.ts";
 import { bringsCss, buildCss, type CssBuild, moduleCss } from "./css-graph.ts";
 import { libraryFormat, type LibraryComponent, type LibraryManifest, type LibraryModule, type LibraryMount, libraryManifestName, lineLengths } from "./library-manifest.ts";
 import { componentReport, measuredComponents, type Report } from "./report.ts";
+import { type KeptValues, readBy, valuesKept } from "./moved-values.ts";
 import type { ServerBuild, ServerGraph } from "./server-graph.ts";
 import { type OutputFile, writeOutput } from "./write.ts";
 
@@ -31,7 +32,7 @@ function lostStylesheet(server: ServerBuild, css: CssBuild): string | undefined 
   return css.order.find((file) => !brought.has(file));
 }
 
-function manifestOf({ config, library, server }: LibraryInput, css: CssBuild, client: ClientBuild | undefined, assets: readonly string[], mount: ClientBuild | undefined): LibraryManifest {
+function manifestOf({ config, library, server }: LibraryInput, css: CssBuild, client: ClientBuild | undefined, assets: readonly string[], mount: ClientBuild | undefined, kept: KeptValues | undefined): LibraryManifest {
   const folder = `${config.assetsDir}/`;
   const inside = (path: string): string => path.replace(/^\//, "").slice(folder.length);
   const component = ({ id, name, file, behaviour }: LiveComponent): [string, LibraryComponent] => {
@@ -39,9 +40,10 @@ function manifestOf({ config, library, server }: LibraryInput, css: CssBuild, cl
     if (chunk === undefined) throw new Error(`The client build wrote no chunk for \`${name}\` in ${file}.`);
     return [id, { name, file, chunk: inside(chunk), imports: (client?.imports.get(chunk) ?? []).map(inside), ...(behaviour === true ? { behaviour } : {}) }];
   };
+  const linesOf = (file: string): string => lineLengths(server.models.get(file)?.source ?? "");
   const module = (file: string): [string, LibraryModule] => {
     const sheet = css.stylesheetOf(file);
-    return [file, { stylesheets: sheet === undefined ? [] : [inside(sheet)], lines: lineLengths(server.models.get(file)?.source ?? "") }];
+    return [file, { stylesheets: sheet === undefined ? [] : [inside(sheet)], lines: linesOf(file) }];
   };
   const chunks = new Set(client?.chunks.values());
   if (mount !== undefined && mount.frame === undefined) throw new Error("The client build wrote no script for the window of a mount.");
@@ -58,6 +60,7 @@ function manifestOf({ config, library, server }: LibraryInput, css: CssBuild, cl
     uses: sorted(uses.map(([path, used]) => [inside(path), used.map(inside)])),
     load: config.load,
     ...(mounted === undefined ? {} : { mount: mounted }),
+    ...(kept === undefined ? {} : { kept: { names: sorted(kept.names), runs: sorted(kept.runs), lines: sorted(kept.files.map((file) => [file, linesOf(file)])) } }),
   };
 }
 
@@ -80,9 +83,10 @@ export async function buildLibrary(input: LibraryInput): Promise<{ ok: boolean; 
   const report: Report = { pages: [], components: componentReport(components, chunkOf), budgets: budgetReport(config.budgets, measured) };
   if (diagnostics.some(({ severity }) => severity === "error")) return { ok: false, diagnostics, report };
 
-  const manifest = manifestOf(input, css, client, server.assets.map(({ path }) => path), mount);
+  const kept = client === undefined ? undefined : await valuesKept(server, () => buildClient({ config, root, session, components, models, library: true, named: true }), readBy(root, session).declared);
+  const manifest = manifestOf(input, css, client, server.assets.map(({ path }) => path), mount, kept);
   const files: OutputFile[] = [
-    ...(await graph.bundle(library.entries, sourceMaps)),
+    ...(await graph.bundle(library.entries, sourceMaps, new Set([...(kept?.names.values() ?? [])].flat()))),
     ...css.files,
     ...(client?.files ?? []),
     ...(mount?.files ?? []),

@@ -20,9 +20,9 @@ export interface Moved {
   isLate: boolean;
 }
 
-type Contents = ReadonlyMap<object | undefined, readonly unknown[]>;
+export type Contents = ReadonlyMap<object | undefined, readonly unknown[]>;
 
-interface Own {
+export interface Own {
   read: () => unknown;
   value: unknown;
   start: number;
@@ -40,10 +40,10 @@ let watched: Map<string, { last: Contents | undefined; statements: Statement[] }
 
 export const keyOf = ({ file, name }: Pick<Moved, "file" | "name">): string => `${file}#${name}`;
 
-const isHeld = (value: unknown): value is object => value !== null && (typeof value === "object" || typeof value === "function");
+export const isHeld = (value: unknown): value is object => value !== null && (typeof value === "object" || typeof value === "function");
 
 // A module that is still loading has names with no value yet.
-const current = ({ read }: Pick<Own, "read">): unknown => {
+export const current = ({ read }: Pick<Own, "read">): unknown => {
   try {
     return read();
   } catch {
@@ -88,7 +88,7 @@ function walk(start: unknown, visit: (value: object) => readonly unknown[] | und
   }
 }
 
-function contentsOf(own: Own): Contents {
+export function contentsOf(own: Own): Contents {
   const value = current(own);
   const found = new Map<object | undefined, readonly unknown[]>([[undefined, [value]]]);
   walk(value, (one) => {
@@ -101,15 +101,14 @@ function contentsOf(own: Own): Contents {
 }
 
 const isSame = (one: readonly unknown[], other: readonly unknown[]): boolean => one.length === other.length && one.every((value, at) => Object.is(value, other[at]));
-const isAlike = (old: Contents, own: Own): boolean => [...old].every(([from, held]) => isSame(held, from === undefined ? [current(own)] : heldIn(from)));
+export const isAlike = (old: Contents, own: Own): boolean => [...old].every(([from, held]) => isSame(held, from === undefined ? [current(own)] : heldIn(from)));
 
 // Whether a cache holds what it held and more, as the browser would fill it.
-function isGrown(own: Own): boolean {
+export function isGrown(own: Own, old: readonly unknown[] | undefined): boolean {
   if (!Object.is(current(own), own.value)) return own.value === undefined || own.value === null;
-  const old = isHeld(own.value) ? noted.get(own.value) : undefined;
   if (old === undefined || Array.isArray(own.value)) return old === undefined;
   const now = heldIn(own.value as object);
-  return old.held.every((value, at) => Object.is(value, now[at]));
+  return old.every((value, at) => Object.is(value, now[at]));
 }
 
 // The names of a module as the browser has them: `isFirst` where it runs again after an edit.
@@ -199,7 +198,7 @@ export function moved(): readonly Moved[] {
   return [...movedNow()].flatMap(([own, one]) => {
     const then = early.get(own);
     const isLate = then === undefined || !isAlike(then, own);
-    if ((own.isCache && (then === undefined || isGrown(own))) || leadsTo(own.value, told)) return [];
+    if ((own.isCache && (then === undefined || isGrown(own, isHeld(own.value) ? noted.get(own.value)?.held : undefined))) || leadsTo(own.value, told)) return [];
     return [{ ...one, isLate }];
   });
 }

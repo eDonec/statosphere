@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2020 from "../compiler/diagnostics/ss2020.ts";
+import { removableEnd, removableStart } from "../compiler/emit-server/index.ts";
 import { variantSuffix } from "../compiler/plugin.ts";
 import { topLevelNames } from "../compiler/ts/nodes.ts";
 import type { Session } from "../compiler/ts/session.ts";
@@ -108,4 +109,34 @@ export async function changesUnseen({ moved, components, client, declared, sourc
   });
   const isError = found.filter(({ severity }) => severity === "error");
   return [...new Map([...found.filter(({ severity }) => severity !== "error"), ...isError].map((one) => [`${one.file}:${one.start}:${one.severity === "error" ? "" : one.message}`, one])).values()];
+}
+
+const inText = (text: string): string => text.replace(/[/*]/g, "\\$&");
+const removable = new RegExp(`${inText(removableStart)}(\\w+)(?: ([^*]+))?\\*/[^]*?${inText(removableEnd)}`, "g");
+const partsOf = (code: string): { what: string; name: string }[] => [...code.matchAll(removable)].map(([, what = "", name = ""]) => ({ what, name }));
+
+export const withoutUnkept = (file: string, code: string, kept: ReadonlySet<string>): string =>
+  code.replace(removable, (whole: string, what: string, name: string) => ((what === "own" ? kept.has(keyOf({ file, name })) : kept.size > 0) ? whole : whole.replace(/[^\n]/g, " ")));
+
+export interface KeptValues {
+  names: ReadonlyMap<string, readonly string[]>;
+  runs: ReadonlyMap<string, readonly string[]>;
+  files: readonly string[];
+}
+
+export async function valuesKept(server: Pick<ServerBuild, "components" | "modules" | "codes">, buildNamed: () => Promise<Pick<ClientBuild, "sources" | "holds">>, declared: (file: string) => readonly string[]): Promise<KeptValues | undefined> {
+  const own = reachable(server).flatMap((file) => partsOf(server.codes.get(file) ?? "").flatMap(({ what, name }) => (what === "own" ? [{ file, name }] : [])));
+  if (own.length === 0) return undefined;
+  const { sources, holds } = await buildNamed();
+  const names = new Map<string, readonly string[]>();
+  for (const [id, source] of sources) {
+    const script = keptIn(source);
+    const found = own.filter(({ file, name }) => isKept(script, file, name, declared)).map(keyOf);
+    if (found.length > 0) names.set(id, found);
+  }
+  if (names.size === 0) return undefined;
+  const ran = [...server.codes].flatMap(([file, code]) => partsOf(code).flatMap(({ what, name }) => (what === "ran" ? [{ file, isWhole: name === "whole" }] : [])));
+  const whole = new Set(ran.flatMap(({ file, isWhole }) => (isWhole ? [file] : [])));
+  const runs = new Map([...names.keys()].map((id) => [id, [...(holds.get(id) ?? [])].filter((file) => whole.has(file)).sort(byCodeUnit)] as const).filter(([, files]) => files.length > 0));
+  return { names, runs, files: [...new Set([...own, ...ran].map(({ file }) => file))].sort(byCodeUnit) };
 }

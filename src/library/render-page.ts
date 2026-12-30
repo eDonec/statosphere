@@ -41,7 +41,7 @@ export async function renderPage<Props extends object>(
   const csp = given === false ? false : { ...policyFor(assets), ...given };
   const urlOf = (file: string): string => assets + urlOfFile(file);
 
-  const { html, usage, inline, assets: written, modules } = await renderComponent({ library, component, props, assets });
+  const { html, usage, inline, assets: written, modules, changed } = await renderComponent({ library, component, props, assets });
 
   const sheets = new Set<string>();
   for (const file of modules) for (const sheet of library.modules[file]?.stylesheets ?? []) sheets.add(sheet);
@@ -78,7 +78,7 @@ export async function renderPage<Props extends object>(
   });
   if (!finished.ok) throw new RenderPageError(finished.diagnostic.code, printed(library, finished.diagnostic));
   const blocked = styleAttributeWarning(csp, { url: component.name, html: finished.html, file });
-  const warnings = [...usage.diagnostics, ...(blocked === undefined ? [] : [blocked])];
+  const warnings = [...usage.diagnostics, ...changed, ...(blocked === undefined ? [] : [blocked])];
   const scripts = [reflectScript(usage.reflected), entry ?? "", finished.wait].filter((script) => script !== "").map(sourceHash);
   return {
     html: finished.html,

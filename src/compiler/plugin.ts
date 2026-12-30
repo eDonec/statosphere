@@ -608,7 +608,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
         return target !== undefined && isSiteModule(target);
       },
       comparesHandlers: options.library !== true && options.testing !== true,
-      comparesValues: options.library !== true && options.testing !== true,
+      comparesValues: options.testing !== true,
       package: options.package,
       named: handed,
       treeOf: (other) => noting.tree(resolve(root, other)),

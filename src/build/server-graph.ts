@@ -27,6 +27,7 @@ import type { SourceRoot } from "../compiler/source-packages.ts";
 import { discoverRoutes } from "../router/discover.ts";
 import { byCodeUnit, type Route } from "../router/routes.ts";
 import { createModuleStore, type ModuleStore } from "./module-store.ts";
+import { withoutUnkept } from "./moved-values.ts";
 import { createStackMap, type StackMap, writtenPrefix } from "./stack-map.ts";
 
 export interface ServerBuild {
@@ -50,7 +51,7 @@ export interface RegisteredComponent extends LiveComponent {
 
 export interface ServerGraph {
   rebuild(): Promise<ServerBuild>;
-  bundle(entries: Readonly<Record<string, string>>, sourceMaps: boolean): Promise<OutputAsset[]>;
+  bundle(entries: Readonly<Record<string, string>>, sourceMaps: boolean, kept?: ReadonlySet<string>): Promise<OutputAsset[]>;
   pluginsRan(): boolean;
   pluginsAskedAnew(): boolean;
   close(): Promise<void>;
@@ -191,8 +192,8 @@ export function createServerGraph(
       const address = models.get(file)?.written?.address;
       return address === undefined || isPlainFile(address) ? basename(file) : writtenPrefix + file;
     };
-    return (sourceMaps: boolean): ReturnType<typeof statoPlugin> => {
-      const written = new Map([...codes].map(([file, code]) => [file, sourceMaps ? withSourceMap(nameIn(file), sources.get(file) ?? "", code, ranges.get(file) ?? []) : code]));
+    return (sourceMaps: boolean, kept: ReadonlySet<string> = new Set()): ReturnType<typeof statoPlugin> => {
+      const written = new Map([...codes].map(([file, whole]) => [file, config.library === undefined ? whole : withoutUnkept(file, whole, kept)] as const).map(([file, code]) => [file, sourceMaps ? withSourceMap(nameIn(file), sources.get(file) ?? "", code, ranges.get(file) ?? []) : code]));
       return statoPlugin({ ...pluginOptions, siteResolve: site, record: emptyRecord(), models: new Map(), written });
     };
   };
@@ -288,11 +289,11 @@ export function createServerGraph(
         mapStack: createStackMap({ root: absRoot, metafile: result.metafile, files: result.outputFiles, mapped: mapped() }),
       };
     },
-    async bundle(modules, sourceMaps) {
+    async bundle(modules, sourceMaps, kept) {
       const site = createSiteResolve(config.esbuildPlugins);
       const outdir = resolve(absRoot, config.outDir);
       const result = await bundle({
-        ...optionsOf(compiledAgain(site)(sourceMaps), site),
+        ...optionsOf(compiledAgain(site)(sourceMaps, kept), site),
         entryPoints: Object.entries(modules).map(([out, file]) => ({ in: resolve(absRoot, file), out })),
         outdir,
         entryNames: "[name]",

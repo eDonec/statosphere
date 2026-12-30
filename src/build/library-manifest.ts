@@ -21,6 +21,12 @@ export interface LibraryMount {
   chunks: Readonly<Record<string, string>>;
 }
 
+export interface LibraryValues {
+  names: Readonly<Record<string, readonly string[]>>;
+  runs: Readonly<Record<string, readonly string[]>>;
+  lines: Readonly<Record<string, string>>;
+}
+
 export interface LibraryManifest {
   format: number;
   package: string;
@@ -32,11 +38,12 @@ export interface LibraryManifest {
   uses: Readonly<Record<string, readonly string[]>>;
   load: LoadOptions;
   mount?: LibraryMount;
+  kept?: LibraryValues;
 }
 
 export const lineLengths = (source: string): string => source.split("\n").map((line) => line.length).join(" ");
 
-export function placeOf({ lines }: LibraryModule, offset: number): { line: number; column: number } {
+export function placeOf({ lines }: Pick<LibraryModule, "lines">, offset: number): { line: number; column: number } {
   let [line, start] = [1, 0];
   for (const length of lines.split(" ").slice(0, -1).map(Number)) {
     if (offset <= start + length) break;

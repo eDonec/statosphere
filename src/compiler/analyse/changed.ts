@@ -286,4 +286,4 @@ export function changesInPlace(statement: Node): boolean {
   return isFound;
 }
 
-const isExported = (statement: Node): boolean => (statement as { modifiers?: readonly Node[] }).modifiers?.some(({ kind }) => kind === SyntaxKind.ExportKeyword) === true;
+export const isExported = (statement: Node): boolean => (statement as { modifiers?: readonly Node[] }).modifiers?.some(({ kind }) => kind === SyntaxKind.ExportKeyword) === true;

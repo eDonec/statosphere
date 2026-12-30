@@ -15,10 +15,11 @@ interface Loaded {
   text: string;
   line: number;
   isDeclaration: boolean;
+  inProgram?: boolean;
 }
 
 // One that changed later, by no statement at the top of a module.
-type Late = Pick<Loaded, "name"> & { text?: undefined };
+type Late = Pick<Loaded, "name" | "inProgram"> & { text?: undefined };
 
 // A function that a use gives and that no script has: `component` is the one that calls it, where it is known.
 interface Unsent {
@@ -58,9 +59,11 @@ const ss2020 = {
     unsent !== undefined
       ? unsentText(unsent)
       : loaded?.text === undefined && loaded !== undefined
-      ? `Client code reads \`${loaded.name}\`, which changed in the build after its module had loaded.\nThat was as a page was rendered, or by a timer or a promise. The browser does none of it and has the value as it is declared.`
+      ? loaded.inProgram === true
+        ? `Client code reads \`${loaded.name}\`, which this program changed after its module had loaded.\nThe browser has the value as it is declared, whatever the page shows.`
+        : `Client code reads \`${loaded.name}\`, which changed in the build after its module had loaded.\nThat was as a page was rendered, or by a timer or a promise. The browser does none of it and has the value as it is declared.`
       : loaded !== undefined
-      ? `Client code reads \`${loaded.name}\`, which ${loaded.text.includes("`") ? `the statement in line ${loaded.line}` : `\`${loaded.text}\` in line ${loaded.line}`} changed as the module loaded.\n${loaded.isDeclaration ? "The build runs this declaration and the browser does not, since no client code there reads what it declares" : "A statement that stands alone at the top of such a module runs at build time only"}, so the browser would have the value from before it.`
+      ? `Client code reads \`${loaded.name}\`, which ${loaded.text === "" || loaded.text.includes("`") ? `the statement in line ${loaded.line}` : `\`${loaded.text}\` in line ${loaded.line}`} changed as the module loaded.\n${loaded.isDeclaration ? `The ${loaded.inProgram === true ? "program" : "build"} runs this declaration and the browser does not, since no client code there reads what it declares` : `A statement that stands alone at the top of such a module runs ${loaded.inProgram === true ? "in the program" : "at build time"} only`}, so the browser would have the value from before it.`
       : held !== undefined
       ? `The object \`${held.base}\`, ${held.spread ? "spread on" : "read for"} \`<${held.tag}>\` in \`<${component}>\`, holds a function at \`${held.prop}\` in this use.\nThe browser calls \`${held.prop}\`, and has no function that an object of the build holds.`
       : changed !== undefined
