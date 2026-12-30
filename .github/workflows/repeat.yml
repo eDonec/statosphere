@@ -1,0 +1,56 @@
+name: One test again
+
+# A push that changes .github/full-sets/repeat.json runs one browser test many times, with one worker and with several.
+on:
+  push:
+    branches: [ci/full-sets]
+    paths: [.github/full-sets/repeat.json]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repeat-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      all: ${{ steps.read.outputs.all }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        run: echo "all=$(tr -d '\n' < .github/full-sets/repeat.json)" >> "$GITHUB_OUTPUT"
+
+  repeat:
+    needs: plan
+    name: ${{ matrix.ref }}, ${{ matrix.workers }} workers
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      options: --user 1001 --ipc=host --init --security-opt seccomp=unconfined
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ${{ fromJSON(needs.plan.outputs.all).refs }}
+        workers: ${{ fromJSON(needs.plan.outputs.all).workers }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm install && npm install --prefix ../ui-kit && npm install --prefix ../block-kit
+        working-directory: examples/site
+      - env:
+          ALL: ${{ needs.plan.outputs.all }}
+          WORKERS: ${{ matrix.workers }}
+        run: |
+          read_one() { node -p "JSON.parse(process.env.ALL).$1"; }
+          npx playwright test "$(read_one file)" --project "$(read_one project)" -g "$(read_one test)" --repeat-each "$(read_one times)" --workers "$WORKERS" --retries 0
