@@ -4,7 +4,7 @@ export interface Spec { place: string; box: string; named: boolean; kids: string
 interface Row { id: number; own: string[] }
 interface State { n: number; items: string[]; open: boolean; rows: Row[]; boxes: Map<number, Shown> }
 interface Shown { on: boolean; deep: boolean; more: number }
-export interface KidsCase { n: number; spec: Spec; name: string; source: string; wants: string[] }
+export interface KidsCase { n: number; spec: Spec; name: string; source: string; wants: string[]; actions: string[]; at: string; whole?: true }
 
 const list = ["a", "b"];
 const each = (all: readonly string[], one: (it: string) => string): string => all.map(one).join("");
@@ -69,20 +69,24 @@ const places: Record<string, { rows: "none" | "live" | "build"; first?: number; 
   "row of a side": { rows: "live", first: 1, side: true, markup: (use) => `<section>{open ? <ul>{rows.map((row) => <li key={row.id}>${use}</li>)}</ul> : null}</section>` },
   "row of the build": { rows: "build", markup: (use) => `<ul>{fixed.map((row) => <li key={row.id}>${use}</li>)}</ul>` },
 };
-export const actions = ["", "step", "turn", "add", "show", "deep", "step", "item", "more", "add", "show", "step", "show", "item", "turn"];
+const allActions = ["", "step", "turn", "add", "show", "deep", "step", "item", "more", "add", "show", "step", "item", "drop", "show", "flip", "less", "show", "show", "turn", "step", "turn", "show"];
 const rowOf = (id: number): Row => ({ id, own: [`x${id}`, `y${id}`] });
 
 export function kidsCase(n: number, spec: Spec): KidsCase {
   const place = places[spec.place]!, box = boxes[spec.box]!;
+  const actions = allActions.filter((action, at) => at !== 2 || !place.open);
   const inside = spec.kids.map((kid) => kids[kid]![0]).join("");
   const prop = spec.named ? "foot" : "children";
   const use = spec.named ? `<Box foot={<em>${inside}</em>} />` : `<Box>${inside}</Box>`;
   const state: State = { n: 1, items: ["p"], open: place.open ?? false, rows: place.rows === "live" ? Array.from({ length: place.first ?? 0 }, (_, id) => rowOf(id)) : place.rows === "build" ? [rowOf(0), rowOf(1)] : [], boxes: new Map() };
   const wants = actions.map((action) => {
-    const seen = [...state.boxes.values()];
+    const seen = place.side && !state.open ? [] : [...state.boxes.values()];
     if (action === "step") state.n += 1;
     if (action === "item") state.items = [...state.items, `p${state.items.length}`];
-    if (action === "turn" && place.side) { state.open = !state.open; if (!state.open) state.boxes.clear(); }
+    if (action === "turn" && place.side) { state.open = !state.open; }
+    if (action === "drop") state.items = state.items.slice(1);
+    if (action === "flip") state.items = [...state.items].reverse();
+    if (action === "less" && place.rows === "live") { state.boxes.delete(state.rows[0]!.id); state.rows = state.rows.slice(1); }
     if (action === "add" && place.rows === "live") state.rows = [...state.rows, rowOf(state.rows.length)];
     if (action === "show") for (const one of seen) one.on = !one.on;
     if (action === "deep") for (const one of seen) if (one.on) one.deep = !one.deep;
@@ -114,16 +118,34 @@ export function kidsCase(n: number, spec: Spec): KidsCase {
     use.includes("items") ? '  let items = $state(["p"]);' : "",
     place.side ? `  let open = $state(${place.open ?? false});` : "",
     place.rows === "live" ? `  let rows = $state<{ id: number; own: string[] }[]>(${JSON.stringify(state.rows.length === 0 ? [] : Array.from({ length: place.first ?? 0 }, (_, id) => rowOf(id)))});` : "",
-    `  return <main>${button("step", "n += 1")}${use.includes("items") ? button("item", 'items = [...items, "p" + items.length]') : ""}${place.side ? button("turn", "open = !open") : ""}${place.rows === "live" ? button("add", 'rows = [...rows, { id: rows.length, own: ["x" + rows.length, "y" + rows.length] }]') : ""}<div class="at">${place.markup(use)}</div></main>;`,
+    `  return <main>${button("step", "n += 1")}${use.includes("items") ? button("item", 'items = [...items, "p" + items.length]') + button("drop", "items = items.slice(1)") + button("flip", "items = [...items].reverse()") : ""}${place.side ? button("turn", "open = !open") : ""}${place.rows === "live" ? button("add", 'rows = [...rows, { id: rows.length, own: ["x" + rows.length, "y" + rows.length] }]') + button("less", "rows = rows.slice(1)") : ""}<div class="at">${place.markup(use)}</div></main>;`,
     "}\n",
   ].filter((line) => line !== "").join("\n");
-  return { n, spec, name: `${spec.kids.join(" + ")} / ${spec.named ? "prop, " : ""}${spec.box} / ${spec.place}`, source, wants };
+  return { n, spec, name: `${spec.kids.join(" + ")} / ${spec.named ? "prop, " : ""}${spec.box} / ${spec.place}`, source, wants, actions, at: ".at" };
 }
 
 const random = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const allowed = (place: string) => Object.keys(kids).filter((kid) => places[place]!.rows !== "none" || kids[kid]![2] === undefined);
 export const everySingle: Spec[] = Object.keys(places).flatMap((place) => Object.keys(boxes).flatMap((box) => allowed(place).map((kid) => ({ place, box, named: false, kids: [kid] }))));
-export function specsOf(seed: string, count: number): Spec[] {
+const fixed = "i(a)i(b)";
+const pages: { file: string; at: string; live?: true; steps: [string, string][] }[] = [
+  { file: "24", at: "ul", steps: [["add", "li(div())"], ["show", `li(div(p(${fixed})))`], ["show", "li(div())"], ["show", `li(div(p(${fixed})))`], ["add", `li(div(p(${fixed})))li(div())`], ["show", `li(div())li(div(p(${fixed})))`], ["show", `li(div(p(${fixed})))li(div())`]] },
+  { file: "24b", at: "section", steps: [["turn", "ul(li(div()))"], ["show", `ul(li(div(p(${fixed}))))`], ["show", "ul(li(div()))"], ["show", `ul(li(div(p(${fixed}))))`], ["turn", ""], ["turn", `ul(li(div(p(${fixed}))))`], ["show", "ul(li(div()))"]] },
+  { file: "24c", at: "ul", steps: [["turn", "li(div())"], ["show", `li(div(p(${fixed})))`], ["add", `li(div(p(${fixed})))li(div())`], ["show", `li(div())li(div(p(${fixed})))`], ["turn", "li()li()"], ["add", "li()li()li()"], ["turn", `li(div())li(div(p(${fixed})))li(div())`], ["show", `li(div(p(${fixed})))li(div())li(div(p(${fixed})))`]] },
+  { file: "24", at: "ul", live: true, steps: [["item", ""], ["add", "li(div())"], ["show", `li(div(p(${fixed}i(c2))))`], ["show", "li(div())"], ["item", "li(div())"], ["show", `li(div(p(${fixed}i(c2)i(c3))))`], ["show", "li(div())"], ["drop", "li(div())"], ["show", "li(div(p(i(b)i(c2)i(c3))))"], ["drop", "li(div(p(i(c2)i(c3))))"]] },
+  { file: "24b", at: "section", live: true, steps: [["item", ""], ["turn", "ul(li(div()))"], ["item", "ul(li(div()))"], ["show", `ul(li(div(p(${fixed}i(c2)i(c3)))))`], ["turn", ""], ["drop", ""], ["turn", "ul(li(div(p(i(b)i(c2)i(c3)))))"], ["show", "ul(li(div()))"], ["drop", "ul(li(div()))"], ["show", "ul(li(div(p(i(c2)i(c3)))))"]] },
+  { file: "24c", at: "ul", live: true, steps: [["turn", "li(div())"], ["show", `li(div(p(${fixed})))`], ["turn", "li()"], ["item", "li()"], ["add", "li()li()"], ["turn", `li(div(p(${fixed}i(c2))))li(div())`], ["show", `li(div())li(div(p(${fixed}i(c2))))`], ["drop", "li(div())li(div(p(i(b)i(c2))))"], ["show", "li(div(p(i(b)i(c2))))li(div())"]] },
+];
+function pageCase({ file, at, live, steps }: (typeof pages)[number], n: number): KidsCase {
+  let source = readFileSync(new URL(`pages24/${file}.tsx`, import.meta.url), "utf8");
+  if (live) {
+    source = source.replace('const list = ["a", "b"];\n', "").replace('["a", "b"].map', "list.map").replace("  let rows = $state", '  let list = $state(["a", "b"]);\n  let rows = $state');
+    source = source.replace(/<(main|div)>\n/, (all) => `${all}      <button type="button" class="item" onClick={() => (list = [...list, "c" + list.length])}>item</button><button type="button" class="drop" onClick={() => (list = list.slice(1))}>drop</button>\n`);
+  }
+  return { n, spec: { place: file, box: live ? "live" : "as sent", named: false, kids: [] }, name: `page ${file}${live ? " with a live list" : ""}`, source, wants: [file === "24c" ? "li()" : "", ...steps.map(([, want]) => want)], actions: ["", ...steps.map(([action]) => action)], at, whole: true };
+}
+export const casesOf = (seed: string, count: number): KidsCase[] => (seed === "pages" ? pages.map(pageCase) : specsOf(seed, count).map((spec, n) => kidsCase(n, spec)));
+function specsOf(seed: string, count: number): Spec[] {
   if (seed === "file") return JSON.parse(readFileSync(process.env.SPECS as string, "utf8")) as Spec[];
   if (seed.startsWith("single")) return everySingle.slice(Number(seed.slice(6)) * count, (Number(seed.slice(6)) + 1) * count);
   const next = random(Number(seed) * 1009);
