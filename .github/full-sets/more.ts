@@ -1,4 +1,5 @@
 import { buildKept, engineOf, type Finding, finish, isDev, listed, loader, serve } from "./shared.ts";
+import { familyCase } from "./family-cases.ts";
 import { caseOf } from "./more-cases.ts";
 
 const [repo, seed, count] = process.argv.slice(2) as [string, string, string];
@@ -8,9 +9,9 @@ const { removeSite } = await load("test/helpers/site.ts");
 const perPage = 20;
 const kind = process.env.MORE ?? "modules";
 const name = `${kind}-${seed}-${process.pid}`;
-const all = Array.from({ length: Number(count) }, (_, n) => caseOf(kind, n, Number(seed)));
+const all = Array.from({ length: Number(count) }, (_, n) => (kind === "family" ? familyCase(n, Number(seed)) : caseOf(kind, n, Number(seed))));
 const pagesOf = <T>(list: T[]): T[][] => Array.from({ length: Math.ceil(list.length / perPage) }, (_, at) => list.slice(at * perPage, (at + 1) * perPage));
-const { root, cases, refused } = await buildKept(repo, name, all, (kept) => ({
+const { root, cases, refused, warned } = await buildKept(repo, name, all, (kept) => ({
   ...devFiles,
   ...Object.assign({}, ...kept.map(({ files }) => files)),
   "src/pages/index.tsx": "export default () => <p>index</p>;\n",
@@ -46,7 +47,8 @@ for (const [at, on] of pagesOf(cases).entries()) {
       return faults;
     }, { n: one.n, wants: one.wants });
     if (errors.length > seen) faults.push(`ERROR ${errors.slice(seen).join(" / ")}`);
-    if (faults.length > 0 && one.apart !== undefined) apart.push(`${one.n} ${one.apart}: ${faults.at(-1)}`);
+    if (faults.length > 0 && warned.has(one.n)) apart.push(`${one.n} WARNED ${one.name}: ${warned.get(one.n)}`);
+    else if (faults.length > 0 && one.apart !== undefined) apart.push(`${one.n} ${one.apart}: ${faults.at(-1)}`);
     else if (faults.length > 0) wrong.push({ id: String(one.n), what: `${one.name}\n${faults.slice(0, 4).join("\n")}\n${Object.values(one.files).join("\n---\n")}` });
     else if (one.expect === "refuse") apart.push(`${one.n} right though the model wants a refusal: ${one.name}`);
   }

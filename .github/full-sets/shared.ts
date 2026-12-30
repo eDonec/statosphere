@@ -23,22 +23,26 @@ export async function buildKept<Case extends { n: number }>(repo: string, name: 
   const load = loader(repo);
   const [{ build }, { writeSite }] = [await load("src/build/index.ts"), await load("test/helpers/site.ts")];
   const refused = new Map<number, string>();
+  const warned = new Map<number, string>();
   let cases = first;
   for (;;) {
     const root = writeSite(name, filesOf(cases));
     const bad = new Map<number, string>();
     const add = (text: string, why: string) => {
-      const n = /k(\d+)\.tsx have the same id/.exec(text)?.[1] ?? /k(\d+)\.tsx/.exec(text)?.[1];
+      const n = /k(\d+)\.tsx have the same id/.exec(text)?.[1] ?? /k(\d+)(?:\.client)?\.tsx?/.exec(text)?.[1];
       if (n === undefined) throw new Error(why);
       bad.set(Number(n), why.slice(0, 400));
     };
     try {
-      for (const { severity, code, file, message } of (await build({ root })).diagnostics) if (severity === "error") add(`${file} ${message}`, `${code} ${message}`);
+      for (const { severity, code, file, message } of (await build({ root })).diagnostics) {
+        if (severity === "error") add(`${file} ${message}`, `${code} ${message}`);
+        else if (/k(\d+)\.tsx/.test(`${file} ${message}`)) warned.set(Number(/k(\d+)\.tsx/.exec(`${file} ${message}`)![1]), `${code} ${message}`.slice(0, 160));
+      }
     } catch (error) {
       const { message, stack } = error as Error;
       add(`${message}\n${stack}`, `THROWN ${message}`);
     }
-    if (bad.size === 0) return { root, cases, refused };
+    if (bad.size === 0) return { root, cases, refused, warned };
     for (const [n, why] of bad) refused.set(n, why);
     cases = cases.filter(({ n }) => !bad.has(n));
   }
