@@ -1856,6 +1856,11 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     }
   }
   const isReadInRow = (one: string): boolean => callers.has(one) || (testers.has(one) && functionProps.has(one));
+  const handed = new Map<string, { to: string; prop: string }[]>();
+  for (const { file, to, prop, except, called, value } of [...edges.values()].flat()) for (const origin of except === undefined && called !== undefined ? value : []) {
+    const context = origin.kind === "context" || origin.kind === "import" ? contextKey(file, origin.kind === "context" ? { local: origin.name } : origin) : undefined;
+    for (const field of context !== undefined && "fields" in origin ? (origin.fields ?? []) : []) handed.set(`${context}\n${field}`, [...(handed.get(`${context}\n${field}`) ?? []), { to, prop }]);
+  }
   // Parents come before children, so one pass settles all but components that render each other.
   for (let changed = true; changed; ) {
     changed = false;
@@ -1882,9 +1887,16 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
         if (called?.written === true && wanted.get(keyOf(context.file, context.name))?.has("*") === true) givers.add(key);
         const giver = field !== undefined && isGivenBy(key, file, provider, context, name) ? givesFunction(key, file, provider.needs, field) : undefined;
         const readers = askers.get(`context\n${keyOf(context.file, context.name)}\n${name}`);
-        if (giver !== undefined && readers !== undefined && !follows(key, file, provider.needs, from)) {
+        // A reader hands it on as it does one that follows state.
+        const isHanded = handed.get(`context\n${keyOf(context.file, context.name)}\n${name}`)?.some(({ to, prop }) => browserCalls.get(to)?.has(prop) === true) === true;
+        if (giver !== undefined && readers !== undefined && (isHanded || !follows(key, file, provider.needs, from))) {
           const moves = movesOf(context, provider.place);
           if (giver === "" && isStrong) givers.add(key);
+          if (isHanded && !moves.fields.has(name)) {
+            moves.fields.set(name, giver === "" ? provider.place : chained(provider.place, giver, true));
+            Object.assign(moves, moves.followed ? {} : { followed: true, place: provider.place });
+            changed = true;
+          }
           if (!moves.functions.has(name)) {
             const place = giver === "" ? provider.place : chained(provider.place, giver, true);
             moves.functions.set(name, { place, readers });
