@@ -61,5 +61,6 @@ jobs:
           WORKERS: ${{ matrix.workers }}
         run: |
           read_one() { node -p "JSON.parse(process.env.ALL).$1"; }
-          cp "full-sets-of-ci/.github/full-sets/$(read_one patch)" ../patch.mjs && rm -r full-sets-of-ci && node ../patch.mjs
+          if [ "$(read_one patch)" != undefined ]; then cp "full-sets-of-ci/.github/full-sets/$(read_one patch)" ../patch.mjs && node ../patch.mjs; fi
+          rm -r full-sets-of-ci
           npx playwright test "$(read_one file)" --project "$(read_one project)" -g "$(read_one test)" --repeat-each "$(read_one times)" --workers "$WORKERS" --retries 0

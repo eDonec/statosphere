@@ -4,7 +4,7 @@ import type { Result } from "./shared.ts";
 
 const [set, engine, mode, count, ...seeds] = process.argv.slice(2) as [string, string, string, string, ...string[]];
 const { OLD, NEW, REF, OUT } = process.env as Record<string, string>;
-const script = { handed: "handed.ts", values: "values.ts", played: "values.ts", slots: "slots.ts", rows: "rows.mjs", first: "first.ts", "bytes-handed": "bytes.ts", "bytes-pages": "bytes.ts" }[set];
+const script = { handed: "handed.ts", values: "values.ts", played: "values.ts", slots: "slots.ts", starts: "starts.ts", rows: "rows.mjs", first: "first.ts", "bytes-handed": "bytes.ts", "bytes-pages": "bytes.ts" }[set];
 if (script === undefined || !OLD || !NEW || !OUT) throw new Error("usage");
 mkdirSync(OUT, { recursive: true });
 
@@ -30,7 +30,7 @@ const one = async (seed: string): Promise<void> => {
   let findings: { id: string; what: string; old: string }[] = [];
   if (!("failed" in now)) {
     let wrong = now.wrong;
-    if (set === "first") {
+    if (set === "first" || set === "starts") {
       const before = await once(REF, seed);
       if ("failed" in before) wrong = [...wrong, { id: "ref", what: before.failed }];
       else {
@@ -40,9 +40,9 @@ const one = async (seed: string): Promise<void> => {
           const [id, lines] = JSON.parse(note) as [string, string[]];
           const other = said.get(id);
           const at = lines.findIndex((line, index) => line !== other?.[index]);
-          if (other !== undefined && at !== -1) wrong.push({ id, what: `differs from 199e1e6e8\n  then ${other[at]}\n  now  ${lines[at]}` });
+          if (other !== undefined && at !== -1) wrong.push({ id, what: `differs from the reference\n  then ${other[at]}\n  now  ${lines[at]}` });
         }
-        for (const { id, what } of now.refused) if (!gone.has(id)) wrong.push({ id, what: `NEWLY REFUSED ${what}` });
+        if (set === "first") for (const { id, what } of now.refused) if (!gone.has(id)) wrong.push({ id, what: `NEWLY REFUSED ${what}` });
       }
       now.notes = [];
     }

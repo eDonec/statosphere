@@ -17,6 +17,7 @@ export const jobs = [
     { name: `values ${engine} 3/3`, engine, runs: [run("values", engine, "build", 160, [5001, 5002])] },
     ...[0, 1, 2].map((part) => ({ name: `rows ${engine} ${part + 1}/3`, engine, runs: [run("rows", engine, "build", 100, from(851, 12).filter((_, at) => at % 3 === part))] })),
     { name: `rows dev ${engine}`, engine, runs: [run("rows", engine, "dev", 100, [851, 852])] },
+    { name: `starts ${engine}`, engine, runs: [run("starts", engine, "build", 100, [1, 2, 3, 4]), run("starts", engine, "dev", 100, [1, 2])] },
     { name: `first ${engine}`, engine, runs: [run("first", engine, "build", 20, [4, 24, 44, 64, 84, 104]), run("first", engine, "dev", 20, [4])] },
   ]),
 ]
