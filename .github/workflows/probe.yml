@@ -1,0 +1,30 @@
+name: Probe of a crash
+on:
+  push:
+    branches: ["probe/node-22-crash"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22.18.0", "22"]
+        what: ["test", "build"]
+        part: [1, 2, 3]
+        exclude:
+          - { node: "22", part: 3 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm install && npm install --prefix ../ui-kit && npm install --prefix ../block-kit
+        working-directory: examples/site
+      - run: sudo apt-get install -y -q gdb > /dev/null
+      - run: bash probe.sh ${{ matrix.what }} 1500
