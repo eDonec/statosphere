@@ -1,1 +1,1 @@
-{"old": "v0.10.0", "new": "3219bff1b58a2dc8818dc91d2d5b40f844ffde08", "ref": "199e1e6e8", "only": ["bytes-pages-none-build-5", "bytes-pages-none-build-6", "values-chromium-build-500", "values-chromium-build-600", "values-firefox-build-500", "values-firefox-build-600", "values-webkit-build-500", "values-webkit-build-600"]}
+{ "old": "v0.10.0", "new": "ac8fa3b8f8ea5036772f6e3bab1689d4933404f7", "ref": "199e1e6e8" }
