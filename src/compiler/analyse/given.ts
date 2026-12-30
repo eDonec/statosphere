@@ -151,6 +151,12 @@ function runsBefore(statement: Node, at: Node): boolean {
   return own === undefined || !isFunctionDeclaration(own) || (isBlock(parent) && !isNamedBefore(own, parent, statement.end));
 }
 
+// Whether a side of an `if` surely gives the name a value, itself or in both sides of one inside it.
+function givesIn(side: Node | undefined, statements: ReadonlySet<Node | undefined>): boolean {
+  if (side === undefined) return false;
+  return (isBlock(side) ? side.statements : [side]).some((one) => statements.has(one) || (isIfStatement(one) && givesIn(one.thenStatement, statements) && givesIn(one.elseStatement, statements)));
+}
+
 // From where in the text on a value may still be there when the code at `at` runs, if this one surely ends what was given before.
 function endsBefore({ node, isPure }: Given, all: readonly Given[], at: Node): number | undefined {
   if (isVariableDeclaration(node) || isParameterDeclaration(node)) return node.getStart();
@@ -159,15 +165,14 @@ function endsBefore({ node, isPure }: Given, all: readonly Given[], at: Node): n
   const statement = statementOf(node);
   if (statement === undefined) return undefined;
   if (runsBefore(statement, at)) return node.getStart();
-  const branch = isBlock(statement.parent) ? statement.parent : statement;
-  const choice = branch.parent;
-  if (!isIfStatement(choice) || !runsBefore(choice, at)) return undefined;
-  const other = branch === choice.thenStatement ? choice.elseStatement : choice.thenStatement;
-  const isGiven = all.some((given) => {
-    const own = given.isPure ? statementOf(given.node) : undefined;
-    return own !== undefined && (own === other || (own.parent === other && isBlock(other)));
-  });
-  return isGiven ? choice.getStart() : undefined;
+  const statements = new Set(all.map((given) => (given.isPure ? statementOf(given.node) : undefined)));
+  for (let inner: Node = statement; ; ) {
+    const branch = isBlock(inner.parent) ? inner.parent : inner;
+    const choice = branch.parent;
+    if (!isIfStatement(choice) || !givesIn(branch === choice.thenStatement ? choice.elseStatement : choice.thenStatement, statements)) return undefined;
+    if (runsBefore(choice, at)) return choice.getStart();
+    inner = choice;
+  }
 }
 
 function reaching(all: readonly Given[], at: Node): { values: Given[]; from: number } {

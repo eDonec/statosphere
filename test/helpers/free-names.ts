@@ -5,7 +5,7 @@ import { transformSync } from "esbuild";
 import { repoRoot } from "./site.ts";
 
 // TypeScript stops at a missing one of these before it looks for a name.
-const needed = ["Array<T>", "Boolean", "CallableFunction", "Function", "IArguments", "NewableFunction", "Number", "Object", "Promise<T>", "PromiseLike<T>", "PromiseConstructorLike", "RegExp", "String", "Symbol", "TemplateStringsArray", "TypedPropertyDescriptor<T>", "ImportMeta", "Iterable<T, R, N>", "Iterator<T, R, N>", "IterableIterator<T, R, N>", "IteratorObject<T, R, N>", "IteratorYieldResult<T>", "IteratorReturnResult<T>", "Generator<T, R, N>", "AsyncIterable<T, R, N>", "AsyncIterator<T, R, N>", "AsyncIterableIterator<T, R, N>", "AsyncIteratorObject<T, R, N>", "AsyncGenerator<T, R, N>", "ImportAttributes", "ImportCallOptions"];
+const needed = ["Array<T>", "Boolean", "CallableFunction", "Function", "IArguments", "NewableFunction", "Number", "Object", "Promise<T>", "PromiseLike<T>", "PromiseConstructorLike", "RegExp", "String", "Symbol", "TemplateStringsArray", "TypedPropertyDescriptor<T>", "ImportMeta", "Iterable<T, R, N>", "Iterator<T, R, N>", "IterableIterator<T, R, N>", "IteratorObject<T, R, N>", "IteratorYieldResult<T>", "IteratorReturnResult<T>", "Generator<T, R, N>", "AsyncIterable<T, R, N>", "AsyncIterator<T, R, N>", "AsyncIterableIterator<T, R, N>", "AsyncIteratorObject<T, R, N>", "AsyncGenerator<T, R, N>", "ImportAttributes", "ImportCallOptions", "Disposable", "AsyncDisposable"];
 
 const neededAliases = ["Awaited<T>", "Exclude<T, U>", "Extract<T, U>", "NonNullable<T>", "Omit<T, K>", "Record<K, T>"];
 
