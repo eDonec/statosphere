@@ -82,9 +82,33 @@ function setFirst(component: ComponentWork): void {
   }
 }
 
+function readMask(component: ComponentWork): number {
+  const { bindings, conditionals, projections, lists, effects, derived, channels, states, resources } = component;
+  const rows = listsIn(component).flatMap((list) => [list, ...list.bindings, ...list.conditionals]);
+  const shared = states.reduce((all, { origin, bit }) => (origin === undefined ? all : all | (1 << bit)), 0);
+  const loaded = resources.reduce((all, { bit }) => all | (7 << bit), 0);
+  return [...bindings, ...conditionals, ...projections, ...lists, ...rows, ...effects, ...derived, ...channels.flatMap(({ fields }) => fields)].reduce((all, { mask }) => all | mask, shared | loaded);
+}
+
+// A state that only the code of handlers reads starts no pass.
+function dropUnread(component: ComponentWork): void {
+  const read = readMask(component);
+  for (const handler of component.handlers) handler.assignsMask &= read;
+  for (const assignment of component.assignments) assignment.mask &= read;
+  component.runs = component.runs.filter(({ assigns }) => (assigns & read) !== 0);
+  for (const entry of [...component.effects, ...component.clients]) entry.flushes &&= (entry.assigns & read) !== 0;
+  for (const fn of component.clientFunctions) if (fn.wrapper !== undefined && (fn.wrapper.assigns & read) === 0) fn.wrapper = undefined;
+}
+
+// Whether it writes what a visitor changes in the element, which a pass for another state would take back.
+function movesByVisitor(component: ComponentWork): boolean {
+  return [component, ...listsIn(component)].some(({ bindings }) => bindings.some(({ target }) => (target.kind === "text" && target.edited === true) || ("name" in target && (target.name === "open" || target.name === "value" || target.name === "checked"))));
+}
+
 export function planFlush(work: Work): void {
   for (const component of liveComponents(work)) {
     if (work.input.part === undefined) setFirst(component);
+    dropUnread(component);
     if (!isPushed(component)) {
       const kept = component.receives.reduce((all, { state }) => (state === undefined ? all : all | (1 << state.bit)), 0);
       for (const binding of component.bindings) binding.mask &= ~kept;
@@ -92,7 +116,7 @@ export function planFlush(work: Work): void {
     const masks = new Set([...component.bindings, ...component.conditionals, ...component.projections, ...component.lists].map(({ mask }) => mask));
     const reentrant = movesRunHandlers(component);
     const selects = component.lists.some(({ given, mask }) => (mask & ~given) !== 0);
-    const masked = (work.input.part === undefined && (component.controls.meets.length > 0 || metLists(component).length > 0)) || masks.size > 1 || reentrant || selects || (isPushed(component) && !(component.passive && component.starts.length === 0 && component.lists.length + component.projections.length === 0)) || component.effects.some((effect) => effect.mask !== 0) || component.derived.some((derived) => derived.mixed.length > 0 || isComputedConstant(work, component, derived));
+    const masked = (work.input.part === undefined && (component.controls.meets.length > 0 || metLists(component).length > 0)) || masks.size > 1 || (movesByVisitor(component) && component.assignments.some(({ mask }) => [...masks].some((own) => (mask & ~own) !== 0))) || reentrant || selects || (isPushed(component) && !(component.passive && component.starts.length === 0 && component.lists.length + component.projections.length === 0)) || component.effects.some((effect) => effect.mask !== 0) || component.derived.some((derived) => derived.mixed.length > 0 || isComputedConstant(work, component, derived));
     for (const list of listsIn(component)) {
       const { elements, bindings, conditionals, lists } = list;
       list.fill = blocksOf({ elements, bindings, conditionals, projections: [], lists, syntax: component.syntax }, undefined, false);

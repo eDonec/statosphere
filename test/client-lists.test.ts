@@ -113,7 +113,7 @@ const accepted: readonly (readonly [string, string, readonly string[]])[] = [
   ["a component with a `$ref`", box(row("<Reach />"), "", "function Reach() {\n  const at = $ref<HTMLElement>();\n  return <b ref={at} onClick={() => at?.focus()}>x</b>;\n}"), []],
   ["a handler of an event that does not bubble", box(row('<input onFocus={() => (q = "a")} />')), []],
   ["a `Capture` handler", box(row("x", ' onClickCapture={() => (q = "a")}')), ['$row.addEventListener("click", () => {', '}, true);']],
-  ["a handler that names a client function", box(row("x", " onKeydown={clear}"), 'const clear = () => { q = "b"; };'), ['$row.addEventListener("keydown", ($ev) => {\n      clear($ev);']],
+  ["a handler that names a client function", box(row("{q}", " onKeydown={clear}"), 'const clear = () => { q = "b"; };'), ['$row.addEventListener("keydown", ($ev) => {\n      clear($ev);']],
   ["a handler that stops the event", box(row("x", ' onKeydown={(e) => { e.stopPropagation(); q = "b"; }}')), ['$row.addEventListener("keydown", (e) => {\n      e.stopPropagation(); q = "b";']],
   ["a handler that passes the event on", box(row("x", " onKeydown={(e) => { q = String(e); }}")), []],
   ["nested handlers of one event", box(row('<b onKeydown={() => (q = "a")}>x</b>', ' onKeydown={() => (q = "b")}')), ['$row.addEventListener("keydown"', '$e3.addEventListener("keydown"']],

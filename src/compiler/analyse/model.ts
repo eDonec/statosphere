@@ -136,7 +136,7 @@ export interface ComponentModel {
   built: readonly BuiltCall[];
   gives: readonly Given[];
   passive: boolean;
-  // It would be `passive`, but for a function that it gives to a provider.
+  // It would be `passive`, but for a function that it gives to a provider, and marks no element of its own but those of children.
   holding: boolean;
   // The component this one returns in place of an element of its own.
   core: Core | undefined;
@@ -358,6 +358,7 @@ export interface Run {
   body: Range;
   last: number | undefined;
   guarded: boolean;
+  assigns: number;
   value: boolean;
   awaits: readonly Range[];
 }
@@ -448,6 +449,7 @@ export interface Wrapper {
   callsThis: boolean;
   value: boolean;
   guarded: boolean;
+  assigns: number;
 }
 
 export interface MarkedElement {

@@ -78,6 +78,20 @@ describe("a component with a fixed value, one from state and one in a row", () =
     assert.equal(new Set(loaded).size, loaded.length);
   });
 
+  test("builds in a side that is shown later, where the component writes an element of its own", async () => {
+    const site = "fixed-beside-rows-side";
+    const root = writeSite(site, {
+      ...devFiles,
+      "src/parts.tsx": parts.replace("<div>{children}</div>", "<div><b>{picked}</b>{children}</div>"),
+      "src/pages/index.tsx": page("row").replace("return <main>", "let on = $state(false);\n  return <main><button type=\"button\" onClick={() => (on = !on)}>turn</button>{on && <section><Root value=\"q\"><Item value=\"q\" /></Root></section>}"),
+    });
+    try {
+      assert.deepEqual((await build({ root })).diagnostics, []);
+    } finally {
+      removeSite(site);
+    }
+  });
+
   test("is written the same by two builds", () => {
     assert.deepEqual(filesOf("again"), filesOf("apart"));
   });
