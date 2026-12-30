@@ -154,6 +154,8 @@ export function rootTest(component: ComponentModel): string {
 
 // A component whose script only holds functions for others: nothing of its own changes, and it hears no event.
 function lends({ island, inRows, passive, takes, states, channels, gives, handlers, effects, refs, resources, clients, captures }: ComponentModel): boolean {
+  // Every reader of a live context has a script, which looks for the provider.
+  if (channels.some(({ kind, followed }) => kind === "provider" && followed === undefined)) return false;
   const own = [states.filter(({ origin }) => origin !== "live"), handlers, effects, refs, resources, clients];
   return !inRows && (island === "never" || island === "auto") && own.every(({ length }) => length === 0) && captures.every(({ scope }) => scope === "instance") && ((channels.length > 0 && !passive) || [...takes, ...gives].some(({ prop }) => !isHandlerName(prop))) && channels.every(({ kind }) => kind === "provider");
 }

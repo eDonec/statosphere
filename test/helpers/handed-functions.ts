@@ -1,4 +1,4 @@
-type Wrapper = "pass" | "context" | "live" | "row" | "rowbuild" | "shut" | "open" | "given" | "slot";
+type Wrapper = "pass" | "context" | "live" | "wrap" | "row" | "rowbuild" | "shut" | "open" | "given" | "slot";
 type Leaf = "text" | "attr" | "handler" | "both" | "test" | "testboth";
 type Kind = "required" | "optional" | "nullable";
 type Given = keyof typeof givenCode;
@@ -19,7 +19,7 @@ export interface Step {
   want: string;
 }
 
-const wrappers: readonly Wrapper[] = ["pass", "context", "live", "row", "rowbuild", "shut", "open", "given", "slot"];
+const wrappers: readonly Wrapper[] = ["pass", "context", "live", "wrap", "row", "rowbuild", "shut", "open", "given", "slot"];
 const leaves: readonly Leaf[] = ["text", "attr", "handler", "both", "test", "testboth"];
 const givenCode = { state: "(x) => mark + x", plain: "shout", inline: '(x) => "i" + x', swap: "mark.length > 1 ? shout : hush", none: undefined, choice: "n % 2 ? shout : undefined", null: "null", choicenull: "n % 2 ? shout : null" };
 const always: readonly Given[] = ["state", "plain", "inline", "swap"];
@@ -78,6 +78,10 @@ export function handedModule({ n, chain, kind, leaf, given, isLive }: HandedCase
     if (wrapper === "context" || wrapper === "live") return `const B${at} = $context${wrapper === "live" ? ".live" : ""}<{ fn${type}; val: string; k?: number }>();
 function R${at}() { ${wrapper === "live" ? `const c = $use(B${at}); return <div class="read"><${next} fn={${kind === "required" ? "(x) => c.fn(x)" : 'c.fn ? (x) => c.fn?.(x) ?? "none" : undefined'}} val={c.val} k={c.k} /></div>;` : `const { fn, val, k } = $use(B${at}); return <div class="read"><${next} fn={${kind === "required" && at % 2 === 0 ? "(x) => fn(x)" : "fn"}} val={val} k={k} /></div>;`} }
 function W${at}(${props}) { return <div class="held"><B${at}.Provider value={{ fn, val, k }}><R${at} /></B${at}.Provider></div>; }`;
+    if (wrapper === "wrap") return `function W${at}({ fn, val }: { fn${type}; val: string; k?: number }) {
+  let k = $state(0);
+  return <div><button type="button" class="k" onClick={() => (k += 1)}>k</button><${next} k={k} fn={${{ required: "(x) => fn(x)", optional: "fn ? (x) => fn(x) : undefined", nullable: "fn && ((x) => fn(x))" }[kind]}} val={val} /></div>;
+}`;
     if (wrapper === "row") return `function W${at}(${props}) {
   let rows = $state([1]);
   return <div><button type="button" class="more" onClick={() => (rows = [...rows, rows.length + 1])}>more</button><ul>{rows.map((row) => <li key={row}>${inner}</li>)}</ul></div>;
@@ -85,7 +89,7 @@ function W${at}(${props}) { return <div class="held"><B${at}.Provider value={{ f
     if (wrapper === "rowbuild") return `function W${at}(${props}) { return <ul>{[1, 2].map((row) => <li key={row}>${inner}</li>)}</ul>; }`;
     if (wrapper === "given") return `function G${at}({ fn, val, children }: { fn${type}; val: string; children: (given: { k: number; textOf${type}; shown: string }) => Children }) {
   let k = $state(0);
-  return <div><button type="button" class="k" onClick={() => (k += 1)}>k</button><section>{children({ k, textOf: fn, shown: val })}</section></div>;
+  return <div><button type="button" class="k" onClick={() => (k += 1)}>k</button><section>{children({ k, textOf: ${kind === "required" && at % 2 === 1 ? "(x) => fn(x)" : "fn"}, shown: val })}</section></div>;
 }
 function W${at}({ fn, val }: { fn${type}; val: string; k?: number }) { return <G${at} fn={fn} val={val}>{({ k, textOf, shown }) => <div class="g"><${next} fn={textOf} val={shown} k={k} /></div>}</G${at}>; }`;
     if (wrapper === "slot") return `function W${at}(${props}) { return <Tog render={<div class="tog" />}><span class="spot">t</span>${inner}</Tog>; }`;
@@ -150,7 +154,7 @@ export function handedSteps({ n, chain, leaf, given, isLive }: HandedCase, seed:
         const length = at(path, 1);
         add("more", () => held.set(path, length + 1));
         for (let row = 1; row <= length; row += 1) inner(`r${row}`);
-      } else if (wrapper === "given") {
+      } else if (wrapper === "given" || wrapper === "wrap") {
         add("k", () => held.set(path, at(path, 0) + 1));
         inner("g", around, String(at(path, 0)));
       } else if (wrapper === "slot") {
