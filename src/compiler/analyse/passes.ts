@@ -1769,6 +1769,11 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
       }
     }
   }
+  const handed = new Map<string, { to: string; prop: string; by: string }[]>();
+  for (const [key, found] of edges) for (const { file, to, prop, except, called, value } of found) for (const origin of except === undefined && called !== undefined ? value : []) {
+    const context = origin.kind === "context" || origin.kind === "import" ? contextKey(file, origin.kind === "context" ? { local: origin.name } : origin) : undefined;
+    for (const field of context !== undefined && "fields" in origin ? (origin.fields ?? []) : []) handed.set(`${context}\n${field}`, [...(handed.get(`${context}\n${field}`) ?? []), { to, prop, by: key.slice(key.indexOf("\n") + 1) }]);
+  }
   // A live context has a script that calls what it holds, also where nothing else in the component changes.
   const ofLive = new Set(provided.filter(({ context, provider }) => !context.built || provider.live).map(({ key }) => key));
   // The props of functions that their component holds on its root, with the component whose script calls each, and those along the way to it: no push can bring them.
@@ -1783,6 +1788,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
       }
     }
   }
+  for (const [field, [first]] of handed) if (first !== undefined && !readers.has(field)) readers.set(field, first.by);
   for (const { key, provider, context } of provided) {
     for (const { name, called, from } of provider.fields) {
       const by = ofLive.has(key) ? key.slice(key.indexOf("\n") + 1) : readers.get(`context\n${keyOf(context.file, context.name)}\n${name}`);
@@ -1857,11 +1863,6 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     }
   }
   const isReadInRow = (one: string): boolean => callers.has(one) || (testers.has(one) && functionProps.has(one));
-  const handed = new Map<string, { to: string; prop: string }[]>();
-  for (const { file, to, prop, except, called, value } of [...edges.values()].flat()) for (const origin of except === undefined && called !== undefined ? value : []) {
-    const context = origin.kind === "context" || origin.kind === "import" ? contextKey(file, origin.kind === "context" ? { local: origin.name } : origin) : undefined;
-    for (const field of context !== undefined && "fields" in origin ? (origin.fields ?? []) : []) handed.set(`${context}\n${field}`, [...(handed.get(`${context}\n${field}`) ?? []), { to, prop }]);
-  }
   // Parents come before children, so one pass settles all but components that render each other.
   for (let changed = true; changed; ) {
     changed = false;

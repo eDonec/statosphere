@@ -59,6 +59,26 @@ function Toggle({ render, children, ...props }: Given & { render?: JSX.Element |
     equal(html.match(/<button type="button" aria-pressed/g)?.length, 1);
   });
 
+  it("says once what stands in the way in a function that another component calls", () => {
+    const types = 'import type { Children } from "statosphere";\ntype Fn = (n: number) => string;\n';
+    const cases = {
+      "tags.tsx": `${types}const Leaf = ({ fn, k }: { fn: Fn; k: number }) => <b>{fn(1)}{k}</b>;
+const Value = ({ k, children }: { k: number; children: (given: { n: number }) => Children }) => <div>{children({ n: k })}</div>;
+const Outer = ({ fn, k }: { fn: Fn; k: number }) => <div><Value k={k}>{({ n }) => <Leaf fn={fn} k={n} />}</Value></div>;
+export default function Page() { let mark = $state("m"); return <main><button type="button" onClick={() => (mark += "b")}>n</button><Outer fn={(x) => mark + x} k={mark.length} /></main>; }`,
+      "rows.tsx": `${types}function Item({ render }: { render: (given: { id: number }) => Children }) { let k = $state(0); return <p><button type="button" onClick={() => k++}>k</button>{render({ id: k })}</p>; }
+export default function Page() { let mark = $state("m"); return <main><button type="button" onClick={() => (mark += "b")}>n</button><ul>{[1, 2].map((row) => <li key={row}><Item render={({ id }) => <b title={mark + row}>{id}</b>} /></li>)}</ul></main>; }`,
+    };
+    const emitter = openEmitter("functions-once", cases);
+    try {
+      for (const [file, name] of [["tags.tsx", "fn"], ["rows.tsx", "mark"]] as const) {
+        deepEqual(emitter.emit(file).diagnostics.map(({ code, message }) => `${code} ${message.split("\n")[0]}`), [`SS1900 \`${name}\` of \`${name === "fn" ? "Outer" : "Page"}\`, read in a function that another component calls, is not supported.`]);
+      }
+    } finally {
+      emitter.close();
+    }
+  });
+
   it("costs nothing where only the build reads it", async () => {
     const { result, html, scripts } = await built("still", only('<Still value={all[0] as Country} textOf={(one) => one.name} /><Direct value={all[0] as Country} textOf={nameOf} /><Through one={all[0] as Country} write={nameOf} /><List picked="US" textOf={(one) => one.name}><Row value={all[0] as Country} /></List>'));
     deepEqual(result.diagnostics, []);

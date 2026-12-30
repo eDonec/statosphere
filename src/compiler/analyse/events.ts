@@ -338,10 +338,14 @@ function unfollowedFields(work: Work, opening: JsxTagged, context: Node): Unfoll
 function isFindable(work: Work, { node, opening, props }: Unfollowed): boolean {
   if (providedContext(opening) !== undefined) return false;
   const local = localOf(node);
-  // The field of a context is read where the function is called.
-  if (local !== undefined && isVariableDeclaration(local) && local.initializer !== undefined && runeOf(unwrapAll(local.initializer)) === "$use") return true;
   if (props.some((prop) => factOf(work, opening)?.runs.some(([name]) => name === prop) !== false)) return false;
   return local === undefined;
+}
+
+// The browser reads the field of a context where the function is called.
+function isOfContext({ node, opening }: Unfollowed): boolean {
+  const local = providedContext(opening) === undefined ? localOf(node) : undefined;
+  return local !== undefined && isVariableDeclaration(local) && local.initializer !== undefined && runeOf(unwrapAll(local.initializer)) === "$use";
 }
 
 // The declaration in a function that the value takes its name from.
@@ -366,7 +370,7 @@ export function refuseUnfollowed(work: Work, types: ReadonlyMap<Node, Type>, fou
     const type = isLoose(use) ? declared[loose.indexOf(node)] : types.get(node);
     const prop = type === undefined ? undefined : spread ? props.find((name) => queries.mayCall(type, name)) : queries.mayCall(type) ? props[0] : undefined;
     if (prop === undefined) continue;
-    if (type !== undefined && !spread && queries.mustCall(type) && isFindable(work, use)) {
+    if (type !== undefined && !spread && ((queries.mustCall(type) && isFindable(work, use)) || (queries.callable(type) && isOfContext(use)))) {
       work.callable.add(node.getStart());
       continue;
     }
