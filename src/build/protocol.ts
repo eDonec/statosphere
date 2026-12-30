@@ -45,6 +45,8 @@ export interface Usage {
   branches: boolean;
   shared: boolean;
   nested: boolean;
+  // The lists whose rows may hold an id, and whether the finished template of one does.
+  numbered: readonly (readonly [marker: string, holds: boolean])[];
   stylesheets: readonly string[];
   head: string;
   reflected: readonly string[];

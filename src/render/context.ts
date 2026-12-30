@@ -11,7 +11,7 @@ import { $given, isDeclared } from "./handlers.ts";
 import { mergeHead } from "./head.ts";
 import { add, Html, join, type Part } from "./html.ts";
 import { givenAt, type Island } from "./serialize.ts";
-import { byteLength } from "./tokens.ts";
+import { byteLength, rowId } from "./tokens.ts";
 import { Refusal } from "./refusal.ts";
 
 export interface RenderContext {
@@ -148,7 +148,7 @@ class Frame implements RenderContext {
     if (this.template?.ids === false) {
       throw new Refusal(`\`<${this.names?.name}>\` calls \`$id\` in a row of a client list and is given to the row in a way the compiler does not follow. Write the component in the row itself.`);
     }
-    return this.page.id() + "-r0_".repeat(this.template?.lists.length ?? 0);
+    return this.page.id() + rowId.repeat(this.template?.lists.length ?? 0);
   }
 
   used(file: string): void {
@@ -187,6 +187,8 @@ class PageContext {
   // The behaviours of the page, and whether one is on the root of a live component.
   readonly behaviours = new Set<string>();
   shared = false;
+  // The lists whose rows may hold an id, by their markers, and whether the template of one does.
+  readonly numbered = new Map<string, boolean>();
   // Whether a root has a `load`, and whether another waits for one.
   late = false;
   nested = false;
@@ -704,6 +706,7 @@ export function finish(ctx: RenderContext, html: string, idPrefix = "s"): Finish
       components: components.flatMap(([id, { loads }]) => [...loads].sort(compare).map((load) => ({ id, load, ...(page.inner.has(id) && { inner: [...(page.inner.get(id) ?? [])].sort(compare) }) }))),
       branches: page.branches,
       shared: page.shared,
+      numbered: [...page.numbered].sort(([a], [b]) => compare(a, b)),
       nested: page.nested,
       stylesheets: [...page.stylesheets].sort(compare),
       head: resolve(head),

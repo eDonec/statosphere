@@ -294,13 +294,15 @@ function writeFill(out: Splice, component: ComponentModel, source: string, list:
   out.insert(`${depth}const $fill${marker} = ($row, $key) => [${forms.map((_, at) => `$fill${marker}_${at}`).join(", ")}][parseInt($key)]($row, $key);\n`);
 }
 
+const hasIds = ({ ids, idless }: ClientList): boolean => ids && idless !== true;
+
 function writeShapeFill(out: Splice, component: ComponentModel, source: string, list: ClientList, name: string, outer: string): void {
   const depth = outer + indent;
   const { marker } = list;
   const [main = list] = component.lists.filter((other) => other.marker === marker);
   const reads = holdsItems(component, main) || findsItem(component, list);
   out.insert(`${outer}const ${name} = ($row${reads ? ", $key" : ""}) => {\n`);
-  if (list.ids) out.insert(`${depth}$row.dataset.k ?? $fresh($row, ++$n${marker});\n`);
+  if (hasIds(list)) out.insert(`${depth}$row.dataset.k ?? $fresh($row, ++$n${marker});\n`);
   if (reads) out.insert(`${depth}$row.setAttribute("data-k", $key);\n`);
   if (list.ends) out.insert(`${depth}$w${marker}.add($row);\n`);
   const gated = isGated(component, main);
@@ -574,7 +576,7 @@ function writeListFunction(out: Splice, component: ComponentModel, source: strin
   if (flush && hasStarted(list)) out.insert(`${depth}let $kept${marker} = [];\n`);
   if (flush) {
     const forms = [list, ...list.shapes];
-    if (forms.some(({ ids }) => ids)) out.insert(`${depth}let $n${marker} = 0;\n`);
+    if (forms.some(hasIds)) out.insert(`${depth}let $n${marker} = 0;\n`);
     if (forms.some(({ ends }) => ends)) out.insert(`${depth}const $w${marker} = new Set();\n`);
     writeFill(out, component, source, list, depth);
     if (holdsItems(component, list)) out.insert(`${depth}let $items${marker};\n`);

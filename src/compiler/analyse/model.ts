@@ -546,6 +546,8 @@ export interface ClientList {
   // It holds components whole: one that has to end with the row, one that asks for an id, and one that is given elements of the row.
   ends: boolean;
   ids: boolean;
+  // The finished template of its rows holds no id after all.
+  idless?: true;
   places: boolean;
 }
 

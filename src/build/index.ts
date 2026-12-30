@@ -1,6 +1,7 @@
 import { rm } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join, posix, resolve } from "node:path";
+import type { ClientList, ComponentModel } from "../compiler/analyse/model.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import { markWritten } from "../compiler/plugin-modules.ts";
 import { filesOfForms, formsShown } from "../compiler/emit-client/compose.ts";
@@ -25,7 +26,7 @@ import { createManifest, type Listed, manifestName } from "./manifest.ts";
 import type { Link, SiteInfo, Usage } from "./protocol.ts";
 import { createRenderPool, type RenderPool } from "./render-pool.ts";
 import { capturesOf, measuredComponents, type PageReport, pageScript, type Report } from "./report.ts";
-import { cacheDir, createServerGraph, graphRoutes, rootLayoutOf, type ServerGraph } from "./server-graph.ts";
+import { cacheDir, createServerGraph, graphRoutes, rootLayoutOf, type ServerBuild, type ServerGraph } from "./server-graph.ts";
 import type { StackMap } from "./stack-map.ts";
 import { listFiles, type OutputFile, publicClashes, removeLeftovers, writeOutput } from "./write.ts";
 
@@ -98,6 +99,19 @@ function entryName(text: string): string {
   return `entry-${createHash("sha256").update(text).digest("hex").slice(0, 12)}.js`;
 }
 
+// A list whose finished row template holds no id on any page needs no code that numbers the ids of its rows.
+function idlessForm(models: ServerBuild["models"], idless: ReadonlySet<string>): ServerBuild["models"] {
+  if (idless.size === 0) return models;
+  const lists = new Map<ClientList, ClientList>();
+  const known = (id: string, list: ClientList): ClientList => {
+    const made = lists.get(list) ?? { ...list, ...(idless.has(`${id}${list.marker}`) && { idless: true as const }), lists: list.lists.map((one) => known(id, one)), shapes: list.shapes.map((one) => known(id, one)) };
+    lists.set(list, made);
+    return made;
+  };
+  const formOf = (component: ComponentModel): ComponentModel => ({ ...component, lists: component.lists.map((list) => known(component.id, list)) });
+  return new Map([...models].map(([file, analysis]) => [file, { ...analysis, model: { ...analysis.model, components: analysis.model.components.map(formOf) } }]));
+}
+
 export async function build(options: BuildOptions): Promise<BuildResult> {
   const root = resolve(options.root);
   let session: Session | undefined;
@@ -143,6 +157,9 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const used = new Set(rendered.flatMap((page) => page.usage.components.map((component) => component.id)));
     const live = server.components.filter((component) => used.has(component.id));
     const late = new Set(rendered.flatMap((page) => page.usage.components.filter(({ load }) => load !== "eager").map(({ id }) => id)));
+    const numbered = rendered.flatMap(({ usage }) => usage.numbered);
+    const withId = new Set(numbered.filter(([, holds]) => holds).map(([marker]) => marker));
+    const models = idlessForm(server.models, new Set(numbered.map(([marker]) => marker).filter((marker) => !withId.has(marker))));
     const split = new Set([...live.filter(({ id }) => late.has(id)).map(({ file }) => file), ...filesOfForms(server.models)]);
     const shownOn = (components: Usage["components"]): LiveComponent[] => {
       const inner = new Map(components.map(({ id, inner = [] }) => [id, new Set(inner)]));
@@ -156,7 +173,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const client =
       live.length === 0
         ? undefined
-        : await buildClient({ config, root, session, components: started, models: server.models, split, direct: true, sourceMaps: options.sourceMaps === true && !inline });
+        : await buildClient({ config, root, session, components: started, models, split, direct: true, sourceMaps: options.sourceMaps === true && !inline });
     if (client !== undefined && hasError(client.diagnostics)) return failed(client.diagnostics);
     const prefix = publicPath(config.base);
     const serverAssets = new Set(server.assets.map((file) => file.path));

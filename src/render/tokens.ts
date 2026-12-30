@@ -19,3 +19,6 @@ export const urlOfFile = (path: string): string =>
 
 // Whether an id is that of a place: a component that has a `load` and nothing to start, so no chunk either.
 export const isPlace = (id: string): boolean => id.startsWith("-");
+
+// Stands in the ids of a row template for the number of the row.
+export const rowId = "-r0_";

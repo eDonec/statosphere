@@ -3,6 +3,7 @@ import { guarded, hiddenError } from "./hidden.ts";
 import { add, escapeAttribute, type Html, join, later, map, type Part } from "./html.ts";
 import { checkCount, checkKeys, type ListPlace } from "./keys.ts";
 import { type Scan, scan } from "./scan.ts";
+import { rowId } from "./tokens.ts";
 import type { Island } from "./serialize.ts";
 import { Refusal } from "./refusal.ts";
 
@@ -66,7 +67,7 @@ export function $list<T>(
 // An element of the row that a component is given: its marker, its position and the props it goes through, on two lines, and whether an element that is given has children in its place.
 type Given = readonly [marker: string, where: string, outdone?: boolean];
 
-function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[], once: readonly Given[], ids: boolean, position: string): Part {
+function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[], once: readonly Given[], ids: boolean, position: string, marker: string): Part {
   const place = `${file}:${start}`;
   const unmade = (error: unknown): never => {
     throw hiddenError(error, `${position === "" ? "" : `${file}:${position}: `}A row without an item`, "The build renders one such row for each list, which the browser copies for a new item, so what a component or a context in it reads must allow `null`, as in `items ?? []` or `user?.name`.");
@@ -88,6 +89,7 @@ function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[
     const found = scan(html);
     checkRow(found);
     const { tags } = found;
+    if (ids) stateOf(ctx).numbered.set(marker, stateOf(ctx).numbered.get(marker) === true || html.includes(rowId));
     if (tags.some(({ attributes }) => attributes.has("data-c"))) stateOf(ctx).branches = true;
     for (const [marker, where, outdone] of once) {
       const written = (...names: readonly string[]): number => tags.filter(({ attributes }) => names.some((name) => attributes.get(name) === marker)).length;
@@ -122,7 +124,7 @@ export function $rows<T>(
   const place: ListPlace = { ctx, file, start, end };
   const made = (): (Row | Promise<Row>)[] => (items ?? []).map((item, index) => row(item, index));
   if (skeleton === undefined) return whenReady(made(), (rows) => plainRows(place, rows));
-  const template = writeTemplate(place, [skeleton].flat(), once, ids, position);
+  const template = writeTemplate(place, [skeleton].flat(), once, ids, position, marker);
   return whenReady(
     made(),
     (rows) => {
