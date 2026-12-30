@@ -1,7 +1,7 @@
 import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
 import { sideOf } from "../analyse/branches.ts";
 import { isPassed, markerOf } from "../analyse/ids.ts";
-import type { Capture, ComponentModel, DerivedConstant, MarkedElement, ModuleModel, Range, Ref } from "../analyse/model.ts";
+import type { Capture, ComponentModel, Core, DerivedConstant, MarkedElement, ModuleModel, Range, Ref } from "../analyse/model.ts";
 import { formName } from "../analyse/forms.ts";
 import { isWithin } from "../analyse/index.ts";
 import { memberOf } from "../analyse/resource.ts";
@@ -434,13 +434,12 @@ interface CoreForm {
   local: string;
 }
 
-// The attach functions of the component that another one returns: one for each of its forms.
+export const coreNames = ({ name, forms }: Core): string[] => Array.from({ length: forms }, (_, form) => formName(name, form));
+
+// The attach functions of the component that another one returns. Where it has several forms the script is given them, since only the page knows which.
 export function coreForms({ name, core }: ComponentModel, file: string): CoreForm[] {
   if (core?.live !== true) return [];
-  return Array.from({ length: core.forms }, (_, form) => {
-    const exported = `$${formName(core.name, form)}`;
-    return { exported, local: core.file === file ? exported : `$core_${formName(name, form)}` };
-  });
+  return coreNames(core).map((form, index) => ({ exported: `$${form}`, local: core.file === file ? `$${form}` : `$core_${formName(name, index)}` }));
 }
 
 export const takesTurns = ({ core }: ComponentModel): boolean => core?.live === true && core.again && core.forms > 1;
@@ -452,13 +451,13 @@ export function coreImports(components: readonly ComponentModel[], file: string)
     .join("");
 }
 
-function writeCores(out: Splice, component: ComponentModel, file: string): void {
-  const forms = coreForms(component, file);
-  const calls = takesTurns(component) ? [`$turn($root, [${forms.map(({ local }) => local).join(", ")}], $core, "${component.id}")`] : forms.map(({ local }) => `${local}($root, $core)`);
-  if (calls.length === 0) return;
-  if (calls.length === 1) out.insert(`${indent}${component.removable ? "const $end = " : ""}${calls[0]};\n`);
-  else if (component.removable) out.insert(`${indent}const $ends = [${calls.join(", ")}];\n${indent}const $end = () => $ends.forEach(($each) => $each?.());\n`);
-  else out.insert(calls.map((call) => `${indent}${call};\n`).join(""));
+function writeCores(out: Splice, component: ComponentModel, file: string, isOpen: boolean): void {
+  if (component.core?.live !== true) return;
+  const [form] = coreForms(component, file);
+  const one = takesTurns(component) ? `$turn($root, $cores, $core, "${component.id}")` : isOpen ? undefined : `${form?.local}($root, $core)`;
+  if (one !== undefined) out.insert(`${indent}${component.removable ? "const $end = " : ""}${one};\n`);
+  else if (component.removable) out.insert(`${indent}const $ends = $cores.map(($each) => $each($root, $core));\n${indent}const $end = () => $ends.forEach(($each) => $each?.());\n`);
+  else out.insert(`${indent}for (const $each of $cores) $each($root, $core);\n`);
 }
 
 // Nothing of an idle form runs, but a component that returns this one calls all its forms.
@@ -466,9 +465,9 @@ export function writeIdle(out: Splice, component: ComponentModel): void {
   out.insert(`export function $${component.name}() {}\n`);
 }
 
-export function writeAttach(out: Splice, component: ComponentModel, source: string, { file, types }: ModuleModel): void {
+export function writeAttach(out: Splice, component: ComponentModel, source: string, { file, types }: ModuleModel, isOpen: boolean): void {
   out.glue(component.fn.start);
-  out.insert(`export function $${component.name}($root${component.inner ? ", $link = $root" : ""}) {\n`);
+  out.insert(`export function $${component.name}($root${component.inner ? ", $link = $root" : ""}${isOpen ? ", $cores" : ""}) {\n`);
   if (component.again && component.chosen) out.insert(`${indent}if (!$root) return "${component.id}";\n`);
   else if (component.inner && component.chosen) out.insert(`${indent}if (!$root.matches("[data-c=${component.id}],[data-b~=${component.id}]")) return;\n`);
   if (component.core?.live === true) out.insert(`${indent}const $core = {${component.controls.wakes.includes(-1) ? ' dataset: { o: "" } ' : ""}};\n`);
@@ -508,7 +507,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeFirstEffects(out, component, source);
   writePause(out, component, source);
   writeEnd(out, component);
-  writeCores(out, component, file);
+  writeCores(out, component, file, isOpen);
   if (component.removable) writeDispose(out, component);
   out.insert("}\n");
   out.glue(undefined);

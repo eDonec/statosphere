@@ -1,6 +1,6 @@
 import type { Analysis } from "../compiler/analyse/index.ts";
 import type { Capture, ComponentModel, Fields, Range } from "../compiler/analyse/model.ts";
-import type { LiveComponent } from "../compiler/plugin.ts";
+import { componentKey, type LiveComponent } from "../compiler/plugin.ts";
 import { type BudgetReport, gzipBytes, type Measured } from "./budgets.ts";
 import { byCodeUnit } from "../router/routes.ts";
 import type { Usage } from "./protocol.ts";
@@ -79,9 +79,10 @@ export function capturesOf(models: ReadonlyMap<string, Analysis>, captures: Usag
 type Chunk = { path: string; contents: string | Uint8Array } | undefined;
 
 export function measuredComponents(components: readonly LiveComponent[], models: ReadonlyMap<string, Analysis>, chunkOf: (id: string) => Chunk): Measured[] {
-  return components.map(({ id, name, file }) => {
-    const root = models.get(file)?.model.components.find((component) => component.id === id)?.fn;
-    const chunk = chunkOf(id);
+  return components.map((component) => {
+    const { id, name, file } = component;
+    const root = models.get(file)?.model.components.find((one) => one.id === id)?.fn;
+    const chunk = chunkOf(componentKey(component));
     return { budget: "component", at: name, file, bytes: chunk === undefined ? 0 : gzipBytes(chunk.contents), ...(root === undefined ? {} : root) };
   });
 }

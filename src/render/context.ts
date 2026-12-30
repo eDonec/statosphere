@@ -171,6 +171,7 @@ class PageContext {
   readonly diagnostics: Diagnostic[] = [];
   readonly reflected = new Set<string>();
   readonly components = new Map<string, { loads: Set<string>; name: string; file: string }>();
+  readonly inner = new Map<string, Set<string>>();
   readonly captures: string[] = [];
   // By component, the inner ones of a shared root too, which `components` leaves out because the page entry starts only the outermost.
   readonly captureBytes = new Map<string, number>();
@@ -205,6 +206,10 @@ class PageContext {
     this.shares(id);
     component.loads.add(load === undefined ? (waits ? "within" : "eager") : strategyOf(load));
     this.components.set(id, component);
+  }
+
+  holds(id: string, inner: string): void {
+    this.inner.set(id, (this.inner.get(id) ?? new Set()).add(inner));
   }
 
   place(id: string, load: string, name: string): void {
@@ -599,7 +604,7 @@ export function finish(ctx: RenderContext, html: string, idPrefix = "s"): Finish
   return {
     html: resolve(html, tokens),
     usage: {
-      components: components.flatMap(([id, { loads }]) => [...loads].sort(compare).map((load) => ({ id, load }))),
+      components: components.flatMap(([id, { loads }]) => [...loads].sort(compare).map((load) => ({ id, load, ...(page.inner.has(id) && { inner: [...(page.inner.get(id) ?? [])].sort(compare) }) }))),
       branches: page.branches,
       shared: page.shared,
       nested: page.nested,
