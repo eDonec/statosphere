@@ -37,10 +37,14 @@ function missingPart(html: string, at: number): Exclude<MissingPart, "layout"> |
 
 const inlineOf = (entry: Entry | undefined): string => (typeof entry === "string" ? entry : entry !== undefined && "classic" in entry ? entry.classic : "");
 
+const ownRemoval = "document.currentScript.remove()";
+
 // WebKit holds a module script back for no stylesheet, but a classic one, as the other browsers do for both.
-function stylesFirst({ entry, stylesheets }: FinaliseOptions, html: string): string {
+// A classic entry waits for the stylesheets above it, and starts once the parser has ended: only a link below it needs this.
+function stylesFirst({ entry, stylesheets }: FinaliseOptions, head: string, html: string): string {
+  if (typeof entry === "object" && "classic" in entry) return linksStylesheet(html) ? ownRemoval : "";
   const waits = typeof entry === "string" || (entry !== undefined && "src" in entry && entry.waits === true);
-  return waits && (stylesheets.length > 0 || linksStylesheet(html)) ? "document.currentScript.remove()" : "";
+  return waits && (stylesheets.length > 0 || linksStylesheet(head + html)) ? ownRemoval : "";
 }
 
 const linkForm = /<link(?=[\s/])(?:"[^"]*"|'[^']*'|[^>"'])*>/gi;
@@ -93,7 +97,7 @@ export function finalisePage(html: string, usage: Usage, options: FinaliseOption
   }
   const reflect = reflectScript(usage.reflected);
   const rules = options.speculation === undefined ? "" : speculationRules(options.speculation);
-  const wait = stylesFirst(options, usage.head + html);
+  const wait = stylesFirst(options, usage.head, html);
   const policy = pagePolicy(options.csp ?? false, usage.inline, [reflect, inlineOf(options.entry), rules, wait].filter((text) => text !== ""));
   const links = [
     ...options.stylesheets.map((href) => `<link rel="stylesheet" href="${escapeAttribute(href)}">`),
