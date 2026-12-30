@@ -1,9 +1,12 @@
 import { join } from "node:path";
-import { type ConsoleMessage, expect, type Page, test } from "@playwright/test";
+import { type ConsoleMessage, expect as base, type Page, test } from "@playwright/test";
 import { type DevProject, openDev } from "../helpers/dev.ts";
 import { hotFiles } from "../helpers/dev-site.ts";
 import { copySite, removeSite, repoRoot, writeSite } from "../helpers/site.ts";
 import { utilityFiles } from "../helpers/utility-css.ts";
+
+// An edit waits for the file system and a rebuild, which take seconds beside the other workers.
+const expect = base.configure({ timeout: 20_000 });
 
 let project: DevProject;
 let site = "";
