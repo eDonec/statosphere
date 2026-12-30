@@ -147,6 +147,8 @@ for (let round = 0; round < 120; round += 1) {
   if (built.code === 0) break;
   const found = [...built.text.matchAll(/(SS\d{4})\s+src\/pages\/([\w-]+)\.tsx:(\d+:\d+)\n\n[^\n]*\n[^\n]*\n\s*([^\n]*)/g)].map(([, code, name, at, message]) => [name, `${code} ${message}`]);
   const render = [...built.text.matchAll(/\(src\/pages\/([\w-]+)\.tsx\) failed: [^\n]*?\d+:\d+: ([^\n]*)/g)].map(([, name, why]) => [name, `RENDER ERROR ${why}`]);
+  const twice = /The components .* in src\/pages\/([\w-]+)\.tsx have the same id/.exec(built.text)?.[1];
+  if (twice) render.push([twice, "THE SAME ID as another component of the site"]);
   if (found.length + render.length === 0) { throw new Error(built.text.slice(0, 2500)); }
   for (const [name, why] of [...found, ...render]) { if (!refused.has(name)) refused.set(name, why); delete files[`src/pages/${name}.tsx`]; }
 }
@@ -160,6 +162,8 @@ const wrong = [];
 for (const c of all) {
   if (refused.has(c.slug)) continue;
   const tab = await browser.newPage();
+  // WebKit has no idle callback, and there an idle part waits for two seconds.
+  await tab.addInitScript(() => { self.requestIdleCallback ??= (run) => setTimeout(run, 1); });
   const errors = [];
   tab.on("pageerror", ({ message }) => errors.push(message));
   if (c.early) await tab.route("**/_stato/**", async (route) => { await new Promise((done) => setTimeout(done, 800)); await route.continue().catch(() => {}); });

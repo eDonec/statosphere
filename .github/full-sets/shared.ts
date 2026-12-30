@@ -29,7 +29,7 @@ export async function buildKept<Case extends { n: number }>(repo: string, name: 
     const root = writeSite(name, filesOf(cases));
     const bad = new Map<number, string>();
     const add = (text: string, why: string) => {
-      const n = /k(\d+)\.tsx/.exec(text)?.[1];
+      const n = /k(\d+)\.tsx have the same id/.exec(text)?.[1] ?? /k(\d+)\.tsx/.exec(text)?.[1];
       if (n === undefined) throw new Error(why);
       bad.set(Number(n), why.slice(0, 400));
     };

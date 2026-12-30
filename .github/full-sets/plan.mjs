@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-// `only` in random.json names the jobs to run; without it all run.
+// `only` in random.json holds beginnings of names such as rows-webkit-build-854; without it all run.
 const { only } = JSON.parse(readFileSync(new URL("random.json", import.meta.url), "utf8"));
 const engines = ["chromium", "firefox", "webkit"];
 const from = (first, count) => Array.from({ length: count }, (_, at) => first + at);
@@ -15,7 +15,9 @@ export const jobs = [
     { name: `rows dev ${engine}`, engine, runs: [run("rows", engine, "dev", 100, [851, 852])] },
     { name: `first ${engine}`, engine, runs: [run("first", engine, "build", 20, [4, 24, 44, 64, 84, 104]), run("first", engine, "dev", 20, [4])] },
   ]),
-].filter(({ name }) => only === undefined || only.some((one) => name.startsWith(one)));
+]
+  .map((job) => ({ ...job, runs: job.runs.map((one) => ({ ...one, seeds: one.seeds.filter((seed) => only === undefined || only.some((start) => `${one.set}-${one.engine}-${one.mode}-${seed}`.startsWith(start))) })).filter(({ seeds }) => seeds.length > 0) }))
+  .filter(({ runs }) => runs.length > 0);
 export const names = jobs.flatMap(({ runs }) => runs.flatMap(({ set, engine, mode, seeds }) => seeds.map((seed) => `${set}-${engine}-${mode}-${seed}`)));
 if (process.argv[2] === "matrix") console.log(`matrix=${JSON.stringify({ job: jobs.map(({ name }) => name) })}`);
 if (process.argv[2] === "commands") for (const { set, engine, mode, count, seeds } of jobs.find(({ name }) => name === process.argv[3]).runs) console.log(set, engine, mode, count, ...seeds);
