@@ -86,6 +86,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - Fixed: a component that reads a context with the fallback `null` and stands outside every provider, `const off = $use(Slot)?.attributes.disabled` or `slot?.close()`, threw "Cannot read properties of undefined" in the browser and lost its handlers where another component on the site makes the context follow state. The chain ends at the `?.` now, as in the page.
 - Fixed: a component that shows a prop through a function of its own, `function label() { return value.toUpperCase(); }` or `const label = () => value + "!"` with `{label()}`, and has no other client code, follows the state that a page gives. Its script stopped with "value is not defined" at the first change.
 - Fixed: an attribute that is on or off, such as `data-open={flags[name]}` or `inert={flags[name]}`, turned on in the browser where its value was missing, although the page had it off. A key that a `Record<string, boolean>` lacks has the type `boolean`, so nothing said so.
+- Fixed: a component that takes no props, `const Own = () => <i>Custom</i>`, given where another component passes state, `<Calendar nav={Own} />` with `<Nav month={month} />` inside, or used so in place, threw "Invalid value used as weak map key" at the first change, and what stood after it in that change was not updated.
 
 ## 0.9.0 (2026-12-29)
 
