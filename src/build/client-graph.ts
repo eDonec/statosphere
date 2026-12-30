@@ -80,6 +80,23 @@ function laterFiles(metafile: Metafile, from: string, assets: ReadonlyMap<string
   return [...found, ...[...reached].filter((path) => !eager.has(path))].sort();
 }
 
+const bareImport = (file: string): RegExp => new RegExp(`^((?:import[^;"]*"[^"]*";)*)import"\\./${file.replaceAll(/[.$]/g, "\\$&")}";`);
+
+// Leaves out an import that names nothing, of a chunk with the helpers of esbuild alone, which do nothing by themselves.
+function withoutIdle(metafile: Metafile, output: string, text: string): string {
+  const meta = metafile.outputs[output];
+  if (meta === undefined) return text;
+  let left = text;
+  meta.imports = meta.imports.filter(({ kind, path }) => {
+    if (kind !== "import-statement" || Object.keys(metafile.outputs[path]?.inputs ?? { path }).length > 0) return true;
+    const shorter = left.replace(bareImport(path.slice(path.lastIndexOf("/") + 1)), "$1");
+    if (shorter === left) return true;
+    left = shorter;
+    return false;
+  });
+  return left;
+}
+
 const naming = /^import\{([\w$]+)(?: as ([\w$]+))?\}from"\.\/([^"]+)";((?:import"\.\/[^"]+";)*)export\{([\w$]+) as default\};\s*(?:\/\/# sourceMappingURL=\S*\s*)?$/;
 
 // The chunk and the name that an entry only passes on, unless it also starts a chunk that this one does not reach. A chunk with no input holds the helpers of esbuild alone, which do nothing by themselves.
@@ -220,20 +237,25 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
     const result = await context.rebuild();
     const prefix = publicPath(config.base);
     const url = (output: string): string => prefix + output;
+    const outputs = result.outputFiles.map((output) => {
+      const path = toRootPath(root, output.path);
+      const text = named || options.sourceMaps === true ? output.text : withoutIdle(result.metafile, path, output.text);
+      return { path, text, contents: text === output.text ? output.contents : Buffer.from(text) };
+    });
     const files = [
-      ...result.outputFiles.map((output) => ({ path: toRootPath(root, output.path), contents: output.contents })),
+      ...outputs.map(({ path, contents }) => ({ path, contents })),
       ...[...assets].map(([path, contents]) => ({ path, contents })),
     ].sort((a, b) => byCodeUnit(a.path, b.path));
     const chunks = new Map<string, string>();
     const names = new Map<string, string>();
     const left = new Set<string>();
-    const plain = new Map(input.direct === true ? result.outputFiles.map((output) => [toRootPath(root, output.path), output.text]) : []);
+    const plain = new Map(input.direct === true ? outputs.map(({ path, text }) => [path, text]) : []);
     const holds = new Map<string, ReadonlySet<string>>();
     let frame: string | undefined;
     const codes = new Map<string, string>();
     const sources = new Map<string, string>();
-    const whole = new Map(named ? result.outputFiles.map((output) => [toRootPath(root, output.path), output.text]) : []);
-    const texts = new Map(result.outputFiles.map((output) => [toRootPath(root, output.path), codeOf(output.text)]));
+    const whole = new Map(named ? outputs.map(({ path, text }) => [path, text]) : []);
+    const texts = new Map(outputs.map(({ path, text }) => [path, codeOf(text)]));
     const imports = new Map<string, readonly string[]>();
     const later = new Map<string, readonly string[]>();
     for (const [output, meta] of Object.entries(result.metafile.outputs).sort(([a], [b]) => byCodeUnit(a, b))) {

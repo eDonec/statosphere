@@ -2158,7 +2158,7 @@ Q("[data-l^=v]", (r) => new IntersectionObserver((s, o) =>
   - A stylesheet that fails to load ends the wait. While one hangs nothing starts and nothing is painted, as in the other browsers.
   - A stylesheet that a script inserts while the page is read, as a font loader or a widget does, holds the components back in WebKit too, and in no other browser. To let it pass would need the script before the content, where every browser would stop reading the page.
   - Dev writes it where the build does, and with `scripts: "inline"` too, since its entry is a module in every mode. With `entry: "file"` it is left out, because that mode promises a page without inline script: there a component may still start first in WebKit. `scripts: "inline"` gets none in a build, since its one script is a classic one ([17.5](#175-inline-scripts-mode)).
-- The build adds `<link rel="modulepreload">` for chunks an eager chunk imports statically, so the browser does not discover them one round trip at a time. Lazy chunks are not preloaded.
+- The build adds `<link rel="modulepreload">` for chunks an eager chunk imports statically, so the browser does not discover them one round trip at a time. Lazy chunks are not preloaded. An import that names nothing, of the chunk that holds the helpers of the bundler alone, is left out of the script and so of the page: esbuild writes it where another script needs them. A build with source maps keeps it, since the maps count on the text.
 
 ### 17.4 Stylesheets
 
