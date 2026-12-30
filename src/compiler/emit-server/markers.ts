@@ -85,6 +85,7 @@ export function markerParts(
 
 export function ownTest(component: ComponentModel): string {
   if (component.passive) return `${stillTest(component)} ? ${isPlainRow(component) ? "$own" : "undefined"} : `;
+  if (component.holding && !component.inRows) return "$own === undefined ? undefined : ";
   return component.inRows ? '$own === "" ? "" : ' : "";
 }
 
@@ -152,11 +153,14 @@ export function rootTest(component: ComponentModel): string {
   return unmarked === "$still" ? "!$still" : (unmarked?.replace(/^!|===/, (test) => (test === "!" ? "!!" : "!==")) ?? "true");
 }
 
+const firstsOf = (channels: readonly Channel[]): number => channels.flatMap(({ first, fields }) => (first === true ? fields : [])).reduce((all, { mask }) => all | mask, 0);
+
 // A component whose script only holds functions for others: nothing of its own changes, and it hears no event.
 function lends({ island, inRows, passive, takes, states, channels, gives, handlers, effects, refs, resources, clients, captures }: ComponentModel): boolean {
   // Every reader of a live context has a script, which looks for the provider.
   if (channels.some(({ kind, followed }) => kind === "provider" && followed === undefined)) return false;
-  const own = [states.filter(({ origin }) => origin !== "live"), handlers, effects, refs, resources, clients];
+  const firsts = firstsOf(channels);
+  const own = [states.filter(({ origin, bit }) => origin !== "live" && (firsts & (1 << bit)) === 0), handlers, effects, refs, resources, clients];
   return !inRows && (island === "never" || island === "auto") && own.every(({ length }) => length === 0) && captures.every(({ scope }) => scope === "instance") && ((channels.length > 0 && !passive) || [...takes, ...gives].some(({ prop }) => !isHandlerName(prop))) && channels.every(({ kind }) => kind === "provider");
 }
 
@@ -171,7 +175,8 @@ export function rootPart(out: Splice, helpers: Set<string>, component: Component
       out.insert(`$lend($ctx, ${literal(component.id)}, $load, ${isOwned(component) ? "$own" : "undefined"}, ${component.gives.length > 0}, ${component.island === "auto" ? "($data)" : "()"} => `);
     }
     writeRoot(out, helpers, component, source, "$c");
-    out.insert(!isLent ? ")" : component.island === "auto" ? "), $data)" : "))");
+    const waits = isLent && firstsOf(component.channels) !== 0;
+    out.insert(!isLent ? ")" : `)${component.island === "auto" ? ", $data" : waits ? ", undefined" : ""}${waits ? ", $got" : ""})`);
   };
   const place = (): void => {
     helpers.add("$late");

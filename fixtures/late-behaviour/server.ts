@@ -1,4 +1,4 @@
-import { $c, $d, $h, $island, $k, $row, $rows, $use, type RenderContext } from "statosphere/render";
+import { $c, $d, $h, $island, $k, $late, $row, $rows, $use, type RenderContext } from "statosphere/render";
 import popover from "./popover.client.ts";
 const $file = "input.tsx";
 
@@ -6,7 +6,7 @@ function Popup({ open, side }: { open: boolean; side: string }, $ctx: RenderCont
   $ctx.used($file);
   let first = $got ? open : undefined;
   return (
-    $h("<div", $c($ctx, "yvon", $file, [$got ? [first] : null, side], [131, 201], $load, $data), $own ?? "", ">", $d($data, "<p data-r=\"yvon0\"", $use($ctx, popover.with($got ? { open: first, side } : null, $load, $got), $file, 168, "7:10"), ">What the row holds</p>"), "</div>")
+    $h("<div", $own === undefined ? $late($ctx, "yvon", $load, $own) : $c($ctx, "yvon", $file, [$got ? [first] : null, side], [131, 201], $load, $data), $own ?? "", ">", $d($data, "<p", $own === undefined ? "" : " data-r=\"yvon0\"", $use($ctx, popover.with($got ? { open: first, side } : null, $load, $got), $file, 168, "7:10"), ">What the row holds</p>"), "</div>")
   );
 }
 

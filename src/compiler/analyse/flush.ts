@@ -92,7 +92,7 @@ export function planFlush(work: Work): void {
     const masks = new Set([...component.bindings, ...component.conditionals, ...component.projections, ...component.lists].map(({ mask }) => mask));
     const reentrant = movesRunHandlers(component);
     const selects = component.lists.some(({ given, mask }) => (mask & ~given) !== 0);
-    const masked = (work.input.part === undefined && (component.controls.meets.length > 0 || metLists(component).length > 0)) || masks.size > 1 || reentrant || selects || (isPushed(component) && !(component.passive && component.lists.length + component.projections.length === 0)) || component.effects.some((effect) => effect.mask !== 0) || component.derived.some((derived) => derived.mixed.length > 0 || isComputedConstant(work, component, derived));
+    const masked = (work.input.part === undefined && (component.controls.meets.length > 0 || metLists(component).length > 0)) || masks.size > 1 || reentrant || selects || (isPushed(component) && !(component.passive && component.starts.length === 0 && component.lists.length + component.projections.length === 0)) || component.effects.some((effect) => effect.mask !== 0) || component.derived.some((derived) => derived.mixed.length > 0 || isComputedConstant(work, component, derived));
     for (const list of listsIn(component)) {
       const { elements, bindings, conditionals, lists } = list;
       list.fill = blocksOf({ elements, bindings, conditionals, projections: [], lists, syntax: component.syntax }, undefined, false);

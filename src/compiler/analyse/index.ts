@@ -320,6 +320,7 @@ export interface ComponentWork {
   built: BuiltCall[];
   gives: Given[];
   passive: boolean;
+  holding: boolean;
   core: Core | undefined;
   rootless: boolean;
   again: boolean;

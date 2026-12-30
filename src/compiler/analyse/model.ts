@@ -136,6 +136,8 @@ export interface ComponentModel {
   built: readonly BuiltCall[];
   gives: readonly Given[];
   passive: boolean;
+  // It would be `passive`, but for a function that it gives to a provider.
+  holding: boolean;
   // The component this one returns in place of an element of its own.
   core: Core | undefined;
   // Which of the things it may return this is compiled for. The first one has the plain name.
