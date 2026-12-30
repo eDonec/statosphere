@@ -2706,7 +2706,7 @@ Measured in Milestone 1 on the reference site (2026-11-22, esbuild 0.28.2): 0 by
 | `early-rows`, for a control in a row                          | 400 bytes      |
 | `wake` helpers, which tell a component that its givers started | 150 bytes      |
 | Live context helper                                           | 150 bytes      |
-| Live context helper with scopes ([7.1](#a-provider-as-the-root)) | 350 bytes   |
+| Live context helper with scopes ([7.1](#a-provider-as-the-root)) | 420 bytes   |
 | Store helper, without and with `persist`                      | 250, 500 bytes |
 | `$resource`, inline cost per use                              | 350 bytes      |
 

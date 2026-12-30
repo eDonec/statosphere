@@ -45,7 +45,7 @@ test.afterAll(async () => {
 });
 
 for (const [name, count] of [["few", 50], ["many", 100]] as const) {
-  test(`a new row of ${count} parts reads no attributes to number what holds no id`, async ({ page }) => {
+  test(`a new row of ${count} parts takes steps by their number, not by its square`, async ({ page }) => {
     await page.addInitScript(() => {
       const work = { previousElementSibling: 0, attributes: 0 };
       Object.assign(globalThis, { work });
@@ -62,6 +62,7 @@ for (const [name, count] of [["few", 50], ["many", 100]] as const) {
     await page.locator("#add").click();
     await expect(page.locator("li p[aria-current=true]")).toHaveText("v1");
     const after = await work();
+    expect(after.previousElementSibling - before.previousElementSibling).toBeLessThan(3 * count);
     expect(after.attributes - before.attributes).toBeLessThan(count / 2);
     await page.locator("#add").click();
     await page.locator("li").last().getByRole("button").click();
