@@ -10,6 +10,9 @@ export interface LibraryComponent {
   chunk: string;
   imports: readonly string[];
   behaviour?: boolean;
+  runs?: readonly string[];
+  apart?: readonly string[];
+  place?: number;
 }
 
 export interface LibraryModule {

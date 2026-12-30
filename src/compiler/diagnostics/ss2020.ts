@@ -28,6 +28,9 @@ interface Unsent {
   component?: string | undefined;
 }
 
+// Two modules that do not run in the order of the imports: the one that is to run first, then the other.
+type Circle = readonly [first: string, second: string];
+
 interface Changed {
   text: string;
   tag: string;
@@ -58,8 +61,10 @@ const byName = (part: string | undefined): string => (part === undefined ? "" : 
 const ss2020 = {
   code: "SS2020",
   severity: "error",
-  message: (found: string, path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded | Late, unsent?: Unsent) =>
-    unsent !== undefined
+  message: (found: string, path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded | Late, unsent?: Unsent, circle?: Circle) =>
+    circle !== undefined
+      ? `\`${circle[1]}\` runs before \`${circle[0]}\`, and by the order of the imports it is to run after it.\nOne of the two is in a circle of modules that import each other. A circle stays in one file and in one order, so a value that they compute as they load may be another one in the browser.`
+      : unsent !== undefined
       ? unsentText(unsent)
       : loaded?.text === undefined && loaded !== undefined
       ? loaded.isLoading === true
@@ -80,8 +85,10 @@ const ss2020 = {
         : isFunction(found)
         ? `The value captured here is not JSON: found ${found}${path === "" ? "" : ` at \`${path}\``}.\nThe script of \`${component}\` takes the first value of each use from the page, which cannot hold a function.`
         : `The value captured here is not JSON: found ${found}${path === "" ? "" : ` at \`${path}\``}.\nIts type allowed it, but the value at build time cannot be written into the page.`,
-  fix: (found: string, _path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded | Late, unsent?: Unsent) =>
-    unsent !== undefined
+  fix: (found: string, _path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded | Late, unsent?: Unsent, circle?: Circle) =>
+    circle !== undefined
+      ? `Put what \`${circle[0]}\` and \`${circle[1]}\` do as they load into functions, or break the circle: let its modules import what they share from one that imports none of them.`
+      : unsent !== undefined
       ? unsent.prop === "children"
         ? "Give it under a name of its own, such as `textOf={…}`, and call that."
         : `Write ${/^on/.test(unsent.prop) ? "the handler" : "it"} in the component that passes it, such as \`${unsent.prop}={${/^on/.test(unsent.prop) ? "() => …" : "(…) => …"}}\`.`
@@ -102,6 +109,6 @@ const ss2020 = {
         : isFunction(found)
         ? `Call ${functionName(found)} where it is given, and pass its result in place of the function.`
         : "Convert it in the component body before client code reads it.",
-} satisfies DiagnosticDefinition<[found: string, path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded | Late, unsent?: Unsent]>;
+} satisfies DiagnosticDefinition<[found: string, path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded | Late, unsent?: Unsent, circle?: Circle]>;
 
 export default ss2020;

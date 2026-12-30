@@ -4,6 +4,7 @@ import { finalisePage } from "../build/finalise.ts";
 import { inlineHashes, sourceHash } from "../build/hash.ts";
 import type { LibraryComponent, LibraryManifest } from "../build/library-manifest.ts";
 import { reflectScript } from "../build/reflect.ts";
+import { arranged } from "../build/start-order.ts";
 import { policyFor, policyProblem } from "../config/csp.ts";
 import type { CspDirectives } from "../config/define.ts";
 import { isPlace, urlOfFile } from "../render/tokens.ts";
@@ -65,7 +66,9 @@ export async function renderPage<Props extends object>(
 
   const [file = component.name] = modules;
   const hashed = { ...usage, inline: inlineHashes(inline) };
-  const entry = pageEntry(usage.components, chunks, library.load, { branches: usage.branches, shared: usage.shared, nested: usage.nested, imports });
+  const starts = new Map(usage.components.flatMap(({ id }) => (isPlace(id) ? [] : [[urlOf((library.components[id] as LibraryComponent).chunk), library.components[id] as LibraryComponent] as const])));
+  const order = arranged(usage.components, (id) => chunks.get(id), (url) => ({ runs: starts.get(url)?.runs ?? [], apart: starts.get(url)?.apart?.map(urlOf) ?? [] }), () => (id) => library.components[id]?.place);
+  const entry = pageEntry(usage.components, chunks, library.load, { branches: usage.branches, shared: usage.shared, nested: usage.nested, imports, ...order });
   const finished = finalisePage(html, hashed, {
     stylesheets: stylesheets.map(urlOf),
     layout: file,

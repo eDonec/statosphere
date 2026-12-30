@@ -12,6 +12,7 @@ interface StackMapOptions {
   root: string;
   metafile: Metafile;
   files: readonly OutputFile[];
+  lines: ReadonlyMap<string, readonly number[]>;
   mapped(): Promise<Mapped>;
 }
 
@@ -24,7 +25,7 @@ const withoutHashes = (text: string): string => text.replace(/-[A-Z0-9]{8}\.mjs/
 
 const keyOf = ({ entryPoint, inputs }: Metafile["outputs"][string]): string => JSON.stringify([entryPoint, Object.keys(inputs)]);
 
-export function createStackMap({ root, metafile, files, mapped }: StackMapOptions): StackMap {
+export function createStackMap({ root, metafile, files, lines, mapped }: StackMapOptions): StackMap {
   const texts = new Map(files.map((file) => [toRootPath(root, file.path), file]));
   const maps = new Map<string, SourceMap | undefined>();
   let twin: Promise<Mapped | undefined> | undefined;
@@ -43,7 +44,7 @@ export function createStackMap({ root, metafile, files, mapped }: StackMapOption
   };
 
   const place = (output: string, line: number, column: number, from: Mapped): string | undefined => {
-    const entry = mapOf(output, from)?.findEntry(line - 1, column - 1);
+    const entry = mapOf(output, from)?.findEntry(lines.get(output)?.[line - 1] ?? line - 1, column - 1);
     if (entry === undefined || !("originalSource" in entry)) return undefined;
     const original = decodeURIComponent(entry.originalSource);
     const written = original.indexOf(writtenPrefix);

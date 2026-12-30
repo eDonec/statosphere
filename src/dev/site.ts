@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { BuildFailure, Message } from "esbuild";
+import { arrangedOn } from "../build/index.ts";
 import { changesUnseen, reachable, readBy } from "../build/moved-values.ts";
 import { buildClient, type ClientBuild, type ClientGraph, createClientGraph } from "../build/client-graph.ts";
 import { type CssBuild, type CssGraph, createCssGraph } from "../build/css-graph.ts";
@@ -461,7 +462,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
             server: id,
             version,
             html,
-            components: pageComponents(usage, build.client),
+            components: pageComponents(usage, build.client, arrangedOn(route, build.server, build.client, usage.components).first),
             errors,
             load: build.config.load,
             ...(wanted === true ? { explain: await explain(build, new Set(usage.captures.map(({ component }) => component))) } : {}),

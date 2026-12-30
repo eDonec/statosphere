@@ -31,16 +31,16 @@ export interface PageInfo {
   explain?: Readonly<Record<string, Explained>>;
 }
 
-export function pageComponents(usage: Usage, client: ClientBuild): Record<string, PageComponent> {
+export function pageComponents(usage: Usage, client: ClientBuild, first: readonly string[] = []): Record<string, PageComponent> {
   return Object.fromEntries(
-    usage.components.filter(({ id }) => !id.startsWith("-")).map(({ id }): [string, PageComponent] => [
+    usage.components.filter(({ id }) => !id.startsWith("-")).map(({ id }) => [
       id,
       {
         url: client.chunks.get(id) ?? "",
         code: client.codes.get(id) ?? "",
         eager: usage.components.some((component) => component.id === id && component.load === "eager"),
       },
-    ]),
+    ] as [string, PageComponent]).sort(([, a], [, b]) => first.indexOf(a.url) - first.indexOf(b.url)),
   );
 }
 

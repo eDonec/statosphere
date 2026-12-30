@@ -134,7 +134,7 @@ export function pageEntry(
   components: readonly { id: string; load: string }[],
   chunks: ReadonlyMap<string, string>,
   load: LoadConfig,
-  { whole = false, branches = false, shared = false, nested = false, held = [], names = new Map(), imports: importsOf = new Map() }: { whole?: boolean; branches?: boolean; shared?: boolean; nested?: boolean; held?: readonly string[]; names?: ReadonlyMap<string, string>; imports?: ReadonlyMap<string, readonly string[]> } = {},
+  { whole = false, branches = false, shared = false, nested = false, held = [], names = new Map(), imports: importsOf = new Map(), first = [], apart = new Set() }: { whole?: boolean; branches?: boolean; shared?: boolean; nested?: boolean; held?: readonly string[]; names?: ReadonlyMap<string, string>; imports?: ReadonlyMap<string, readonly string[]>; first?: readonly string[]; apart?: ReadonlySet<string> } = {},
 ): string | undefined {
   if (components.length === 0) return undefined;
   const chunkOf = (id: string): string => {
@@ -154,7 +154,8 @@ export function pageEntry(
     const one = { given: names.get(id) ?? "default", local: importName(index) };
     taken.set(chunkOf(id), [...(taken.get(chunkOf(id)) ?? []), one]);
   });
-  const imports = [...taken].map(([chunk, all]) => `import${importClause(all)}from${chunk};`).join("");
+  const rank = new Map(first.map((url, at) => [scriptString(url), at]));
+  const imports = [...taken].sort(([a], [b]) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0)).map(([chunk, all]) => `import${importClause(all)}from${chunk};`).join("");
   const holds = branches && held.length > 0;
   const map = `${holds ? "K=f=>r=>r.$h?r.$h(()=>f(r)):f(r)," : ""}M={${[...named.map((id, index) => `${id}:${holds && held.includes(id) ? `K(${importName(index)})` : importName(index)}`), ...places.map((id) => `"${id}"(){}`)].join(",")}}`;
   // A root in a side that is not shown stands in a template, so these pages look again when their elements change.
@@ -163,7 +164,7 @@ export function pageEntry(
   // A chunk and what it imports are asked for together, or a visitor would wait one round trip for each level.
   const reach = (id: string): string[] => [chunks.get(id) ?? "", ...(importsOf.get(chunks.get(id) ?? "") ?? [])];
   const there = new Set(named.flatMap(reach));
-  const needed = new Map(fetchedIds.map((id) => [id, reach(id).filter((url, index) => index === 0 || !there.has(url))]));
+  const needed = new Map(fetchedIds.map((id) => [id, reach(id).filter((url, index) => index === 0 || !(there.has(url) || apart.has(url)))]));
   const isDeep = [...needed.values()].some((files) => files.length > 1);
   const files = isDeep ? [...new Set([...needed.values()].flat())].sort(byCodeUnit) : [];
   const urls = fetchedIds.map((id) => `${id}:${isDeep ? `[${needed.get(id)?.map((url) => files.indexOf(url)).join(",")}]` : chunkOf(id)}`);

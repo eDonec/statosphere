@@ -2,7 +2,7 @@ import { rm } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join, posix, resolve } from "node:path";
 import type { ClientList, ComponentModel } from "../compiler/analyse/model.ts";
-import type { Diagnostic } from "../compiler/diagnostics/index.ts";
+import { type Diagnostic, unique } from "../compiler/diagnostics/index.ts";
 import { markWritten } from "../compiler/plugin-modules.ts";
 import { filesOfForms, formsShown } from "../compiler/emit-client/compose.ts";
 import { componentKey, type LiveComponent, publicPath, toRootPath } from "../compiler/plugin.ts";
@@ -11,7 +11,7 @@ import { openSession, type Session } from "../compiler/ts/session.ts";
 import { defaults } from "../config/defaults.ts";
 import { configFileName, loadConfig } from "../config/load.ts";
 import { asciiUrl, redirectClash, redirectLinks, redirectStub, redirectsOf, redirectTarget } from "../router/redirects.ts";
-import { byCodeUnit, matchRoute, outputFile, withBase } from "../router/routes.ts";
+import { byCodeUnit, matchRoute, outputFile, type Route, withBase } from "../router/routes.ts";
 import { budgetReport, checkBudgets, gzipBytes, type Measured } from "./budgets.ts";
 import { buildClient, type ClientBuild } from "./client-graph.ts";
 import { changesUnseen, reachable, readBy } from "./moved-values.ts";
@@ -29,6 +29,7 @@ import { createRenderPool, type RenderPool, trace } from "./render-pool.ts";
 import { capturesOf, measuredComponents, type PageReport, pageScript, type Report } from "./report.ts";
 import { cacheDir, createServerGraph, graphRoutes, rootLayoutOf, type ServerBuild, type ServerGraph } from "./server-graph.ts";
 import type { StackMap } from "./stack-map.ts";
+import { type Arranged, arranged } from "./start-order.ts";
 import { listFiles, type OutputFile, publicClashes, removeLeftovers, writeOutput } from "./write.ts";
 
 export interface BuildOptions {
@@ -54,16 +55,6 @@ function packagesOf(root: string, inputs: ReadonlySet<string>): string[] {
 
 export const hasError = (diagnostics: readonly Diagnostic[]): boolean => diagnostics.some((d) => d.severity === "error");
 
-function unique(diagnostics: readonly Diagnostic[]): Diagnostic[] {
-  const seen = new Set<string>();
-  return diagnostics.filter((d) => {
-    const key = JSON.stringify([d.code, d.file, d.start, d.end, d.message]);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
 function pageClash(from: string, { routes, urls }: SiteInfo, built: ReadonlyMap<string, string>): string | undefined {
   const page = matchRoute(routes, from);
   const by = page && built.get(outputFile(page.route, page.params, urls));
@@ -73,6 +64,13 @@ function pageClash(from: string, { routes, urls }: SiteInfo, built: ReadonlyMap<
 const failed = (diagnostics: readonly Diagnostic[]): BuildResult => ({ ok: false, diagnostics, report: { pages: [], budgets: budgetReport(defaults().budgets, []) } });
 
 type Starts = Pick<ClientBuild, "chunks" | "names" | "imports">;
+
+export function arrangedOn(route: Route, server: Pick<ServerBuild, "components" | "placesOf">, client: Pick<ClientBuild, "chunks" | "startOf">, components: Usage["components"]): Arranged {
+  return arranged(components, (id) => client.chunks.get(id), client.startOf, () => {
+    const places = server.placesOf([...new Set([route.file, ...route.layouts])].sort(byCodeUnit));
+    return (id) => places.get(server.components.find((component) => component.id === id || component.id === id.slice(id.lastIndexOf("_") + 1))?.file ?? "");
+  });
+}
 
 // The chunks of one page, by the ids that its roots have.
 function startsOf({ chunks, names, imports }: ClientBuild, components: readonly LiveComponent[]): Starts {
@@ -227,7 +225,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       const stylesheets = relative ? linkedHere.map((url) => posix.relative(posix.dirname(page.file), url.slice(prefix.length))) : linkedHere;
       const layout = page.route.layouts[0] === rootLayout ? rootLayout : undefined;
       const here = client && startsOf(client, shownOn(page.usage.components));
-      const text = here === undefined ? undefined : pageEntry(page.usage.components, here.chunks, config.load, { whole: inline, branches: page.usage.branches, shared: page.usage.shared, nested: page.usage.nested, held: page.usage.made.filter((id) => behaviours.has(id)), names: here.names, imports: here.imports });
+      const text = here === undefined ? undefined : pageEntry(page.usage.components, here.chunks, config.load, { whole: inline, branches: page.usage.branches, shared: page.usage.shared, nested: page.usage.nested, held: page.usage.made.filter((id) => behaviours.has(id)), names: here.names, imports: here.imports, ...(client === undefined ? {} : arrangedOn(page.route, server, { chunks: here.chunks, startOf: client.startOf }, page.usage.components)) });
       const entry = text === undefined ? undefined : await entryOf(text);
       const { eager, preloads, lazy } = pageChunks(here, page.usage.components);
       const result = finalisePage(page.html, page.usage, {
@@ -258,7 +256,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       }
       else if (layout !== undefined || finaliseDiagnostics.every(({ code }) => code !== result.diagnostic.code)) finaliseDiagnostics.push(result.diagnostic);
     }
-    const early = unique([...renderDiagnostics, ...finaliseDiagnostics]);
+    const early = unique([...server.diagnostics, ...(client?.diagnostics ?? []), ...renderDiagnostics, ...finaliseDiagnostics]);
     if (hasError(early)) return failed(early);
 
     const writtenCss = css.files.filter((file) => !file.path.endsWith(".css") || linked.has(prefix + file.path));

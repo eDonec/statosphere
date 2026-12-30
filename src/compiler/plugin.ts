@@ -2,7 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire, isBuiltin } from "node:module";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type BuildFailure, build as esbuild, type Loader, type Message, type OnLoadResult, type OnResolveArgs, type PartialMessage, type Plugin, type PluginBuild } from "esbuild";
+import { type BuildFailure, build as esbuild, type Loader, type Message, type OnLoadResult, type OnResolveArgs, type OnResolveResult, type PartialMessage, type Plugin, type PluginBuild } from "esbuild";
 import { urlOfFile } from "../render/tokens.ts";
 import { assetToken } from "./asset-token.ts";
 import type { Route } from "../router/routes.ts";
@@ -308,6 +308,15 @@ function renderEntrySource(routes: readonly Route[]): string {
       `  ${JSON.stringify(route.pattern)}: { module: ${names.get(route.file)}, layouts: [${route.layouts.map((l) => names.get(l)).join(", ")}] },`,
   );
   return `${lines.join("\n")}\nexport const routes = {\n${entries.join("\n")}\n};\n`;
+}
+
+function setupApart(build: PluginBuild, root: string, fileAt: (file: string, suffix: string) => OnResolveResult | Promise<OnResolveResult>): void {
+  build.onResolve({ filter: /^stato:apart\// }, (args) => ({ path: args.path.slice("stato:".length), namespace: "stato" }));
+  build.onLoad({ filter: /^apart\//, namespace: "stato" }, (args) => ({ contents: `import ${JSON.stringify(args.path)};\n`, resolveDir: root, loader: "js" }));
+  build.onResolve({ filter: /^apart\// }, (args) => {
+    const [, file = "", suffix = ""] = /^apart\/(.*?)(\?.*)?$/.exec(args.path) ?? [];
+    return file.startsWith("stato:") ? { path: file.slice("stato:".length), namespace: "stato", suffix } : fileAt(file, suffix);
+  });
 }
 
 function cssPath(specifier: string, importer: string, root: string, aliases: Aliases): string {
@@ -656,6 +665,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
 
   build.onEnd(({ errors }) => placeInSource(root, errors, written));
 
+  setupApart(build, root, (file, suffix) => ({ path: resolve(root, file), suffix }));
   build.onResolve({ filter: /^stato:render-entry$/ }, () => ({ path: "render-entry", namespace: "stato" }));
   build.onLoad({ filter: /^render-entry$/, namespace: "stato" }, () => ({
     contents: renderEntrySource(options.routes),
@@ -970,6 +980,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     return kept.some(isAssignable) ? undefined : [...new Set(kept.flatMap(topLevelNames))];
   };
 
+  setupApart(build, root, (file, suffix) => fileAt(file, suffix));
   build.onResolve({ filter: /^stato:component\// }, (args) => ({ path: args.path.slice("stato:".length), namespace: "stato" }));
   build.onLoad({ filter: /^component\//, namespace: "stato" }, (args) => {
     const component = byId.get(args.path.slice("component/".length));

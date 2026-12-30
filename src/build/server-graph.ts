@@ -1,6 +1,7 @@
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { build as bundle, type BuildContext, type BuildFailure, type BuildOptions, context, type Metafile } from "esbuild";
+import { type BuildResult, build as bundle, type BuildContext, type BuildFailure, type BuildOptions, context, type Metafile } from "esbuild";
+import { isSeenAtLoad } from "../compiler/analyse/at-load.ts";
 import { behaviourOf, longerIds, idKey } from "../compiler/analyse/ids.ts";
 import type { ModelCache } from "../compiler/analyse/cache.ts";
 import type { Analysis } from "../compiler/analyse/index.ts";
@@ -26,8 +27,10 @@ import { chunksDir, sourceRootOf } from "../config/library.ts";
 import type { SourceRoot } from "../compiler/source-packages.ts";
 import { discoverRoutes } from "../router/discover.ts";
 import { byCodeUnit, type Route } from "../router/routes.ts";
+import { apartPrefix, inSourceOrder, withoutApart } from "./module-order.ts";
 import { createModuleStore, type ModuleStore } from "./module-store.ts";
 import { withoutUnkept } from "./moved-values.ts";
+import { orderOf, placesFrom, runTooEarly } from "./run-order.ts";
 import { createStackMap, type StackMap, writtenPrefix } from "./stack-map.ts";
 
 export interface ServerBuild {
@@ -43,6 +46,8 @@ export interface ServerBuild {
   models: ReadonlyMap<string, Analysis>;
   codes: ReadonlyMap<string, string>;
   mapStack: StackMap;
+  // Where each module runs when a page of these files is the only one.
+  placesOf: (files: readonly string[]) => ReadonlyMap<string, number>;
 }
 
 export interface RegisteredComponent extends LiveComponent {
@@ -51,7 +56,7 @@ export interface RegisteredComponent extends LiveComponent {
 
 export interface ServerGraph {
   rebuild(): Promise<ServerBuild>;
-  bundle(entries: Readonly<Record<string, string>>, sourceMaps: boolean, kept?: ReadonlySet<string>): Promise<OutputAsset[]>;
+  bundle(entries: Readonly<Record<string, string>>, sourceMaps: boolean, kept?: ReadonlySet<string>): Promise<{ files: OutputAsset[]; diagnostics: Diagnostic[] }>;
   pluginsRan(): boolean;
   pluginsAskedAnew(): boolean;
   close(): Promise<void>;
@@ -202,7 +207,10 @@ export function createServerGraph(
     const site = createSiteResolve(config.esbuildPlugins);
     const compiler = compiledAgain(site);
     const from = entries;
-    return () => bundle({ ...optionsOf(compiler(true), site), entryPoints: entryPointsOf(from), sourcemap: "external" });
+    return async () => {
+      const made: BuildResult<{ metafile: true; write: false }> = await bundle({ ...optionsOf(compiler(true), site), entryPoints: entryPointsOf(from), sourcemap: "external" });
+      return inSourceOrder(made, absRoot, renderEntryPath);
+    };
   };
 
   const settle = async () => {
@@ -247,6 +255,26 @@ export function createServerGraph(
     return settle();
   };
 
+  const isSeen = (module: string): boolean => {
+    const file = resolve(absRoot, module);
+    return !session.provides(file) && !session.files().includes(file) ? true : isSeenAtLoad(session.tree(file));
+  };
+
+  const isFirst = ({ inputs }: Metafile): ((entry: string) => boolean) => {
+    const imported = new Set(Object.values(inputs).flatMap(({ imports }) => imports.map(({ path }) => path)));
+    return (entry) => !imported.has(entry);
+  };
+
+  const placesIn = (metafile: Metafile): ServerBuild["placesOf"] => {
+    const known = new Map<string, ReadonlyMap<string, number>>();
+    return (files) => {
+      const key = files.join("\n");
+      const places = known.get(key) ?? placesFrom(metafile, files);
+      known.set(key, places);
+      return places;
+    };
+  };
+
   const watched = (): ServerBuild["watched"] => {
     const { files, folders } = siteResolve.watched();
     return { files: new Set(files), folders: new Set(folders) };
@@ -254,15 +282,15 @@ export function createServerGraph(
 
   return {
     async rebuild() {
-      let result: Awaited<ReturnType<typeof build>>;
+      let result: ReturnType<typeof inSourceOrder<Awaited<ReturnType<typeof build>>>>;
       try {
-        result = await build();
+        result = inSourceOrder(await build(), absRoot, renderEntryPath);
       } catch (error) {
         const refused = new Set(record.diagnostics.filter((d) => d.severity === "error").map((d) => d.file));
         const errors = (error as Partial<BuildFailure>).errors ?? [];
         // What a refused module emits is not worth an error of its own.
         if (errors.length === 0 || !errors.every(({ pluginName, location }) => pluginName === "" && location !== null && refused.has(location.file))) throw error;
-        return { entryUrl: "", written: [], inputs: new Set(), watched: watched(), modules: new Map(), assets: [], diagnostics: [...record.diagnostics].sort(compareDiagnostics), components: [], models: new Map(), codes: new Map(), mapStack: async (stack) => stack };
+        return { entryUrl: "", written: [], inputs: new Set(), watched: watched(), modules: new Map(), assets: [], diagnostics: [...record.diagnostics].sort(compareDiagnostics), components: [], models: new Map(), codes: new Map(), mapStack: async (stack) => stack, placesOf: () => new Map() };
       }
       const outputs = Object.entries(result.metafile.outputs);
       const entryOutput = outputs.find(([, output]) => output.entryPoint === renderEntryPath)?.[0];
@@ -282,26 +310,38 @@ export function createServerGraph(
         assets: [...record.assets]
           .sort(([a], [b]) => byCodeUnit(a, b))
           .map(([path, contents]) => ({ path, contents })),
-        diagnostics: [...record.diagnostics].sort(compareDiagnostics),
+        diagnostics: [...record.diagnostics, ...runTooEarly(result.metafile, isSeen, isFirst(result.metafile))].sort(compareDiagnostics),
         components: registry().map(({ key: _key, ...component }) => component),
         models: new Map([...models].sort(([a], [b]) => byCodeUnit(a, b))),
         codes: new Map(record.codes),
-        mapStack: createStackMap({ root: absRoot, metafile: result.metafile, files: result.outputFiles, mapped: mapped() }),
+        placesOf: placesIn(result.metafile),
+        mapStack: createStackMap({ root: absRoot, metafile: result.metafile, files: result.outputFiles, lines: result.lines, mapped: mapped() }),
       };
     },
     async bundle(modules, sourceMaps, kept) {
       const site = createSiteResolve(config.esbuildPlugins);
       const outdir = resolve(absRoot, config.outDir);
-      const result = await bundle({
-        ...optionsOf(compiledAgain(site)(sourceMaps, kept), site),
-        entryPoints: Object.entries(modules).map(([out, file]) => ({ in: resolve(absRoot, file), out })),
-        outdir,
-        entryNames: "[name]",
-        chunkNames: `${chunksDir}/[name]-[hash]`,
-        outExtension: { ".js": ".js" },
-        sourcemap: sourceMaps ? "linked" : false,
-      });
-      return result.outputFiles.map(({ path, contents }) => ({ path: toRootPath(outdir, path), contents })).sort((a, b) => byCodeUnit(a.path, b.path));
+      const inOrder = async (apart: readonly string[]): Promise<BuildResult<{ metafile: true; write: false }>> => {
+        const made = inSourceOrder(await bundle({
+          ...optionsOf(compiledAgain(site)(sourceMaps, kept), site),
+          entryPoints: [
+            ...Object.entries(modules).map(([out, file]) => ({ in: resolve(absRoot, file), out })),
+            ...apart.map((module, at) => ({ in: `${apartPrefix}${module}`, out: `${chunksDir}/apart-${at}` })),
+          ],
+          outdir,
+          entryNames: "[name]",
+          chunkNames: `${chunksDir}/[name]-[hash]`,
+          outExtension: { ".js": ".js" },
+          sourcemap: sourceMaps ? "linked" : false,
+        }), absRoot);
+        const more = orderOf(made.metafile, () => new Map(), isSeen).apart.filter((module) => !apart.includes(module));
+        return more.length === 0 ? withoutApart(made) : inOrder([...apart, ...more].sort(byCodeUnit));
+      };
+      const result = await inOrder([]);
+      return {
+        files: result.outputFiles.map(({ path, contents }) => ({ path: toRootPath(outdir, path), contents })).sort((a, b) => byCodeUnit(a.path, b.path)),
+        diagnostics: runTooEarly(result.metafile, isSeen),
+      };
     },
     pluginsRan: () => siteResolve.ran(),
     pluginsAskedAnew: () => siteResolve.askedAnew(),

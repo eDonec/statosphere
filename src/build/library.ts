@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { assetKey } from "../compiler/asset-token.ts";
-import type { Diagnostic } from "../compiler/diagnostics/index.ts";
+import { type Diagnostic, unique } from "../compiler/diagnostics/index.ts";
+import { toRootPath } from "../compiler/plugin.ts";
 import type { LiveComponent } from "../compiler/plugin.ts";
 import type { Session } from "../compiler/ts/session.ts";
 import type { Library, ResolvedConfig } from "../config/define.ts";
@@ -32,13 +33,15 @@ function lostStylesheet(server: ServerBuild, css: CssBuild): string | undefined 
   return css.order.find((file) => !brought.has(file));
 }
 
-function manifestOf({ config, library, server }: LibraryInput, css: CssBuild, client: ClientBuild | undefined, assets: readonly string[], mount: ClientBuild | undefined, kept: KeptValues | undefined): LibraryManifest {
+function manifestOf({ config, library, root, server }: LibraryInput, css: CssBuild, client: ClientBuild | undefined, assets: readonly string[], mount: ClientBuild | undefined, kept: KeptValues | undefined): LibraryManifest {
   const folder = `${config.assetsDir}/`;
   const inside = (path: string): string => path.replace(/^\//, "").slice(folder.length);
+  const places = server.placesOf(Object.values(library.entries).map((path) => toRootPath(resolve(root), resolve(root, path))));
   const component = ({ id, name, file, behaviour }: LiveComponent): [string, LibraryComponent] => {
     const chunk = client?.chunks.get(id);
     if (chunk === undefined) throw new Error(`The client build wrote no chunk for \`${name}\` in ${file}.`);
-    return [id, { name, file, chunk: inside(chunk), imports: (client?.imports.get(chunk) ?? []).map(inside), ...(behaviour === true ? { behaviour } : {}) }];
+    const { runs, apart } = client?.startOf(chunk) ?? { runs: [], apart: [] };
+    return [id, { name, file, chunk: inside(chunk), imports: (client?.imports.get(chunk) ?? []).map(inside), ...(behaviour === true ? { behaviour } : {}), ...(runs.length === 0 ? {} : { runs, place: places.get(file) }), ...(apart.length === 0 ? {} : { apart: apart.map(inside) }) }];
   };
   const linesOf = (file: string): string => lineLengths(server.models.get(file)?.source ?? "");
   const module = (file: string): [string, LibraryModule] => {
@@ -85,8 +88,9 @@ export async function buildLibrary(input: LibraryInput): Promise<{ ok: boolean; 
 
   const kept = client === undefined ? undefined : await valuesKept(server, () => buildClient({ config, root, session, components, models, library: true, named: true }), readBy(root, session).read);
   const manifest = manifestOf(input, css, client, server.assets.map(({ path }) => path), mount, kept);
+  const bundled = await graph.bundle(library.entries, sourceMaps, new Set([...(kept?.names.values() ?? [])].flat()));
   const files: OutputFile[] = [
-    ...(await graph.bundle(library.entries, sourceMaps, new Set([...(kept?.names.values() ?? [])].flat()))),
+    ...bundled.files,
     ...css.files,
     ...(client?.files ?? []),
     ...(mount?.files ?? []),
@@ -94,5 +98,5 @@ export async function buildLibrary(input: LibraryInput): Promise<{ ok: boolean; 
     { path: libraryManifestName, contents: `${JSON.stringify(manifest, null, 2)}\n` },
   ];
   await writeOutput(resolve(root, config.outDir), undefined, [...new Map(files.map((file) => [file.path, file])).values()]);
-  return { ok: true, diagnostics, report };
+  return { ok: true, diagnostics: unique([...diagnostics, ...bundled.diagnostics]), report };
 }

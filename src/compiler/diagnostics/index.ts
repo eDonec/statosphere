@@ -180,3 +180,13 @@ export function format(diagnostic: Diagnostic, fileText: string): string {
   const width = Math.max(1, Math.min(diagnostic.end, line.end) - start);
   return print(diagnostic, line.number, column, [`  ${gutter} | ${text}`, `  ${" ".repeat(gutter.length)} | ${lead}${"^".repeat(width)}`]);
 }
+
+export function unique(diagnostics: readonly Diagnostic[]): Diagnostic[] {
+  const seen = new Set<string>();
+  return diagnostics.filter((d) => {
+    const key = JSON.stringify([d.code, d.file, d.start, d.end, d.message]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}

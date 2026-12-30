@@ -1,6 +1,8 @@
+import { existsSync, readFileSync } from "node:fs";
 import { basename, extname, resolve } from "node:path";
 import { createHash } from "node:crypto";
-import { type BuildContext, context, type Metafile } from "esbuild";
+import { type BuildContext, context, type Metafile, type Plugin } from "esbuild";
+import { isSeenAtLoad } from "../compiler/analyse/at-load.ts";
 import type { Analysis } from "../compiler/analyse/index.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import {
@@ -20,6 +22,9 @@ import type { Session } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
 import { sourceRootOf } from "../config/library.ts";
 import { byCodeUnit } from "../router/routes.ts";
+import { apartPrefix, walkFrom, withImports, withoutApart } from "./module-order.ts";
+import { chunksRun, orderOf, runTooEarly } from "./run-order.ts";
+import type { Start } from "./start-order.ts";
 
 export interface ClientBuild {
   // The script of a component with those of the chunks it loads at once, where the names of the source are kept.
@@ -35,6 +40,7 @@ export interface ClientBuild {
   frame: string | undefined;
   imports: ReadonlyMap<string, readonly string[]>;
   later: ReadonlyMap<string, readonly string[]>;
+  startOf: (url: string) => Start;
   files: readonly OutputAsset[];
   diagnostics: readonly Diagnostic[];
 }
@@ -151,6 +157,48 @@ export async function buildClient(options: ClientGraphOptions & ClientGraphInput
   }
 }
 
+interface Loaded {
+  text: string;
+  loader: "js" | "jsx" | "ts" | "tsx";
+}
+
+const loaderOf = (loader: string | undefined, path: string): Loaded["loader"] | undefined => {
+  const found = loader === undefined || loader === "default" ? extname(path).replace(/^\.[cm]?/, "") : loader;
+  return found === "js" || found === "jsx" || found === "ts" || found === "tsx" ? found : undefined;
+};
+
+function fromDisk(path: string): Loaded | undefined {
+  const loader = loaderOf(undefined, path);
+  return loader === undefined || !existsSync(path) ? undefined : { text: readFileSync(path, "utf8"), loader };
+}
+
+const noting = (plugin: Plugin, root: string, loaded: Map<string, Loaded>): Plugin => ({
+  name: plugin.name,
+  setup: (build) =>
+    plugin.setup({
+      ...build,
+      onLoad: (filter, load) =>
+        build.onLoad(filter, async (args) => {
+          const result = await load(args);
+          const loader = loaderOf(result?.loader, args.path);
+          if (result?.contents !== undefined && loader !== undefined) loaded.set((args.namespace === "file" ? toRootPath(root, args.path) : `${args.namespace}:${args.path}`) + args.suffix, { text: typeof result.contents === "string" ? result.contents : Buffer.from(result.contents).toString(), loader });
+          return result;
+        }),
+    }),
+});
+
+function treeOf(session: Session, root: string, text: string, loader: Loaded["loader"]) {
+  const file = resolve(root, `node_modules/.cache/stato-module.${loader}`);
+  session.provide(file, { text, loader });
+  try {
+    return session.tree(file);
+  } finally {
+    session.provide(file, undefined);
+  }
+}
+
+const chunksWanted = (metafile: Metafile) => (entry: string): ReadonlyMap<string, readonly string[]> => new Map([...walkFrom(metafile, [entry]).imports].map(([output, all]) => [output, all.filter((one) => one.startsWith("./")).map((one) => one.slice(2))]));
+
 export function createClientGraph(options: ClientGraphOptions): ClientGraph {
   const { config } = options;
   const root = resolve(options.root);
@@ -160,10 +208,21 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
   let models: ReadonlyMap<string, Analysis> = new Map();
   let split: ReadonlySet<string> = new Set();
   let current: { key: string; context: ClientContext; siteResolve: SiteResolve } | undefined;
+  let apart: readonly string[] = [];
+  const loaded = new Map<string, Loaded>();
   const dev = options.devUrl !== undefined;
   const mount = options.mount === true;
   const named = dev || options.named === true;
   const queries = createQueries(options.session);
+
+  const known = new Map<string, boolean>();
+  const isSeen = (module: string): boolean => {
+    const { text, loader } = loaded.get(module) ?? fromDisk(resolve(root, module.replace(variantSuffix, ""))) ?? {};
+    if (text === undefined || loader === undefined) return true;
+    const seen = known.get(loader + text) ?? isSeenAtLoad(treeOf(options.session, root, text, loader));
+    known.set(loader + text, seen);
+    return seen;
+  };
 
   const open = (components: readonly LiveComponent[], siteResolve: SiteResolve): Promise<ClientContext> =>
     context({
@@ -173,6 +232,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
           in: componentEntryPath(component),
           out: `${config.assetsDir}/${entryName(component, components)}${mount ? ".mount" : ""}`,
         })),
+        ...apart.map((module) => ({ in: `${apartPrefix}${module}`, out: `${config.assetsDir}/apart` })),
         ...(mount ? [{ in: frameEntryPath, out: `${config.assetsDir}/frame.mount` }] : []),
       ],
       bundle: true,
@@ -212,7 +272,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
           assetsBySource,
         }),
         ...siteResolve.plugins,
-      ],
+      ].map((plugin) => noting(plugin, root, loaded)),
     });
 
   const close = async (): Promise<void> => {
@@ -221,20 +281,45 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
     await open?.context.dispose();
   };
 
+  const bundled = async (components: readonly LiveComponent[]) => {
+    const key = JSON.stringify([components, apart]);
+    if (current?.key !== key) {
+      await close();
+      const siteResolve = createSiteResolve(config.esbuildPlugins);
+      current = { key, context: await open(components, siteResolve), siteResolve };
+    }
+    return { result: await current.context.rebuild(), siteResolve: current.siteResolve };
+  };
+
+  const inOrder = async (components: readonly LiveComponent[]) => {
+    if (!dev) apart = [];
+    for (;;) {
+      const { result, siteResolve } = await bundled(components).catch((error: unknown) => {
+        if (apart.length === 0) throw error;
+        apart = [];
+        return bundled(components);
+      });
+      if (options.named === true) return { result, siteResolve };
+      const order = orderOf(result.metafile, chunksWanted(result.metafile), isSeen);
+      const more = order.apart.filter((module) => !apart.includes(module));
+      if (more.length === 0) {
+        const settled = withoutApart(withImports(result, root, order.imports));
+        diagnostics.push(...runTooEarly(settled.metafile, isSeen));
+        return { result: settled, siteResolve };
+      }
+      apart = [...apart, ...more].sort(byCodeUnit);
+    }
+  };
+
   const rebuild = async (input: ClientGraphInput): Promise<ClientBuild> => {
     models = input.models;
     split = input.split ?? new Set();
     diagnostics.length = 0;
     assets.clear();
     assetsBySource.clear();
-    const key = JSON.stringify(input.components);
-    if (current?.key !== key) {
-      await close();
-      const siteResolve = createSiteResolve(config.esbuildPlugins);
-      current = { key, context: await open(input.components, siteResolve), siteResolve };
-    }
-    const { context, siteResolve } = current;
-    const result = await context.rebuild();
+    const made = await inOrder(input.components);
+    const { siteResolve } = made;
+    const { result } = made;
     const prefix = publicPath(config.base);
     const url = (output: string): string => prefix + output;
     const outputs = result.outputFiles.map((output) => {
@@ -276,7 +361,19 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
       const parts = loaded.map((path) => texts.get(path) ?? "");
       codes.set(id, createHash("sha256").update(parts.sort().join("\0")).digest("hex").slice(0, 12));
     }
+    const starts = new Map<string, Start>();
+    const startOf = (address: string): Start => {
+      const known = starts.get(address);
+      if (known !== undefined) return known;
+      const own = address.slice(prefix.length);
+      const seen = chunksRun(result.metafile, own).map((chunk) => ({ chunk, modules: Object.keys(result.metafile.outputs[chunk]?.inputs ?? {}).filter(isSeen) })).filter(({ modules }) => modules.length > 0);
+      const runs = seen.flatMap(({ modules }) => modules);
+      const start = { runs, apart: seen.length < 2 ? [] : seen.filter(({ chunk }) => chunk !== own).map(({ chunk }) => url(chunk)) };
+      starts.set(address, start);
+      return start;
+    };
     return {
+      startOf,
       codes,
       sources,
       watched: siteResolve.watched(),
