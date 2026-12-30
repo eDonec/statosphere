@@ -5,10 +5,10 @@ import { devFiles } from "../helpers/dev-site.ts";
 import { handedCases, handedModule, handedSteps, playHanded } from "../helpers/handed-functions.ts";
 import { removeSite, writeSite } from "../helpers/site.ts";
 
-for (const seed of [1, 2]) test(`a function handed down through components shows after each click what a fresh render would: seed ${seed}`, async ({ page, browserName }) => {
+for (const seed of [1, 11]) test(`a function handed down through components shows after each click what a fresh render would: seed ${seed}`, async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "What differs between browsers has tests of its own.");
   test.setTimeout(120_000);
-  const cases = handedCases(seed, 120);
+  const cases = handedCases(seed, 125);
   const name = `handed-functions-${seed}-${process.pid}`;
   try {
     const root = writeSite(name, {
