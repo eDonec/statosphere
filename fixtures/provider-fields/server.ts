@@ -8,12 +8,12 @@ export function Root({ open, size = "m", onOpenChange, children }: { open: boole
   $ctx.used($file), $takes({ onOpenChange: onOpenChange }, $file, 213, "Root");
   const label = open ? "Close" : "Open";
   const toggle = () => onOpenChange?.(!open);
-  return $anchor("kknh ubptfu", $h($c($ctx, "kknh", $file, [open, size], [215, 491], $load), " data-x=\"ubptfu\"", $own ?? ""), $o([Menu], $h($p($ctx, Menu, { open, size, label, onOpenChange, toggle }, $h($t(children)), $file, "8:11"))));
+  return $anchor("kknh ubptfu", $h($c($ctx, "kknh", $file, [open, size], [215, 491], $load), " data-x=\"ubptfu\"", $own ?? ""), $o([Menu], $h($p($ctx, Menu, { open, size, label, onOpenChange, toggle }, $h($t(children)), $file, "8:11", false, true, "open label"))));
 }
 
 export function Trigger($props: unknown, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
-  const menu = $get($ctx, Menu, $file, 602, 612, "12:16");
+  const menu = $get($ctx, Menu, $file, 602, 612, "12:16", "open size label");
   return (
     $h("<button type=\"button\"", $a("aria-expanded", menu.open), $a("data-size", menu.size), $own === "" ? "" : $c($ctx, "aune", $file, [], [], $load), ">", $t(menu.label), "</button>")
   );
@@ -24,7 +24,7 @@ export function Counted({ children }: { children: Children }, $ctx: RenderContex
   let open = false;
   let count = 1;
   return (
-    $o([Menu], $h("<div", $c($ctx, "bowv", $file, [], [], $load), " data-x=\"ubptfu\">", $p($ctx, Menu, { open, size: "s", label: `${count * 2}`, toggle: () => (count += 1) }, $h($t(children)), $file, "25:8"), "<button type=\"button\" data-r=\"bowv0\">", $t(count), "</button></div>"))
+    $o([Menu], $h("<div", $c($ctx, "bowv", $file, [], [], $load), " data-x=\"ubptfu\">", $p($ctx, Menu, { open, size: "s", label: `${count * 2}`, toggle: () => (count += 1) }, $h($t(children)), $file, "25:8", false, true, "open label"), "<button type=\"button\" data-r=\"bowv0\">", $t(count), "</button></div>"))
   );
 }
 

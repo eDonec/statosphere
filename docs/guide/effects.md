@@ -69,21 +69,21 @@ export function Player({ src }: { src: string }) {
 
 ## When the script loads
 
-`load` on the use of a live component decides when the browser fetches its script. Its HTML is there from the start.
+`load` on a live component decides when its script is fetched. Its HTML is there from the start, and stays so until then.
 
 | Value | Loads |
 | --- | --- |
 | none | With the page |
 | `load="visible"` | Near the screen. In a hidden tab, once shown |
-| `load="idle"` | When the browser is idle, after 2 seconds at the latest |
+| `load="idle"` | When idle, after 2 seconds at the latest |
 | `load="interact"` | On the first hover, focus or touch |
-| `load={{ interact: id }}` | The same, on the element with that id too: the button of a popup, perhaps open by then: `root.matches(":popover-open")` |
+| `load={{ interact: id }}` | The same, or on the element with that id: the button of a popup, perhaps open by then: `root.matches(":popover-open")` |
 | `load={{ media: "(min-width: 60rem)" }}` | When the query matches |
 
-- **A press before the script has come is lost**, a click or a key, such as an arrow on a late menu's button. Write no `load` on what may be pressed at once, `"visible"` on what is reached by scrolling. `"interact"` loses the first click, unless HTML does the work (`popovertarget`).
+- **A press before the script has come is lost**, a click or a key. Write none on what may be pressed at once, `"visible"` on what is scrolled to. `"interact"` loses the first click, unless HTML does the work (`popovertarget`).
 - What a component with `load` writes in its own markup waits for it. An inner one's own `load` counts from then on. With `load="eager"` it does not wait, and has no handler of the outer one until that has started.
 - What you give it as children, or as a prop with JSX, does not wait. A component that reads a live context waits for the one that provides it.
-- `load` on a component with no script is `SS1210`.
+- `load` on a component with no script is `SS1210`. In a new row or side with state it is `SS1900`: put it around it all.
 
 ## Behaviours
 

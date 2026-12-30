@@ -22,7 +22,7 @@ function Group({ children }: { children: Children }, $ctx: RenderContext, $load?
 
 function Item({ value }: { value: string }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
-  const group = $get($ctx, Choice, $file, 626, 638, "19:17");
+  const group = $get($ctx, Choice, $file, 626, 638, "19:17", "value");
   return $h("<input type=\"radio\" name=\"group\"", $a("aria-label", value), $a("checked", group.value === value), $own === "" ? "" : $c($ctx, "nyfm", $file, [value], [726], $load), ">");
 }
 

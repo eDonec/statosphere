@@ -32,6 +32,6 @@ export function Watched({ label }: { label: string }, $ctx: RenderContext, $load
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $k(Drawer, { start: false, label: "More" }, $l("visible", $file, "37:42")), $k(Watched, { label: "Plain" }), "</main>")
+    $h("<main>", $k(Drawer, { start: false, label: "More" }, $l("visible", $file, "37:42"), undefined, undefined, undefined, [$file, 960, 1012]), $k(Watched, { label: "Plain" }), "</main>")
   );
 }

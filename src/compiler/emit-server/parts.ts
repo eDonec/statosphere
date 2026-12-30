@@ -44,6 +44,7 @@ const nothing: LiveParts = {
   late: () => undefined,
   isField: () => false,
   unfilled: () => undefined,
+  moves: () => undefined,
   holds: () => false,
   fed: () => undefined,
   last: () => -1,

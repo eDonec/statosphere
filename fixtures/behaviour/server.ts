@@ -20,6 +20,6 @@ function Slides({ interval }: { interval: number }, $ctx: RenderContext) {
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main><div", $use($ctx, carousel, $file, 590, "26:12"), ">Plain</div>", $k(Slides, { interval: 4000 }), $k(Beep, {}, $l("idle", $file, "28:13")), "</main>")
+    $h("<main><div", $use($ctx, carousel, $file, 590, "26:12"), ">Plain</div>", $k(Slides, { interval: 4000 }), $k(Beep, {}, $l("idle", $file, "28:13"), undefined, undefined, undefined, [$file, 656, 676]), "</main>")
   );
 }

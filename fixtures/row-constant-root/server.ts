@@ -1,4 +1,4 @@
-import { $a, $anchor, $b, $c, $get, $h, $k, $p, $q, $row, $rows, $t, $x, type RenderContext } from "statosphere/render";
+import { $a, $anchor, $b, $c, $get, $h, $k, $p, $q, $row, $rows, $shows, $t, $x, type RenderContext } from "statosphere/render";
 import type { Children } from "statosphere";
 const $file = "input.tsx";
 
@@ -23,7 +23,7 @@ function Content({ children }: { children?: Children }, $ctx: RenderContext) {
 }
 
 function RowMenu({ label }: { label: string }, $ctx: RenderContext, $load?: string, $own?: string, $got = true) {
-  $ctx.used($file);
+  $ctx.used($file), $shows($ctx, $got);
   const { length } = $got ? label : [];
   const text = $got ? `${label.trim()} (${length})` : null;
   return (

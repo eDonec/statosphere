@@ -1,9 +1,9 @@
-import { $c, $d, $h, $island, $k, $late, $q, $row, $rows, $s, $t, $without, type RenderContext } from "statosphere/render";
+import { $c, $d, $h, $island, $k, $late, $q, $row, $rows, $s, $shows, $t, $without, type RenderContext } from "statosphere/render";
 const $file = "input.tsx";
 interface Entry { id: string; role: string; text: string }
 
 function Bubble({ align = "start", class: extra, children, ...props }: { align?: string; class?: string; children?: JSX.Child; id?: string; title?: string }, $ctx: RenderContext, $load?: string, $own?: string, $got = true) {
-  $ctx.used($file);
+  $ctx.used($file), $shows($ctx, $got);
   return (
     $h("<div", $s("div", { "data-slot": "bubble", "data-align": $got ? align : null, class: ["bubble", extra], ...$without(props, "div", ["data-align"], $file, "5:74", "Bubble") }, $ctx, $file, 304, "5:74", { root: $own !== undefined, later: [$own === undefined ? $late($ctx, "cvua", $load, $own) : $c($ctx, "cvua", $file, [], [], $load), $own ?? ""].join("") }), ">", $t(children), "</div>")
   );
@@ -15,7 +15,7 @@ function Panel({ head, children }: { head: JSX.Child; children?: JSX.Child }, $c
 }
 
 function Badge({ text }: { text: string }, $ctx: RenderContext, $load?: string, $own?: string, $got = true) {
-  $ctx.used($file);
+  $ctx.used($file), $shows($ctx, $got);
   return $h($k(Bubble, { class: "badge", children: $h("<span", $own === undefined ? "" : " data-r=\"wgdd0\"", ">", $t($got ? text : null), "</span>") }, $load, $own === undefined ? undefined : $q($ctx, "wgdd", $file, [], [], $load, "", $own)));
 }
 

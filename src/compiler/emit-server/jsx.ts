@@ -144,6 +144,8 @@ export interface LiveParts {
   // Whether this is the value of a field that a provider gives or of a constant that follows one, and the test of a provider whose fields may have none yet.
   isField(node: Node): boolean;
   unfilled(opening: JsxTagged): string | undefined;
+  // The fields of a provider that follow state, where not every one does.
+  moves(opening: JsxTagged): string | undefined;
   holds(node: Node): boolean;
   // The same for what a component is given; `known` is what always has a value.
   fed(opening: JsxTagged): string | undefined;
@@ -918,7 +920,12 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
     ...(inRow ? { $own: () => e.out.insert('""') } : (core !== undefined ? { $own: core } : own !== undefined && { $own: writeOwn })),
     ...(fed !== undefined && { $got: () => e.out.insert(fed) }),
   });
-  if (sent !== 0) e.out.insert(`, ${sent}`);
+  const waits = load !== undefined && slot === undefined;
+  if (waits) {
+    const given = own !== undefined || core !== undefined || inRow;
+    if (fed === undefined) e.out.insert(given ? ", undefined" : ", undefined, undefined");
+    e.out.insert(`, ${sent === 0 ? "undefined" : sent}, [$file, ${opening.getStart()}, ${opening.end}]`);
+  } else if (sent !== 0) e.out.insert(`, ${sent}`);
   e.out.insert(")");
 }
 
@@ -936,11 +943,12 @@ function writeProvider(e: ServerEmit, opening: JsxTagged, children: readonly Chi
   childrenPieces(e, children, pieces, undefined);
   writeCall(e, "$h", pieces);
   const still = e.stillOf(opening);
+  const moves = e.live?.moves(opening);
   const unfilled = e.live?.unfilled(opening);
   const waits = e.live !== undefined && value !== undefined && waitsForSide(attributeValue(value) ?? value);
   const filled = [...(waits && e.side === "either" ? ["$on"] : []), ...(unfilled === undefined ? [] : [unfilled])];
   const last = waits && e.side === "off" ? "false" : filled.length > 0 ? filled.join(" && ") : undefined;
-  e.out.insert(`, $file, ${positionOf(opening.tagName)}${still === undefined && last === undefined ? "" : `, ${still ?? "false"}`}${last === undefined ? "" : `, ${last}`})`);
+  e.out.insert(`, $file, ${positionOf(opening.tagName)}${still === undefined && last === undefined && moves === undefined ? "" : `, ${still ?? "false"}`}${last === undefined && moves === undefined ? "" : `, ${last ?? "true"}`}${moves === undefined ? "" : `, ${literal(moves)}`})`);
 }
 
 function flatten(children: readonly Child[]): Child[] {

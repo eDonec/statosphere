@@ -28,6 +28,9 @@ const shapes: Readonly<Record<string, readonly [root: string, given?: string]>> 
   GivenBoth: [`<div>${slot.replace("use=", "title={String(first)} use=")}</div>`, "render={<Live />}"],
 };
 
+// These show the value too, so a `load` on them in a side that comes later is refused: test/late-load.test.ts.
+const shown: ReadonlySet<string> = new Set(["InBranch", "Beside", "GivenBoth"]);
+
 const parts = Object.entries(shapes).map(([name, [root]]) => `function ${name}${propsOf(root)} {
   let first = $state(open);
   return ${root};
@@ -36,7 +39,7 @@ const parts = Object.entries(shapes).map(([name, [root]]) => `function ${name}${
 const lists = Object.entries(shapes).map(([name, [, given = ""]]) => `function ${name}Rows() {
   let rows = $state([1]);
   let at = $state(5);
-  return <section id="${name}"><button type="button" class="more" onClick={() => (rows = [...rows, rows.length + 1])}>more</button><button type="button" class="other" onClick={() => (rows = rows.map((row) => row + 10))}>other</button><button type="button" class="turn" onClick={() => (at = -at)}>turn</button><button type="button" class="up" onClick={() => (at += 1)}>up</button><ul>{rows.map((row, index) => <li key={index}><${name} open={row} ${given} /></li>)}</ul><div class="side">{at < 0 ? <${name} open={-at} ${given} /> : null}</div><div style="height: 2000px"></div><div class="late">{at < 0 ? <${name} open={-at} ${given} load="visible" /> : null}</div></section>;
+  return <section id="${name}"><button type="button" class="more" onClick={() => (rows = [...rows, rows.length + 1])}>more</button><button type="button" class="other" onClick={() => (rows = rows.map((row) => row + 10))}>other</button><button type="button" class="turn" onClick={() => (at = -at)}>turn</button><button type="button" class="up" onClick={() => (at += 1)}>up</button><ul>{rows.map((row, index) => <li key={index}><${name} open={row} ${given} /></li>)}</ul><div class="side">{at < 0 ? <${name} open={-at} ${given} /> : null}</div><div style="height: 2000px"></div><div class="late">${shown.has(name) ? "" : `{at < 0 ? <${name} open={-at} ${given} load="visible" /> : null}`}</div></section>;
 }`).join("\n");
 
 const page = `import { Slot, type Children } from "statosphere";
@@ -97,16 +100,18 @@ for (const mode of ["build", "dev"] as const) {
 
         await click("turn");
         await expect.poll(() => values(page, `#${name} .side`)).toEqual([got(5)]);
-        await expect(late.locator("[data-l]").first()).toBeAttached();
-        await page.waitForTimeout(200);
-        expect(await values(page, `#${name} .late`)).toEqual([]);
-        await late.scrollIntoViewIfNeeded();
-        await expect.poll(() => values(page, `#${name} .late`)).toEqual([got(5)]);
+        if (!shown.has(name)) {
+          await expect(late.locator("[data-l]").first()).toBeAttached();
+          await page.waitForTimeout(200);
+          expect(await values(page, `#${name} .late`)).toEqual([]);
+          await late.scrollIntoViewIfNeeded();
+          await expect.poll(() => values(page, `#${name} .late`)).toEqual([got(5)]);
+        }
         await click("turn");
         await click("up");
         await click("turn");
         await late.scrollIntoViewIfNeeded();
-        for (const side of ["side", "late"]) await expect.poll(() => values(page, `#${name} .${side}`)).toEqual([got(5)]);
+        for (const side of shown.has(name) ? ["side"] : ["side", "late"]) await expect.poll(() => values(page, `#${name} .${side}`)).toEqual([got(5)]);
 
         await page.reload();
         await expect.poll(rows).toEqual([got(1)]);

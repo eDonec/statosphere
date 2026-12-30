@@ -56,6 +56,8 @@ interface Provided {
   readonly still?: boolean;
   // Where it is false the build has no value yet for some of its fields.
   readonly fed?: boolean;
+  // The fields that follow state, where not every one does.
+  readonly moves?: string | undefined;
   readonly above: Provided | undefined;
 }
 
@@ -461,11 +463,11 @@ export function $x(name: string, id: string | undefined, ...fallback: readonly u
   return new Context(name, id, fallback);
 }
 
-export function $p(ctx: RenderContext, context: unknown, value: unknown, { html }: Html, file: string, position: string, still = false, fed = true): Part {
+export function $p(ctx: RenderContext, context: unknown, value: unknown, { html }: Html, file: string, position: string, still = false, fed = true, moves?: string): Part {
   const provided = contextOf(context, "What stands before `.Provider`", file, position);
   const { root } = frameOf(ctx);
   if (typeof html === "string") return html;
-  return (at, out) => add(html, provide(at, { context: provided, value, root, outside: false, still, fed }), out);
+  return (at, out) => add(html, provide(at, { context: provided, value, root, outside: false, still, fed, moves }), out);
 }
 
 export function $o(contexts: readonly Context[], { html }: Html): Html {
@@ -528,6 +530,43 @@ export function $rests(ctx: RenderContext, context: Context, takes = false): boo
   return !takes;
 }
 
+export type TagPlace = readonly [file: string, start: number, end: number];
+
+type Waiting = readonly [name: string, place: TagPlace];
+// By the component that waits. The frames inside it share its names, and what it makes itself later is in a template of its own.
+const waiting = new WeakMap<object, { late: Waiting; template: Template | undefined }>();
+
+// A component with a `load`, and what stands in it and waits with it.
+export function waitingAt(ctx: RenderContext): Waiting | undefined {
+  const { names, template } = frameOf(ctx);
+  const found = names === undefined ? undefined : waiting.get(names);
+  return found?.template === template ? found?.late : undefined;
+}
+export function waitAt(ctx: RenderContext, late: Waiting): void {
+  const { names, template } = frameOf(ctx);
+  if (names !== undefined) waiting.set(names, { late, template });
+}
+
+// The markup shows a live prop, which has no value in a side or a row that the browser makes.
+export function $shows(ctx: RenderContext, got: unknown): void {
+  const late = waitingAt(ctx);
+  if (late !== undefined && got === false) refuseWait(...late);
+}
+
+function moves(ctx: RenderContext, context: Context, reads: string): boolean {
+  const followed = providerOf(ctx, context)?.moves?.split(" ");
+  return followed === undefined || reads.split(" ").some((name) => followed.includes(name));
+}
+
+function refuseWait(name: string, [file, start, end]: TagPlace): never {
+  const args = [
+    `A \`load\` on \`<${name}>\` in a row or a side that the browser makes, where it shows what follows state,`,
+    "The browser has its first values when it makes the row or the side, and the component would show them only once its script has come.",
+    `Remove the \`load\`, or write it on a component that holds the whole row or side, or the list.`,
+  ] as const;
+  throw new RenderProblem({ file, start, end, code: ss1900.code, severity: ss1900.severity, message: ss1900.message(...args), fix: ss1900.fix(...args) });
+}
+
 export const $fills = (ctx: RenderContext, context: Context): boolean => providerOf(ctx, context)?.fed !== false;
 
 // The script reads a field that is a function, and this instance has no provider to take one from.
@@ -580,8 +619,10 @@ export function $both(ctx: RenderContext, file: string, start: number, end: numb
   throw new RenderProblem({ file, start, end, code: ss2070.code, severity: ss2070.severity, message: ss2070.message(...args), fix: ss2070.fix(...args) });
 }
 
-export function $get(ctx: RenderContext, context: unknown, file: string, start: number, end: number, position: string): unknown {
+export function $get(ctx: RenderContext, context: unknown, file: string, start: number, end: number, position: string, reads?: string): unknown {
   const wanted = contextOf(context, "The argument of `$use`", file, position);
+  const late = waitingAt(ctx);
+  if (late !== undefined && reads !== undefined && templateOf(ctx) !== undefined && !$rests(ctx, wanted) && moves(ctx, wanted, reads)) refuseWait(...late);
   const frame = frameOf(ctx);
   const found = providerOf(ctx, wanted);
   const at = { file, start, end };

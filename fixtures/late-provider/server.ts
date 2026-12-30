@@ -15,7 +15,7 @@ function Part({ value, children }: { value: string; children?: Children }, $ctx:
 
 function Name($props: unknown, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $still = $rests($ctx, Shared), $fed = $fills($ctx, Shared)) {
   $ctx.used($file);
-  const { start } = $get($ctx, Shared, $file, 449, 461, "18:21");
+  const { start } = $get($ctx, Shared, $file, 449, 461, "18:21", "start");
   return $h("<b", $still ? $late($ctx, "rhry", $load, $own) : $c($ctx, "rhry", $file, [], [], $load), ">", $t($fed ? start : null), "</b>");
 }
 

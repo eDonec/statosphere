@@ -16,7 +16,7 @@ function Field({ id, label }: { id?: string; label: string }, $ctx: RenderContex
 
 function Read({ label }: { label: string }, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
-  const { size } = $get($ctx, Size, $file, 423, 433, "18:20");
+  const { size } = $get($ctx, Size, $file, 423, 433, "18:20", "size");
   const shown = label.repeat(size);
   let log = "";
   return (

@@ -1,4 +1,4 @@
-import { $a, $c, $e, $get, $given, $h, $held, $k, $late, $n, $named, $o, $p, $t, $takes, $which, $x, type RenderContext } from "statosphere/render";
+import { $a, $c, $e, $get, $given, $h, $held, $k, $late, $n, $named, $o, $p, $shows, $t, $takes, $which, $x, type RenderContext } from "statosphere/render";
 import type { Children } from "statosphere";
 const $file = "input.tsx";
 
@@ -37,7 +37,7 @@ export default function Page({ label = "Chosen" }: { label?: string }, $ctx: Ren
   $ctx.used($file);
   return (
     $h("<main", $own === undefined ? $late($ctx, "ynor", $load, $own) : $c($ctx, "ynor", $file, [], [], $load), $own ?? "", ">", $k(Sizes, { children: $h($k(Popup, { children: (($outer: RenderContext) => $named(({ payload, onReset }, $ctx: RenderContext = $outer, $load?: string, $own?: string, $got = true) => {
-            $ctx.used($file), $takes({ onReset: onReset }, $file, 1132);
+            $ctx.used($file), $shows($ctx, $got), $takes({ onReset: onReset }, $file, 1132);
             const context = $get($ctx, Size, $file, 1187, 1197, "42:29");
             const id = $ctx.id();
             return (

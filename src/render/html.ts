@@ -1,6 +1,6 @@
 import ss1001 from "../compiler/diagnostics/ss1001.ts";
 import ss2006 from "../compiler/diagnostics/ss2006.ts";
-import { asWritten, enter, lentOf, mayStartAlone, type Outer, type RenderContext, RenderProblem, settleLent, stateOf } from "./context.ts";
+import { asWritten, enter, lentOf, mayStartAlone, type Outer, type TagPlace, type RenderContext, RenderProblem, settleLent, stateOf, waitAt, waitingAt } from "./context.ts";
 import { settled } from "./serialize.ts";
 import { awaitUse, tagOf } from "./slot.ts";
 import { $tag } from "./spread.ts";
@@ -216,13 +216,16 @@ function given(props: object, author: RenderContext): object {
 }
 
 // `fed` says whether the live props have a value. `sent` has a bit for each of them that the list sends to a built row at its first pass.
-export function $k(tag: unknown, props: object, load?: string, own?: string | Outer, fed?: boolean | number, sent?: number): Part {
+export function $k(tag: unknown, props: object, load?: string, own?: string | Outer, fed?: boolean | number, sent?: number, place?: TagPlace): Part {
   if (typeof tag === "object" && tag !== null) return (ctx, out) => add($tag(tag as HeldName, props as Readonly<Record<string, unknown>>, ctx), ctx, out);
   if (typeof tag !== "function") throw new Refusal(`A component in this markup is ${tag === null ? "null" : typeof tag}, not a function.`);
   return (at, out) => {
     const outer = typeof own === "object" ? own : undefined;
     const start = load === "eager" ? undefined : load;
     const ctx = enter(at, tag.name, load, outer, own === "");
+    // The one that a component returns has the `load` of that component, and no place of its own.
+    const late = place !== undefined && start !== undefined ? ([tag.name, place] as const) : load === "eager" ? undefined : waitingAt(at);
+    if (late !== undefined) waitAt(ctx, late);
     const all = stateOf(at).late ? given(props, at) : props;
     // A component with nothing live in this usage tells by `own` that a parent needs it, so the space stands for one.
     const made = (tag as Component)(all, ctx, start, typeof own === "object" ? (own.passes === true ? passing : " ") : own, (mayStartAlone(ctx) ? undefined : sent) ?? (fed && true));

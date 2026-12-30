@@ -110,7 +110,22 @@ function arrivedTest(component: ComponentModel, mask: number): string | undefine
 
 const lateMask = ({ receives, starts }: ComponentModel): number => [...receives.map(({ state }) => state), ...starts].reduce((all, state) => (state === undefined ? all : all | (1 << state.bit)), 0);
 
+const showsLate = (component: ComponentModel): boolean => component.live && component.late && (shownMask(component) & lateMask(component)) !== 0;
+
 const data = (island: string | undefined): string => (island === undefined || island === "never" ? "" : `, $data = $island(${literal(island === "late" ? "always" : island)})`);
+
+// What the markup of a component shows. A component in it that is handed a value shows it itself, and a behaviour takes it when it starts.
+const shownMask = (component: ComponentModel): number =>
+  [component, ...listsIn(component)]
+    .flatMap((one) => [...one.bindings.filter(({ target }) => target.kind !== "pass" && target.kind !== "behaviour"), ...one.conditionals, ...one.lists, ...("projections" in one ? one.projections : [])])
+    .reduce((all, { mask }) => all | mask, 0);
+
+// The fields of a context that the markup of a live component shows.
+function shownFields(component: ComponentModel, name: string): string {
+  const mask = shownMask(component);
+  const fields = component.channels.filter((channel) => channel.kind === "context" && channel.context === name).flatMap((channel) => channel.fields);
+  return fields.filter(({ state }) => state !== undefined && (mask & (1 << state.bit)) !== 0).map((field) => field.name).join(" ");
+}
 
 const lifecycleRunes: ReadonlySet<string | undefined> = new Set(["$effect", "$client"]);
 
@@ -347,6 +362,13 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
       const fields = component?.channels.find(({ kind, name }) => kind === "provider" && name === context)?.fields ?? [];
       return component && arrivedTest(component, fields.reduce((all, { mask }) => all | mask, 0));
     },
+    moves(opening: JsxTagged): string | undefined {
+      const context = providedContext(opening)?.getText();
+      const component = live.find(({ fn }) => isWithin(fn, rangeOf(opening)));
+      const fields = component?.channels.find(({ kind, name }) => kind === "provider" && name === context)?.fields;
+      if (fields === undefined || fields.every(({ mask }) => mask !== 0)) return undefined;
+      return fields.filter(({ mask }) => mask !== 0).map(({ name }) => name).join(" ");
+    },
     holds: (node: Node) => ownerAt(node)?.holds === true,
     // Only a value that a flush delivers can wait for one.
     fed(opening: JsxTagged) {
@@ -464,6 +486,11 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     return taken.length === 0 ? "" : `, ${test}$takes({ ${taken.map(([prop, text]) => `${propertyKey(prop)}: ${text}`).join(", ")} }, $file, ${at.getStart()}${name === undefined || name.includes("$") ? "" : `, ${literal(name)}`})`;
   };
   const componentAround = (range: Range): Node | undefined => components.filter((fn) => isWithin(rangeOf(fn), range)).sort((one, other) => other.getStart() - one.getStart())[0];
+  const readsOf = (call: CallExpression): string => {
+    const component = models.find(({ live, fn }) => live && isWithin(fn, rangeOf(call)));
+    const shows = component && call.arguments[0] ? shownFields(component, call.arguments[0].getText()) : "";
+    return shows === "" ? "" : `, ${literal(shows)}`;
+  };
   const memberText = ({ range, names, prop, tag }: GivenMember, inHandler?: HandlerMember): string => {
     const paths = names.map(({ base, keys }) => `[${[base, ...keys.map(literal)].join(", ")}]`);
     const text = [inHandler?.text ?? source.slice(range.start, range.end), tag, prop].map(literal).join(", ");
@@ -475,7 +502,8 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     const loose = new Set((formsAt.get(fn.getStart()) ?? []).flatMap(({ unforced }) => unforced));
     const at = isFunctionLikeDeclaration(fn) ? fn.parameters[0] : undefined;
     const called = [...new Set(handlerMembers.filter(({ range }) => componentAround(range) === fn).map((member) => `, $member($ctx, ${member.text}${memberText(member, member)}`))];
-    return `$ctx.used($file)${called.join("")}${at === undefined ? "" : check(taken.filter(([prop]) => !loose.has(prop)), at)}${at === undefined ? "" : check(taken.filter(([prop]) => loose.has(prop)), at, "$own === undefined || ")}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
+    const shows = (input.model?.components ?? []).some((component) => component.fn.start === fn.getStart() && showsLate(component));
+    return `$ctx.used($file)${shows ? ", $shows($ctx, $got)" : ""}${called.join("")}${at === undefined ? "" : check(taken.filter(([prop]) => !loose.has(prop)), at)}${at === undefined ? "" : check(taken.filter(([prop]) => loose.has(prop)), at, "$own === undefined || ")}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
   };
   // A function written in a component may be called by the build too, which gives it no render context.
   const isInside = (fn: Node): boolean => !isFunctionDeclaration(fn) && components.some(({ body }) => body !== undefined && body !== (fn as ComponentFunction).body && body.getStart() <= fn.getStart() && fn.end <= body.end);
@@ -603,6 +631,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   if (models.some((component) => component.live && component.core === undefined)) e.helpers.add("$c");
   if (resting) e.helpers.add("$rests");
   if (feeding) e.helpers.add("$fills");
+  if (models.some(showsLate)) e.helpers.add("$shows");
   if (handlerMembers.some(({ range }) => componentAround(range) !== undefined)) e.helpers.add("$member");
   if (components.some((fn) => takenOf(fn).length > 0)) e.helpers.add("$takes");
   if (input.model?.components.some(({ reflects }) => reflects.length > 0)) e.helpers.add("$reflects");
@@ -704,7 +733,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
         e.helpers.add("$get");
         out.insert("$get($ctx, ");
         for (const argument of node.arguments) emitNode(argument);
-        out.insert(`, $file, ${node.getStart()}, ${node.end}, ${positionOf(node)})`);
+        out.insert(`, $file, ${node.getStart()}, ${node.end}, ${positionOf(node)}${readsOf(node)})`);
       };
     }
     if (rune === "$store" && isCallExpression(node)) {

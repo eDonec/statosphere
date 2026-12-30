@@ -15,7 +15,7 @@ export function Configurator({ children }: { children: Children }, $ctx: RenderC
 
 export function SizePicker($props: unknown, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
-  const config = $get($ctx, Config, $file, 591, 603, "20:18");
+  const config = $get($ctx, Config, $file, 591, 603, "20:18", "size");
   return (
     $h("<fieldset", $c($ctx, "rpkj", $file, [], [], $load), ">", $t(["s", "m", "l"].map((size) => (
         $h("<button type=\"button\"", $a("aria-pressed", config.size === size), " data-r=\"rpkj0\"", $v($ctx, "s", $file, [size], [730]), ">", $t(size), "</button>")
@@ -25,7 +25,7 @@ export function SizePicker($props: unknown, $ctx: RenderContext, $load?: string)
 
 export function Preview({ alt }: { alt: string }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
-  const config = $get($ctx, Config, $file, 912, 924, "33:18");
+  const config = $get($ctx, Config, $file, 912, 924, "33:18", "colour");
   return $h("<img", $url("src", `/shirt-${config.colour}.png`, "img"), $a("alt", alt), $own === "" ? "" : $c($ctx, "fgua", $file, [], [], $load), ">");
 }
 

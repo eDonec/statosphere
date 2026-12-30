@@ -1,4 +1,4 @@
-import { $a, $c, $d, $get, $gives, $h, $island, $k, $late, $lend, $o, $p, $plain, $rests, $row, $rows, $t, $takes, $x, type RenderContext } from "statosphere/render";
+import { $a, $c, $d, $get, $gives, $h, $island, $k, $late, $lend, $o, $p, $plain, $rests, $row, $rows, $shows, $t, $takes, $x, type RenderContext } from "statosphere/render";
 import type { Children } from "statosphere";
 const $file = "input.tsx";
 
@@ -14,13 +14,13 @@ const Root = $x("Root", "kknhmq");
 function List({ picked, textOf, children }: { picked: string; textOf?: TextOf; children: Children }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file), $takes({ textOf: textOf }, $file, 219, "List");
   return (
-    $o([Root], $h("<div role=\"listbox\"", $own === undefined ? $late($ctx, "fysw", $load, $own) : $lend($ctx, "fysw", $load, $own, false, () => $c($ctx, "fysw", $file, [], [], $load)), $own === undefined ? "" : " data-x=\"kknhmq\"", $own ?? "", ">", $p($ctx, Root, { picked, textOf }, $h($t(children)), $file, "15:8", $own === undefined), "</div>"))
+    $o([Root], $h("<div role=\"listbox\"", $own === undefined ? $late($ctx, "fysw", $load, $own) : $lend($ctx, "fysw", $load, $own, false, () => $c($ctx, "fysw", $file, [], [], $load)), $own === undefined ? "" : " data-x=\"kknhmq\"", $own ?? "", ">", $p($ctx, Root, { picked, textOf }, $h($t(children)), $file, "15:8", $own === undefined, true, ""), "</div>"))
   );
 }
 
 function Row({ value }: { value: Country }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $still = $own === undefined && $rests($ctx, Root)) {
-  $ctx.used($file);
-  const { picked, textOf } = $get($ctx, Root, $file, 513, 523, "21:30");
+  $ctx.used($file), $shows($ctx, $got);
+  const { picked, textOf } = $get($ctx, Root, $file, 513, 523, "21:30", "textOf");
   return (
     $h("<div role=\"option\"", $a("aria-selected", $got ? value.code === picked : null), $still ? $late($ctx, "nnvj", $load, $own) : $c($ctx, "nnvj", $file, [$got & 2 ? null : value, picked, $rests($ctx, Root, true) ? { textOf: $plain($ctx, textOf, $file, 614, "Root", "textOf", "`<Root.Provider value={…}>` in given-functions/input.tsx:15:7, which takes the handler from `<List textOf={…}>` in given-functions/input.tsx:53:7") } : null], [453, 589, 605], $load), $own ?? "", ">", $t($got ? textOf ? textOf(value) : value.code : null), "</div>")
   );
