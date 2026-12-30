@@ -80,7 +80,7 @@ const covers = (prop: string, given: string): boolean => prop === "*" || given =
 function followSlots(
   modules: ReadonlyMap<string, ModulePasses>,
   targetOf: (file: string, target: Target) => string | undefined,
-  isMoving: (file: string, name: string, tuck: Tuck) => boolean,
+  isMoving: (file: string, name: string, tuck: Pick<Tuck, "when">) => boolean,
 ): { deep: Set<string>; holds: Set<string>; known: ReadonlySet<string>; isTucked(to: string | undefined, prop: string): boolean; tucksPages: boolean } {
   const tucks = new Map<string, readonly string[]>();
   const slots = new Map<string, { to: string | undefined; slot: Slot }[]>();
@@ -91,6 +91,10 @@ function followSlots(
     }
     for (const [name, found] of module.slots) slots.set(keyOf(file, name), found.map((slot) => ({ to: slot.target && targetOf(file, slot.target), slot })));
   }
+  const isTextOf = (key: string, { texts }: Slot): boolean => {
+    const [file = "", name = ""] = key.split("\n");
+    return isMoving(file, name, { when: texts });
+  };
   const deep = new Set<string>();
   const holds = new Set<string>();
   const known = new Set([...modules].flatMap(([file, { takes }]) => [...takes.keys()].map((name) => keyOf(file, name))));
@@ -109,7 +113,7 @@ function followSlots(
     }
     return found;
   };
-  for (const [key, found] of slots) for (const { to, slot } of found) if (slot.jsx && reach(to, slot.prop, new Set())) deep.add(key);
+  for (const [key, found] of slots) for (const { to, slot } of found) if ((slot.jsx || isTextOf(key, slot)) && reach(to, slot.prop, new Set())) deep.add(key);
   const tucksPages = [...known].some((key) => basename(key.split("\n")[0] ?? "").startsWith("_layout.") && reach(key, "children", new Set()));
   return { deep, holds, known, isTucked: (to, prop) => reach(to, prop, new Set()), tucksPages };
 }

@@ -204,6 +204,8 @@ export interface Slot {
   target: Target | undefined;
   prop: string;
   jsx: boolean;
+  // What the texts between the tags read. One that follows state gets an element of this component around it.
+  texts: readonly Origin[];
   from: readonly string[];
 }
 
@@ -854,13 +856,14 @@ function usesOf(tree: SourceFile, fn: ComponentFunction, openings: readonly JsxT
 function slotsOf(tree: SourceFile, fn: ComponentFunction, openings: readonly JsxTagged[]): Slot[] {
   const found: Slot[] = [];
   const { of } = originsIn(tree, fn, true);
+  let plain: ReturnType<typeof originsIn> | undefined;
   for (const opening of openings) {
     const targets = targetsOf(tree, fn, opening);
     if (targets.length === 0) continue;
-    const add = (prop: string, nodes: readonly Node[]): void => {
+    const add = (prop: string, nodes: readonly Node[], texts: readonly Origin[] = []): void => {
       const jsx = nodes.some(holdsMarkup);
       const from = [...new Set(nodes.flatMap((node) => of(node)).flatMap((origin) => (origin.kind === "prop" ? [origin.name] : [])))];
-      if (jsx || from.length > 0) found.push(...targets.map((target) => ({ target, prop, jsx, from })));
+      if (jsx || from.length > 0 || texts.length > 0) found.push(...targets.map((target) => ({ target, prop, jsx, texts, from })));
     };
     for (const attribute of opening.attributes.properties) {
       if (isJsxSpreadAttribute(attribute)) add("*", [attribute.expression]);
@@ -870,7 +873,13 @@ function slotsOf(tree: SourceFile, fn: ComponentFunction, openings: readonly Jsx
       }
     }
     const { parent } = opening;
-    if (isJsxElement(parent) && parent.openingElement === opening) add("children", parent.children);
+    if (!isJsxElement(parent) || parent.openingElement !== opening) continue;
+    const texts = parent.children.flatMap((child) => {
+      if (!isJsxExpression(child) || child.expression === undefined || holdsMarkup(child)) return [];
+      plain ??= originsIn(tree, fn);
+      return plain.of(child.expression);
+    });
+    add("children", parent.children, texts);
   }
   return found;
 }

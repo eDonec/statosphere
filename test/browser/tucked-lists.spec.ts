@@ -57,7 +57,21 @@ function Some() {
   let rows = $state([{ id: 0 }, { id: 1 }]);
   return <section id="some"><button type="button" class="add" onClick={() => (rows = [...rows, { id: rows.length }])}>Add</button><ul>{rows.map((row) => <li key={row.id}><Wrap>{list.map((one) => <i key={one}>{one}</i>)}</Wrap></li>)}</ul></section>;
 }
-${page}export default () => <main><Some />${Object.keys(forms).map((form) => `<${form} />`).join("")}</main>;
+${page}function Boxed({ children }: { children?: Children }) {
+  let on = $state(false);
+  return <div><button type="button" class="show" onClick={() => (on = !on)}>Show</button>{on ? <p>{children}</p> : null}</div>;
+}
+function Outer() {
+  let open = $state(false);
+  let rows = $state([1]);
+  return <section id="outer"><button type="button" class="turn" onClick={() => (open = !open)}>Turn</button><button type="button" class="add" onClick={() => (rows = [...rows, rows.length + 1])}>Add</button><div>{open ? <ul>{rows.map((row) => <li key={row}><Boxed>{list.map((one) => <i key={one}>{one}</i>)}</Boxed></li>)}</ul> : null}</div></section>;
+}
+function Inner() {
+  let open = $state(false);
+  let rows = $state([1]);
+  return <section id="inner"><button type="button" class="turn" onClick={() => (open = !open)}>Turn</button><button type="button" class="add" onClick={() => (rows = [...rows, rows.length + 1])}>Add</button><ul>{rows.map((row) => <li key={row}>{open ? <Boxed>{list.map((one) => <i key={one}>{one}</i>)}</Boxed> : null}</li>)}</ul></section>;
+}
+export default () => <main><Some /><Outer /><Inner />${Object.keys(forms).map((form) => `<${form} />`).join("")}</main>;
 `,
 };
 
@@ -99,7 +113,7 @@ for (const mode of ["build", "dev"] as const) {
       problems.length = 0;
       page.on("pageerror", (error) => problems.push(error.message));
       await page.goto(served.url);
-      await expect(page.locator("section[data-enhanced]")).toHaveCount(Object.keys(forms).length + 1);
+      await expect(page.locator("section[data-enhanced]")).toHaveCount(Object.keys(forms).length + 3);
     });
     test.afterEach(() => expect(problems).toEqual([]));
 
@@ -113,6 +127,28 @@ for (const mode of ["build", "dev"] as const) {
       await expect(rows.nth(2).locator("i")).toHaveText(["a", "b"]);
       await expect(rows.nth(0).locator("i")).toHaveText(["a", "b"]);
     });
+
+    for (const place of ["outer", "inner"]) {
+      test(`a list between the tags of a component that hides it, in a row, with a side around the ${place === "outer" ? "list of rows" : "component"}`, async ({ page }) => {
+        const part = page.locator(`#${place}`);
+        const rows = part.locator("li");
+        await part.locator(".turn").click();
+        await expect(rows).toHaveCount(1);
+        await expect(rows.first().locator("i")).toHaveCount(0);
+        await rows.first().locator(".show").click();
+        await expect(rows.first().locator("i")).toHaveText(["a", "b"]);
+        await part.locator(".turn").click();
+        await expect(rows.locator("i")).toHaveCount(0);
+        await part.locator(".turn").click();
+        await expect(rows.first().locator("i")).toHaveText(["a", "b"]);
+        await part.locator(".add").click();
+        await expect(rows).toHaveCount(2);
+        await expect(rows.nth(1).locator("i")).toHaveCount(0);
+        await rows.nth(1).locator(".show").click();
+        await expect(rows.nth(1).locator("i")).toHaveText(["a", "b"]);
+        await expect(rows.first().locator("i")).toHaveText(["a", "b"]);
+      });
+    }
 
     for (const [form, [first, second, changed]] of Object.entries(texts)) {
       test(`${form}: a list between the tags of a component that hides it, in new rows`, async ({ page }) => {
