@@ -15,7 +15,11 @@ import {
   isPropertyAccessExpression,
   isStatement,
   isStringLiteral,
+  isIdentifier,
   isVariableDeclaration,
+  isVariableStatement,
+  SyntaxKind,
+  walk,
   keyIn,
   moduleConstants,
   runeOf,
@@ -205,3 +209,38 @@ export function changeWithin(changes: Changes, node: Node): Change | undefined {
   }
   return undefined;
 }
+
+const fills = /^(set|add|push|unshift|append)$/;
+const mutates = /^(push|pop|shift|unshift|splice|sort|reverse|fill|copyWithin|set|add|delete|clear|append)$/;
+
+const outermost = (node: Node): Node | undefined => {
+  let found: Node | undefined;
+  for (let at = node; at.parent !== undefined; at = at.parent) if (isFunctionLikeDeclaration(at)) found = at;
+  return found;
+};
+
+// The names that are read only in functions which fill them, as a cache is: the browser fills its own.
+export function cachesIn(tree: SourceFile): string[] {
+  const uses = new Map<string, { fn: Node | undefined; fills: boolean }[]>();
+  const declared = new Set(tree.statements.flatMap((statement) => (isVariableStatement(statement) && !isExported(statement) ? topLevelNames(statement) : [])));
+  for (const id of identifiersIn(tree)) {
+    if (!declared.has(id.text) || (isVariableDeclaration(id.parent) && id.parent.name === id)) continue;
+    const change = changeAt(id);
+    uses.set(id.text, [...(uses.get(id.text) ?? []), { fn: outermost(id), fills: change !== undefined && (change.method === undefined || fills.test(change.method)) }]);
+  }
+  return [...uses].filter(([, found]) => found.every(({ fn }) => fn !== undefined && found.some((one) => one.fn === fn && one.fills))).map(([name]) => name);
+}
+
+// Whether a declaration changes something in its own text, and not only in a function that it calls.
+export function changesInPlace(statement: Node): boolean {
+  let isFound = false;
+  walk(statement, (node) => {
+    if (isFunctionLikeDeclaration(node)) return false;
+    isFound ||= (isIdentifier(node) && assignmentOf(node) !== undefined) || isDeleteExpression(node) || (isCallExpression(node) && ((isPropertyAccessExpression(node.expression) && mutates.test(node.expression.name.text)) || setters.test(node.expression.getText())));
+    isFound ||= (isPropertyAccessExpression(node) || isElementAccessExpression(node)) && assignmentOf(node) !== undefined;
+    return isFound ? false : undefined;
+  });
+  return isFound;
+}
+
+const isExported = (statement: Node): boolean => (statement as { modifiers?: readonly Node[] }).modifiers?.some(({ kind }) => kind === SyntaxKind.ExportKeyword) === true;

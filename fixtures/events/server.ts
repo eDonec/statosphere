@@ -1,4 +1,4 @@
-import { $a, $c, $h, $k, $t, $u, $v, type RenderContext } from "statosphere/render";
+import { $a, $c, $h, $k, $reads, $t, $u, $v, type RenderContext } from "statosphere/render";
 import { report } from "./report.ts";
 const $file = "input.tsx";
 
@@ -66,3 +66,5 @@ export default function Page($props: unknown, $ctx: RenderContext) {
     $h("<main>", $k(Picture, { src: "/photo.png" }), $k(Thumbs, { names: ["a", "b"] }), $k(Clip, {}), $k(Zoom, {}), $k(Pads, {}), "</main>")
   );
 }
+
+$reads($file, () => ({ report }));

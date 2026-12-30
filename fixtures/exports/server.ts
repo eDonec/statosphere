@@ -1,4 +1,4 @@
-import { $c, $h, $k, $t, type RenderContext } from "statosphere/render";
+import { $after, $before, $c, $h, $k, $t, type RenderContext } from "statosphere/render";
 import { cwd } from "node:process";
 import { loadPosts } from "./posts.ts";
 const $file = "input.tsx";
@@ -9,7 +9,8 @@ export const STEP = base + 3;
 
 export const LIMITS = { low: 1, high: [10, 20] };
 
-export const posts = loadPosts();
+$before($file, () => ({ loadPosts, label, padded, base, STEP, LIMITS }), true);
+export const posts = loadPosts();;$after($file, 176, 208, 10, "export const posts = loadPosts();", true, false, ["STEP","base"], []);
 
 export const stamp = Date.now();
 

@@ -6,6 +6,7 @@ import ss2030 from "../compiler/diagnostics/ss2030.ts";
 import ss2050 from "../compiler/diagnostics/ss2050.ts";
 import ss2070 from "../compiler/diagnostics/ss2070.ts";
 import { rootlessLoad } from "../compiler/rootless-load.ts";
+import { changesFor, type Suspect } from "./changed.ts";
 import { $given, isDeclared } from "./handlers.ts";
 import { mergeHead } from "./head.ts";
 import { add, Html, join, type Part } from "./html.ts";
@@ -187,6 +188,9 @@ class PageContext {
   late = false;
   nested = false;
   cuts = 0;
+  readonly suspects: Suspect[] = [];
+  // Objects with a member that is refused where it is given.
+  readonly told = new Set<unknown>();
   holes: Set<string> | undefined;
   readonly inline: { scripts: string[]; styles: string[] } = { scripts: [], styles: [] };
 
@@ -201,6 +205,7 @@ class PageContext {
   }
 
   used(file: string): void {
+    if (!this.stylesheets.has(file)) this.suspects.push(...changesFor(file));
     this.stylesheets.add(file);
   }
 
@@ -541,6 +546,15 @@ function report(ctx: RenderContext | undefined, diagnostic: Diagnostic): void {
 export function $member<Value>(ctx: RenderContext | undefined, value: Value, names: readonly (readonly [unknown, ...string[]])[], file: string, start: number, end: number, text: string, tag: string, prop: string, isCalled = false): Value {
   if (typeof value !== "function" || names.some((name) => isDeclared(value, name))) return value;
   const args = ["a function", "", undefined, undefined, undefined, { text, tag, prop, isCalled }] as const;
+  if (ctx !== undefined) {
+    for (const [base, ...keys] of names) {
+      let at: unknown = base;
+      for (const key of keys) {
+        stateOf(ctx).told.add(at);
+        at = (at as Record<string, unknown> | undefined)?.[key];
+      }
+    }
+  }
   report(ctx, { file, start, end, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
   return value;
 }
@@ -640,6 +654,7 @@ export function finish(ctx: RenderContext, html: string, idPrefix = "s"): Finish
     return resolved + text.slice(at);
   };
   const components = [...page.components].sort(([a], [b]) => compare(a, b));
+  const suspects = page.suspects.filter(({ from = [] }) => !from.some((one) => page.told.has(one))).map(({ found, unless }) => ({ found, unless }));
   const head = mergeHead([...heads].flatMap((n) => page.heads[n - 1] ?? []));
   return {
     html: resolve(html, tokens),
@@ -653,7 +668,8 @@ export function finish(ctx: RenderContext, html: string, idPrefix = "s"): Finish
       reflected: [...page.reflected].sort(compare),
       links: [...page.links].sort(compareLinks),
       captures: [...page.captureBytes].sort(([a], [b]) => compare(a, b)).map(([component, bytes]) => ({ component, bytes })),
-      diagnostics: [...page.diagnostics],
+      diagnostics: [...page.diagnostics, ...suspects.filter(({ unless }) => unless === undefined).map(({ found }) => found)],
+      changed: suspects.filter(({ unless }) => unless !== undefined),
     },
     inline: { scripts: page.inline.scripts.map((text) => resolve(text)), styles: page.inline.styles.map((text) => resolve(text)) },
     assets,

@@ -1,3 +1,4 @@
+import type { Suspect } from "../render/changed.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import type { Route } from "../router/routes.ts";
 
@@ -51,6 +52,7 @@ export interface Usage {
   captures: readonly { component: string; bytes: number }[];
   inline: { scripts: readonly string[]; styles: readonly string[] };
   diagnostics: readonly Diagnostic[];
+  changed: readonly Suspect[];
 }
 
 export interface PageUsage extends Usage {

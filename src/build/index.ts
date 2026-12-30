@@ -12,7 +12,7 @@ import { configFileName, loadConfig } from "../config/load.ts";
 import { asciiUrl, redirectClash, redirectLinks, redirectStub, redirectsOf, redirectTarget } from "../router/redirects.ts";
 import { byCodeUnit, matchRoute, outputFile, withBase } from "../router/routes.ts";
 import { budgetReport, checkBudgets, gzipBytes, type Measured } from "./budgets.ts";
-import { buildClient, type ClientBuild } from "./client-graph.ts";
+import { buildClient, changesUnseen, type ClientBuild } from "./client-graph.ts";
 import { buildCss } from "./css-graph.ts";
 import { pageEntry } from "./entry.ts";
 import { pagePolicy, styleAttributeWarning } from "./csp.ts";
@@ -181,7 +181,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const linked = new Set<string>();
     const pages: { url: string; file: string; source: string; html: string; policy: string | undefined; links: readonly Link[]; report: PageReport }[] = [];
     const finaliseDiagnostics: Diagnostic[] = [];
-    const renderDiagnostics = markWritten(rendered.flatMap((page) => page.usage.diagnostics), server.models);
+    const renderDiagnostics = markWritten(rendered.flatMap((page) => [...page.usage.diagnostics, ...changesUnseen(page.usage, client)]), server.models);
     for (const page of rendered) {
       if (page.html === "" && hasError(page.usage.diagnostics)) continue;
       const linkedHere = css.stylesheets(page.route, page.usage.stylesheets);

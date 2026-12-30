@@ -1,4 +1,4 @@
-import { $c, $d, $h, $island, $k, $late, $row, $rows, $use, type RenderContext } from "statosphere/render";
+import { $c, $d, $h, $island, $k, $late, $reads, $row, $rows, $use, type RenderContext } from "statosphere/render";
 import popover from "./popover.client.ts";
 const $file = "input.tsx";
 
@@ -24,3 +24,5 @@ export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return $h($k(Rows, {}));
 }
+
+$reads($file, () => ({ popover }));

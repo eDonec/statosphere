@@ -1,4 +1,6 @@
 import { decodeReferences } from "../html-tables.ts";
+import { cachesIn, changesInPlace } from "../analyse/changed.ts";
+import { assignmentOf, holdsJsx } from "../analyse/classify.ts";
 import { sideOf } from "../analyse/branches.ts";
 import type { Binding, ClientList, ComponentModel, GivenMember, HandlerMember, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
 import { isHanded, isPassed, isSideComponent, markerOf } from "../analyse/ids.ts";
@@ -27,7 +29,20 @@ import {
   isCallExpression,
   isCalledAtOnce,
   isComponentFunction,
+  identifiersIn,
+  isClassDeclaration,
+  isDeleteExpression,
+  isExportAssignment,
+  isNewExpression,
+  isTaggedTemplateExpression,
+  isExportDeclaration,
   isExpressionStatement,
+  isInterfaceDeclaration,
+  isTypeAliasDeclaration,
+  moduleConstants,
+  type Statement,
+  topLevelNames,
+  valueImports,
   isFunctionDeclaration,
   isPlacedFunction,
   placedFunctions,
@@ -69,6 +84,8 @@ export interface EmitServerInput {
   pageModule?: boolean;
   rootLayout?: boolean;
   library?: boolean;
+  // Whether a specifier leads to a module of the site.
+  isSite?: (specifier: string) => boolean;
   comparesHandlers?: boolean;
   // The components of the module that a tag of a live component may hold.
   named?: readonly string[];
@@ -354,6 +371,40 @@ function writtenIn({ target, expression, mask }: Binding): { range: Range; mask:
   return target.kind === "style" && target.form === "ordered" ? target.entries.map((entry) => ({ range: entry.value, mask: entry.mask })) : [{ range: expression, mask }];
 }
 
+interface Watched {
+  statement: Statement;
+  names: readonly string[];
+  isDeclaration: boolean;
+}
+
+const mayRun = (statement: Statement): boolean => {
+  let isFound = false;
+  walk(statement, (node) => {
+    if (isFunctionLikeDeclaration(node)) return false;
+    isFound ||= isCallExpression(node) || isNewExpression(node) || isTaggedTemplateExpression(node) || isAwaitExpression(node) || isClassDeclaration(node) || isDeleteExpression(node) || assignmentOf(node) !== undefined;
+    return isFound ? false : undefined;
+  });
+  return isFound;
+};
+
+// The statements at the top of a module that the client variant leaves out, each with the names before it whose values the browser may have too.
+function watchedIn({ tree, model, isSite = (specifier) => specifier.startsWith(".") }: EmitServerInput): Watched[] {
+  const isWhole = model === undefined || !hasVariant(model);
+  const isKept = (statement: Statement): boolean => model?.clientScope.some(({ start, end }) => statement.pos <= start && end <= statement.end) === true;
+  const runs = tree.statements.filter((statement) => !isImportDeclaration(statement) && !isExportDeclaration(statement) && !isExportAssignment(statement) && !isInterfaceDeclaration(statement) && !isTypeAliasDeclaration(statement) && !isFunctionDeclaration(statement) && !(isExpressionStatement(statement) && isStringLiteral(statement.expression)) && !isKept(statement) && !holdsJsx(statement) && mayRun(statement));
+  if (runs.length === 0) return [];
+  const runes = new Set(moduleConstants(tree).filter(({ value }) => runeOf(value) !== undefined).map(({ name }) => name));
+  // Naming an import that only a component reads would load a module which the build may leave alone.
+  const loaded = new Set(tree.statements.filter((statement) => !isImportDeclaration(statement) && !holdsJsx(statement)).flatMap((statement) => identifiersIn(statement).map(({ text }) => text)));
+  const imported = valueImports(tree).filter(({ specifier, local }) => loaded.has(local) && isSite(specifier)).map(({ local }) => local);
+  const own = isWhole ? [] : tree.statements.filter(isKept);
+  // A call that names nothing of the site changes nothing of it.
+  const reached = new Set([...imported, ...tree.statements.filter((statement) => !isImportDeclaration(statement)).flatMap(topLevelNames)]);
+  const touches = (statement: Statement): boolean => !/\btypeof\s+(window|document)\b/.test(statement.getText()) && identifiersIn(statement).some(({ text }) => reached.has(text) && !topLevelNames(statement).includes(text));
+  const hoisted = own.filter(isFunctionDeclaration).flatMap(topLevelNames);
+  return runs.filter(touches).map((statement) => ({ statement, names: [...new Set([...imported, ...hoisted, ...own.filter((one) => one.end <= statement.pos).flatMap(topLevelNames)])].filter((name) => !runes.has(name)), isDeclaration: topLevelNames(statement).length > 0 && !changesInPlace(statement) })).filter(({ names }) => names.length > 0);
+}
+
 export function emitServer(input: EmitServerInput): EmitServerResult {
   const { file, sourceText: source, tree } = input;
   const tags = input.model?.tags ?? [];
@@ -382,6 +433,18 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     insert(object.end, isWhole ? ", $file)" : ")");
   }
   for (const { end } of openStatements(tree)) insert(end, ";");
+  const watching = input.library === true ? [] : watchedIn(input);
+  const caches = watching.some(({ isDeclaration }) => isDeclaration) ? cachesIn(tree) : [];
+  watching.forEach(({ statement, names, isDeclaration }, at) => {
+    const start = statement.getStart();
+    const isClosed = source[statement.end - 1] === ";";
+    const end = statement.end - (isClosed ? 1 : 0);
+    const line = (source.slice(start, end).split("\n")[0] ?? "").trim();
+    const text = source.slice(start, end).includes("\n") || line.endsWith("}") ? line : `${line};`;
+    const listed = (found: readonly string[]): string => JSON.stringify(found.filter((name) => names.includes(name)));
+    insert(start, `$before($file, () => ({ ${names.join(", ")} }), ${at === 0});\n`);
+    insert(statement.end, `;$after($file, ${start}, ${end}, ${source.slice(0, start).split("\n").length}, ${literal(text)}, ${isDeclaration}, ${input.model === undefined || !hasVariant(input.model)}, ${listed([...(input.model?.clientHeld ?? []), ...(input.model?.clientReads ?? [])])}, ${listed(caches)});`);
+  });
   const headNames = headImportNames(tree);
   const diagnostics: Diagnostic[] = [];
   const inParameter = new Set<Node>();
@@ -937,6 +1000,8 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   };
 
   emitRange(0, source.length, tree);
+  for (const text of insertions.get(source.length) ?? []) out.insert(text);
+  if (watching.length > 0) for (const helper of ["$after", "$before"]) e.helpers.add(helper);
   const declared = componentFunctions(tree);
   for (const name of [...(input.named ?? [])].filter((name) => declared.has(name) && ![...placed.values()].includes(name)).sort()) {
     e.helpers.add("$named");
@@ -945,6 +1010,13 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   if (isWhole && objects.size > 0) {
     e.helpers.add("$kept");
     out.insert("\n$kept($file);");
+  }
+  const read = input.library === true ? [] : valueImports(tree).filter(({ local, specifier }) => input.model?.clientReads.includes(local) && (input.isSite ?? ((one) => one.startsWith(".")))(specifier)).map(({ local }) => local);
+  const text = read.length === 0 ? "" : out.finish().text;
+  const kept = read.filter((name) => new RegExp(`(?<![\\w$.])${name.replaceAll("$", "\\$")}(?![\\w$])`).test(text.slice(imports.at(-1)?.end ?? 0)));
+  if (kept.length > 0) {
+    e.helpers.add("$reads");
+    out.insert(`\n$reads($file, () => ({ ${kept.join(", ")} }));`);
   }
   const body = out.finish();
 

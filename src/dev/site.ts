@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { BuildFailure, Message } from "esbuild";
-import { buildClient, type ClientBuild, type ClientGraph, createClientGraph } from "../build/client-graph.ts";
+import { buildClient, changesUnseen, type ClientBuild, type ClientGraph, createClientGraph } from "../build/client-graph.ts";
 import { type CssBuild, type CssGraph, createCssGraph } from "../build/css-graph.ts";
 import { finalisePage } from "../build/finalise.ts";
 import { createModuleStore } from "../build/module-store.ts";
@@ -414,7 +414,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
           const rendered = await renderer.page(route, params);
           if (rendered === undefined) return undefined;
           const { usage } = rendered;
-          report(markWritten(usage.diagnostics, build.server.models));
+          report(markWritten([...usage.diagnostics, ...changesUnseen(usage, build.client)], build.server.models));
           const layout = rootLayoutOf(build.config, root, build.routes);
           const finalise = (src?: string): string => {
             const result = finalisePage(rendered.html, usage, {

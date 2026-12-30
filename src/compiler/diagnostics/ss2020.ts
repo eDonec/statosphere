@@ -9,6 +9,14 @@ interface Moves {
   place: string;
 }
 
+// A value of the module scope that a statement changes, by the values in the build.
+interface Loaded {
+  name: string;
+  text: string;
+  line: number;
+  isDeclaration: boolean;
+}
+
 interface Changed {
   text: string;
   tag: string;
@@ -32,8 +40,10 @@ const isNamed = (base: string): boolean => /^[\w$.]+$/.test(base);
 const ss2020 = {
   code: "SS2020",
   severity: "error",
-  message: (found: string, path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }) =>
-    held !== undefined
+  message: (found: string, path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded) =>
+    loaded !== undefined
+      ? `Client code reads \`${loaded.name}\`, which ${loaded.text.includes("`") ? `the statement in line ${loaded.line}` : `\`${loaded.text}\` in line ${loaded.line}`} changed as the module loaded.\n${loaded.isDeclaration ? "The build runs this declaration and the browser does not, since no client code there reads what it declares" : "A statement that stands alone at the top of such a module runs at build time only"}, so the browser would have the value from before it.`
+      : held !== undefined
       ? `The object \`${held.base}\`, ${held.spread ? "spread on" : "read for"} \`<${held.tag}>\` in \`<${component}>\`, holds a function at \`${held.prop}\` in this use.\nThe browser calls \`${held.prop}\`, and has no function that an object of the build holds.`
       : changed !== undefined
       ? `The function \`${changed.text}\`, ${changed.isCalled ? `called in \`${changed.prop}\` of \`<${changed.tag}>\`` : `given to \`<${changed.tag}>\` as \`${changed.prop}\``}, is not the one that the object is declared with.\nIt was set again while the modules of the build loaded. ${/^on/i.test(changed.prop) ? "A handler runs in the browser, which" : `The browser calls \`${changed.prop}\` too, and`} has the function of the declaration.`
@@ -44,8 +54,10 @@ const ss2020 = {
         : isFunction(found)
         ? `The value captured here is not JSON: found ${found}${path === "" ? "" : ` at \`${path}\``}.\nThe script of \`${component}\` takes the first value of each use from the page, which cannot hold a function.`
         : `The value captured here is not JSON: found ${found}${path === "" ? "" : ` at \`${path}\``}.\nIts type allowed it, but the value at build time cannot be written into the page.`,
-  fix: (found: string, _path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }) =>
-    held !== undefined
+  fix: (found: string, _path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded) =>
+    loaded !== undefined
+      ? `Declare \`${loaded.name}\` with its final value, or let a function make it: \`const ${loaded.name} = make();\`.`
+      : held !== undefined
       ? held.own
         ? `Give it to \`<${component}>\` as a prop of its own, \`${held.prop}={…}\`, and hand that on${held.spread ? " beside the object" : ""}: ${inTag(held, held.prop, held.prop)}.`
         : `Give it by its name, beside the object: ${inTag(held, held.prop, isNamed(held.base) ? `${held.base}.${held.prop}` : "…")}.`
@@ -58,6 +70,6 @@ const ss2020 = {
         : isFunction(found)
         ? `Call ${functionName(found)} where it is given, and pass its result in place of the function.`
         : "Convert it in the component body before client code reads it.",
-} satisfies DiagnosticDefinition<[found: string, path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }]>;
+} satisfies DiagnosticDefinition<[found: string, path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded]>;
 
 export default ss2020;

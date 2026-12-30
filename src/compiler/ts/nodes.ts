@@ -136,6 +136,8 @@ export type {
   TypeNode,
 } from "typescript/ast";
 export {
+  isTaggedTemplateExpression,
+  isClassDeclaration,
   isParameterDeclaration,
   isMethodDeclaration,
   isNoSubstitutionTemplateLiteral,
@@ -148,6 +150,7 @@ export {
   isConditionalExpression,
   isDeleteExpression,
   isExportAssignment,
+  isExportDeclaration,
   isForInStatement,
   isForOfStatement,
   isSourceFile,

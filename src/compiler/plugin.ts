@@ -600,6 +600,10 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       pageModule,
       rootLayout,
       library: options.library === true,
+      isSite: (specifier) => {
+        const target = fileOf(specifier, path);
+        return target !== undefined && isSiteModule(target);
+      },
       comparesHandlers: options.library !== true && options.testing !== true,
       named: handed,
       treeOf: (other) => noting.tree(resolve(root, other)),

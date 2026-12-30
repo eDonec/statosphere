@@ -17,6 +17,7 @@ import { markWritten } from "../compiler/plugin-modules.ts";
 import { createSiteResolve, type SiteResolve } from "../compiler/site-resolve.ts";
 import { createQueries } from "../compiler/ts/queries.ts";
 import type { Session } from "../compiler/ts/session.ts";
+import type { Usage } from "./protocol.ts";
 import type { ResolvedConfig } from "../config/define.ts";
 import { sourceRootOf } from "../config/library.ts";
 import { byCodeUnit } from "../router/routes.ts";
@@ -24,6 +25,8 @@ import { byCodeUnit } from "../router/routes.ts";
 export interface ClientBuild {
   codes: ReadonlyMap<string, string>;
   inputs: ReadonlySet<string>;
+  // The modules that the script of a component holds, with those of the chunks it loads at once.
+  holds: ReadonlyMap<string, ReadonlySet<string>>;
   watched: ReturnType<SiteResolve["watched"]>;
   chunks: ReadonlyMap<string, string>;
   // The name that the chunk of a component exports it by, where that is not `default`.
@@ -128,6 +131,10 @@ export async function buildClient(options: ClientGraphOptions & ClientGraphInput
   }
 }
 
+// A change of a value by a statement of a module that no script of the page runs.
+export const changesUnseen = ({ changed, components }: Pick<Usage, "changed" | "components">, client: Pick<ClientBuild, "holds"> | undefined): Diagnostic[] =>
+  changed.filter(({ unless }) => !components.some(({ id }) => client?.holds.get(id)?.has(unless as string) === true)).map(({ found }) => found);
+
 export function createClientGraph(options: ClientGraphOptions): ClientGraph {
   const { config } = options;
   const root = resolve(options.root);
@@ -221,6 +228,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
     const names = new Map<string, string>();
     const left = new Set<string>();
     const plain = new Map(input.direct === true ? result.outputFiles.map((output) => [toRootPath(root, output.path), output.text]) : []);
+    const holds = new Map<string, ReadonlySet<string>>();
     let frame: string | undefined;
     const codes = new Map<string, string>();
     const texts = new Map(result.outputFiles.map((output) => [toRootPath(root, output.path), codeOf(output.text)]));
@@ -238,13 +246,16 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
         names.set(id, passed.name);
         for (const file of [output, `${output}.map`]) left.add(file);
       }
-      const parts = [output, ...staticImports(result.metafile, output)].map((path) => texts.get(path) ?? "");
+      const loaded = [output, ...staticImports(result.metafile, output)];
+      holds.set(id, new Set(loaded.flatMap((path) => Object.keys(result.metafile.outputs[path]?.inputs ?? {}))));
+      const parts = loaded.map((path) => texts.get(path) ?? "");
       codes.set(id, createHash("sha256").update(parts.sort().join("\0")).digest("hex").slice(0, 12));
     }
     return {
       codes,
       watched: siteResolve.watched(),
       inputs: new Set(Object.keys(result.metafile.inputs).map((input) => input.replace(variantSuffix, ""))),
+      holds,
       chunks,
       names,
       frame,

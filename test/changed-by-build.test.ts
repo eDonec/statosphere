@@ -1,0 +1,70 @@
+import { deepEqual, match } from "node:assert/strict";
+import { describe, it } from "node:test";
+import { build } from "../src/build/index.ts";
+import { devFiles } from "./helpers/dev-site.ts";
+import { removeSite, writeSite } from "./helpers/site.ts";
+
+const list = "const list: number[] = [1];\n";
+const page = (source: string, read = "list.length"): string => `${source}\nexport default function Page() { let n = $state(0); return <main><button type="button" onClick={() => { n += 1; }}>{n}</button><i>{n + ":" + ${read}}</i></main>; }\n`;
+const listed = { "src/list.ts": "export const list: number[] = [1];\n" };
+const filled = { ...listed, "src/fill.ts": 'import { list } from "./list.ts";\nconst go = (to: number[]) => { to.push(2); };\ngo(list);\n' };
+
+let count = 0;
+async function found(source: string, more: Readonly<Record<string, string>> = {}): Promise<string[]> {
+  const site = `changed-by-build-${process.pid}-${count++}`;
+  try {
+    const { diagnostics } = await build({ root: writeSite(site, { ...devFiles, ...more, "src/pages/index.tsx": source }) });
+    return diagnostics.map(({ code, severity, file, message }) => `${code} ${severity} ${file} ${message.split("\n")[0]}`);
+  } finally {
+    removeSite(site);
+  }
+}
+
+const said = (name: string, text: string, line: number, severity = "error", file = "src/pages/index.tsx"): string[] => [`SS2020 ${severity} ${file} Client code reads \`${name}\`, which \`${text}\` in line ${line} changed as the module loaded.`];
+
+const refused: Readonly<Record<string, readonly [source: string, name: string, text: string, line: number]>> = {
+  "an object that holds it": [page(`${list}const box = { list };\nbox.list.push(2);`), "list", "box.list.push(2);", 3],
+  "a property given later": [page(`${list}const hold: { at?: number[] } = {};\nhold.at = list;\nhold.at.push(2);`), "list", "hold.at.push(2);", 4],
+  "a pattern": [page(`${list}const [first] = [list];\nfirst!.push(2);`), "list", "first!.push(2);", 3],
+  "a callback by its name": [page(`${list}const add = (x: number) => { list.push(x); };\n[2].forEach(add);`), "list", "[2].forEach(add);", 3],
+  "a method": [page(`${list}const o = { add() { list.push(2); } };\no.add();`), "list", "o.add();", 3],
+  "a stored function": [page(`${list}const all = [() => { list.push(2); }];\nfor (const one of all) one();`), "list", "for (const one of all) one();", 3],
+  "a parameter": [page(`${list}const go = (to: number[]) => { to.push(2); };\ngo(list)`), "list", "go(list);", 3],
+  "a default of a parameter": [page(`${list}function go(to = list) { to.push(2); }\ngo();`), "list", "go();", 3],
+  "a computed name": [page(`${list}const key = "push" as const;\nlist[key](2);`), "list", "list[key](2);", 3],
+  "a constructor": [page(`${list}class A { constructor() { list.push(2); } }\nnew A();`), "list", "new A();", 3],
+  "a loop": [page(`${list}for (const one of [list]) one.push(2);`), "list", "for (const one of [list]) one.push(2);", 2],
+  "a name that a callback assigns": [page("let size = 1;\nconst up = () => { size = 2; };\n[0].forEach(up);", "size"), "size", "[0].forEach(up);", 3],
+  "a declaration": [page(`${list}const size = list.push(2);`), "list", "const size = list.push(2);", 2],
+  "the last statement of the module": [`${page(list)}const go = (to: number[]) => { to.push(2); };\ngo(list)`, "list", "go(list);", 5],
+};
+
+describe("a change of a module-scope value that only the build sees", () => {
+  for (const [name, [source, value, text, line]] of Object.entries(refused)) it(`is refused through ${name}`, async () => deepEqual(await found(source), said(value, text, line)));
+
+  it("is refused for an import that the module changes", async () => deepEqual(await found(page('import { list } from "../list.ts";\nconst go = (to: number[]) => { to.push(2); };\ngo(list);'), listed), said("list", "go(list);", 3)));
+
+  it("is refused where another module changes it that the browser does not load", async () => deepEqual(await found(page('import { list } from "../list.ts";\nimport "../fill.ts";'), filled), said("list", "go(list);", 3, "error", "src/fill.ts")));
+
+  it("builds where the browser loads the module that changes it", async () => deepEqual(await found(page('import { list } from "../list.ts";\nimport { full } from "../fill.ts";', "list.length + full"), { ...filled, "src/fill.ts": `${filled["src/fill.ts"]}export const full = 1;\n` }), []));
+
+  it("is a warning where a declaration calls a function that changes it", async () => deepEqual(await found(page(`${list}const add = (n: number) => { list.push(n); return n; };\nconst two = add(2);\nexport const three = two + 1;`)), said("list", "const two = add(2);", 3, "warning")));
+
+  const builds: Readonly<Record<string, string>> = {
+    "a cache that a declaration fills": page('const cache = new Map<number, string>();\nconst format = (n: number) => { const known = cache.get(n); if (known !== undefined) return known; cache.set(n, "<" + n); return "<" + n; };\nlet memo: string | undefined;\nconst once = () => (memo ??= "m");\nexport const first = format(1) + once();', "format(n) + once()"),
+    "a value that client code does not read": page(`${list}const other: number[] = [];\nconst go = (to: number[]) => { to.push(2); };\ngo(other)`),
+    "a value that only the build reads": `export ${list}const go = (to: number[]) => { to.push(2); };\ngo(list);\nexport default function Page() { let n = $state(0); return <main title={String(list.length)}><button type="button" onClick={() => { n += 1; }}>{n}</button></main>; }\n`,
+    "a call that changes nothing": page(`${list}const go = (to: number[]) => to.length;\ngo(list);`),
+  };
+  for (const [name, source] of Object.entries(builds)) it(`builds with ${name}`, async () => deepEqual(await found(source), []));
+
+  it("says how to write it", async () => {
+    const site = `changed-by-build-${process.pid}-fix`;
+    try {
+      const { diagnostics } = await build({ root: writeSite(site, { ...devFiles, "src/pages/index.tsx": refused["a parameter"]?.[0] as string }) });
+      match(diagnostics[0]?.fix ?? "", /const list = make\(\);/);
+    } finally {
+      removeSite(site);
+    }
+  });
+});
