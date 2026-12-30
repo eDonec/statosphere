@@ -229,7 +229,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
   };
 
   const restyle = async (current: Opened, build: GoodBuild): Promise<GoodBuild> => {
-    renderer.prepare(build.server.entryUrl, reachable(build.server));
+    renderer.prepare(build.server);
     if (current.config.esbuildPlugins.length === 0) return build;
     const css = await current.css.rebuild(build.routes, build.server.modules);
     known = new Set([...known, ...css.inputs]);
@@ -248,7 +248,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     known = new Set([...known, ...server.inputs]);
     report(server.diagnostics);
     const stale = server.entryUrl !== good?.server.entryUrl || good.routes !== routes;
-    renderer.prepare(server.entryUrl, reachable(server));
+    renderer.prepare(server);
     const settled = await Promise.allSettled([
       current.client.rebuild({ components: server.components, models: server.models }),
       early !== undefined && !learned && isDeepStrictEqual(before, server.modules) ? early : current.css.rebuild(routes, server.modules),
@@ -259,7 +259,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     known = new Set([...server.inputs, ...client.value.inputs, ...css.value.inputs]);
     watched = { files: new Set([...server.watched.files, ...client.value.watched.files]), folders: new Set([...server.watched.folders, ...client.value.watched.folders]) };
     report(client.value.diagnostics);
-    if (stale) await renderer.load(server.entryUrl, siteInfo(current), reachable(server));
+    if (stale) await renderer.load(server, siteInfo(current));
     return withFiles({ config, routes, shell: shellOf(current, server.models), server, client: client.value, css: css.value });
   };
 
@@ -372,7 +372,8 @@ export function createDevSite(options: DevSiteOptions): DevSite {
 
   const unseenIn = async (build: GoodBuild, usage: Usage): Promise<Diagnostic[]> => {
     if (opened === undefined || usage.components.length === 0) return [];
-    const moved = await renderer.moved();
+    const seen = new Set(reachable(build.server));
+    const moved = (await renderer.moved()).filter(({ file }) => seen.has(file));
     if (moved.length === 0) return [];
     return changesUnseen({
       moved,
@@ -534,7 +535,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
 
     close: () =>
       serial(async () => {
-        await renderer.recycle();
+        await renderer.close();
         await closeOpened();
         await store.remove();
       }),

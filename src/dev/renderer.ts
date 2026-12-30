@@ -1,5 +1,6 @@
 import type { BuiltPage, SiteInfo, Usage } from "../build/protocol.ts";
-import { type Answer, defaultRenderTimeoutMs, type Lane, named, openLane, type Outcome, paramsKey, type Payload, thrown } from "../build/render-pool.ts";
+import { type Answer, defaultRenderTimeoutMs, type Lane, named, openLane, type Outcome, paramsKey, type Payload, thrown, trace } from "../build/render-pool.ts";
+import type { ServerBuild } from "../build/server-graph.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import type { Moved } from "../render/changed.ts";
 import { pageUrl, type Route, withBase } from "../router/routes.ts";
@@ -13,14 +14,23 @@ export class PageProblem extends Error {
 }
 
 export interface Renderer {
-  prepare(entryUrl: string, noted: readonly string[]): void;
-  load(entryUrl: string, site: SiteInfo, noted: readonly string[]): Promise<void>;
+  prepare(build: Loading): void;
+  load(build: Loading, site: SiteInfo): Promise<void>;
   page(route: Route, params: Readonly<Record<string, string>>): Promise<{ html: string; usage: Usage } | undefined>;
   file(route: Route, params: Readonly<Record<string, string>>): Promise<string | Uint8Array | undefined>;
   recycle(): Promise<void>;
   moved(): Promise<readonly Moved[]>;
   // Ends a worker that has loaded more than one build, whose modules may hold what an older one left in them.
   renew(): Promise<boolean>;
+  close(): Promise<void>;
+}
+
+// A build of the server: the file that each module is in, which runs again once it has another name.
+export type Loading = Pick<ServerBuild, "entryUrl" | "chunks">;
+
+interface Target {
+  build: Loading;
+  site: SiteInfo;
 }
 
 const slowPathsMs = 100;
@@ -29,17 +39,21 @@ const maxHeapBytes = 512 * 1024 * 1024;
 
 export function createRenderer(log: (line: string) => void): Renderer {
   let lane: Lane | undefined;
-  let wanted: { url: string; site: SiteInfo; noted: readonly string[] } | undefined;
+  let wanted: Target | undefined;
   let id = 0;
   let loads = 0;
   let heap = 0;
-  let known: ReadonlySet<string> = new Set();
+  let before: Loading["chunks"] = new Map();
+  // The modules whose statements changed a value of another one as they loaded, by the file of that value.
+  let changers: Promise<ReadonlyMap<string, readonly string[]>> | undefined;
+  let tracing: Promise<unknown> = Promise.resolve();
 
   const recycle = async (): Promise<void> => {
     const old = lane;
     lane = undefined;
     loads = 0;
     heap = 0;
+    changers = undefined;
     await old?.terminate();
   };
 
@@ -62,17 +76,35 @@ export function createRenderer(log: (line: string) => void): Renderer {
     return lane;
   };
 
-  // A module that has run without its values noted has to run again.
-  const lacks = (noted: readonly string[]): boolean => loads > 0 && noted.some((file) => !known.has(file));
+  const notedIn = ({ chunks }: Loading): string[] => [...chunks.keys()];
+
+  const learn = async (build: Loading, keys: readonly string[]): Promise<ReadonlyMap<string, readonly string[]>> => {
+    const { changes } = await trace(build.entryUrl, notedIn(build), keys, []);
+    return new Map(changes.map(([key, statements]) => [key.slice(0, key.lastIndexOf("#")), statements.map(({ file }) => file)]));
+  };
+
+  // Whether a module runs again that had changed a value of one that does not.
+  const isLeft = async ({ chunks }: Loading): Promise<boolean> => {
+    const isKept = (file: string): boolean => chunks.get(file) === before.get(file);
+    return [...((await changers) ?? [])].some(([file, by]) => isKept(file) && by.some((one) => !isKept(one)));
+  };
 
   const worn = (): boolean => loads >= maxLoads || heap > maxHeapBytes;
 
-  const start = async (target: { url: string; site: SiteInfo; noted: readonly string[] }): Promise<Lane> => {
+  const start = async (target: Target): Promise<Lane> => {
     const fresh = loads === 0;
     const open = opened();
     try {
-      const answer = await answered(open, { kind: "load", url: target.url, site: target.site, noted: target.noted }, "Loading the render entry");
-      heap = answer.kind === "load" ? answer.heap : 0;
+      const answer = await answered(open, { kind: "load", url: target.build.entryUrl, site: target.site, noted: notedIn(target.build) }, "Loading the render entry");
+      if (answer.kind !== "load") throw new Error(`The render worker answered ${answer.kind} for a load.`);
+      if (answer.isTouched) {
+        await recycle();
+        return start(target);
+      }
+      heap = answer.heap;
+      before = target.build.chunks;
+      changers = answer.changed.length === 0 ? undefined : learn(target.build, answer.changed).catch(() => new Map());
+      tracing = Promise.all([tracing, changers]);
     } catch (error) {
       if (!fresh && lane === undefined) return start(target);
       if (fresh) await recycle();
@@ -104,19 +136,21 @@ export function createRenderer(log: (line: string) => void): Renderer {
   };
 
   return {
-    prepare(url, noted) {
-      if (!worn() && !lacks(noted)) opened().send({ kind: "import", url, noted }, "Loading the render entry").catch(() => undefined);
+    prepare(build) {
+      const send = (): void => void opened().send({ kind: "import", url: build.entryUrl, noted: notedIn(build) }, "Loading the render entry").catch(() => undefined);
+      if (worn()) return;
+      if (changers === undefined) send();
+      else void isLeft(build).then((left) => left || send());
     },
 
-    async load(url, site, noted) {
+    async load(build, site) {
       if (loads > 0 && worn()) {
         log(`Restarting the render worker after ${loads} rebuilds, with ${Math.round(heap / 1024 / 1024)} MB of heap in use.`);
         await recycle();
       }
-      if (lacks(noted)) await recycle();
-      known = new Set(noted);
-      await start({ url, site, noted });
-      wanted = { url, site, noted };
+      if (loads > 0 && (await isLeft(build))) await recycle();
+      await start({ build, site });
+      wanted = { build, site };
     },
 
     async page(route, params) {
@@ -151,6 +185,11 @@ export function createRenderer(log: (line: string) => void): Renderer {
     },
 
     recycle,
+
+    async close() {
+      await recycle();
+      await tracing;
+    },
 
     async renew() {
       if (loads < 2) return false;

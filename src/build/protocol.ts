@@ -30,7 +30,7 @@ export type Response =
   | { id: number; ok: true; kind: "import" }
   | { id: number; ok: true; kind: "moved"; moved: readonly Moved[] }
   | { id: number; ok: true; kind: "trace"; seen: Traced }
-  | { id: number; ok: true; kind: "load"; heap: number }
+  | { id: number; ok: true; kind: "load"; heap: number; changed: readonly string[]; isTouched: boolean }
   | { id: number; ok: true; kind: "paths"; params: readonly Record<string, string>[]; ms?: number }
   | { id: number; ok: true; kind: "render"; html: string; usage: PageUsage }
   | { id: number; ok: true; kind: "renderFile"; body: string | Uint8Array }

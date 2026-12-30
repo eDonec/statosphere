@@ -6,7 +6,7 @@ import ss2002 from "../compiler/diagnostics/ss2002.ts";
 import { createContext, finish, RenderProblem, stateOf } from "../render/context.ts";
 import { $k, Html, write } from "../render/html.ts";
 import { pageUrl, paramProblem, type Route, withBase } from "../router/routes.ts";
-import { loaded as settle, moved, note, seen, watch } from "../render/changed.ts";
+import { keptNow, loaded as settle, moved, note, seen, watch } from "../render/changed.ts";
 import { gzipBytes } from "./budgets.ts";
 import { inlineHashes } from "./hash.ts";
 import { serverModuleResolver } from "./module-resolve.ts";
@@ -70,13 +70,19 @@ function serve(port: MessagePort): void {
   let loaded: { entry: RenderEntry; site: SiteInfo } | undefined;
   let built: readonly BuiltPage[] = [];
   let folder: string | undefined;
+  let isTouched = false;
 
-  const importEntry = (url: string): Promise<unknown> => {
+  const importEntry = async (url: string): Promise<unknown> => {
     if (folder === undefined) {
       folder = new URL(".", url).href;
       registerHooks({ resolve: serverModuleResolver(folder) });
     }
-    return import(url);
+    const isOther = keptNow();
+    try {
+      return await import(url);
+    } finally {
+      isTouched ||= isOther();
+    }
   };
 
   const state = () => {
@@ -179,8 +185,9 @@ function serve(port: MessagePort): void {
         const imported = (await importEntry(request.url)) as { routes?: RenderEntry };
         if (imported.routes === undefined) throw new Error(`\`${request.url}\` exports no \`routes\`.`);
         loaded = { entry: imported.routes, site: request.site };
-        settle();
-        return { id, ok: true, kind: "load", heap: getHeapStatistics().used_heap_size };
+        const touched = isTouched;
+        isTouched = false;
+        return { id, ok: true, kind: "load", heap: getHeapStatistics().used_heap_size, changed: settle(), isTouched: touched };
       }
       case "moved":
         return { id, ok: true, kind: "moved", moved: moved() };

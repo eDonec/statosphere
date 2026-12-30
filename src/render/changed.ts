@@ -164,12 +164,16 @@ export function $own(file: string, values: Readonly<Record<string, readonly [rea
     const seen = watched?.get(key);
     if (seen !== undefined) seen.since = lookedAt();
     if (timed.has(key) && isPlain({ read })) times.set(key, looks);
-    walk(value, (one) => {
-      if (noted.has(one)) return undefined;
-      const held = heldIn(one);
-      noted.set(one, { file, held });
-      return held;
-    });
+    try {
+      walk(value, (one) => {
+        if (noted.has(one)) return undefined;
+        const held = heldIn(one);
+        noted.set(one, { file, held });
+        return held;
+      });
+    } catch {
+      own.delete(name);
+    }
   }
 }
 
@@ -233,8 +237,17 @@ function leadsTo(start: unknown, among: ReadonlySet<unknown>): boolean {
   return isFound;
 }
 
-export function loaded(): void {
-  early = new Map([...movedNow().keys()].map((own) => [own, contentsOf(own)]));
+// The values that the modules changed as they loaded, by their keys.
+export function loaded(): string[] {
+  const found = movedNow();
+  early = new Map([...found.keys()].map((own) => [own, contentsOf(own)]));
+  return [...found].flatMap(([own, one]) => (wanted.has(one.file) && !(own.isCache && isGrown(own, isHeld(own.value) ? noted.get(own.value)?.held : undefined)) ? [keyOf(one)] : []));
+}
+
+// Tells later whether a value of a module that has run already is another one since.
+export function keptNow(): () => boolean {
+  const kept = [...owned].flatMap(([file, names]) => [...names].flatMap(([name, own]) => (own.isCache ? [] : [{ file, name, own, before: contentsOf(own) }])));
+  return () => kept.some(({ file, name, own, before }) => owned.get(file)?.get(name) === own && !isAlike(before, own));
 }
 
 export function moved(): readonly Moved[] {

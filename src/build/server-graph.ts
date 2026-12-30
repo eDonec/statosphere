@@ -30,7 +30,7 @@ import { byCodeUnit, type Route } from "../router/routes.ts";
 import { apartPrefix, inSourceOrder, withoutApart } from "./module-order.ts";
 import { createModuleStore, type ModuleStore } from "./module-store.ts";
 import { withoutUnkept } from "./moved-values.ts";
-import { orderOf, placesFrom, runTooEarly } from "./run-order.ts";
+import { chunksOf, orderOf, placesFrom, runTooEarly } from "./run-order.ts";
 import { createStackMap, type StackMap, writtenPrefix } from "./stack-map.ts";
 
 export interface ServerBuild {
@@ -48,6 +48,8 @@ export interface ServerBuild {
   mapStack: StackMap;
   // Where each module runs when a page of these files is the only one.
   placesOf: (files: readonly string[]) => ReadonlyMap<string, number>;
+  // The file that each module is in.
+  chunks: ReadonlyMap<string, string>;
 }
 
 export interface RegisteredComponent extends LiveComponent {
@@ -290,7 +292,7 @@ export function createServerGraph(
         const errors = (error as Partial<BuildFailure>).errors ?? [];
         // What a refused module emits is not worth an error of its own.
         if (errors.length === 0 || !errors.every(({ pluginName, location }) => pluginName === "" && location !== null && refused.has(location.file))) throw error;
-        return { entryUrl: "", written: [], inputs: new Set(), watched: watched(), modules: new Map(), assets: [], diagnostics: [...record.diagnostics].sort(compareDiagnostics), components: [], models: new Map(), codes: new Map(), mapStack: async (stack) => stack, placesOf: () => new Map() };
+        return { entryUrl: "", written: [], inputs: new Set(), watched: watched(), modules: new Map(), assets: [], diagnostics: [...record.diagnostics].sort(compareDiagnostics), components: [], models: new Map(), codes: new Map(), mapStack: async (stack) => stack, placesOf: () => new Map(), chunks: new Map() };
       }
       const outputs = Object.entries(result.metafile.outputs);
       const entryOutput = outputs.find(([, output]) => output.entryPoint === renderEntryPath)?.[0];
@@ -315,6 +317,7 @@ export function createServerGraph(
         models: new Map([...models].sort(([a], [b]) => byCodeUnit(a, b))),
         codes: new Map(record.codes),
         placesOf: placesIn(result.metafile),
+        chunks: chunksOf(result.metafile),
         mapStack: createStackMap({ root: absRoot, metafile: result.metafile, files: result.outputFiles, lines: result.lines, mapped: mapped() }),
       };
     },

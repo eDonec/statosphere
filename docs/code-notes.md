@@ -962,6 +962,7 @@ Terms are defined in `SPEC.md` section 3.
 ### `stato dev`
 
 - `src/dev/site.ts` runs updates, page renders and closing one after another (`serial`), so a render never meets a half-loaded build: a render is two worker messages, `paths` then `render`, and a `load` between them would lose the page index.
+- Dev notes the values of all modules, not only of those that a script reaches, so the worker can say which ones changed as the modules loaded (`changed` in the answer to `load`). If there are any, `learn` in `renderer.ts` runs the build once more in a worker of its own, beside everything else, and keeps which files changed which. `isLeft` asks before the next build is imported whether such a file has another chunk while the changed one has not. A module that begins to change another is seen only as it runs: `keptNow` compares around each import, and `isTouched` makes the renderer load again.
 - The render worker switches to a new entry only after the server, client and CSS builds have all succeeded.
   It imports the entry's modules as soon as the server build has written them (`renderer.prepare`, the `import` message), which runs their module-scope code but changes no page; a failed import is ignored there, because the `load` that follows reports it.
   A server build with an error writes nothing to the module store.
