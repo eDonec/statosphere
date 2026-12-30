@@ -9,7 +9,7 @@ import { copiesAround, copiesIn, sharedLoop, sideTest, writeConditionalBlock } f
 import { hasControls } from "./controls.ts";
 import { effectMask, hasEffectsInFlush, isReentrant, writeEffects } from "./effects.ts";
 import { keptStates } from "./resource.ts";
-import { fieldRead, holdsInstances, keepsSends, liveReads, pulls, sends, sharedReads, writeSeen, writeSends, writeTold } from "./shared.ts";
+import { fieldRead, holdsInstances, keepsSends, liveReads, pulls, sends, sharedReads, writeAgain, writeSeen, writeSends, writeTold } from "./shared.ts";
 import { sharedText, writeClientList, writeProjection } from "./lists.ts";
 
 const valueSlot = "\u0000";
@@ -87,13 +87,9 @@ export function writeValue(out: Splice, component: ComponentModel, source: strin
   out.insert('].filter(Boolean).join(" ")');
 }
 
-// A child skips what is the same as before, so a function that may answer otherwise is given as a new one.
 export function writeHanded(out: Splice, component: ComponentModel, source: string, { target, expression }: Binding): void {
-  const isAgain = (target.kind === "pass" || target.kind === "part") && target.again === true;
-  const isPlain = isAgain && component.takes.some(({ capture, reads }) => capture === undefined && reads.some(({ range }) => range.start === expression.start && range.end === expression.end));
-  if (isAgain && !isPlain) out.insert("(($given) => $given?.bind?.() ?? $given)(");
-  copyCode(out, component, source, expression);
-  if (isAgain) out.insert(isPlain ? "?.bind()" : ")");
+  if ((target.kind === "pass" || target.kind === "part") && target.again === true) writeAgain(out, component, source, expression);
+  else copyCode(out, component, source, expression);
 }
 
 export function writePush(out: Splice, component: ComponentModel, source: string, group: readonly Binding[], el: string, depth: string): void {

@@ -293,6 +293,7 @@ export function settleProvided(work: Work, component: ComponentWork, names: Name
     const isWritten = isWrittenField(work, component, field);
     if (!isFunction || isWritten) field.mask = readMask(component, names, value);
     if (isFunction && isWritten) field.fresh = isFunctionLike(unwrap(value)) ? "made" : "named";
+    if (!isFunction && isWritten && given.kept && component.states.some(({ called, bit }) => called === true && (field.mask & (1 << bit)) !== 0)) field.fresh = "handed";
   }
 }
 

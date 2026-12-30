@@ -1,5 +1,5 @@
 import { isPushed } from "../analyse/flush.ts";
-import type { Channel, ChannelField, ClientList, ComponentModel, FlushBlock, RowPart, StateVariable } from "../analyse/model.ts";
+import type { Range, Channel, ChannelField, ClientList, ComponentModel, FlushBlock, RowPart, StateVariable } from "../analyse/model.ts";
 import { hasInstances } from "../analyse/rows.ts";
 import { sendsOf } from "../analyse/shared.ts";
 import type { Splice } from "../splice.ts";
@@ -113,6 +113,14 @@ export function writeKeyed(out: Splice, component: ComponentModel, name: string,
   out.insert("]))[0];\n");
 }
 
+// A reader skips what is the same as before, so a function that may answer otherwise is given as a new one.
+export function writeAgain(out: Splice, component: ComponentModel, source: string, expression: Range): void {
+  const isPlain = component.takes.some(({ capture, reads }) => capture === undefined && reads.some(({ range }) => range.start === expression.start && range.end === expression.end));
+  if (!isPlain) out.insert("(($given) => $given?.bind?.() ?? $given)(");
+  copyCode(out, component, source, expression);
+  out.insert(isPlain ? "?.bind()" : ")");
+}
+
 export function writeProviders(out: Splice, component: ComponentModel, source: string): void {
   const provided = component.channels.map((channel, at) => ({ ...channel, at })).filter(({ kind }) => kind === "provider");
   if (provided.length === 0) return;
@@ -123,7 +131,8 @@ export function writeProviders(out: Splice, component: ComponentModel, source: s
     for (const { name, value, mask, fresh } of fields) {
       if (fresh === undefined || value === undefined) continue;
       writeKeyed(out, component, `${id}_${name}`, mask, value.start, () => {
-        copyCode(out, component, source, value);
+        if (fresh === "handed") writeAgain(out, component, source, value);
+        else copyCode(out, component, source, value);
         if (fresh === "named") out.insert(".bind()");
       });
     }
