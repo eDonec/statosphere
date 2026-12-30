@@ -43,6 +43,7 @@ const normal = `(section) => {
     if (node.nodeType !== 1 || node.localName === "template" || node.localName === "script") return "";
     const attributes = [...node.attributes].filter(({ name }) => !own.test(name) && !(node.localName === "input" && name === "value")).map(({ name: key, value }) => key + "=" + JSON.stringify(name(key === "style" ? value.replace(/\\s+|;$/g, "") : value))).sort();
     if (node.localName === "input") attributes.push("VALUE=" + name(node.value));
+    if (node.localName === "span" && attributes.length === 0) return [...node.childNodes].map(write).join("");
     return "<" + [node.localName, ...attributes].join(" ") + ">" + [...node.childNodes].map(write).join("") + "</>";
   };
   return write(section);
