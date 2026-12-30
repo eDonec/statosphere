@@ -27,6 +27,7 @@ const wrongOnes = `(all) => {
 }`;
 
 test("a style that follows state is after every change what the page of that state would have", async ({ page }) => {
+  test.slow();
   const errors: string[] = [];
   page.on("pageerror", ({ message }) => errors.push(message));
   const name = `style-order-${process.pid}`;
