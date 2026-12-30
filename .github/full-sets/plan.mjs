@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 // `only` in random.json holds beginnings of names such as rows-webkit-build-854; without it all run.
-const { only } = JSON.parse(readFileSync(new URL("random.json", import.meta.url), "utf8"));
+export const { only } = JSON.parse(readFileSync(new URL("random.json", import.meta.url), "utf8"));
 const engines = ["chromium", "firefox", "webkit"];
 const from = (first, count) => Array.from({ length: count }, (_, at) => first + at);
 const run = (set, engine, mode, count, seeds) => ({ set, engine, mode, count, seeds });

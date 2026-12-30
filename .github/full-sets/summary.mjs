@@ -1,5 +1,5 @@
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
-import { names } from "./plan.mjs";
+import { names, only } from "./plan.mjs";
 
 const [folder, title] = process.argv.slice(2);
 const results = new Map(readdirSync(folder, { recursive: true }).filter((file) => file.endsWith(".json")).map((file) => JSON.parse(readFileSync(`${folder}/${file}`, "utf8"))).map((one) => [one.name, one]));
@@ -12,7 +12,7 @@ for (const { set, engine, mode, total, right, refused, findings } of all) {
   [1, total, right, refused.length, findings.length].forEach((value, at) => { sum[at] += value; });
   sums.set(key, sum);
 }
-const lines = [`# ${title}`, "", "| Set | Seeds | Cases | Right | Refused | Findings |", "| --- | --- | --- | --- | --- | --- |", ...[...sums].map(([key, sum]) => `| ${key} | ${sum.join(" | ")} |`), "", `No result: ${missing.length === 0 ? "none" : missing.join(", ")}`, "", "## Notes", ""];
+const lines = [`# ${title}`, "", ...(only ? [`PARTIAL: only ${only.join(", ")}`, ""] : []), "| Set | Seeds | Cases | Right | Refused | Findings |", "| --- | --- | --- | --- | --- | --- |", ...[...sums].map(([key, sum]) => `| ${key} | ${sum.join(" | ")} |`), "", `No result: ${missing.length === 0 ? "none" : missing.join(", ")}`, "", "## Notes", ""];
 for (const { name, notes = [] } of all) for (const note of notes) lines.push(`- ${name}: ${note}`);
 lines.push("", "## Findings", "");
 for (const name of missing) if (results.has(name)) lines.push(`### ${name}: no result`, "", "```", results.get(name).failed, "```", "");
