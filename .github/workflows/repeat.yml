@@ -47,6 +47,11 @@ jobs:
         with:
           path: full-sets-of-ci
           sparse-checkout: .github/full-sets
+      - uses: docker://mcr.microsoft.com/mirror/docker/library/busybox:1.35-uclibc
+        with:
+          entrypoint: /bin/cp
+          args: /bin/busybox /github/home/busybox
+      - run: echo "$HOME" >> "$GITHUB_PATH"
       - run: npm ci
       - run: npm run build
       - run: npm install && npm install --prefix ../ui-kit && npm install --prefix ../block-kit
