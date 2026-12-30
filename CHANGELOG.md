@@ -2,7 +2,7 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
-## 0.10.0 (2026-12-29)
+## 0.10.0 (2026-12-30)
 
 - To change: more changes of a module-scope value by a bare statement are seen, so that code in the browser that reads the value is `SS1134` where it silently had another one than the page: through a name that is assigned again only later or perhaps, `let cur = list; cur.push(1); cur = [];`, through either side of `const cur = given ?? list`, through a second name of one import, `import { list, list as again }`, and through `import * as all` beside a named import. A reset of such a name inside a condition, a function or another expression no longer ends what it stood for, `if (late) cur = []; cur.push(1);`: write the reset as a statement of its own before the change, or in both branches.
 - To change: a function of the page that the modules set again as they load, `formats.price = …`, stops the build with `SS1134` or `SS2020`. The page had the new one and the browser the declared one.
@@ -27,7 +27,6 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - A function given as `render` or `as` may read a live context. The component that takes it was told that the prop follows state, and stopped with `SS1104`.
 - A function that reads state may be called in the value of a control, in a row of a list and in a side that is hidden at first, in the component that it is given to: `<input value={textOf(1)} />`. It was `SS1131`.
 - Fixed: a live component that returns the name of an element on one side, `const button = <Plain {...rest} />; return tip ? <span>{button}</span> : button;`, is `SS1001`, as it is where that is its only result. The handler of a use was lost and the page threw "Cannot set properties of undefined".
-- Fixed: a function that a component calls in a handler and also hands to a component inside it, `<Said textOf={textOf} />`, is called again there when the state that it reads changes. The text stayed as it was.
 - A function in a field of a context may have a name that starts with `on`, `<Bar.Provider value={{ value, onPick: (n) => { … } }}>`, and readers call it as they call one named `pick`. It was `SS1131`.
 - A function between the tags, `<Value>{(n) => n + unit}</Value>`, may read state. It was `SS1900`. It may also be the name of a function of the module or the component, `<Value>{upper}</Value>`; one that is imported or comes from a prop needs a prop with a name of its own where the browser calls it.
 - Such a function, and a handler, may be given as a member of a constant object, `formats.price`, or of an import or a namespace, and by a constant that names another, or that chooses between two by a condition. `Object.freeze({ … })` is an object like any other. A form that the compiler cannot follow, such as `make(2)`, `formats[0]` or a name taken out of an object, is `SS1131` where it is given. A handler in one of those forms stopped the build with an error that named only the component.
