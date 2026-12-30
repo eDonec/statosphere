@@ -48,6 +48,11 @@ export function bindingStatement(
     case "part":
     case "pass":
       throw new Error("A pass and a part are written by the flush and by the fill of a row.");
+    case "behaviour": {
+      const json = `JSON.stringify(${value})`;
+      if (element === "$root") return `$root.setAttribute("data-p-" + $root.dataset.u, ${json})`;
+      return target.given ? `${element}.setAttribute("data-p" + (${element}.dataset.u ? "-" + ${element}.dataset.u : ""), ${json})` : `${element}.dataset.p = ${json}`;
+    }
     case "text":
       if (shape !== "string" && shape !== "number") return unsupported(target, shape);
       return `${guardsText({ target, shape }) ? textNode(element) : `(${element}.childNodes[1] ? ${element} : ${element}.lastChild || ${element}).textContent`} = ${value}`;

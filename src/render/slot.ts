@@ -85,7 +85,7 @@ export function $slot(added: Props, given: Props | undefined, prop: string | und
   }
   if (value instanceof Own && value.places !== undefined) all[places] = value.places;
   if (urls.length > 0) all[followed] = urls;
-  if (all.use instanceof BehaviourReference && typeof tagOf(value) === "function") all.use = new BehaviourReference(all.use.id, all.use.file, all.use.given, `${file}:${position}`);
+  if (all.use instanceof BehaviourReference && typeof tagOf(value) === "function") all.use = new BehaviourReference(all.use.id, all.use.file, all.use.given, `${file}:${position}`, all.use.late);
   return all;
 }
 

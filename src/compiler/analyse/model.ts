@@ -143,6 +143,8 @@ export interface ComponentModel {
   built: readonly BuiltCall[];
   gives: readonly Given[];
   passive: boolean;
+  // It would be `passive`, but for a function that it gives to a provider, and marks no element of its own but those of children.
+  holding: boolean;
   // The component this one returns in place of an element of its own.
   core: Core | undefined;
   // Which of the things it may return this is compiled for. The first one has the plain name.
@@ -276,6 +278,8 @@ export interface Channel {
   context: string;
   // The first provider that makes a context of the build follow state.
   followed: string | undefined;
+  // Of such a provider: it gives first values only, so it follows nothing where the build has them.
+  first?: boolean;
   // Of a consumer of such a context: where the build writes the fields it reads if the provider around it follows nothing.
   capture: number | undefined;
   // Of such a consumer: whether a field it reads may be a function, which only the provider has.
@@ -361,6 +365,7 @@ export interface Run {
   body: Range;
   last: number | undefined;
   guarded: boolean;
+  assigns: number;
   value: boolean;
   awaits: readonly Range[];
 }
@@ -451,6 +456,7 @@ export interface Wrapper {
   callsThis: boolean;
   value: boolean;
   guarded: boolean;
+  assigns: number;
 }
 
 export interface MarkedElement {
@@ -571,6 +577,8 @@ export type BindingTarget =
   // Entries of which a later one may decide over an earlier one, so they are written together, in the order of the object.
   | { kind: "style"; form: "ordered"; entries: readonly StyleEntry[] }
   | { kind: "text"; edited?: true }
+  // What a behaviour is given, where a first value in it comes with the first pass. `given` is one on the element of a component.
+  | { kind: "behaviour"; given: boolean }
   // `own` is what a given element has: `undefined` there is a value, and in a use that gives none it is not.
   // `hidden` is the slot that takes what the element has: a projection sets it on its row.
   // `again` is a function from the root of this component, the same one also where the state that it reads has changed.

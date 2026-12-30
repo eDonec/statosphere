@@ -178,7 +178,7 @@ export function writeCheck(out: Splice, component: ComponentModel, source: strin
 }
 
 export const isCheckable = (component: ComponentModel, { mask, target }: Binding): boolean =>
-  target.kind !== "pass" && component.states.every(({ origin, bit }) => origin === undefined || (mask & (1 << bit)) === 0);
+  target.kind !== "pass" && target.kind !== "behaviour" && component.states.every(({ origin, bit }) => origin === undefined || (mask & (1 << bit)) === 0);
 
 export function writeChecks(out: Splice, component: ComponentModel, source: string): void {
   const single = component.elements
@@ -218,11 +218,10 @@ function onElement(
 function writeBlock(out: Splice, component: ComponentModel, source: string, indices: readonly number[], depth: string): void {
   for (const group of groups(component, indices)) {
     onElement(out, component, source, group, depth, true, (el, inner) => {
-      if (group[0]?.target.kind === "pass") {
-        writePush(out, component, source, group, group[0].element === -1 ? "$core" : el, inner);
-        return;
-      }
+      const passed = group.filter(({ target }) => target.kind === "pass");
+      if (passed.length > 0) writePush(out, component, source, passed, passed[0]?.element === -1 ? "$core" : el, inner);
       for (const binding of group) {
+        if (binding.target.kind === "pass") continue;
         writeStatement(out, component, source, binding, el, inner);
         writeShown(out, component, binding, el, inner);
       }

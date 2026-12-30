@@ -344,6 +344,7 @@ export function findComponents(work: Work): void {
       built: [],
       gives: [],
       passive: false,
+      holding: false,
       core: undefined,
       rootless: false,
       again: part === undefined && placeOf(work, node)?.again === true,

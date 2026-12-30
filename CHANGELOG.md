@@ -2,10 +2,20 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
-## Unreleased
+## 0.11.0 (2026-12-30)
 
 - To change: give an object of the module scope its final functions where it is declared, `const formats = { pick: () => 2 };`. A handler that is or calls a member of it, `onPick={formats.pick}` or `onClick={() => formats.pick()}`, stops the build where the member was set again while the modules loaded, by a function, a loop or another module (`SS2020`). The browser silently called the declared one. A handler that gets there through another function of the component is still not seen, nor is an import that the module needs for handlers alone, nor a member in a module that asks for `typeof window`. Tests and libraries are not looked at.
 - To change: `Object.assign(config, …)`, `Object.defineProperty`, `Object.defineProperties` and `Reflect.set` at the top of a module count as a change of their first argument, so code in the browser that reads it is `SS1134`, as it is after `config.size = 2;`. The browser had the value from before.
+- A function that makes elements may stand between the tags of a component in a row of a list in state, `<List>{(item) => <Item value={item} />}</List>`, as it may in an attribute. It was `SS1310`. One that reads the row is still refused, and the message says to give the component what it reads.
+- A behaviour may be given a first value in a row of a list in state and in a side that is shown later, `let first = $state(open);` with `use={popover.with({ open: first })}`. The browser writes it to the element before the behaviour starts. It was `SS1900`.
+- A component may give such a first value to a context of the build there, `<Field.Provider value={{ start }}>` with `let start = $state(value);`. Its readers take the value once, when the row or the side starts, and may give it to a behaviour. It was `SS1900`. A site without such a row or side pays nothing, and elsewhere a use that is given fixed values pays nothing either. A page where the component runs anyway pays as with any live prop: 447 B more script, gzipped, for a small component with a state of its own.
+- Fixed: what such a function made in a row did not end with the row. An `$effect` of a component in it went on after the row was removed, and a component that calls `$id` there stopped the build.
+- Fixed: a function written in the use of a component in a row, `<Box label={(one) => one.toUpperCase()} />`, was taken for one that reads the row. A component that called it in its body, `const shown = label(value);`, was refused with `SS1131` or `SS1104`.
+- Fixed: a list, a branch or a choice of elements over a first value that nothing assigns, `{first.map((one) => <option key={one} value={one} />)}`, made its component live and put a script on the page. It is plain HTML, as a text of it is.
+- Fixed: a constant made with `$derived` from a first value, `let first = $state(value);`, may be given to a component. It was `SS1900`, with the advice to write the `$derived` that was there.
+- Fixed: a component read from the item of a constant list in a row, `{links.map((link) => <a key={link.href} href={link.href}><link.icon /></a>)}`, ended the build with `link is not defined`, or with an `SS1134` that named the icon. It is `SS1900` as every tag read from an item is, and says to write the list in a component of its own, where it builds.
+- Fixed: an assignment to a state that only handlers read wrote the page again in a component where all that follows state reads the same one. In `<details open={menu.open} onClick={() => (pressed = true)}>` the details closed as soon as a visitor opened it. Such an assignment does nothing to the page, and the script is smaller by it.
+- Fixed: a function that a component gives to a context provider is called with its value where the build writes a side that is hidden or a row without an item. The build stopped with `SS1131`, or with an error of the component that read it.
 
 ## 0.10.0 (2026-12-30)
 

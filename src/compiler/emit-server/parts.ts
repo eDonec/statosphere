@@ -39,6 +39,7 @@ const nothing: LiveParts = {
   withheld: () => [],
   isBinding: (expression) => isFilled(expression) && !isStyle(expression),
   calledAt: () => undefined,
+  behaviourAt: () => undefined,
   mark: () => undefined,
   late: () => undefined,
   isField: () => false,

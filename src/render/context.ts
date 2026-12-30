@@ -379,9 +379,9 @@ function isLentBy(around: Root | undefined, giver: string | undefined, own: stri
   return isFound;
 }
 
-export function $lend(ctx: RenderContext, id: string, load: string | undefined, own: string | undefined, gives: boolean, write: (data?: Island) => string, data?: Island): string {
+export function $lend(ctx: RenderContext, id: string, load: string | undefined, own: string | undefined, gives: boolean, write: (data?: Island) => string, data?: Island, arrived = true): string {
   const frame = frameOf(ctx);
-  if (load !== undefined || !isLentBy(frame.root, gives ? id : undefined, own) || frame.names === undefined || frame.outer !== undefined || isLate(frame.root)) return write(data);
+  if (!arrived || load !== undefined || !isLentBy(frame.root, gives ? id : undefined, own) || frame.names === undefined || frame.outer !== undefined || isLate(frame.root)) return write(data);
   // Its markup is written before its root, so a data island after it comes too late.
   frame.root = { id, load, waits: frame.waits, lent: { isUsed: false }, write: () => write(), above: frame.root };
   return lentToken;

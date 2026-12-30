@@ -14,7 +14,7 @@ import { type Analysis, analyse, refusalOf } from "./analyse/index.ts";
 import { readsFacts } from "./analyse/load.ts";
 import { givenPlaces, type Followed, followPasses, heldIn, type ModulePasses, modulePasses, type SitePasses } from "./analyse/passes.ts";
 import type { GivenPlace } from "./ts/elements.ts";
-import { followPlaces, type Places } from "./analyse/places.ts";
+import { followSite, type Places } from "./analyse/places.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
 import { composed, isOpen } from "./emit-client/compose.ts";
 import { corePrefix, devModule, emitClient, emitWhole, ownPrefix } from "./emit-client/index.ts";
@@ -519,7 +519,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       }
       if (changed) found = followPasses(modules, find);
     }
-    return { ...found, places: followPlaces(modules, find, found) };
+    return followSite(modules, find, found);
   };
 
   const importedFacts = async (path: string, specifiers: readonly string[], site: Site): Promise<Map<string, Facts>> => {
@@ -565,7 +565,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       });
       const moving = [...contexts].flatMap(([other, named]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...named].map(([context, { fields, fixed, unread, written, functions, asked }]) => [context, [...asked].sort(), [...fields.keys()].sort(), [...unread].sort(), [...written].sort(), [...functions].map(([field, { readers }]) => [field, ...[...readers].map((reader) => toRootPath(root, reader)).sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)), ...[...fixed.keys()].sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1))])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...named].map(([context, { fields, fixed, first, unread, written, functions, asked }]) => [context, [...asked].sort(), [...fields.keys()].sort(), [...first].sort(), [...unread].sort(), [...written].sort(), [...functions].map(([field, { readers }]) => [field, ...[...readers].map((reader) => toRootPath(root, reader)).sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)), ...[...fixed.keys()].sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1))])] : [];
       });
       return [...found.sort(), "", ...placed.sort(), "", ...moving.sort(), String(doubted.has(path)), given].join("\n");
     };

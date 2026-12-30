@@ -68,7 +68,10 @@ const refused: readonly (readonly [string, string, string, string, string])[] = 
   ["a `key` on a component inside a row", box(row("<Pair key={p.id} a={p.name}>x</Pair>"), "", pair("<b>{a}</b>")), "key={p.id} a", "A `key` attribute on `<Pair>` in a client-list row", none],
   ["a provider in a row", box(row("<Tone.Provider value=\"b\"><b>x</b></Tone.Provider>"), "", "const Tone = $context(\"a\");"), "Tone.Provider", "`<Tone.Provider>` in a client-list row, a tag whose component the compiler cannot find,", none],
   ["a tag read from the item", box(row("<p.tag>x</p.tag>")), "p.tag", "A tag read from the item of a client-list row", none],
+  ["a component read from the item of a constant list in a row", box(row("{parts.map((part) => <b key={part.name}><part.icon /></b>)}"), "", "const Icon = () => <i>x</i>;\nconst parts = [{ name: \"a\", icon: Icon }];"), "part.icon", "A tag read from the item of a client-list row", none],
 ];
+
+const many = 'const Many = ({ children }: { children: (one: string) => JSX.Element }) => <p>{["a"].map((one) => children(one))}</p>;';
 
 const reported: readonly (readonly [string, string, string, string])[] = [
   ["a row that is a fragment", box("<ul>{items.map((p) => <>{p.name}</>)}</ul>"), "SS1300", "<>{p.name}"],
@@ -83,6 +86,8 @@ const reported: readonly (readonly [string, string, string, string])[] = [
   ["a child of type `any`", box(row("{p.loose}")), "SS1310", "p.loose"],
   ["a child of type `unknown`", box(row("{p.hidden}")), "SS1310", "p.hidden"],
   ["JSX in an expression that is no branch", box(row("{[<b>x</b>]}")), "SS1310", "[<b>"],
+  ["a function between the tags of a component that reads the item", box(row("<Many>{(one) => <b>{one}{p.name}</b>}</Many>"), "", many), "SS1310", "p.name}</b>"],
+  ["a function in an attribute that reads the item", box(row("<Many children={(one) => <b>{one}{p.name}</b>} />"), "", many), "SS1310", "p.name}</b>"],
   ["`await`", box("<ul>{items.map(async (p) => <li key={p.id}>{await Promise.resolve(p.name)}</li>)}</ul>"), "SS1310", "await Promise"],
   ["a side that is text", box(row('{p.done ? <b>x</b> : "none"}')), "SS1310", "p.done"],
   ["a side of a type nothing is known of", box(row("{p.done && <b>{p.loose}</b>}")), "SS1310", "p.loose"],
@@ -99,6 +104,8 @@ const accepted: readonly (readonly [string, string, readonly string[]])[] = [
   ["a component in a row that holds a component", box(row("<Pair a={p.name} />"), "", pair("<b><Plain /></b>")), []],
   ["a component in a row that holds a branch", box(row("<Pair a={p.name} />"), "", pair("<b>{a && <i />}</b>")), ['$push($e2, [p.name]);']],
   ["a component in a row with text beside a value", box(row("<Pair a={p.name} />"), "", pair("<b>by {a}</b>")), []],
+  ["a function that reads nothing, called in a statement of a component in a row", box(row('<Says of={(one) => one.trim()} />'), "", "function Says({ of }: { of: (one: string) => string }) {\n  const said = of('x');\n  if (!said) throw new Error();\n  return <b>{said}</b>;\n}"), []],
+  ["a constant list with a component from its item, in a component in a row", box(row("<Parts at={p.name} />"), "", "const Icon = () => <i>x</i>;\nconst parts = [{ name: \"a\", icon: Icon }];\nfunction Parts({ at }: { at: string }) {\n  return <div>{parts.map((part) => <b key={part.name}><part.icon />{at}</b>)}</div>;\n}"), []],
   ["a component in a row with a statement", box(row("<Two a={p.name} />"), "", "function Two({ a }: { a: string }) {\n  const b = 'x'.padEnd(2);\n  return <b title={b}>{a}</b>;\n}"), []],
   ["a component in a row that calls `$id`", box(row("<Pair a={p.name} />"), "", pair("<b id={$id()}>{a}</b>")), ['$row.dataset.k ?? $fresh($row, ++$n1);']],
   ["a component with state as a side", box(row("{p.done && <Live />}")), []],
@@ -106,7 +113,7 @@ const accepted: readonly (readonly [string, string, readonly string[]])[] = [
   ["a component with a `$ref`", box(row("<Reach />"), "", "function Reach() {\n  const at = $ref<HTMLElement>();\n  return <b ref={at} onClick={() => at?.focus()}>x</b>;\n}"), []],
   ["a handler of an event that does not bubble", box(row('<input onFocus={() => (q = "a")} />')), []],
   ["a `Capture` handler", box(row("x", ' onClickCapture={() => (q = "a")}')), ['$row.addEventListener("click", () => {', '}, true);']],
-  ["a handler that names a client function", box(row("x", " onKeydown={clear}"), 'const clear = () => { q = "b"; };'), ['$row.addEventListener("keydown", ($ev) => {\n      clear($ev);']],
+  ["a handler that names a client function", box(row("{q}", " onKeydown={clear}"), 'const clear = () => { q = "b"; };'), ['$row.addEventListener("keydown", ($ev) => {\n      clear($ev);']],
   ["a handler that stops the event", box(row("x", ' onKeydown={(e) => { e.stopPropagation(); q = "b"; }}')), ['$row.addEventListener("keydown", (e) => {\n      e.stopPropagation(); q = "b";']],
   ["a handler that passes the event on", box(row("x", " onKeydown={(e) => { q = String(e); }}")), []],
   ["nested handlers of one event", box(row('<b onKeydown={() => (q = "a")}>x</b>', ' onKeydown={() => (q = "b")}')), ['$row.addEventListener("keydown"', '$e3.addEventListener("keydown"']],

@@ -3,7 +3,7 @@ import { basename, resolve } from "node:path";
 import { modulePath } from "../source-packages.ts";
 import { formName } from "./forms.ts";
 import type { AnalyseInput, Work } from "./index.ts";
-import type { ComponentModel } from "./model.ts";
+import type { BindingTarget, ComponentModel } from "./model.ts";
 import { listsIn } from "./rows.ts";
 
 export function idKey(
@@ -82,5 +82,12 @@ export function longerIds(components: readonly Registered[], dev = false): Map<s
 export const isSideComponent = (component: ComponentModel, marker: number): boolean =>
   component.conditionals.some(({ sides }) => sides.some((side) => side.marker === marker && side.component !== undefined));
 
+const targetsAt = (component: ComponentModel, marker: number): readonly BindingTarget[] =>
+  [component, ...listsIn(component)].flatMap(({ bindings }) => bindings).flatMap(({ element, target }) => (element === marker ? [target] : []));
+
+export const isHanded = (component: ComponentModel, marker: number): boolean =>
+  component.gives.some(({ element }) => element === marker) || targetsAt(component, marker).some(({ kind }) => kind === "pass");
+
+// Whether a component writes the element.
 export const isPassed = (component: ComponentModel, marker: number): boolean =>
-  component.gives.some(({ element }) => element === marker) || [component, ...listsIn(component)].flatMap(({ bindings }) => bindings).some(({ element, target }) => element === marker && target.kind === "pass");
+  isHanded(component, marker) || targetsAt(component, marker).some((target) => target.kind === "behaviour" && target.given);

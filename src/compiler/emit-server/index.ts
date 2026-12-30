@@ -1,7 +1,7 @@
 import { decodeReferences } from "../html-tables.ts";
 import { sideOf } from "../analyse/branches.ts";
 import type { Binding, ClientList, ComponentModel, GivenMember, HandlerMember, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
-import { isPassed, isSideComponent, markerOf } from "../analyse/ids.ts";
+import { isHanded, isPassed, isSideComponent, markerOf } from "../analyse/ids.ts";
 import { borrowsTemplate, hasInstances, listsIn } from "../analyse/rows.ts";
 import { isWithin, rangeOf, refusalOf } from "../analyse/index.ts";
 import { initialOf } from "../analyse/resource.ts";
@@ -213,7 +213,7 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
     },
     own(opening: JsxTagged) {
       const found = marked.get(opening.getStart());
-      const passed = found !== undefined && isPassed(found[0], found[1].marker);
+      const passed = found !== undefined && isHanded(found[0], found[1].marker);
       return found === undefined || !passed ? undefined : { test: ownTest(found[0]), pieces: markerParts(out, helpers, found[0], found[1], source, isSideComponent(found[0], found[1].marker) ? "data-r" : "data-o") };
     },
     isShared(attribute: JsxAttribute) {
@@ -290,6 +290,13 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
     isInRow: (conditional) => inRows.includes(conditional),
     urlsOf: (spread: Node) => bindings.flatMap(({ held, target, expression }) => (held !== undefined && target.kind === "url" && isAt(spread, expression) ? [held] : [])),
     calledAt: (expression: Node) => bindings.find((binding) => binding.held === undefined && isAt(expression, binding.expression))?.called,
+    behaviourAt(expression: Node) {
+      const component = live.find((one) => one.bindings.some(({ target, expression: range }) => target.kind === "behaviour" && isAt(expression, range)));
+      const binding = component?.bindings.find(({ expression: range }) => isAt(expression, range));
+      const element = component?.elements.find(({ marker }) => marker === binding?.element);
+      const isMarked = component !== undefined && binding?.target.kind === "behaviour" && binding.target.given && element !== undefined && !isHanded(component, element.marker);
+      return isMarked ? markerParts(out, helpers, component, element, source, "data-o") : binding === undefined ? undefined : [];
+    },
     withheld: (spread: Node) => live.flatMap(({ withheld }) => withheld.flatMap(({ at, name }) => (at === spread.getStart() ? [name] : []))),
     unmixed: (opening: JsxTagged) => [...new Set(live.flatMap(({ unmixed }) => unmixed.flatMap(({ at, name }) => (at === opening.getStart() ? [name] : []))))].sort(),
     isBinding: (expression: Node) => bound.some((range) => isAt(expression, range)),
@@ -517,8 +524,11 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       if (name === undefined || input.model?.follows.includes(name.getText()) !== true) return undefined;
       // A provider may stand around the root as well as inside it.
       const component = shown.find(({ live, root }) => live && (isWithin(root, rangeOf(opening)) || isWithin(rangeOf(opening.parent), root)));
-      const provides = component?.channels.some(({ kind, context }) => kind === "provider" && context === name.getText()) === true;
-      return component === undefined || !provides ? "true" : component.passive ? stillTest(component) : undefined;
+      const provider = component?.channels.find(({ kind, context }) => kind === "provider" && context === name.getText());
+      if (component === undefined || provider === undefined) return "true";
+      const arrived = provider.first ? arrivedTest(component, provider.fields.reduce((all, { mask }) => all | mask, 0)) : undefined;
+      if (arrived !== undefined) return `!!(${arrived})`;
+      return component.passive ? stillTest(component) : undefined;
     },
     functions: new Set(input.model?.functions),
     untold: input.model?.untold ?? [],
@@ -666,6 +676,14 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       out.insert(`${label}${isOff ? "false" : guard}${wanted} ? `);
       emitPlain(node);
       out.insert(isVariableDeclaration(node.parent) && !isIdentifier(node.parent.name) ? " : {}" : " : null");
+      const mark = live?.behaviourAt(node);
+      const late = mark === undefined ? undefined : live?.late(node);
+      if (late !== undefined) out.insert(`, $load, ${late}`);
+      mark?.forEach((piece, index) => {
+        out.insert(index === 0 ? ", " : " + ");
+        if (typeof piece === "string") out.insert(literal(piece));
+        else piece();
+      });
     };
   };
 

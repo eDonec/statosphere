@@ -251,7 +251,8 @@ export function writeGiven(out: Splice, component: ComponentModel, source: strin
 }
 
 export function writeGivenTo(out: Splice, component: ComponentModel, source: string, group: readonly Given[], el: string, depth: string, flush: boolean): void {
-  out.insert(`${depth}${el}.$given = {\n`);
+  const mayMiss = component.holding && !component.inRows && el !== "$core" && el !== "$el";
+  out.insert(`${depth}${mayMiss ? `(${el} ?? {})` : el}.$given = {\n`);
   for (const given of group) {
     const inside = depth + indent;
     const from = given.source;
