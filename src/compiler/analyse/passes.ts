@@ -946,7 +946,7 @@ function asksOf(tree: SourceFile, fn: ComponentFunction): Ask[] {
     if (!isJsxExpression(node) || node.expression === undefined) return undefined;
     const attribute = isJsxAttribute(node.parent) ? node.parent : undefined;
     if (attribute !== undefined && isHandlerName(jsxAttributeName(attribute))) add(node.expression, true);
-    else if (!functionIn(node.expression, undefined).written) add(node.expression, false, isBeside(node));
+    else if (!functionIn(node.expression, undefined).written || isBeside(node)) add(node.expression, false, isBeside(node));
     return undefined;
   });
   return found;
