@@ -8,7 +8,7 @@ const head = 'import { Slot } from "statosphere";\nimport type { Children } from
 const button = '<button type="button" onClick={() => (n += "b")}>{n}</button>';
 const page = (use: string): string => `export function Page() {\n  let n = $state("a");\n  return <div>${button}${use}</div>;\n}\n`;
 const inner = `function Bad({ children, ...props }: P) {
-  return <button {...props} {...{ id: "x" }}>{children}</button>;
+  return <button {...props} {...{ title: "x" }}>{children}</button>;
 }
 function Inner({ render, ...props }: P & { render?: JSX.Element }) {
   return <Slot of={render ?? <button />} {...props} />;

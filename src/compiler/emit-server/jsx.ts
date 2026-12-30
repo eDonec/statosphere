@@ -580,8 +580,9 @@ function isBound(e: ServerEmit, property: JsxAttribute | JsxSpreadAttribute): bo
   return value !== undefined && e.live?.isBinding(value) === true;
 }
 
-const boundBefore = (e: ServerEmit, given: readonly (JsxAttribute | JsxSpreadAttribute)[], spread: JsxSpreadAttribute): string[] =>
-  given.slice(0, given.indexOf(spread)).filter(isJsxAttribute).filter((attribute) => isBound(e, attribute)).map(jsxAttributeName);
+const boundBefore = (e: ServerEmit, given: readonly (JsxAttribute | JsxSpreadAttribute)[], spread: JsxSpreadAttribute): string[] => [
+  ...new Set([...given.slice(0, given.indexOf(spread)).filter(isJsxAttribute).filter((attribute) => isBound(e, attribute)).map(jsxAttributeName), ...(e.live?.withheld(spread) ?? [])]),
+];
 
 // A spread of an object that must not hold these names.
 function writeWithout(e: ServerEmit, tag: string, names: readonly string[], spread: JsxSpreadAttribute, write = (): void => e.emitNode(spread.expression)): void {

@@ -98,15 +98,20 @@ export function holdBindings(work: Work, component: ComponentWork): Node[] {
         refuse(work, spread, `A spread that holds a live prop in a client-list row${passedTo(work, component.fn)}`, "The browser makes these rows, so the compiler has to see each attribute.", `Write the attributes out: \`<${jsxTagName(opening)} class={${held.base}.class} title={${held.base}.title}>\`.`);
       }
       const isOwn = own?.spread === spread;
-      const later = isOwn ? undefined : properties.find((other) => isJsxSpreadAttribute(other) && other !== own?.spread && other.getStart() > spread.getStart());
-      if (later !== undefined) {
-        refuse(
-          work,
-          later,
-          `A spread after one that holds a live prop, which it could replace${passedTo(work, component.fn) || ","}`,
-          "Only the build knows the names in the second object, so the browser could not tell whether the live value still counts.",
-          `Put \`${later.getText()}\` before \`${spread.getText()}\`, or write its attributes out.`,
-        );
+      const later = isOwn ? [] : properties.filter((other) => isJsxSpreadAttribute(other) && other !== own?.spread && other.getStart() > spread.getStart());
+      for (const other of later) {
+        const names = [...held.states.keys()].filter((prop) => !isOwnName(prop));
+        const special = names.find((prop) => !isPlainOn(work, opening, prop.toLowerCase()));
+        if (special !== undefined || (heldBy(component, other)?.states.size ?? 0) > 0) {
+          refuse(
+            work,
+            other,
+            `A spread after one that holds a live prop, which it could replace${passedTo(work, component.fn) || ","}`,
+            "Only the build knows the names in the second object, so the browser could not tell whether the live value still counts.",
+            `Put \`${other.getText()}\` before \`${spread.getText()}\`, or write its attributes out.`,
+          );
+        }
+        for (const name of names) component.withheld.push({ at: other.getStart(), name });
       }
       for (const [prop, state] of held.states) {
         // What a given element has of its own is no attribute of another one.
@@ -158,6 +163,9 @@ export function checkSpreads(work: Work, names: Names): void {
       }
       for (const attribute of (node.parent.parent as JsxTagged).attributes.properties) {
         if (attribute.getStart() > node.getStart()) break;
+        const held = attribute === node ? undefined : heldBy(component, attribute);
+        const twice = held && held.rename?.from === undefined ? namesIn(work, component, names, node).find((name) => [...held.states.keys()].some((prop) => prop.toLowerCase() === name.toLowerCase())) : undefined;
+        if (twice !== undefined) reportForm(work, node, `A spread that holds \`${twice}\`, which \`${attribute.getText()}\` before it holds as a live prop${passedTo(work, component.fn, twice) || ","}`, "The later value would stand in the page, and the browser would write the earlier one over it.", `Put \`${node.getText()}\` before \`${attribute.getText()}\`, or leave \`${twice}\` out of the object.`);
         const bound = component.syntax.bindings.some(({ expression }) => (expression.parent as Node) === attribute);
         if (isJsxAttribute(attribute) && bound && !isPlainOn(work, node.parent.parent as JsxTagged, jsxAttributeName(attribute).toLowerCase())) {
           reportForm(work, attribute, "A URL, a `value` or a `checked` bound to state before a spread, which could replace it,", "The browser checks or keeps the value of such an attribute by rules of its own, which an object does not follow.", `Write it after the spread: \`${node.getText()} ${attribute.getText()}\`.`);
