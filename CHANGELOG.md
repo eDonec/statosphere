@@ -16,6 +16,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - Fixed: a component read from the item of a constant list in a row, `{links.map((link) => <a key={link.href} href={link.href}><link.icon /></a>)}`, ended the build with `link is not defined`, or with an `SS1134` that named the icon. It is `SS1900` as every tag read from an item is, and says to write the list in a component of its own, where it builds.
 - Fixed: an assignment to a state that only handlers read wrote the page again in a component where all that follows state reads the same one. In `<details open={menu.open} onClick={() => (pressed = true)}>` the details closed as soon as a visitor opened it. Such an assignment does nothing to the page, and the script is smaller by it.
 - Fixed: a function that a component gives to a context provider is called with its value where the build writes a side that is hidden or a row without an item. The build stopped with `SS1131`, or with an error of the component that read it.
+- Fixed: a component that takes no props, `const Own = () => <i>Custom</i>`, given where another component passes state, `<Calendar nav={Own} />` with `<Nav month={month} />` inside, or used so in place, threw "Invalid value used as weak map key" at the first change, and what stood after it in that change was not updated.
 
 ## 0.10.0 (2026-12-30)
 

@@ -342,7 +342,10 @@ export function readLiveProps(work: Work): void {
     if (props.length === 0) return;
     const parameter = component.fn.parameters[0];
     const pattern = parameter?.name;
-    if (parameter === undefined || pattern === undefined) return;
+    if (parameter === undefined || pattern === undefined) {
+      if (!inRow) for (const _ of props) component.receives.push({ state: undefined, fallback: undefined, reads: [] });
+      return;
+    }
     if (parameter.initializer !== undefined) {
       failNames([component], parameter);
       refuse(work, parameter.initializer, `A default for the whole props of ${whole}${passedTo(work, component.fn)}`, "The props come from the parent one by one, so there is never no object.", `Give each prop its own default: \`({ ${props.join(" = …, ")} = … })\`.`);
