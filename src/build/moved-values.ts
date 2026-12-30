@@ -5,7 +5,7 @@ import { removableEnd, removableStart } from "../compiler/emit-server/index.ts";
 import { isFunctionDeclaration, topLevelNames } from "../compiler/ts/nodes.ts";
 import type { Session } from "../compiler/ts/session.ts";
 import { keyOf, type Moved, type Statement, type Traced } from "../render/changed.ts";
-import { type Change, isFinished, isRead, partLeft, type Reading } from "../render/readings.ts";
+import { isFinished, isRead, partLeft, type Reading } from "../render/readings.ts";
 import { byCodeUnit } from "../router/routes.ts";
 import type { ClientBuild } from "./client-graph.ts";
 import { readScript, type Script } from "./script-reads.ts";
@@ -102,23 +102,29 @@ export async function changesUnseen({ moved, components, client, read, source, t
   }) })).filter(({ scripts }) => scripts.length > 0);
   if (readers.length === 0) return [];
   const declarations = readers.flatMap(({ scripts }) => scripts.flatMap(({ readings }) => readings.flatMap(({ at }) => at ?? [])));
-  const { changes, times: seen, ran } = await trace(readers.map(({ one }) => keyOf(one)), [...new Set(declarations)]);
-  const [traced, times, known, places] = [new Map(changes), new Map(seen), new Set(ran), placesOf(starts, modules)];
+  const { changes, times: seen, ran, digests } = await trace(readers.map(({ one }) => keyOf(one)), [...new Set(declarations)]);
+  const [traced, times, ends, known, places] = [new Map(changes), new Map(seen), new Map(digests), new Set(ran), placesOf(starts, modules)];
   // A module that only the browser loads has read the value before a change that comes after its place.
-  const isOnlyThere = (at: string | undefined): at is string => at !== undefined && !known.has(at.slice(0, at.lastIndexOf("#")));
-  const isBefore = ({ file, isWhole, isUnsure }: Statement) => (at: string | undefined): boolean => {
-    const [from, to] = isOnlyThere(at) ? [places.get(at.slice(0, at.lastIndexOf("#"))), places.get(file)] : [];
-    return isWhole && !isUnsure && from !== undefined && to !== undefined && from < to;
+  const isBefore = (at: string | undefined, { file, isWhole, isUnsure, isLater }: Statement): boolean => {
+    const reader = at?.slice(0, at.lastIndexOf("#")) ?? "";
+    if (at === undefined || known.has(reader)) return false;
+    const [from, to] = [places.get(reader), places.get(file)];
+    return isLater === true || (isWhole && !isUnsure && from !== undefined && to !== undefined && from < to);
   };
-  const isReadIn = (readings: readonly Reading[], change: Change, { plain, shape }: Moved, isBeforeIt: (at: string | undefined) => boolean): boolean => isRead(readings.filter((reading) => !(isBeforeIt(reading.at) && isFinished(reading, plain, shape))), change, times, plain);
+  const isReadIn = (readings: readonly Reading[], change: Statement, { plain, shape }: Moved): boolean => isRead(readings.filter((reading) => !(isBefore(reading.at, change) && isFinished(reading, plain, shape))), change, times, plain);
   const found = readers.flatMap(({ one, scripts }) => {
-    const statements = traced.get(keyOf(one)) ?? [];
+    const all = traced.get(keyOf(one)) ?? [];
+    const statements = all.filter(({ isLater }) => isLater !== true);
+    const later = all.filter(({ isLater }) => isLater === true);
     const runs = ({ file, isWhole, isMeant, declares }: Statement, { script, holds }: (typeof scripts)[number]): boolean => isMeant || (isWhole ? holds?.has(file) === true : declares.some((name) => script.declares(keyOf({ file, name }))));
-    const unseen = statements.filter((statement) => scripts.some((script) => isReadIn(script.readings, statement, one, isBefore(statement)) && !runs(statement, script)));
+    const unseen = statements.filter((statement) => scripts.some((script) => isReadIn(script.readings, statement, one) && !runs(statement, script)));
     const part = partLeft(one.name, scripts.flatMap(({ readings }) => readings), one.same, one.plain);
-    const isExplained = statements.length > 0 && !one.isLate;
-    const isLeft = !isExplained && scripts.some(({ readings }) => (one.isLate ? isReadIn(readings, { same: one.sameSince, after: Number.POSITIVE_INFINITY }, one, isOnlyThere) : isRead(readings, { same: one.same, after: 0 }, times, one.plain)));
-    return [...unseen.map((statement) => (statement.isUnsure ? without(one, statement.declares.length > 0 ? "warning" : ss2020.severity, true, part) : atStatement(one.name, statement, source(statement.file), part))), ...(isLeft ? [without(one, ss2020.severity, false, part)] : [])];
+    const isExplained = later.length > 0 || (statements.length > 0 && !one.isLate);
+    const byPage: Statement = { file: "", start: 0, end: 0, declares: [], isWhole: false, isMeant: false, isUnsure: false, isLater: one.isLate, same: one.isLate ? one.sameSince : one.same, after: one.isLate ? Number.POSITIVE_INFINITY : 0 };
+    const isLeft = !isExplained && scripts.some(({ readings }) => isReadIn(readings, byPage, one));
+    const isSame = ends.get(keyOf(one)) === one.digest;
+    const isLater = later.some((change) => scripts.some((script) => isReadIn(script.readings, change, one) && !(isSame && runs(change, script))));
+    return [...unseen.map((statement) => (statement.isUnsure ? without(one, statement.declares.length > 0 ? "warning" : ss2020.severity, true, part) : atStatement(one.name, statement, source(statement.file), part))), ...(isLeft || isLater ? [without(one, isLater ? "warning" : ss2020.severity, false, part)] : [])];
   });
   const isError = found.filter(({ severity }) => severity === "error");
   return [...new Map([...found.filter(({ severity }) => severity !== "error"), ...isError].map((one) => [`${one.file}:${one.start}:${one.severity === "error" ? "" : one.message}`, one])).values()];

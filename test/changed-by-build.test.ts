@@ -93,14 +93,15 @@ export const twice = (x: number) => { if (!cache.has(x)) cache.set(x, x * 2); re
 
   it("builds with a call that only reads what a module keeps for itself", async () => deepEqual(await found(page('import { one } from "../fill.ts";\nimport { size } from "../all.ts";', "size() + one"), { ...own, "src/fill.ts": 'import { size } from "./all.ts";\nexport const one = size();\n' }), []));
 
-  it("is refused for a change by a promise of the module", async () =>
-    deepEqual(await found(page('import { size } from "../all.ts";\nimport "../fill.ts";', "size()"), { ...own, "src/fill.ts": 'import { add } from "./all.ts";\nvoid Promise.resolve().then(() => add(2));\n' }), ["SS2020 error src/all.ts Client code reads `list`, which changed in the build after its module had loaded."]));
+  const byTimer = "SS2020 warning src/all.ts Client code reads `list`, which changed in the build after its module had loaded.";
 
-  const loading = "SS2020 error src/all.ts Client code reads `list`, which changed in the build while the modules were loading.";
+  it("is a warning for a change by a promise of the module", async () =>
+    deepEqual(await found(page('import { size } from "../all.ts";\nimport "../fill.ts";', "size()"), { ...own, "src/fill.ts": 'import { add } from "./all.ts";\nvoid Promise.resolve().then(() => add(2));\n' }), [byTimer]));
+
   const waiting: Readonly<Record<string, readonly [other: string, said: readonly string[], page?: string]>> = {
     "names the call after an await": ['import { add } from "./all.ts";\nawait Promise.resolve();\nadd(2);\nexport {};\n', said("list", "add(2);", 3, "error", "src/fill.ts")],
-    "blames no await for a change by a promise": ['import { add } from "./all.ts";\nvoid Promise.resolve().then(() => add(2));\nawait new Promise((done) => setTimeout(done, 1));\nexport {};\n', [loading]],
-    "blames no statement after a wait of another module": ['import { add } from "./all.ts";\nvoid Promise.resolve().then(() => add(2));\nawait new Promise((done) => setTimeout(done, 1));\nexport {};\n', [loading], 'import "../next.ts";\n'],
+    "blames no await for a change by a promise": ['import { add } from "./all.ts";\nvoid Promise.resolve().then(() => add(2));\nawait new Promise((done) => setTimeout(done, 1));\nexport {};\n', [byTimer]],
+    "blames no statement after a wait of another module": ['import { add } from "./all.ts";\nvoid Promise.resolve().then(() => add(2));\nawait new Promise((done) => setTimeout(done, 1));\nexport {};\n', [byTimer], 'import "../next.ts";\n'],
   };
   for (const [name, [fill, expected, more = ""]] of Object.entries(waiting)) {
     it(name, async () => deepEqual(await found(page(`import { size } from "../all.ts";\nimport "../fill.ts";\n${more}`, "size()"), { ...own, "src/fill.ts": fill, "src/next.ts": "const seen = new Set<number>();\nseen.add(1);\nexport {};\n" }), expected));
@@ -125,7 +126,7 @@ export const twice = (x: number) => { if (!cache.has(x)) cache.set(x, x * 2); re
   it("blames no await of another page", async () => {
     const waits = 'import { add } from "./all.ts";\nvoid Promise.resolve().then(() => add(2));\nawait new Promise((done) => setTimeout(done, 1));\nexport {};\n';
     const other = "await Promise.resolve();\nexport {};\n";
-    deepEqual(await found(page('import { size } from "../all.ts";\nimport "../fill.ts";', "size()"), { ...own, "src/fill.ts": waits, "src/other.ts": other, "src/pages/second.tsx": 'import "../other.ts";\nexport default () => <main>two</main>;\n' }), [loading]);
+    deepEqual(await found(page('import { size } from "../all.ts";\nimport "../fill.ts";', "size()"), { ...own, "src/fill.ts": waits, "src/other.ts": other, "src/pages/second.tsx": 'import "../other.ts";\nexport default () => <main>two</main>;\n' }), [byTimer]);
   });
 
   it("builds with an await that the browser runs too", async () => deepEqual(await found(page('import { size } from "../all.ts";\nimport { two } from "../fill.ts";', "size() + two"), { ...own, "src/fill.ts": 'import { add } from "./all.ts";\nconst later = async (): Promise<void> => { await Promise.resolve(); add(2); };\nawait later();\nexport const two = 2;\n' }), []));
@@ -256,6 +257,7 @@ describe("a value that is read as the modules load", () => {
   const changes: Readonly<Record<string, readonly [other: string, jsx?: string, page?: string]>> = {
     module: ['import { change } from "./held.ts";\nchange();\nexport {};\n'],
     timer: ['import { change } from "./held.ts";\nsetTimeout(() => change(), 0);\nexport {};\n'],
+    promise: ['import { change } from "./held.ts";\nvoid Promise.resolve().then(() => change());\nexport {};\n'],
     page: ["export {};\n", "<Change />", 'import { change } from "../held.ts";\nfunction Change() {\n  change();\n  return <i>x</i>;\n}\n'],
   };
   const places: Readonly<Record<string, readonly [part: string, more?: Files]>> = {
@@ -285,5 +287,38 @@ describe("a value that is read as the modules load", () => {
     const files = [...Object.values(reads).map((read) => site(read, change, handler, true)), ...Object.values(kept).map((read) => site(read, change, handler))];
     const said = await folders("late-read", files);
     deepEqual([...Object.keys(reads), ...Object.keys(kept)].map((name, at) => [name, said.get(at)?.every((one) => one.startsWith("SS2020 error Client code reads `held`, which "))]), [...Object.keys(reads), ...Object.keys(kept)].map((name) => [name, true]));
+  });
+});
+
+describe("a change by a timer or a promise", () => {
+  const starts: Readonly<Record<string, string>> = { timer: "setTimeout(() => { go(); }, 0);", promise: "void Promise.resolve().then(() => go());", chain: "void Promise.resolve().then(() => new Promise((done) => setTimeout(done, 2))).then(() => { setTimeout(go, 1); });", function: "const begin = (): void => { setTimeout(go, 0); };\nbegin();" };
+  const value = "export const list: string[] = [\"a\"];\nexport const go = (): void => { list.push(\"b\"); };\nexport const tell = (): number => list.length;\n";
+  const part = (body: string, state = ""): string => `import { tell } from "./value.ts";\nexport function Part() {\n  let n = $state(1);\n${state}  return <section><button type="button" onClick={() => { n += 1; }}>{n}</button>${body}</section>;\n}\n`;
+  const places: Readonly<Record<string, string>> = {
+    text: part("<b>{n + tell()}</b>"),
+    attribute: part("<b title={String(n + tell())}>x</b>"),
+    child: part("{n > 0 ? <b>{n + tell()}</b> : null}"),
+    row: part("<div>{rows.map((row) => <b key={row}>{row + tell()}</b>)}</div>", "  let rows = $state([1]);\n  $client(() => { rows = [...rows, 2]; });\n"),
+    handler: 'import { tell } from "./value.ts";\nexport function Part() {\n  let n = $state(1);\n  return <button type="button" onClick={() => { n = tell(); }}>{n}</button>;\n}\n',
+  };
+  const page = (first = "", jsx = ""): string => `import { Part } from "../part.tsx";\n${first}export default () => <main>${jsx}<Part /></main>;\n`;
+  const cells = Object.entries(starts).flatMap(([start, text]) => Object.entries(places).map(([place, body]) => ({ name: `${start} ${place}`, text, body })));
+  const late = (severity: string): string => `SS2020 ${severity} Client code reads \`list\`, which changed in the build after its module had loaded.`;
+
+  it("is right where the browser starts it too", async () => {
+    const said = await folders("own-timer", cells.map(({ text, body }) => ({ "src/value.ts": `${value}${text}\n`, "src/part.tsx": body, "src/pages/index.tsx": page() })));
+    deepEqual([...said].map(([at, said]) => [cells[at]?.name, said]), []);
+  });
+
+  it("is a warning where only the build starts it", async () => {
+    const said = await folders("other-timer", cells.map(({ text, body }) => ({ "src/value.ts": value, "src/other.ts": `import { go } from "./value.ts";\n${text}\nexport {};\n`, "src/part.tsx": body, "src/pages/index.tsx": page('import "../other.ts";\n') })));
+    deepEqual(cells.map(({ name }, at) => [name, said.get(at)]), cells.map(({ name }) => [name, [late("warning")]]));
+  });
+
+  it("does not hide a change of the page beside it, which alone is refused", async () => {
+    const change = 'import { go } from "../value.ts";\nfunction Change() {\n  go();\n  return <i>x</i>;\n}\n';
+    const own = (more: string): Files => ({ "src/value.ts": `${value}${more}`, "src/part.tsx": places.text ?? "", "src/pages/index.tsx": page(change, "<Change />") });
+    const said = await folders("page-and-timer", [own(""), own("setTimeout(() => { go(); }, 0);\n")]);
+    deepEqual([said.get(0), said.get(1)], [[late("error")], [late("warning")]]);
   });
 });

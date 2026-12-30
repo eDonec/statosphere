@@ -13,6 +13,8 @@ export interface Statement {
   isUnsure: boolean;
   after: number;
   same?: readonly string[] | undefined;
+  // Whether a timer or a promise that it started made the change.
+  isLater?: boolean;
 }
 
 // A name at the top of a module that has another value, or other contents, than when it was declared.
@@ -27,6 +29,7 @@ export interface Moved {
   sameSince?: readonly string[] | undefined;
   plain: readonly string[];
   shape: readonly string[];
+  digest: string;
 }
 
 export type Contents = ReadonlyMap<object | undefined, readonly unknown[]>;
@@ -48,6 +51,9 @@ const told = new Set<unknown>();
 let watched: Map<string, { last: Contents | undefined; statements: Statement[]; since: Look }> | undefined;
 let timed: ReadonlySet<string> = new Set();
 const times = new Map<string, number>();
+let later: { ran(owner: Owner): void } | undefined;
+
+type Owner = Pick<Statement, "file" | "start" | "end" | "declares" | "isWhole" | "isMeant">;
 
 let go = 0;
 let isGoing = false;
@@ -178,6 +184,13 @@ export function $own(file: string, values: Readonly<Record<string, readonly [rea
   }
 }
 
+const ownOf = (key: string): Own | undefined => {
+  const at = key.lastIndexOf("#");
+  return owned.get(key.slice(0, at))?.get(key.slice(at + 1));
+};
+
+const isOther = (own: Own | undefined, last: Contents | undefined): boolean => own !== undefined && !isAlike(last ?? notedAt(own.value), own);
+
 function notedAt(start: unknown): Contents {
   const found = new Map<object | undefined, readonly unknown[]>([[undefined, [start]]]);
   walk(start, (value) => {
@@ -193,15 +206,29 @@ function notedAt(start: unknown): Contents {
 export function $ran(file: string, start: number, end: number, declares: readonly string[], isWhole: boolean, isMeant = false, waited = false): void {
   if (watched === undefined) return;
   const now = nextLook(waited);
-  for (const [key, one] of watched) {
-    const at = key.lastIndexOf("#");
-    const own = owned.get(key.slice(0, at))?.get(key.slice(at + 1));
+  const owner = { file, start, end, declares, isWhole, isMeant };
+  look(now, (since) => ({ ...owner, ...whenOf(since, now) }));
+  later?.ran(owner);
+}
+
+function look(now: Look, by: (since: Look) => Omit<Statement, "same">): void {
+  for (const [key, one] of watched ?? []) {
+    const own = ownOf(key);
     if (own === undefined) continue;
     const last = one.last ?? notedAt(own.value);
-    if (!isAlike(last, own)) one.statements.push({ file, start, end, declares, isWhole, isMeant, ...whenOf(one.since, now), same: sameIn(last, own) });
+    if (!isAlike(last, own)) one.statements.push({ ...by(one.since), same: sameIn(last, own) });
     one.last = contentsOf(own);
     one.since = now;
   }
+}
+
+const unknown: Owner = { file: "", start: 0, end: 0, declares: [], isWhole: false, isMeant: false };
+
+export function ranLater(owner: Owner | undefined): void {
+  if (watched === undefined || ![...watched].some(([key, { last }]) => isOther(ownOf(key), last))) return;
+  looks += 1;
+  go += 1;
+  look({ go, count: looks }, () => ({ ...(owner ?? unknown), isLater: true, isUnsure: false, after: looks }));
 }
 
 export function note(files: readonly string[]): void {
@@ -211,7 +238,7 @@ export function note(files: readonly string[]): void {
 // An object whose member is refused where it is given needs no second message.
 export const tell = (value: unknown): void => void told.add(value);
 
-type Found = Omit<Moved, "shape">;
+type Found = Omit<Moved, "digest" | "shape">;
 
 function movedNow(): Map<Own, Found> {
   const changed = new Set<object>();
@@ -253,18 +280,19 @@ export function keptNow(): () => boolean {
   return () => kept.some(({ file, name, own, before }) => owned.get(file)?.get(name) === own && !isAlike(before, own));
 }
 
-export function moved(): readonly Moved[] {
+export function moved(digestOf: (contents: Contents) => string): readonly Moved[] {
   return [...movedNow()].flatMap(([own, one]) => {
     const then = early.get(own);
     const isLate = then === undefined || !isAlike(then, own);
     if ((own.isCache && (then === undefined || isGrown(own, isHeld(own.value) ? noted.get(own.value)?.held : undefined))) || leadsTo(own.value, told)) return [];
     const declared = notedAt(own.value);
     const same = sameIn(declared, own);
-    return [{ ...one, isLate, same, sameSince: then === undefined ? same : sameIn(then, own), plain: plainIn(declared), shape: shapeIn(declared) }];
+    return [{ ...one, isLate, same, sameSince: then === undefined ? same : sameIn(then, own), plain: plainIn(declared), shape: shapeIn(declared), digest: digestOf(contentsOf(own)) }];
   });
 }
 
-export function watch(keys: readonly string[], declarations: readonly string[]): void {
+export function watch(keys: readonly string[], declarations: readonly string[], follower?: { ran(owner: Owner): void }): void {
+  later = follower;
   watched = new Map(keys.map((key) => [key, { last: undefined, statements: [], since: lookedAt() }]));
   timed = new Set(declarations);
 }
@@ -272,8 +300,9 @@ export function watch(keys: readonly string[], declarations: readonly string[]):
 export interface Traced {
   changes: readonly (readonly [key: string, statements: readonly Statement[]])[];
   times: readonly (readonly [key: string, count: number])[];
-  // The modules that ran.
+  // The modules that ran, and what each value was at the end.
   ran: readonly string[];
+  digests: readonly (readonly [key: string, digest: string])[];
 }
 
-export const seen = (): Traced => ({ ran: [...owned.keys()], changes: [...(watched ?? [])].map(([key, { statements }]) => [key, statements]), times: [...times] });
+export const seen = (digestOf: (contents: Contents) => string): Traced => ({ ran: [...owned.keys()], digests: [...(watched ?? [])].flatMap(([key]) => { const own = ownOf(key); return own === undefined ? [] : [[key, digestOf(contentsOf(own))] as const]; }), changes: [...(watched ?? [])].map(([key, { statements }]) => [key, statements]), times: [...times] });

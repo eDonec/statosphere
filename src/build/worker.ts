@@ -6,7 +6,8 @@ import ss2002 from "../compiler/diagnostics/ss2002.ts";
 import { createContext, finish, RenderProblem, stateOf } from "../render/context.ts";
 import { $k, Html, write } from "../render/html.ts";
 import { pageUrl, paramProblem, type Route, withBase } from "../router/routes.ts";
-import { keptNow, loaded as settle, moved, note, seen, watch } from "../render/changed.ts";
+import { keptNow, loaded as settle, moved, note, ranLater, seen, watch } from "../render/changed.ts";
+import { digestOf, follow, hurried } from "../render/later.ts";
 import { gzipBytes } from "./budgets.ts";
 import { inlineHashes } from "./hash.ts";
 import { serverModuleResolver } from "./module-resolve.ts";
@@ -190,12 +191,19 @@ function serve(port: MessagePort): void {
         return { id, ok: true, kind: "load", heap: getHeapStatistics().used_heap_size, changed: settle(), isTouched: touched };
       }
       case "moved":
-        return { id, ok: true, kind: "moved", moved: moved() };
+        return { id, ok: true, kind: "moved", moved: moved(digestOf) };
       case "trace":
         note(request.noted);
-        watch(request.keys, request.declarations);
-        await importEntry(request.url);
-        return { id, ok: true, kind: "trace", seen: seen() };
+        {
+          const settled = hurried();
+          const later = follow(ranLater);
+          watch(request.keys, request.declarations, later);
+          await importEntry(request.url);
+          await settled();
+          later.end();
+          ranLater(undefined);
+        }
+        return { id, ok: true, kind: "trace", seen: seen(digestOf) };
       case "paths": {
         const start = performance.now();
         const cached = store.has(request.route, routeOf(request.route).modules.module);

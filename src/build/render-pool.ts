@@ -168,7 +168,7 @@ function joined(all: readonly (readonly Moved[])[]): readonly Moved[] {
     const other = found.get(keyOf(one));
     const isLate = one.isLate || other?.isLate === true;
     const sameSince = other === undefined || !other.isLate ? one.sameSince : one.isLate ? both(one.sameSince, other.sameSince) : other.sameSince;
-    found.set(keyOf(one), { ...one, isLate, sameSince, same: other === undefined ? one.same : both(one.same, other.same) });
+    found.set(keyOf(one), { ...one, digest: other === undefined || other.digest === one.digest ? one.digest : "", isLate, sameSince, same: other === undefined ? one.same : both(one.same, other.same) });
   }
   return [...found].sort(([a], [b]) => byCodeUnit(a, b)).map(([, one]) => one);
 }
@@ -178,7 +178,7 @@ export async function trace(url: string, noted: readonly string[], keys: readonl
   const lane = openLane(defaultRenderTimeoutMs, () => 1);
   try {
     const [answer] = answersOf(await Promise.allSettled([lane.send({ kind: "trace", url, noted, keys, declarations }, "Loading the render entry again")]), (one) => one);
-    return answer?.kind === "trace" ? answer.seen : { changes: [], times: [], ran: [] };
+    return answer?.kind === "trace" ? answer.seen : { changes: [], times: [], ran: [], digests: [] };
   } finally {
     await lane.terminate();
   }
