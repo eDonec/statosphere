@@ -252,8 +252,8 @@ function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel,
     const value = text === undefined ? read : `$words(${read}, ${text === "style"})`;
     const waits = !isHeld && component.starts.includes(state);
     if (waits) out.insert("$got ? ");
+    else if (!isHeld && sent >= 0 && sent <= maxSent) out.insert(`$got & ${sentBit(sent)} ? ${capture.optional ? "[]" : "null"} : `);
     if (capture.optional) openMaybe(out, helpers);
-    if (!waits && !isHeld && sent >= 0 && sent <= maxSent) out.insert(`$got & ${sentBit(sent)} ? null : `);
     if (isHeld) out.insert(capture.optional ? value : `${value} ?? null`);
     else out.insert(waits && !capture.optional ? `[${value}${absent}]` : `${value}${absent}`, capture.expression.start);
     if (capture.optional) closeMaybe(out, capture.open);
