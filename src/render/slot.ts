@@ -35,6 +35,11 @@ const followed: unique symbol = Symbol("followed");
 // Whether the browser writes this address, from state that the build does not know.
 export const followsState = (given: object, name: string): boolean => (given as { [followed]?: readonly string[] })[followed]?.includes(name) === true;
 
+// Which `<Slot>` gave an attribute, for a message about one that its element cannot take.
+const adders: unique symbol = Symbol("adders");
+
+export const adderOf = (given: object, name: string): string | undefined => (given as { [adders]?: Readonly<Record<string, string>> })[adders]?.[name];
+
 class Own {
   readonly tag: unknown;
   readonly props: Readonly<Record<string, unknown>>;
@@ -84,6 +89,8 @@ export function $slot(added: Props, given: Props | undefined, prop: string | und
     else if (name === "style") all.style = joined(all.style, one, styleText, ";");
     else all[name] = one;
   }
+  const names = Object.keys(all).filter((name) => !Object.hasOwn(own, name));
+  if (names.length > 0) all[adders] = Object.fromEntries(names.map((name) => [name, `${file}:${position}`]));
   if (value instanceof Own && value.places !== undefined) all[places] = value.places;
   if (urls.length > 0) all[followed] = urls;
   if (all.use instanceof BehaviourReference && typeof tagOf(value) === "function") all.use = new BehaviourReference(all.use.id, all.use.file, all.use.given, `${file}:${position}`, all.use.late);

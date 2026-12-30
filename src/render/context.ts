@@ -179,6 +179,8 @@ class PageContext {
   readonly reflected = new Set<string>();
   readonly components = new Map<string, { loads: Set<string>; name: string; file: string }>();
   readonly inner = new Map<string, Set<string>>();
+  // The names of the components that stand on one element with another, for a message about them.
+  readonly named = new Map<string, string>();
   readonly captures: string[] = [];
   // By component, the inner ones of a shared root too, which `components` leaves out because the page entry starts only the outermost.
   readonly captureBytes = new Map<string, number>();

@@ -412,7 +412,7 @@ export function Demo() { let n = $state(0); return <main onClick={() => (n += 1)
   it("lets a component stand twice on one element with itself on it, unless it has first values there", async () => {
     match(await mainOf(siteOf(live, page(`<Part render={<Part render={<Part render={<a href="#x" />} />} />}>a</Part>`))), /^<a [^>]*data-c="(\w+)"[^>]* data-b="\1 \w+"[^>]*>a<\/a>$/);
     const kept = live.replace("{ render,", "{ first = 1, render,").replace(": Props", ": Props & { first?: number }").replace("$state(false)", "$state(first > 1)");
-    await rejects(mainOf(siteOf(kept, page(`<Part render={<Part first={2} render={<Part render={<a href="#x" />} />} />}>a</Part>`))), /`Part` stands on one element twice, and has first values or elements of its own there/);
+    await rejects(mainOf(siteOf(kept, page(`<Part render={<Part first={2} render={<Part render={<a href="#x" />} />} />}>a</Part>`))), /`Part` stands on one element 3 times, and has first values or elements of its own there/);
   });
 
   it("asks a given element, and the one after `??`, for the prop that chooses its root", async () => {
@@ -457,7 +457,7 @@ export const Trigger = ({ render, active, ...rest }: Props & { active?: boolean 
     const around = (use: string): string => `function Demo() { let n = $state(1); return <p><b onClick={() => (n += 1)} />${use}</p>; }\n${page("<Demo />")}`;
     match(await mainOf(siteOf(parts, around("<parts.Bare render={<parts.Trigger active={n > 0} />} />"))), /<button [^>]*data-kind="tip"[^>]*data-state="on"|<button [^>]*data-state="on"[^>]*data-kind="tip"/);
     match(await mainOf(siteOf(parts, around("<parts.Tip render={<parts.Trigger active={n > 0} />} />"))), /<button [^>]*data-state="on"/);
-    await rejects(mainOf(siteOf(parts, around("<parts.Tip open render={<parts.Trigger active={n > 0} />} />"))), /`Trigger` is given the attribute `data-state`\. Its `<button>` takes that attribute from state/);
+    await rejects(mainOf(siteOf(parts, around("<parts.Tip open render={<parts.Trigger active={n > 0} />} />"))), /`Trigger` is given the attribute `data-state` by the `<Slot>` in src\/parts\.tsx:3:79\. Its `<button>` takes that attribute from state/);
   });
 
   it("builds a component that hands its props to a part and to a `<Slot>` of its own", async () => {

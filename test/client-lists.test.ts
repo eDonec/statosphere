@@ -66,7 +66,7 @@ const refused: readonly (readonly [string, string, string, string, string])[] = 
   ["a spread of the item on a component in a row", box(row("<Pair {...p} a={p.name} />"), "", pair("<b>{a}</b>")), "{...p}", "A spread on `<Pair>` that reads the row or state", none],
   ["a `load` on a component in a row", box(row('<Pair a={p.name} load="idle">x</Pair>'), "", pair("<b>{a}</b>")), "load=", "A `load` attribute on `<Pair>` in a client-list row", none],
   ["a `key` on a component inside a row", box(row("<Pair key={p.id} a={p.name}>x</Pair>"), "", pair("<b>{a}</b>")), "key={p.id} a", "A `key` attribute on `<Pair>` in a client-list row", none],
-  ["a provider in a row", box(row("<Tone.Provider value=\"b\"><b>x</b></Tone.Provider>"), "", "const Tone = $context(\"a\");"), "Tone.Provider", "`<Tone.Provider>` in a client-list row, a tag whose component the compiler cannot find,", none],
+  ["a provider in a row", box(row("<Tone.Provider value=\"b\"><b>x</b></Tone.Provider>"), "", "const Tone = $context(\"a\");"), "Tone.Provider", "`<Tone.Provider>` written in the callback of a client list", none],
   ["a tag read from the item", box(row("<p.tag>x</p.tag>")), "p.tag", "A tag read from the item of a client-list row", none],
   ["a component read from the item of a constant list in a row", box(row("{parts.map((part) => <b key={part.name}><part.icon /></b>)}"), "", "const Icon = () => <i>x</i>;\nconst parts = [{ name: \"a\", icon: Icon }];"), "part.icon", "A tag read from the item of a client-list row", none],
 ];

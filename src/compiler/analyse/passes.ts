@@ -63,6 +63,9 @@ import {
   propsBase,
   renamed,
   type Renaming,
+  elementTags,
+  isJsxElementLike,
+  openingOf,
   slotUses,
   sourceName,
   providedContext,
@@ -437,9 +440,20 @@ const ownState = "own";
 
 const isLiveShared = (fact: SharedFact | Fact | undefined): boolean => fact?.kind === "store" || (fact?.kind === "context" && fact.live);
 
-function placeOf(tree: SourceFile, file: string, opening: JsxTagged, given: string): string {
+function placeOf(tree: SourceFile, file: string, opening: JsxTagged, given?: string): string {
   const before = tree.text.slice(0, opening.getStart()).split("\n");
-  return `\`<${jsxTagName(opening)} ${given}>\` in ${file}:${before.length}:${(before.at(-1) ?? "").length + 1}`;
+  return `\`<${jsxTagName(opening)}${given === undefined ? "" : ` ${given}`}>\` in ${file}:${before.length}:${(before.at(-1) ?? "").length + 1}`;
+}
+
+// The element that a prop is written on: the use itself, or an element given in one of its props.
+function writerOf(opening: JsxTagged, prop: string): JsxTagged {
+  const [, ...way] = partsOf(prop);
+  return way.reduceRight<JsxTagged>((outer, name) => {
+    const held = outer.attributes.properties.filter(isJsxAttribute).find((attribute) => jsxAttributeName(attribute) === name);
+    const tag = held === undefined ? undefined : attributeValue(held);
+    const whole = tag === undefined ? undefined : elementTags.get(unwrap(tag))?.whole;
+    return whole !== undefined && isJsxElementLike(whole) && !isJsxFragment(whole) ? openingOf(whole) : outer;
+  }, opening);
 }
 
 // The name a context goes by in the site: that of its export.
@@ -1070,7 +1084,7 @@ function passesOf(tree: SourceFile, file: string, fn: ComponentFunction, opening
         const base = propsBase(attribute.expression);
         if (base === undefined) continue;
         const { from, to } = base.rename ?? {};
-        found.push({ ...on, prop: "", place: placeOf(tree, file, opening, from === undefined ? `{...${base.name}}` : `of={${from}}`), value: [], row: rowOf(), except: [...base.except, ...(from === undefined && to === undefined ? givenNames(opening) : [])], ...(base.rename !== undefined && { rename: base.rename }) });
+        found.push({ ...on, prop: "", place: placeOf(tree, file, opening, from === undefined ? `{...${base.name}}` : slotUses.has(opening) ? undefined : `${to ?? "of"}={${from}}`), value: [], row: rowOf(), except: [...base.except, ...(from === undefined && to === undefined ? givenNames(opening) : [])], ...(base.rename !== undefined && { rename: base.rename }) });
         continue;
       }
       if (!isJsxAttribute(attribute)) continue;
@@ -1080,7 +1094,7 @@ function passesOf(tree: SourceFile, file: string, fn: ComponentFunction, opening
       const inner = unwrap(given);
       const own = optionalPropAt(given);
       const alone = own === undefined ? {} : { alone: own };
-      const place = placeOf(tree, file, opening, `${prop}={…}`);
+      const place = placeOf(tree, file, writerOf(opening, prop), `${partsOf(prop)[0]}={…}`);
       const { written, props, unknown, isValue } = handlerIn(attribute, undefined);
       const imported = importsAt(tree, unknown);
       const functions = imported.length === 0 ? {} : { functions: imported };

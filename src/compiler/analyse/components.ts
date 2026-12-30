@@ -233,7 +233,10 @@ function keptElement(fn: ComponentFunction): Node | undefined {
 function reportRoot(work: Work, at: Node, name: string): void {
   const node = unwrapAll(at);
   const choice = isCallExpression(node) && node.arguments.length === 1 ? unwrapAll(node.expression) : undefined;
-  if (choice !== undefined && sidesOf(choice).length > 0) reportAt(work, ss1001, at, name, choice.getText(), "choice");
+  const held = isIdentifier(node) ? declarationAround(node) : undefined;
+  const made = held !== undefined && isVariableDeclaration(held) && held.initializer !== undefined ? unwrapAll(held.initializer) : undefined;
+  if (made !== undefined && (isJsxElement(made) || isJsxSelfClosingElement(made))) reportAt(work, ss1001, at, name, isJsxElement(made) ? `<${jsxTagName(openingOf(made))} …>…</${jsxTagName(openingOf(made))}>` : made.getText(), "name");
+  else if (choice !== undefined && sidesOf(choice).length > 0) reportAt(work, ss1001, at, name, choice.getText(), "choice");
   else reportAt(work, ss1001, at, name);
 }
 
@@ -242,7 +245,7 @@ function checkRoot(work: Work, component: ComponentWork): void {
   if (syntax.returns.length > 1) return;
   const kept = component.chosen ? keptElement(fn) : undefined;
   if (kept !== undefined) {
-    reportAt(work, ss1001, kept, component.name);
+    reportRoot(work, kept, component.name);
     return;
   }
   const { returned } = syntax;

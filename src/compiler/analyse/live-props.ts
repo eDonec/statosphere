@@ -4,6 +4,7 @@ import type { Diagnostic } from "../diagnostics/index.ts";
 import ss1131 from "../diagnostics/ss1131.ts";
 import ss1141 from "../diagnostics/ss1141.ts";
 import {
+  importedAs,
   isOwnName,
   partsOf,
   spareAt,
@@ -552,7 +553,19 @@ export function heldBy(component: ComponentWork, spread: Node): HeldProps | unde
 
 export function refuseUnknownTag(work: Work, at: Node, opening: JsxTagged, what: "A handler passed to" | "State passed to"): never {
   const tag = jsxTagName(opening);
-  if (isFailedTag(work, opening)) return leave();
+  const slot = slotUses.get(opening);
+  const imported = importedAs(work.input.tree, tag);
+  // What is wrong with its `of` has been said.
+  if (isFailedTag(work, opening) || (slot === undefined && imported?.specifier === "statosphere" && imported.name === "Slot")) return leave();
+  if (slot !== undefined && slot.prop === undefined) {
+    return refuse(
+      work,
+      at,
+      `${what} a \`<Slot>\` whose \`of\` is an element written there`,
+      "`<Slot>` adds to an element that a use of the component gives in a prop. This one is known here, so it takes what it needs itself.",
+      `Write the element in place of \`<Slot>\`: \`<${slot.value.getText()} ${at.getText()} … />\`.`,
+    );
+  }
   return refuse(
     work,
     at,

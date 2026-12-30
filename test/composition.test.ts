@@ -1031,7 +1031,7 @@ export function App({ first = 5, depth, children }: { first?: number; depth: num
   });
 
   test("stops the build where a result with those is on one element twice", async () => {
-    await assert.rejects(built("itself-twice", counted, "<App depth={2} />"), /src\/app\.tsx: `App` stands on one element twice, and has first values or elements of its own there\./);
+    await assert.rejects(built("itself-twice", counted, "<App depth={2} />"), /src\/app\.tsx: `App` stands on one element 3 times, and has first values or elements of its own there\./);
   });
 
   test("costs a component that returns another one nothing", async () => {

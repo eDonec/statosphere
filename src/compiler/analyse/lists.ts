@@ -20,6 +20,7 @@ import {
   type Identifier,
   identifiersIn,
   importedAs,
+  providedContext,
   isArrowFunction,
   isBindingElement,
   isBlock,
@@ -407,6 +408,17 @@ function refuseRowTag(work: Work, opening: JsxTagged): undefined {
 function checkRowTag(work: Work, opening: JsxTagged, fact: ComponentFact | undefined): undefined {
   if (isHostElement(work.tags, opening)) return undefined;
   if (isFailedTag(work, opening)) return leave();
+  const provided = fact === undefined ? providedContext(opening) : undefined;
+  if (provided !== undefined) {
+    const provider = jsxTagName(opening);
+    return refuse(
+      work,
+      opening.tagName,
+      `\`<${provider}>\` written in the callback of a client list`,
+      "A provider belongs to the component that writes it, and the row is no component. What it gives is kept on the root of one.",
+      `Write a component around it that returns the row, \`function Row({ item, children }) { return <li><${provider} value={{ item }}>{children}</${provider}></li>; }\`, and \`<Row item={item}>\` in the callback.`,
+    );
+  }
   const why = fact === undefined ? "a tag whose component the compiler cannot find" : "whose only client code may be on a tag held in a variable";
   const tag = jsxTagName(opening);
   return refuse(
