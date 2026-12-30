@@ -196,6 +196,7 @@ export const handlers: readonly { name: string; page: string; message?: string }
   { name: "that calls a member of an import which the build reads too", page: `import { setPicks } from "../picks.ts";\nimport "../sets-picks.ts";\n${clicked("() => got(setPicks.pick())").replace("<main>", "<main>{typeof setPicks}")}`, message: called("setPicks.pick") },
   { name: "that calls a member nothing sets", page: `const fmts = { pick: () => 1 };\n${clicked("() => got(fmts.pick())")}` },
   { name: "beside a member that only the build calls", page: `${armed}${clicked("() => got(1)").replace("<main>", "<main>{fmts.pick()}")}` },
+  { name: "that calls a member with another function for the build alone", page: `const fmts = { pick: () => 1 };\nconst arm = (all: typeof fmts) => { all.pick = () => 2; };\nif (typeof window === "undefined") arm(fmts);\n${clicked("() => got(fmts.pick())")}` },
   { name: "with a parameter of the same name", page: `${armed}${clicked("() => [{ pick: () => 3 }].forEach((fmts) => got(fmts.pick()))")}` },
   { name: "from a module that only a browser can run", page: `import { api } from "../browser.ts";\n${clicked("() => got(api.pick())")}` },
   { name: "of a page, from a module that only a browser can run", page: `import { api } from "../browser.ts";\nimport { Press } from "../press.tsx";\nexport default () => <main><Press onPick={api.pick} /></main>;\n` },

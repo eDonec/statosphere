@@ -317,7 +317,9 @@ export function membersInHandlers(work: Work): HandlerMember[] {
   const loaded = new Set(tree.statements.filter(isImportDeclaration).filter((statement) => !work.module.clientOnlyImports.some(({ start }) => start === statement.getStart()))
     .map(identifiersBound).filter((names) => names.some((name) => read.has(name))).flat());
   const imported = new Set(tree.statements.filter(isImportDeclaration).flatMap(identifiersBound));
-  return found.filter(({ names }) => names.every(({ base }) => !imported.has(base) || loaded.has(base)));
+  // A module that asks where it runs may have a function for the build alone.
+  const asks = /\btypeof\s+(window|document)\b/.test(tree.text);
+  return found.filter(({ names }) => names.every(({ base }) => (imported.has(base) ? loaded.has(base) : !asks)));
 }
 
 export function membersGiven(work: Work): GivenMember[] {

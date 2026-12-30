@@ -90,6 +90,8 @@ export interface ServerPluginOptions {
   root: string;
   srcDir: SourceRoot;
   library?: boolean;
+  // The code of a test, which may set a function again before it renders.
+  testing?: boolean;
   routes: readonly Route[];
   others?: readonly string[];
   pages?: readonly string[];
@@ -596,6 +598,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       pageModule,
       rootLayout,
       library: options.library === true,
+      comparesHandlers: options.library !== true && options.testing !== true,
       named: handed,
       treeOf: (other) => noting.tree(resolve(root, other)),
     }));

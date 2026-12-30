@@ -69,6 +69,7 @@ export interface EmitServerInput {
   pageModule?: boolean;
   rootLayout?: boolean;
   library?: boolean;
+  comparesHandlers?: boolean;
   // The components of the module that a tag of a live component may hold.
   named?: readonly string[];
   treeOf(file: string): SourceFile;
@@ -366,7 +367,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   });
   const members = input.model?.members ?? [];
   const loose = input.model?.loose ?? [];
-  const handlerMembers = input.model?.handlerMembers ?? [];
+  const handlerMembers = input.comparesHandlers === true ? (input.model?.handlerMembers ?? []) : [];
   const objects = objectsNamed(tree, new Set([...members, ...handlerMembers].flatMap(({ names }) => names.map(({ base }) => base))));
   const isWhole = input.model !== undefined && !hasVariant(input.model);
   for (const object of objects) {
