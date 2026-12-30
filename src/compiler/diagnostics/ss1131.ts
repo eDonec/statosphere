@@ -16,7 +16,7 @@ const ss1131 = {
       : `Client code reads \`${chain}\`, whose type \`${type}\` cannot be written into the page as JSON.${inside(chain, path, inner)}\nCaptured values are serialised into the HTML and parsed back in the browser.`,
   fix: (chain: string, _type: string, path: string, inner: string | undefined, kind?: "function" | "open", context?: string, given?: boolean | "function" | "state") => {
     if (given === "function") return chain.startsWith("...") ? `Give it by its name, beside the rest: \`${path}={…}\`.` : `Write one in place that calls it, \`${path}={(value) => ${chain}(value)}\`, and make it at module scope if a component makes it.`;
-    if (given === "state" && kind === "function" && path === "") return `Call it where its result is read, \`{${chain}(…)}\`, and not in a constant or a function of the component. Or give what it returns as a prop of its own, and call it where the state is.`;
+    if (given === "state" && kind === "function" && path === "") return `Call it where its result is read, \`{${chain}(…)}\`, and not in a constant or a function of the component. Where a use gives it from a live context, write a function in place there, \`${chain}={(value) => context.${chain}(value)}\`. Or give what it returns as a prop of its own, and call it where the state is.`;
     if (given === true) return "Pass a string, number, boolean, array or plain object, with a type that says so; convert other values first, such as `date.toISOString()`.";
     if (kind === "function" && context !== undefined) {
       const name = `${chain}${path}`.split(".").at(-1);
