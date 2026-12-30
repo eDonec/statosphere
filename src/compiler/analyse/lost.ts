@@ -69,10 +69,12 @@ export function refuseLostChildren(work: Work): void {
       ...component.syntax.handlers.map(({ attribute }) => attribute.getStart()),
     ];
   });
+  const rows = liveComponents(work).flatMap((component) => listsIn(component).map(({ row }) => row));
   const refused: Node[] = [];
   const isInside = (at: number, node: Node): boolean => node.getStart() <= at && at < node.end;
   for (const { opening, lost } of found.flatMap((lost) => (openings.has(lost.at) ? [{ lost, opening: openings.get(lost.at) as JsxTagged }] : [])).sort((one, other) => one.lost.at - other.lost.at)) {
-    if (hasOwnChildren(opening, lost.given)) continue;
+    // A component that stands there itself may leave a prop unread. A row has to find the place of what changes in it.
+    if (hasOwnChildren(opening, lost.given) || (lost.by === undefined && !rows.some(({ start, end }) => start <= opening.getStart() && opening.end <= end))) continue;
     const inside = childrenOf(opening);
     const node = inside.find((child) => changing.some((at) => isInside(at, child)));
     if ((node === undefined && lost.kind === "children") || refused.some((one) => isInside(opening.getStart(), one))) continue;
