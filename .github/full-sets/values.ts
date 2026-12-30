@@ -89,4 +89,4 @@ for (let at = 0; at * perPage < cases.length; at++) {
 await browser.close();
 await server.close();
 for (const step of [undefined, 0, 1, 2, 3]) removeSite(nameOf(step));
-finish({ total: all.length, right: cases.length - faults.size, wrong: [...faults].map(([n, what]) => ({ id: String(n), what: `${what}\n${moduleOf(all[n]!, undefined)}` })), refused: listed(refused) });
+await finish({ total: all.length, right: cases.length - faults.size, wrong: [...faults].map(([n, what]) => ({ id: String(n), what: `${what}\n${moduleOf(all[n]!, undefined)}` })), refused: listed(refused) });

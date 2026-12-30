@@ -16,7 +16,11 @@ const once = (repo: string, seed: string, only?: string[]): Promise<Result | { f
     for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (part: string) => (text += part));
     child.on("close", (code, signal) => {
       const said = /\nRESULT(.*)\n/.exec(text)?.[1];
-      done(said === undefined ? { failed: `exit ${code} ${signal ?? ""}\n${text.slice(-4000)}` } : JSON.parse(said));
+      try {
+        done(JSON.parse(said!));
+      } catch {
+        done({ failed: `exit ${code} ${signal ?? ""}\n${text.slice(-4000)}` });
+      }
     });
   });
 

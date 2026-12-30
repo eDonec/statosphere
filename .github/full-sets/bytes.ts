@@ -27,7 +27,7 @@ if (out !== undefined) {
   }));
   cpSync(`${root}/dist`, out, { recursive: true });
   removeSite(name);
-  finish({ total: all.length, right: cases.length, wrong: [], refused: listed(refused) });
+  await finish({ total: all.length, right: cases.length, wrong: [], refused: listed(refused) });
 }
 const old = process.env.OLD!;
 const folder = mkdtempSync(`${tmpdir()}/bytes-`);
@@ -56,7 +56,7 @@ const wrong = [
   ...found.html.filter(({ visible }) => visible || kind === "handed").map(({ id, visible, what }) => ({ id, what: `HTML${visible ? "" : ", only in markers or templates"} ${what}` })),
   ...[...found.larger, ...found.gained].map(({ id, js, gz }) => ({ id, what: `LARGER SCRIPT ${js} B, ${gz} B gzip` })),
 ];
-finish({
+await finish({
   total: first.total,
   right: found.same,
   wrong,

@@ -1,4 +1,3 @@
-import { writeSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 export interface Finding { id: string; what: string }
@@ -8,10 +7,8 @@ export const loader = (repo: string) => (path: string) => import(pathToFileURL(`
 export const engineOf = async (repo: string) => (await loader(repo)("node_modules/@playwright/test/index.mjs"))[process.env.ENGINE ?? "chromium"];
 export const isDev = process.env.DEV === "1";
 
-export function finish(result: Result): never {
-  const text = `\nRESULT${JSON.stringify(result)}\n`;
-  for (let at = 0; at < text.length; ) at += writeSync(1, text.slice(at, at + 16_384));
-  process.exit(0);
+export function finish(result: Result): Promise<never> {
+  return new Promise(() => process.stdout.write(`\nRESULT${JSON.stringify(result)}\n`, () => process.exit(0)));
 }
 
 export async function serve(repo: string, root: string): Promise<{ url: string; close(): Promise<void> }> {

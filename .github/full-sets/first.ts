@@ -64,4 +64,4 @@ for (let seed = Number(from); seed < Number(from) + Number(count); seed++) {
 }
 await browser.close();
 rmSync(folder, { recursive: true });
-finish({ total: Number(count), right: Number(count) - wrong.length - refused.length, wrong, refused, notes });
+await finish({ total: Number(count), right: Number(count) - wrong.length - refused.length, wrong, refused, notes });

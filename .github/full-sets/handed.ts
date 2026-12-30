@@ -39,4 +39,4 @@ for (let at = 0; at * perPage < cases.length; at++) {
 await browser.close();
 await server.close();
 removeSite(name);
-finish({ total: all.length, right: cases.length - new Set(wrong.filter(({ id }) => !id.startsWith("p")).map(({ id }) => id)).size, wrong, refused: listed(refused), notes });
+await finish({ total: all.length, right: cases.length - new Set(wrong.filter(({ id }) => !id.startsWith("p")).map(({ id }) => id)).size, wrong, refused: listed(refused), notes });
