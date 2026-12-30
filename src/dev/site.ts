@@ -3,13 +3,15 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { BuildFailure, Message } from "esbuild";
-import { buildClient, changesUnseen, type ClientBuild, type ClientGraph, createClientGraph } from "../build/client-graph.ts";
+import { changesUnseen, reachable, readBy } from "../build/moved-values.ts";
+import { buildClient, type ClientBuild, type ClientGraph, createClientGraph } from "../build/client-graph.ts";
 import { type CssBuild, type CssGraph, createCssGraph } from "../build/css-graph.ts";
 import { finalisePage } from "../build/finalise.ts";
 import { createModuleStore } from "../build/module-store.ts";
 import { gzipBytes } from "../build/budgets.ts";
 import { capturedFields, findComponent } from "../build/report.ts";
-import type { SiteInfo } from "../build/protocol.ts";
+import type { SiteInfo, Usage } from "../build/protocol.ts";
+import { trace } from "../build/render-pool.ts";
 import { createServerGraph, rootLayoutOf, type ServerBuild, type ServerGraph } from "../build/server-graph.ts";
 import type { StackMap } from "../build/stack-map.ts";
 import { createModelCache, type ModelCache } from "../compiler/analyse/cache.ts";
@@ -226,7 +228,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
   };
 
   const restyle = async (current: Opened, build: GoodBuild): Promise<GoodBuild> => {
-    renderer.prepare(build.server.entryUrl);
+    renderer.prepare(build.server.entryUrl, reachable(build.server));
     if (current.config.esbuildPlugins.length === 0) return build;
     const css = await current.css.rebuild(build.routes, build.server.modules);
     known = new Set([...known, ...css.inputs]);
@@ -245,7 +247,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     known = new Set([...known, ...server.inputs]);
     report(server.diagnostics);
     const stale = server.entryUrl !== good?.server.entryUrl || good.routes !== routes;
-    renderer.prepare(server.entryUrl);
+    renderer.prepare(server.entryUrl, reachable(server));
     const settled = await Promise.allSettled([
       current.client.rebuild({ components: server.components, models: server.models }),
       early !== undefined && !learned && isDeepStrictEqual(before, server.modules) ? early : current.css.rebuild(routes, server.modules),
@@ -256,7 +258,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     known = new Set([...server.inputs, ...client.value.inputs, ...css.value.inputs]);
     watched = { files: new Set([...server.watched.files, ...client.value.watched.files]), folders: new Set([...server.watched.folders, ...client.value.watched.folders]) };
     report(client.value.diagnostics);
-    if (stale) await renderer.load(server.entryUrl, siteInfo(current));
+    if (stale) await renderer.load(server.entryUrl, siteInfo(current), reachable(server));
     return withFiles({ config, routes, shell: shellOf(current, server.models), server, client: client.value, css: css.value });
   };
 
@@ -360,6 +362,17 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     }
   };
 
+  const unseenIn = async (build: GoodBuild, usage: Usage): Promise<Diagnostic[]> =>
+    opened === undefined || usage.components.length === 0
+      ? []
+      : changesUnseen({
+          moved: await renderer.moved(),
+          components: usage.components.map(({ id }) => id),
+          client: build.client,
+          ...readBy(root, opened.session),
+          trace: (keys) => trace(build.server.entryUrl, reachable(build.server), keys),
+        });
+
   const componentBytes = async (build: GoodBuild, component: string): Promise<{ bytes: number; gzip: number }> => {
     if (opened === undefined) return { bytes: 0, gzip: 0 };
     const live = build.server.components.filter((candidate) => candidate.id === component);
@@ -412,10 +425,15 @@ export function createDevSite(options: DevSiteOptions): DevSite {
         if (build === undefined) return { ok: false, errors };
         try {
           let rendered = await renderer.page(route, params);
-          if (rendered !== undefined && changesUnseen(rendered.usage, build.client).length > 0 && (await renderer.renew())) rendered = await renderer.page(route, params);
           if (rendered === undefined) return undefined;
+          let unseen = await unseenIn(build, rendered.usage);
+          if (unseen.length > 0 && (await renderer.renew())) {
+            rendered = await renderer.page(route, params);
+            if (rendered === undefined) return undefined;
+            unseen = await unseenIn(build, rendered.usage);
+          }
           const { usage, html: written } = rendered;
-          report(markWritten([...usage.diagnostics, ...changesUnseen(usage, build.client)], build.server.models));
+          report(markWritten([...usage.diagnostics, ...unseen], build.server.models));
           const layout = rootLayoutOf(build.config, root, build.routes);
           const finalise = (src?: string): string => {
             const result = finalisePage(written, usage, {

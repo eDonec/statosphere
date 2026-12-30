@@ -97,6 +97,7 @@ import {
   type NodeArray,
   type SourceFile,
   type Statement,
+  type VariableStatement,
   isArrayBindingPattern,
   isObjectBindingPattern,
   isVariableDeclarationList,
@@ -1180,6 +1181,10 @@ export function importSpecifierAt(tree: SourceFile, start: number): string | und
     : undefined;
 }
 
+export const isClassExpression = (node: Node): boolean => node.kind === SyntaxKind.ClassExpression;
+
+export const isAmbient = (statement: VariableStatement): boolean => statement.modifiers?.some(({ kind }) => kind === SyntaxKind.DeclareKeyword) === true;
+
 export function holdsComponent(tree: SourceFile): boolean {
   let found = false;
   walk(tree, (node) => {
@@ -1264,7 +1269,7 @@ export function ranExports(tree: SourceFile): { name: string; node: Statement }[
   });
 }
 
-function moduleExportLists(tree: SourceFile): { local: string; exported: string }[] {
+export function moduleExportLists(tree: SourceFile): { local: string; exported: string }[] {
   return moduleExports(tree).lists.flatMap(({ specifiers }) => specifiers.flatMap(({ local, node }) => (isExportSpecifier(node) ? [{ local, exported: node.name.text }] : [])));
 }
 

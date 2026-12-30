@@ -813,9 +813,9 @@ test("the render worker is restarted after 50 loads", async () => {
   const renderer = createRenderer((line) => log.push(line));
   try {
     const site = { site: "https://x.test", base: "/", urls: "directory", assetsDir: "_stato", routes: [] } as const;
-    for (let load = 0; load < 50; load += 1) await renderer.load(pathToFileURL(join(root, "entry.mjs")).href, site);
+    for (let load = 0; load < 50; load += 1) await renderer.load(pathToFileURL(join(root, "entry.mjs")).href, site, []);
     assert.deepEqual(log, []);
-    await renderer.load(pathToFileURL(join(root, "entry.mjs")).href, site);
+    await renderer.load(pathToFileURL(join(root, "entry.mjs")).href, site, []);
     assert.match(log.join(), /Restarting the render worker after 50 rebuilds/);
   } finally {
     await renderer.recycle();

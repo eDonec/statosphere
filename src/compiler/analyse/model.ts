@@ -43,8 +43,6 @@ export interface ModuleModel {
   clientImports: readonly Range[];
   // The names of those imports that client code reads. The statements hold others.
   clientReads: readonly string[];
-  // The names of the module that its own client code reads, where another module may read more.
-  clientHeld: readonly string[];
   clientScope: readonly Range[];
   clientExports: readonly (readonly Range[])[];
   // The exports that the client variant does not have, or not with their value.

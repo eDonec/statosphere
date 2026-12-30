@@ -69,6 +69,8 @@ export interface ModuleRecord {
   // A plugin of the site writes it.
   written?: true;
   imports: readonly ModuleImport[];
+  // The files that its client code asks for, with what the build itself does not load.
+  reads?: readonly string[];
 }
 
 export interface OutputAsset {
@@ -229,7 +231,7 @@ export interface Compiled {
   typed: boolean;
   imports: readonly string[];
   trees: readonly string[];
-  records: readonly ModuleImport[];
+  records: Pick<ModuleRecord, "imports" | "reads">;
   code: string;
   ranges: readonly CopiedRange[];
   component: boolean;
@@ -485,7 +487,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
     if (asked.size > 0) session.include(new Map([...asked.keys()].map((path) => [path, written.typedName(path)])));
     for (const path of own) {
       if (!modules.has(path) || written.get(path)?.compiled === true) continue;
-      record.modules.set(toRootPath(root, path), { component: false, written: true, imports: await recordsOf(path, runtimeImports(session.tree(path)), new Set()) });
+      record.modules.set(toRootPath(root, path), { component: false, written: true, ...(await recordsOf(path, runtimeImports(session.tree(path)), new Set(), new Set())) });
     }
     const links = linksTo({ live: new Map(), places: new Map(), contexts: new Map(), tags: new Map(), together: new Map(), doubted: new Set(), lost: new Map() });
     const find = (specifier: string, name: string, importer: string): Fact | undefined => {
@@ -605,10 +607,12 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
         return target !== undefined && isSiteModule(target);
       },
       comparesHandlers: options.library !== true && options.testing !== true,
+      comparesValues: options.library !== true && options.testing !== true,
       named: handed,
       treeOf: (other) => noting.tree(resolve(root, other)),
     }));
-    const clientOnly = new Set(analysis.model.clientOnlyImports.flatMap((range) => importSpecifierAt(tree, range.start) ?? []));
+    const specifiersOf = (ranges: Analysis["model"]["clientImports"]): Set<string> => new Set(ranges.flatMap((range) => importSpecifierAt(tree, range.start) ?? []));
+    const clientOnly = specifiersOf(analysis.model.clientOnlyImports);
     const typed = usesFacts || analysis.model.tags.length > 0 || analysis.model.stores.length > 0 || analysis.model.components.some((component) => component.live);
     const imports = await importedFiles(path, typed);
     const compiled: Compiled = {
@@ -617,7 +621,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       typed,
       imports,
       trees: [...trees],
-      records: await recordsOf(path, runtimeImports(tree), clientOnly),
+      records: await recordsOf(path, runtimeImports(tree), clientOnly, specifiersOf(analysis.model.clientImports)),
       code: emitted.code,
       ranges: emitted.ranges,
       component: analysis.model.components.length > 0,
@@ -802,7 +806,13 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
     return [...seen].map((file) => toRootPath(root, file));
   };
 
-  const recordsOf = async (path: string, specifiers: readonly string[], clientOnly: ReadonlySet<string>): Promise<ModuleImport[]> => {
+  const readsOf = (paths: Iterable<string>, own: string): Pick<ModuleRecord, "reads"> => {
+    const reads = [...new Set(paths)].filter((path) => path !== own).map((path) => toRootPath(root, path));
+    return reads.length === 0 ? {} : { reads };
+  };
+
+  const recordsOf = async (path: string, specifiers: readonly string[], clientOnly: ReadonlySet<string>, client: ReadonlySet<string>): Promise<Pick<ModuleRecord, "imports" | "reads">> => {
+    const reads = new Set<string>();
     const records: ModuleImport[] = [];
     const seen = new Set<string>([path]);
     for (const specifier of specifiers) {
@@ -814,9 +824,10 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       const resolved = await resolveSite(specifier, path);
       if (resolved === undefined) continue;
       records.push({ kind: "module", file: toRootPath(root, resolved) });
+      if (client.has(specifier)) reads.add(resolved);
       if (clientOnly.has(specifier)) records.push(...(await clientCss(resolved, seen)));
     }
-    return records;
+    return { imports: records, ...readsOf([...reads, ...seen], path) };
   };
 
   build.onLoad({ filter: siteModuleFilter }, async (args) => {
@@ -828,7 +839,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       followed ??= findFollowed();
       await followed;
       record.behaviours.add(file);
-      record.modules.set(file, { component: true, imports: await clientCss(args.path, new Set()) });
+      const seen = new Set<string>();
+      const imports = await clientCss(args.path, seen);
+      record.modules.set(file, { component: true, imports, ...readsOf(seen, args.path) });
       const { id } = behaviourOf({ file, root, srcDir, ids: options.ids, dev: options.dev ?? false });
       return { contents: behaviourStub(id, file), loader: "js", resolveDir: dirname(args.path) };
     }
@@ -845,7 +858,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
     options.models.set(file, compiled.analysis);
     record.codes.set(file, compiled.code);
     record.ranges.set(file, compiled.ranges);
-    record.modules.set(file, { component: compiled.component, ...(compiled.notes ? { notes: true } : {}), ...(written.get(path) === undefined ? {} : { written: true }), imports: compiled.records });
+    record.modules.set(file, { component: compiled.component, ...(compiled.notes ? { notes: true } : {}), ...(written.get(path) === undefined ? {} : { written: true }), ...compiled.records });
     const isKnown = (found: Diagnostic): boolean => record.diagnostics.some(({ code, file, start }) => code === found.code && file === found.file && start === found.start);
     record.diagnostics.push(...compiled.diagnostics.filter((found) => !isKnown(found)));
     return { contents: compiled.code, loader: "ts", resolveDir };

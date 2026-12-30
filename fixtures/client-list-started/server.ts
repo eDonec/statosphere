@@ -1,4 +1,4 @@
-import { $a, $c, $d, $get, $h, $island, $k, $m, $o, $p, $reads, $row, $rows, $t, $x, type RenderContext } from "statosphere/render";
+import { $a, $c, $d, $get, $h, $island, $k, $m, $o, $p, $row, $rows, $t, $x, type RenderContext } from "statosphere/render";
 import { cart } from "./shop.ts";
 const $file = "input.tsx";
 
@@ -63,5 +63,3 @@ export default function Shop($props: unknown, $ctx: RenderContext, $load?: strin
     $o([Size], $h("<section", $c($ctx, "ynor", $file, [], [], $load), " data-x=\"xbryux\">", $p($ctx, Size, { size }, $h($k(Rows, {})), $file, "77:8"), $k(Lines, {}), "</section>"))
   );
 }
-
-$reads($file, () => ({ cart }));

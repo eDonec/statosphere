@@ -3,10 +3,12 @@ import {
   type Identifier,
   identifiersIn,
   importedName,
+  isBinaryExpression,
   isCallExpression,
   isDeleteExpression,
   isElementAccessExpression,
   isExportAssignment,
+  isExpressionStatement,
   isFunctionLikeDeclaration,
   isImportDeclaration,
   isNamespaceImport,
@@ -22,6 +24,7 @@ import {
   walk,
   keyIn,
   moduleConstants,
+  moduleExportLists,
   runeOf,
   type Node,
   type SourceFile,
@@ -221,14 +224,54 @@ const outermost = (node: Node): Node | undefined => {
 
 // The names that are read only in functions which fill them, as a cache is: the browser fills its own.
 export function cachesIn(tree: SourceFile): string[] {
-  const uses = new Map<string, { fn: Node | undefined; fills: boolean }[]>();
-  const declared = new Set(tree.statements.flatMap((statement) => (isVariableStatement(statement) && !isExported(statement) ? topLevelNames(statement) : [])));
+  const uses = new Map<string, Use[]>();
+  const exported = new Set(moduleExportLists(tree).map(({ local }) => local));
+  const declared = new Set(tree.statements.flatMap((statement) => (isVariableStatement(statement) && !isExported(statement) ? topLevelNames(statement).filter((name) => !exported.has(name)) : [])));
   for (const id of identifiersIn(tree)) {
     if (!declared.has(id.text) || (isVariableDeclaration(id.parent) && id.parent.name === id)) continue;
     const change = changeAt(id);
-    uses.set(id.text, [...(uses.get(id.text) ?? []), { fn: outermost(id), fills: change !== undefined && (change.method === undefined || fills.test(change.method)) }]);
+    uses.set(id.text, [...(uses.get(id.text) ?? []), { fn: outermost(id), fills: change !== undefined && (change.method === undefined || fills.test(change.method)), reads: change === undefined || !isDropped(id) }]);
   }
-  return [...uses].filter(([, found]) => found.every(({ fn }) => fn !== undefined && found.some((one) => one.fn === fn && one.fills))).map(([name]) => name);
+  return filledWhereRead(uses);
+}
+
+interface Use {
+  fn: Node | undefined;
+  fills: boolean;
+  reads: boolean;
+}
+
+const filledWhereRead = (uses: ReadonlyMap<string, readonly Use[]>): string[] =>
+  [...uses].filter(([, found]) => found.every(({ fn }) => fn !== undefined && found.some((one) => one.fn === fn && one.fills) && found.some((one) => one.fn === fn && one.reads))).map(([name]) => name);
+
+// The fields of a class that are such a cache, `this.all ??= make()`. What its constructor writes is their first value.
+export function cachesOf(made: Node): string[] {
+  const uses = new Map<string, Use[]>();
+  walk(made, (node) => {
+    if (node.kind === SyntaxKind.Constructor) return false;
+    if (!isPropertyAccessExpression(node) || !isIdentifier(node.name)) return undefined;
+    const isOwn = node.expression.kind === SyntaxKind.ThisKeyword;
+    const writes = assignmentOf(node) !== undefined;
+    const call = isPropertyAccessExpression(node.parent) && isCallExpression(node.parent.parent) && node.parent.parent.expression === node.parent ? node.parent.name.text : undefined;
+    const isChange = writes || (call !== undefined && mutates.test(call));
+    uses.set(node.name.text, [...(uses.get(node.name.text) ?? []), { fn: isOwn ? methodOf(node, made) : undefined, fills: writes || (call !== undefined && fills.test(call)), reads: !isChange || !isDropped(node) }]);
+    return undefined;
+  });
+  return filledWhereRead(uses);
+}
+
+function methodOf(node: Node, made: Node): Node | undefined {
+  let found: Node | undefined;
+  for (let at = node; at !== made; at = at.parent) if (isFunctionLikeDeclaration(at)) found = at;
+  return found;
+}
+
+// Whether a change leaves the old value unread: `word = "b"`, or a call whose result nothing takes.
+function isDropped(id: Node): boolean {
+  let at = id;
+  for (let node = id; !isStatement(node); node = node.parent) if (isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.EqualsToken) return true;
+  while (!isStatement(at) && !isFunctionLikeDeclaration(at.parent)) at = at.parent;
+  return isExpressionStatement(at);
 }
 
 // Whether a declaration changes something in its own text, and not only in a function that it calls.

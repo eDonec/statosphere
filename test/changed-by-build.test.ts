@@ -1,6 +1,7 @@
 import { deepEqual, equal, match } from "node:assert/strict";
 import { describe, it } from "node:test";
 import { build } from "../src/build/index.ts";
+import { type Files, filesOf, right, what, where, who } from "./helpers/changed-values.ts";
 import { openDev } from "./helpers/dev.ts";
 import { devFiles } from "./helpers/dev-site.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
@@ -34,6 +35,9 @@ const refused: Readonly<Record<string, readonly [source: string, name: string, t
   "a default of a parameter": [page(`${list}function go(to = list) { to.push(2); }\ngo();`), "list", "go();", 3],
   "a computed name": [page(`${list}const key = "push" as const;\nlist[key](2);`), "list", "list[key](2);", 3],
   "a constructor": [page(`${list}class A { constructor() { list.push(2); } }\nnew A();`), "list", "new A();", 3],
+  "an object of a class": [page("class Box { n = 1; set(n: number) { this.n = n; } }\nconst box = new Box();\nbox.set(2);", "box.n"), "box", "box.set(2);", 3],
+  "a list in an object of a class": [page("const Box = class { all: number[] = []; add(n: number) { this.all.push(n); } size() { return this.all.length; } };\nconst box = new Box();\nbox.add(2);", "box.size()"), "box", "box.add(2);", 3],
+  "a name of a pattern": [page("let { size, other } = { size: 1, other: 2 };\nconst up = () => { size = 2; };\n[0].forEach(up);", "size + other"), "size", "[0].forEach(up);", 3],
   "a loop": [page(`${list}for (const one of [list]) one.push(2);`), "list", "for (const one of [list]) one.push(2);", 2],
   "a name that a callback assigns": [page("let size = 1;\nconst up = () => { size = 2; };\n[0].forEach(up);", "size"), "size", "[0].forEach(up);", 3],
   "a declaration": [page(`${list}const size = list.push(2);`), "list", "const size = list.push(2);", 2],
@@ -55,6 +59,7 @@ describe("a change of a module-scope value that only the build sees", () => {
     "a cache that a declaration fills": page('const cache = new Map<number, string>();\nconst format = (n: number) => { const known = cache.get(n); if (known !== undefined) return known; cache.set(n, "<" + n); return "<" + n; };\nlet memo: string | undefined;\nconst once = () => (memo ??= "m");\nexport const first = format(1) + once();', "format(n) + once()"),
     "a value that client code does not read": page(`${list}const other: number[] = [];\nconst go = (to: number[]) => { to.push(2); };\ngo(other)`),
     "a value that only the build reads": `export ${list}const go = (to: number[]) => { to.push(2); };\ngo(list);\nexport default function Page() { let n = $state(0); return <main title={String(list.length)}><button type="button" onClick={() => { n += 1; }}>{n}</button></main>; }\n`,
+    "a name of a pattern that client code does not read": page("let { size, other } = { size: 1, other: 2 };\nconst up = () => { size = 2; };\n[0].forEach(up);", "other"),
     "a call that changes nothing": page(`${list}const go = (to: number[]) => to.length;\ngo(list);`),
   };
   for (const [name, source] of Object.entries(builds)) it(`builds with ${name}`, async () => deepEqual(await found(source), []));
@@ -79,14 +84,17 @@ export const twice = (x: number) => { if (!cache.has(x)) cache.set(x, x * 2); re
   };
   for (const [form, [name, read, given, call]] of Object.entries(through)) {
     it(`is refused for what a module keeps for itself, read through ${form}`, async () =>
-      deepEqual(await found(reading(name, read), { ...own, "src/fill.ts": `import { ${given} } from "./all.ts";\n${call}\n` }), said(name, call, 2, "error", "src/fill.ts")));
+      deepEqual(await found(reading(name, read), { ...own, "src/fill.ts": `import { ${given} } from "./all.ts";\n${call}\n` }), said(form === "a function of a name that is assigned" ? "count" : "list", call, 2, "error", "src/fill.ts")));
   }
 
-  it("is refused for what a module keeps for itself where the page changes it", async () => deepEqual(await found(page('import { add, size } from "../all.ts";\nadd(2);', "size()"), own), said("size", "add(2);", 2)));
+  it("is refused for what a module keeps for itself where the page changes it", async () => deepEqual(await found(page('import { add, size } from "../all.ts";\nadd(2);', "size()"), own), said("list", "add(2);", 2)));
 
   it("builds with a cache of another module that a call fills", async () => deepEqual(await found(page('import { four } from "../fill.ts";\nimport { twice } from "../all.ts";', "twice(3) + four"), { ...own, "src/fill.ts": 'import { twice } from "./all.ts";\nexport const four = twice(2);\n' }), []));
 
   it("builds with a call that only reads what a module keeps for itself", async () => deepEqual(await found(page('import { one } from "../fill.ts";\nimport { size } from "../all.ts";', "size() + one"), { ...own, "src/fill.ts": 'import { size } from "./all.ts";\nexport const one = size();\n' }), []));
+
+  it("is refused for a change by a promise of the module", async () =>
+    deepEqual(await found(page('import { size } from "../all.ts";\nimport "../fill.ts";', "size()"), { ...own, "src/fill.ts": 'import { add } from "./all.ts";\nvoid Promise.resolve().then(() => add(2));\n' }), ["SS2020 error src/all.ts Client code reads `list`, which changed in the build after its module had loaded."]));
 
   it("says how to write it", async () => {
     const site = `changed-by-build-${process.pid}-fix`;
@@ -94,6 +102,24 @@ export const twice = (x: number) => { if (!cache.has(x)) cache.set(x, x * 2); re
       const { diagnostics } = await build({ root: writeSite(site, { ...devFiles, "src/pages/index.tsx": refused["a parameter"]?.[0] as string }) });
       match(diagnostics[0]?.fix ?? "", /const list = make\(\);/);
     } finally {
+      removeSite(site);
+    }
+  });
+
+  it("is found in dev too where a page makes the change as it is rendered", async () => {
+    const site = `changed-by-build-${process.pid}-late`;
+    const files = filesOf(what.inside as (typeof what)[string], who.render as (typeof who)[string], where.handler as (typeof where)[string]);
+    const project = await openDev(writeSite(site, { ...devFiles, ...files }));
+    const isRefused = async (): Promise<boolean> => (await (await fetch(project.url)).text()).includes("which changed in the build after its module had loaded");
+    try {
+      equal(await isRefused(), true);
+      equal(await isRefused(), true);
+      await project.after(() => project.edit("src/pages/index.tsx", "  go();\n", ""));
+      equal(await isRefused(), false);
+      await project.after(() => project.edit("src/pages/index.tsx", "  return <i>", "  go();\n  return <i>"));
+      equal(await isRefused(), true);
+    } finally {
+      await project.close();
       removeSite(site);
     }
   });
@@ -119,4 +145,52 @@ export const twice = (x: number) => { if (!cache.has(x)) cache.set(x, x * 2); re
       removeSite(site);
     }
   });
+});
+
+const inFolder = (files: Files, folder: string): Files =>
+  Object.fromEntries(Object.entries(files).map(([file, text]) => (file === "src/pages/index.tsx" ? [`src/pages/${folder}.tsx`, text.replaceAll('"../', `"../${folder}/`)] : file.startsWith("node_modules/") ? [file, text] : [file.replace("src/", `src/${folder}/`), text])));
+
+async function folders(name: string, sites: readonly Files[], workers?: number): Promise<Map<number, string[]>> {
+  const site = `changed-by-build-${process.pid}-${name}`;
+  try {
+    const { "src/pages/index.tsx": _own, ...base } = devFiles;
+    const root = writeSite(site, { ...base, "package.json": '{ "type": "module" }', ...Object.assign({}, ...sites.map((files, at) => inFolder(files, `c${at}`))) });
+    const said = new Map<number, string[]>();
+    for (const { code, severity, file, message } of (await build({ root, ...(workers === undefined ? {} : { workers }) })).diagnostics) {
+      const at = Number(/^src\/(?:pages\/)?c(\d+)/.exec(file)?.[1]);
+      said.set(at, [...(said.get(at) ?? []), `${code} ${severity} ${message.split("\n")[0]}`]);
+    }
+    return said;
+  } finally {
+    removeSite(site);
+  }
+}
+
+describe("a value that another place changes, wherever client code reads it", () => {
+  const cells = Object.entries(what).flatMap(([value, one]) => Object.entries(who).flatMap(([actor, by]) => Object.entries(where).map(([place, at]) => ({ name: `${value} ${actor} ${place}`, value, actor, place, files: filesOf(one, by, at) }))));
+
+  const kept: Readonly<Record<string, string>> = { replaced: "size", inside: "list", member: "formats", private: "kept", returned: "kept" };
+  const later = (name: string): string => `SS2020 error Client code reads \`${name}\`, which changed in the build after its module had loaded.`;
+
+  it("stops the build with the change, unless the browser runs that too or the page holds the value", async () => {
+    const said = await folders("grid", cells.map(({ files }) => files));
+    for (const [at, { name, value, actor, place }] of cells.entries()) {
+      const text = `${actor === "called" ? "start()" : what[value]?.call};`;
+      const line = actor === "called" || what[value]?.pre === undefined ? 2 : 3;
+      const first = actor === "page" ? 1 : 0;
+      const message = actor === "render" ? later(kept[value] ?? "") : `SS2020 error Client code reads \`${kept[value]}\`, which \`${text}\` in line ${line + first} changed as the module loaded.`;
+      deepEqual(said.get(at), actor === "itself" || place === "hidden" ? undefined : [message], name);
+    }
+  });
+
+  it("says the same with one worker as with several, and where one page of many makes the change", async () => {
+    const picked = cells.filter(({ value, actor, place }) => value === "inside" && (actor === "render" || actor === "another") && place === "handler").map(({ files }) => files);
+    const still = Array.from({ length: 6 }, (_, at): Files => ({ [`src/pages/index.tsx`]: `import { Part } from "../../c${at % 2}/part.tsx";\nexport default () => <main><Part /></main>;\n` }));
+    const all = [...picked, ...still];
+    const one = await folders("one", all, 1);
+    equal(one.size, 2);
+    for (const workers of [2, 5]) deepEqual(await folders(`many-${workers}`, all, workers), one);
+  });
+
+  it("builds right code", async () => deepEqual([...(await folders("right", Object.values(right)))].map(([at, said]) => [Object.keys(right)[at], said]), []));
 });

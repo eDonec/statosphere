@@ -4,12 +4,15 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2003 from "../compiler/diagnostics/ss2003.ts";
+import { keyOf, type Moved } from "../render/changed.ts";
 import { realPath } from "../real-path.ts";
-import { outputFile, pageUrl, type Route, withBase } from "../router/routes.ts";
-import type { BuiltPage, Request, Response, SiteInfo, PageUsage, WorkerError } from "./protocol.ts";
+import { byCodeUnit, outputFile, pageUrl, type Route, withBase } from "../router/routes.ts";
+import type { BuiltPage, Request, Response, SiteInfo, PageUsage, Traced, WorkerError } from "./protocol.ts";
 
 export interface RenderPoolOptions {
   entryUrl: string;
+  // The modules whose values are noted.
+  noted: readonly string[];
   site: SiteInfo;
   workers?: number;
   maxWorkers?: number;
@@ -43,6 +46,7 @@ export interface PathsResult {
 export interface RenderPool {
   paths(): Promise<PathsResult>;
   render(): Promise<readonly RenderedPage[]>;
+  moved(): Promise<readonly Moved[]>;
   renderFiles(): Promise<readonly RenderedFile[]>;
   close(): Promise<void>;
 }
@@ -153,6 +157,24 @@ function answersOf<T>(settled: readonly PromiseSettledResult<Outcome>[], read: (
   return out;
 }
 
+// What any worker saw, whichever pages it rendered.
+function joined(all: readonly (readonly Moved[])[]): readonly Moved[] {
+  const found = new Map<string, Moved>();
+  for (const one of all.flat()) found.set(keyOf(one), { ...one, isLate: one.isLate || found.get(keyOf(one))?.isLate === true });
+  return [...found].sort(([a], [b]) => byCodeUnit(a, b)).map(([, one]) => one);
+}
+
+// Loads the modules once more, in a worker of its own, and sees which statements change the values.
+export async function trace(url: string, noted: readonly string[], keys: readonly string[]): Promise<Traced> {
+  const lane = openLane(defaultRenderTimeoutMs, () => 1);
+  try {
+    const [answer] = answersOf(await Promise.allSettled([lane.send({ kind: "trace", url, noted, keys }, "Loading the render entry again")]), (one) => one);
+    return answer?.kind === "trace" ? answer.seen : [];
+  } finally {
+    await lane.terminate();
+  }
+}
+
 export const named = (route: Route): string => `\`${route.pattern}\` (${route.file})`;
 
 export const paramsKey = (params: Readonly<Record<string, string>>): string =>
@@ -171,7 +193,7 @@ function clash(route: Route, args: Parameters<typeof ss2003.message>[1]): Diagno
 }
 
 export function createRenderPool(options: RenderPoolOptions): RenderPool {
-  const { site, entryUrl } = options;
+  const { site, entryUrl, noted } = options;
   const timeoutMs = options.renderTimeoutMs ?? defaultRenderTimeoutMs;
   const wanted = options.workers ?? options.maxWorkers ?? defaultWorkers();
   if (!Number.isInteger(wanted) || wanted < 1) throw new Error("`workers` must be a whole number of at least 1.");
@@ -192,7 +214,7 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
   const open = async (): Promise<void> => {
     const lane = openLane(timeoutMs, () => ++id);
     opened.push(lane);
-    const outcome = await lane.send({ kind: "load", url: entryUrl, site }, "Loading the render entry");
+    const outcome = await lane.send({ kind: "load", url: entryUrl, site, noted }, "Loading the render entry");
     if (!outcome.ok) throw thrown(outcome.error);
     lanes.push(lane);
     join?.(lane);
@@ -343,6 +365,11 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
         if (answer.kind !== "render") throw new Error(`The render worker answered ${answer.kind} for ${page.url}.`);
         return { ...page, html: answer.html, usage: answer.usage };
       });
+    },
+
+    async moved() {
+      const settled = await Promise.allSettled(lanes.filter((lane) => !lane.stopped).map((lane) => lane.send({ kind: "moved" }, "Comparing the values of the modules")));
+      return joined(answersOf(settled, (answer) => (answer.kind === "moved" ? answer.moved : [])));
     },
 
     async renderFiles() {

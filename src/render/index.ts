@@ -1,7 +1,7 @@
 export { $a, $u, $url, $words } from "./attributes.ts";
 export { $use, BehaviourReference } from "./behaviour.ts";
 export { $b } from "./branch.ts";
-export { $after, $before, $holds, $reads } from "./changed.ts";
+export { $class, $own, $ran } from "./changed.ts";
 export { $anchor, $both, $f, $fills, $get, $inner, $late, $lend, $loose, $marks, $member, $o, $p, $plain, $rests, $shown, $shows, $x, createContext, finish, type RenderContext } from "./context.ts";
 export { $select, $textarea } from "./controls.ts";
 export { $given, $gives, $keep, $kept, $takes } from "./handlers.ts";

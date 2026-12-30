@@ -1,149 +1,211 @@
-import ss2020 from "../compiler/diagnostics/ss2020.ts";
-import type { Diagnostic } from "../compiler/diagnostics/index.ts";
-
-type Values = () => Readonly<Record<string, unknown>>;
-type Contents = ReadonlyMap<unknown, readonly unknown[]>;
-
-interface Statement {
+export interface Statement {
   file: string;
   start: number;
   end: number;
-  line: number;
-  text: string;
-  // A declaration whose value a function changes on the way, which a cache may be.
-  isDeclaration: boolean;
+  // The names that it declares, whose value a function on the way may have changed.
+  declares: readonly string[];
   // Whether the browser runs the statement too where it loads the module.
   isWhole: boolean;
+  // Whether it asks for `window` or `document`, and so is for one side on purpose.
+  isMeant: boolean;
 }
 
-interface Before {
-  values: Values;
-  contents: ReadonlyMap<string, Contents>;
+// A name at the top of a module that has another value, or other contents, than when it was declared.
+export interface Moved {
+  file: string;
+  name: string;
+  start: number;
+  end: number;
+  // Whether it changed after every module had loaded.
+  isLate: boolean;
 }
 
-const before = new Map<string, Before>();
-const own = new Map<string, Suspect[]>();
-const reads = new Map<string, Values>();
-const changedBy = new Map<object, Statement[]>();
-// What a module was found to read, for all pages, until another module loads.
-const known = new Map<string, readonly Suspect[]>();
+type Contents = ReadonlyMap<object | undefined, readonly unknown[]>;
 
-// A name at the top of a module that functions of it read.
-class Cell {
-  readonly read: () => unknown;
-  constructor(read: () => unknown) {
-    this.read = () => {
-      // A module that is still loading has names with no value yet.
-      try {
-        return read();
-      } catch {
-        return undefined;
-      }
-    };
-  }
+interface Own {
+  read: () => unknown;
+  value: unknown;
+  start: number;
+  end: number;
+  isCache: boolean;
 }
-const cells = new WeakMap<object, readonly Cell[]>();
+
+const owned = new Map<string, Map<string, Own>>();
+const noted = new Map<object, { file: string; held: readonly unknown[] }>();
+// What had moved when all had loaded, with what it held by then.
+let early = new Map<Own, Contents>();
+let wanted: ReadonlySet<string> = new Set();
+const told = new Set<unknown>();
+let watched: Map<string, { last: Contents | undefined; statements: Statement[] }> | undefined;
+
+export const keyOf = ({ file, name }: Pick<Moved, "file" | "name">): string => `${file}#${name}`;
 
 const isHeld = (value: unknown): value is object => value !== null && (typeof value === "object" || typeof value === "function");
 
-// What an object holds itself. A getter is not called.
+// A module that is still loading has names with no value yet.
+const current = ({ read }: Pick<Own, "read">): unknown => {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
+};
+
+// The classes of the site, with the fields that they fill for themselves as they are read.
+const classes = new WeakMap<object, readonly string[]>();
+
+export const $class = (made: object, kept: readonly string[]): void => void classes.set(made, kept);
+
+const isOpen = (value: object): boolean => [Array, Map, Set, Date, URL, URLSearchParams, Function].some((one) => value instanceof one) || ArrayBuffer.isView(value);
+
+// What an object holds itself. A getter is not called. What a class of Node or of a package keeps is its own affair.
 function heldIn(value: object): readonly unknown[] {
-  if (value instanceof Cell) return [value.read()];
-  const found: unknown[] = [...(cells.get(value) ?? [])];
+  if (value === globalThis) return [];
+  const prototype = Object.getPrototypeOf(value) as object | null;
+  const made = prototype === null || prototype === Object.prototype ? undefined : (Object.getOwnPropertyDescriptor(prototype, "constructor")?.value as object | undefined);
+  const kept = made === undefined ? undefined : classes.get(made);
+  if (made !== undefined && kept === undefined && !isOpen(value)) return [];
+  if (Array.isArray(value) && Object.keys(value).length === value.length) return value.slice();
+  if (ArrayBuffer.isView(value) && !(value instanceof DataView)) return [...(value as unknown as Iterable<unknown>)];
+  const found: unknown[] = [];
   if (value instanceof Date) found.push(value.getTime());
   else if (value instanceof URLSearchParams || value instanceof URL) found.push(String(value));
   else if (value instanceof Map) for (const [key, one] of value) found.push(key, one);
   else if (value instanceof Set) for (const one of value) found.push(one);
   for (const key of Reflect.ownKeys(value)) {
+    if (typeof key === "string" && kept?.includes(key)) continue;
     const property = Object.getOwnPropertyDescriptor(value, key);
     found.push(key, property !== undefined && "value" in property ? property.value : property?.get);
   }
   return found;
 }
 
-// Each object that a value leads to with what it holds, and the value itself under `undefined`.
-function contentsOf(start: unknown): Contents {
-  const found = new Map<unknown, readonly unknown[]>([[undefined, [start]]]);
+function walk(start: unknown, visit: (value: object) => readonly unknown[] | undefined): void {
   const open: unknown[] = [start];
   while (open.length > 0) {
     const value = open.pop();
-    if (!isHeld(value) || found.has(value)) continue;
-    const held = heldIn(value);
-    found.set(value, held);
-    for (const one of held) if (isHeld(one)) open.push(one);
+    if (isHeld(value)) for (const one of visit(value) ?? []) if (isHeld(one)) open.push(one);
   }
+}
+
+function contentsOf(own: Own): Contents {
+  const value = current(own);
+  const found = new Map<object | undefined, readonly unknown[]>([[undefined, [value]]]);
+  walk(value, (one) => {
+    if (found.has(one)) return undefined;
+    const held = heldIn(one);
+    found.set(one, held);
+    return held;
+  });
   return found;
 }
 
 const isSame = (one: readonly unknown[], other: readonly unknown[]): boolean => one.length === other.length && one.every((value, at) => Object.is(value, other[at]));
+const isAlike = (old: Contents, own: Own): boolean => [...old].every(([from, held]) => isSame(held, from === undefined ? [current(own)] : heldIn(from)));
 
-const isFilled = (old: readonly unknown[], now: readonly unknown[], from: unknown): boolean => (from === undefined ? old[0] === undefined : !Array.isArray(from) && old.every((value, at) => Object.is(value, now[at])));
-
-function foundAt({ file, start, end, line, text, isDeclaration }: Statement, name: string): Diagnostic {
-  const args = ["", "", undefined, undefined, undefined, undefined, undefined, { name, text, line, isDeclaration }] as const;
-  return { file, start, end, code: ss2020.code, severity: isDeclaration ? "warning" : ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) };
+// Whether a cache holds what it held and more, as the browser would fill it.
+function isGrown(own: Own): boolean {
+  if (!Object.is(current(own), own.value)) return own.value === undefined || own.value === null;
+  const old = isHeld(own.value) ? noted.get(own.value) : undefined;
+  if (old === undefined || Array.isArray(own.value)) return old === undefined;
+  const now = heldIn(own.value as object);
+  return old.held.every((value, at) => Object.is(value, now[at]));
 }
 
-// Before a statement that only the build runs: the values of the module that the browser may have too.
-export function $before(file: string, values: Values, isFirst: boolean): void {
-  known.clear();
-  if (isFirst) {
-    own.delete(file);
-    for (const [value, found] of changedBy) changedBy.set(value, found.filter((one) => one.file !== file));
+// The names of a module as the browser has them: `isFirst` where it runs again after an edit.
+export function $own(file: string, values: Readonly<Record<string, readonly [read: () => unknown, start: number, end: number]>>, isFirst: boolean, caches: readonly string[] = []): void {
+  if (!wanted.has(file)) {
+    owned.delete(file);
+    return;
   }
-  before.set(file, { values, contents: new Map(Object.entries(values()).map(([name, value]) => [name, contentsOf(value)])) });
-}
-
-// `held` are the names that client code of the module itself reads, and `caches` those that it reads only in functions which fill them.
-export function $after(file: string, start: number, end: number, line: number, text: string, isDeclaration: boolean, isWhole: boolean, held: readonly string[], caches: readonly string[]): void {
-  known.clear();
-  const { values, contents } = before.get(file) as Before;
-  const statement = { file, start, end, line, text, isDeclaration, isWhole };
-  for (const [name, value] of Object.entries(values())) {
-    const changed = [...(contents.get(name) as Contents)].filter(([from, old]) => !isSame(old, from === undefined ? [value] : heldIn(from as object)));
-    if (changed.length === 0) continue;
-    if (isDeclaration && caches.includes(name) && changed.every(([from, old]) => isFilled(old, from === undefined ? [value] : heldIn(from as object), from))) continue;
-    if (held.includes(name)) own.set(file, [...(own.get(file) ?? []), { found: foundAt(statement, name), from: changed.map(([from]) => from) }]);
-    for (const [from] of changed) if (from !== undefined) changedBy.set(from as object, [...(changedBy.get(from as object) ?? []), statement]);
+  const own = (isFirst ? undefined : owned.get(file)) ?? new Map<string, Own>();
+  if (isFirst && owned.has(file)) for (const [value, from] of noted) if (from.file === file) noted.delete(value);
+  owned.set(file, own);
+  for (const [name, [read, start, end]] of Object.entries(values)) {
+    const value = current({ read });
+    own.set(name, { read, value, start, end, isCache: caches.includes(name) });
+    walk(value, (one) => {
+      if (noted.has(one)) return undefined;
+      const held = heldIn(one);
+      noted.set(one, { file, held });
+      return held;
+    });
   }
-  before.delete(file);
 }
 
-// What the functions in each exported value read of their module: a caller has them, and the build cannot see it in the text.
-export function $holds(values: Readonly<Record<string, () => unknown>>, held: readonly (readonly [value: unknown, names: readonly string[]])[]): void {
-  known.clear();
-  const made = new Map(Object.entries(values).map(([name, read]) => [name, new Cell(read)]));
-  for (const [value, names] of held) if (isHeld(value)) cells.set(value, names.map((name) => made.get(name) as Cell));
-}
-
-// What client code of a module reads from others.
-export function $reads(file: string, values: Values): void {
-  known.clear();
-  reads.set(file, values);
-}
-
-export interface Suspect {
-  found: Diagnostic;
-  // The objects that changed.
-  from?: readonly unknown[];
-  // The module whose statement it is, where the browser runs it if a script of the page loads that module.
-  unless?: string;
-}
-
-export function changesFor(file: string): readonly Suspect[] {
-  const found = known.get(file) ?? findChanges(file);
-  known.set(file, found);
+function notedAt(start: unknown): Contents {
+  const found = new Map<object | undefined, readonly unknown[]>([[undefined, [start]]]);
+  walk(start, (value) => {
+    const held = noted.get(value)?.held;
+    if (held === undefined || found.has(value)) return undefined;
+    found.set(value, held);
+    return held;
+  });
   return found;
 }
 
-function findChanges(file: string): readonly Suspect[] {
-  const found: Suspect[] = [...(own.get(file) ?? [])];
-  const values = changedBy.size === 0 ? undefined : reads.get(file);
-  if (values === undefined) return found;
-  for (const [name, value] of Object.entries(values())) {
-    for (const from of contentsOf(value).keys()) {
-      for (const one of (isHeld(from) && changedBy.get(from)) || []) if (one.file !== file || (!one.isWhole && !found.some((other) => other.found.start === one.start))) found.push({ found: foundAt(one, name), from: [from], ...(one.isWhole && { unless: one.file }) });
+// After a statement that may change a value, where a second run looks for the one that did.
+export function $ran(file: string, start: number, end: number, declares: readonly string[], isWhole: boolean, isMeant = false): void {
+  if (watched === undefined) return;
+  for (const [key, one] of watched) {
+    const at = key.lastIndexOf("#");
+    const own = owned.get(key.slice(0, at))?.get(key.slice(at + 1));
+    if (own === undefined) continue;
+    const last = one.last ?? notedAt(own.value);
+    if (!isAlike(last, own)) one.statements.push({ file, start, end, declares, isWhole, isMeant });
+    one.last = contentsOf(own);
+  }
+}
+
+export function note(files: readonly string[]): void {
+  wanted = new Set(files);
+}
+
+// An object whose member is refused where it is given needs no second message.
+export const tell = (value: unknown): void => void told.add(value);
+
+function movedNow(): Map<Own, Moved> {
+  const changed = new Set<object>();
+  for (const [value, { held }] of noted) if (!isSame(held, heldIn(value))) changed.add(value);
+  const found = new Map<Own, Moved>();
+  for (const [file, names] of owned) {
+    for (const [name, own] of names) {
+      if (Object.is(current(own), own.value) && !leadsTo(own.value, changed)) continue;
+      found.set(own, { file, name, start: own.start, end: own.end, isLate: false });
     }
   }
   return found;
 }
+
+function leadsTo(start: unknown, among: ReadonlySet<unknown>): boolean {
+  const seen = new Set<object>();
+  let isFound = false;
+  if (among.size > 0) {
+    walk(start, (value) => {
+      isFound ||= among.has(value);
+      if (isFound || seen.has(value)) return undefined;
+      seen.add(value);
+      return noted.get(value)?.held;
+    });
+  }
+  return isFound;
+}
+
+export function loaded(): void {
+  early = new Map([...movedNow().keys()].map((own) => [own, contentsOf(own)]));
+}
+
+export function moved(): readonly Moved[] {
+  return [...movedNow()].flatMap(([own, one]) => {
+    const then = early.get(own);
+    const isLate = then === undefined || !isAlike(then, own);
+    if ((own.isCache && (then === undefined || isGrown(own))) || leadsTo(own.value, told)) return [];
+    return [{ ...one, isLate }];
+  });
+}
+
+export function watch(keys: readonly string[]): void {
+  watched = new Map(keys.map((key) => [key, { last: undefined, statements: [] }]));
+}
+
+export const seen = (): readonly (readonly [key: string, statements: readonly Statement[]])[] => [...(watched ?? [])].map(([key, { statements }]) => [key, statements]);

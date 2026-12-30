@@ -6,6 +6,7 @@ import ss2002 from "../compiler/diagnostics/ss2002.ts";
 import { createContext, finish, RenderProblem, stateOf } from "../render/context.ts";
 import { $k, Html, write } from "../render/html.ts";
 import { pageUrl, paramProblem, type Route, withBase } from "../router/routes.ts";
+import { loaded as settle, moved, note, seen, watch } from "../render/changed.ts";
 import { gzipBytes } from "./budgets.ts";
 import { inlineHashes } from "./hash.ts";
 import { serverModuleResolver } from "./module-resolve.ts";
@@ -154,7 +155,8 @@ function serve(port: MessagePort): void {
   };
 
   const contextOf = (request: Request): string => {
-    if (request.kind === "load" || request.kind === "import") return "Loading the render entry failed";
+    if (request.kind === "load" || request.kind === "import" || request.kind === "trace") return "Loading the render entry failed";
+    if (request.kind === "moved") return "Comparing the values of the modules failed";
     const route = loaded?.site.routes.find((candidate) => candidate.pattern === request.route);
     const named = route === undefined ? `\`${request.route}\`` : `\`${route.pattern}\` (${route.file})`;
     if (request.kind === "paths") return `\`paths\` of the route ${named} failed`;
@@ -169,14 +171,24 @@ function serve(port: MessagePort): void {
     const { id } = request;
     switch (request.kind) {
       case "import":
+        note(request.noted);
         await importEntry(request.url);
         return { id, ok: true, kind: "import" };
       case "load": {
+        note(request.noted);
         const imported = (await importEntry(request.url)) as { routes?: RenderEntry };
         if (imported.routes === undefined) throw new Error(`\`${request.url}\` exports no \`routes\`.`);
         loaded = { entry: imported.routes, site: request.site };
+        settle();
         return { id, ok: true, kind: "load", heap: getHeapStatistics().used_heap_size };
       }
+      case "moved":
+        return { id, ok: true, kind: "moved", moved: moved() };
+      case "trace":
+        note(request.noted);
+        watch(request.keys);
+        await importEntry(request.url);
+        return { id, ok: true, kind: "trace", seen: seen() };
       case "paths": {
         const start = performance.now();
         const cached = store.has(request.route, routeOf(request.route).modules.module);

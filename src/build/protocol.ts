@@ -1,10 +1,12 @@
-import type { Suspect } from "../render/changed.ts";
+import type { Moved, Statement } from "../render/changed.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import type { Route } from "../router/routes.ts";
 
 export type Request =
-  | { id: number; kind: "import"; url: string }
-  | { id: number; kind: "load"; url: string; site: SiteInfo }
+  | { id: number; kind: "import"; url: string; noted: readonly string[] }
+  | { id: number; kind: "load"; url: string; site: SiteInfo; noted: readonly string[] }
+  | { id: number; kind: "moved" }
+  | { id: number; kind: "trace"; url: string; noted: readonly string[]; keys: readonly string[] }
   | { id: number; kind: "paths"; route: string }
   | { id: number; kind: "render"; route: string; index: number }
   | { id: number; kind: "renderFile"; route: string; index: number; pages?: readonly BuiltPage[] };
@@ -18,6 +20,9 @@ export interface SiteInfo {
   redirects?: Readonly<Record<string, string>>;
 }
 
+// The statements that changed each name as the modules loaded.
+export type Traced = readonly (readonly [key: string, statements: readonly Statement[]])[];
+
 export interface BuiltPage {
   route: string;
   url: string;
@@ -26,6 +31,8 @@ export interface BuiltPage {
 
 export type Response =
   | { id: number; ok: true; kind: "import" }
+  | { id: number; ok: true; kind: "moved"; moved: readonly Moved[] }
+  | { id: number; ok: true; kind: "trace"; seen: Traced }
   | { id: number; ok: true; kind: "load"; heap: number }
   | { id: number; ok: true; kind: "paths"; params: readonly Record<string, string>[]; ms?: number }
   | { id: number; ok: true; kind: "render"; html: string; usage: PageUsage }
@@ -56,7 +63,6 @@ export interface Usage {
   captures: readonly { component: string; bytes: number }[];
   inline: { scripts: readonly string[]; styles: readonly string[] };
   diagnostics: readonly Diagnostic[];
-  changed: readonly Suspect[];
 }
 
 export interface PageUsage extends Usage {

@@ -141,15 +141,20 @@ describe("client code that imports what a component module re-exports", () => {
   });
 
   test("gets each import that a module passes on beside one that it changes", async () => {
+    const beside = async (imports: string, from: string, changed: string, own: string): Promise<string[]> => {
+      const files = { "src/list.ts": `export const list: number[] = [];\nexport const size = 'size of ';\nexport default ${own};\n`, "src/other.tsx": other(`import ${imports} from "./list.ts";\n${changed};\nexport ${from};`) };
+      return (await built("reexport-beside", { ...files, "src/pages/index.tsx": page('import { Other as Box, given } from "../other.tsx";', "String(given)") })).codes;
+    };
     for (const [imports, from, changed] of [
       ["{ list, size as given }", "{ list, given }", "list.push(1)"],
       ["list, { size as given }", "{ list, given }", "list.push(1)"],
+    ] as const) assert.deepEqual(await beside(imports, from, changed, "list"), [], imports);
+    for (const [imports, from, changed] of [
       ["given, { list }", "{ list, given }", "list.push(1)"],
       ["given, * as all", "{ all, given }", "all.list.push(1)"],
     ] as const) {
-      const files = { "src/list.ts": "export const list: number[] = [];\nexport const size = 'size of ';\nexport default list;\n", "src/other.tsx": other(`import ${imports} from "./list.ts";\n${changed};\nexport ${from};`) };
-      const { codes } = await built("reexport-beside", { ...files, "src/pages/index.tsx": page('import { Other as Box, given } from "../other.tsx";', "String(given)") });
-      assert.deepEqual(codes, [], imports);
+      assert.deepEqual(await beside(imports, from, changed, "[size]"), [], imports);
+      assert.deepEqual(await beside(imports, from, changed, "list"), ["SS2020 src/other.tsx"], `${imports}, the same list`);
     }
     const taken = { "src/other.tsx": other("export let { a, given } = { a: 1, given: 'size of ' };\na = 2;") };
     assert.deepEqual((await built("reexport-beside", { ...taken, "src/pages/index.tsx": page('import { Other as Box, given } from "../other.tsx";', "given") })).codes, []);

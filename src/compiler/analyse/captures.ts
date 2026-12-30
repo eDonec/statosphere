@@ -1047,7 +1047,6 @@ function reach(work: Work, names: Names, start: readonly Identifier[]): void {
   if (part === undefined) queue.push(...storeSteps(work));
   const changes = changedAtLoad(work, names);
   mark(work, names, marked, queue, changes);
-  work.module.clientHeld = [...marked].filter((statement) => !isImportDeclaration(statement)).flatMap(topLevelNames);
   if (part !== undefined) {
     const store = [...marked].find((statement) => declaresStore(work, statement));
     if (store !== undefined) {

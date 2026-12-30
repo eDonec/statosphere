@@ -1,6 +1,7 @@
 import type { BuiltPage, SiteInfo, Usage } from "../build/protocol.ts";
 import { type Answer, defaultRenderTimeoutMs, type Lane, named, openLane, type Outcome, paramsKey, type Payload, thrown } from "../build/render-pool.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
+import type { Moved } from "../render/changed.ts";
 import { pageUrl, type Route, withBase } from "../router/routes.ts";
 
 export class PageProblem extends Error {
@@ -12,11 +13,12 @@ export class PageProblem extends Error {
 }
 
 export interface Renderer {
-  prepare(entryUrl: string): void;
-  load(entryUrl: string, site: SiteInfo): Promise<void>;
+  prepare(entryUrl: string, noted: readonly string[]): void;
+  load(entryUrl: string, site: SiteInfo, noted: readonly string[]): Promise<void>;
   page(route: Route, params: Readonly<Record<string, string>>): Promise<{ html: string; usage: Usage } | undefined>;
   file(route: Route, params: Readonly<Record<string, string>>): Promise<string | Uint8Array | undefined>;
   recycle(): Promise<void>;
+  moved(): Promise<readonly Moved[]>;
   // Ends a worker that has loaded more than one build, whose modules may hold what an older one left in them.
   renew(): Promise<boolean>;
 }
@@ -27,10 +29,11 @@ const maxHeapBytes = 512 * 1024 * 1024;
 
 export function createRenderer(log: (line: string) => void): Renderer {
   let lane: Lane | undefined;
-  let wanted: { url: string; site: SiteInfo } | undefined;
+  let wanted: { url: string; site: SiteInfo; noted: readonly string[] } | undefined;
   let id = 0;
   let loads = 0;
   let heap = 0;
+  let known: ReadonlySet<string> = new Set();
 
   const recycle = async (): Promise<void> => {
     const old = lane;
@@ -59,13 +62,16 @@ export function createRenderer(log: (line: string) => void): Renderer {
     return lane;
   };
 
+  // A module that has run without its values noted has to run again.
+  const lacks = (noted: readonly string[]): boolean => loads > 0 && noted.some((file) => !known.has(file));
+
   const worn = (): boolean => loads >= maxLoads || heap > maxHeapBytes;
 
-  const start = async (target: { url: string; site: SiteInfo }): Promise<Lane> => {
+  const start = async (target: { url: string; site: SiteInfo; noted: readonly string[] }): Promise<Lane> => {
     const fresh = loads === 0;
     const open = opened();
     try {
-      const answer = await answered(open, { kind: "load", url: target.url, site: target.site }, "Loading the render entry");
+      const answer = await answered(open, { kind: "load", url: target.url, site: target.site, noted: target.noted }, "Loading the render entry");
       heap = answer.kind === "load" ? answer.heap : 0;
     } catch (error) {
       if (!fresh && lane === undefined) return start(target);
@@ -98,17 +104,19 @@ export function createRenderer(log: (line: string) => void): Renderer {
   };
 
   return {
-    prepare(url) {
-      if (!worn()) opened().send({ kind: "import", url }, "Loading the render entry").catch(() => undefined);
+    prepare(url, noted) {
+      if (!worn() && !lacks(noted)) opened().send({ kind: "import", url, noted }, "Loading the render entry").catch(() => undefined);
     },
 
-    async load(url, site) {
+    async load(url, site, noted) {
       if (loads > 0 && worn()) {
         log(`Restarting the render worker after ${loads} rebuilds, with ${Math.round(heap / 1024 / 1024)} MB of heap in use.`);
         await recycle();
       }
-      await start({ url, site });
-      wanted = { url, site };
+      if (lacks(noted)) await recycle();
+      known = new Set(noted);
+      await start({ url, site, noted });
+      wanted = { url, site, noted };
     },
 
     async page(route, params) {
@@ -134,6 +142,12 @@ export function createRenderer(log: (line: string) => void): Renderer {
       const answer = await answered(open, { kind: "renderFile", route: route.pattern, index, pages }, `Rendering the route ${named(route)}`);
       if (answer.kind !== "renderFile") throw new Error(`The render worker answered ${answer.kind} for ${route.file}.`);
       return answer.body;
+    },
+
+    async moved() {
+      const { open } = await ready();
+      const answer = await answered(open, { kind: "moved" }, "Comparing the values of the modules");
+      return answer.kind === "moved" ? answer.moved : [];
     },
 
     recycle,

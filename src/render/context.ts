@@ -6,7 +6,7 @@ import ss2030 from "../compiler/diagnostics/ss2030.ts";
 import ss2050 from "../compiler/diagnostics/ss2050.ts";
 import ss2070 from "../compiler/diagnostics/ss2070.ts";
 import { rootlessLoad } from "../compiler/rootless-load.ts";
-import { changesFor, type Suspect } from "./changed.ts";
+import { tell } from "./changed.ts";
 import { $given, isDeclared } from "./handlers.ts";
 import { mergeHead } from "./head.ts";
 import { add, Html, join, type Part } from "./html.ts";
@@ -199,9 +199,6 @@ class PageContext {
   late = false;
   nested = false;
   cuts = 0;
-  readonly suspects: Suspect[] = [];
-  // Objects with a member that is refused where it is given.
-  readonly told = new Set<unknown>();
   holes: Set<string> | undefined;
   readonly inline: { scripts: string[]; styles: string[] } = { scripts: [], styles: [] };
 
@@ -216,7 +213,6 @@ class PageContext {
   }
 
   used(file: string): void {
-    if (!this.stylesheets.has(file)) this.suspects.push(...changesFor(file));
     this.stylesheets.add(file);
   }
 
@@ -598,7 +594,7 @@ export function $member<Value>(ctx: RenderContext | undefined, value: Value, nam
     for (const [base, ...keys] of names) {
       let at: unknown = base;
       for (const key of keys) {
-        stateOf(ctx).told.add(at);
+        tell(at);
         at = (at as Record<string, unknown> | undefined)?.[key];
       }
     }
@@ -714,7 +710,6 @@ export function finish(ctx: RenderContext, html: string, idPrefix = "s"): Finish
     return resolved + text.slice(at);
   };
   const components = [...page.components].sort(([a], [b]) => compare(a, b));
-  const suspects = page.suspects.filter(({ from = [] }) => !from.some((one) => page.told.has(one))).map(({ found, unless }) => ({ found, unless }));
   const head = mergeHead([...heads].flatMap((n) => page.heads[n - 1] ?? []));
   return {
     html: resolve(html, tokens),
@@ -731,7 +726,6 @@ export function finish(ctx: RenderContext, html: string, idPrefix = "s"): Finish
       links: [...page.links].sort(compareLinks),
       captures: [...page.captureBytes].sort(([a], [b]) => compare(a, b)).map(([component, bytes]) => ({ component, bytes })),
       diagnostics: [...page.diagnostics],
-      changed: suspects,
     },
     inline: { scripts: page.inline.scripts.map((text) => resolve(text)), styles: page.inline.styles.map((text) => resolve(text)) },
     assets,

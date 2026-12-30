@@ -911,7 +911,7 @@ function workOf(file: string, pageModule = false): Work {
     hidden: new Set(),
     failed: noFailures(),
     keyless: [],
-    module: { clientImports: [], clientReads: [], clientHeld: [], clientScope: [], clientExports: [], leftOut: [], clientOnlyImports: [], contexts: [], stores: [], types: [] },
+    module: { clientImports: [], clientReads: [], clientScope: [], clientExports: [], leftOut: [], clientOnlyImports: [], contexts: [], stores: [], types: [] },
   };
 }
 

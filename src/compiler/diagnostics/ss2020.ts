@@ -17,6 +17,9 @@ interface Loaded {
   isDeclaration: boolean;
 }
 
+// One that changed later, by no statement at the top of a module.
+type Late = Pick<Loaded, "name"> & { text?: undefined };
+
 // A function that a use gives and that no script has: `component` is the one that calls it, where it is known.
 interface Unsent {
   prop: string;
@@ -51,9 +54,11 @@ const isNamed = (base: string): boolean => /^[\w$.]+$/.test(base);
 const ss2020 = {
   code: "SS2020",
   severity: "error",
-  message: (found: string, path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded, unsent?: Unsent) =>
+  message: (found: string, path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded | Late, unsent?: Unsent) =>
     unsent !== undefined
       ? unsentText(unsent)
+      : loaded?.text === undefined && loaded !== undefined
+      ? `Client code reads \`${loaded.name}\`, which changed in the build after its module had loaded.\nThat was as a page was rendered, or by a timer or a promise. The browser does none of it and has the value as it is declared.`
       : loaded !== undefined
       ? `Client code reads \`${loaded.name}\`, which ${loaded.text.includes("`") ? `the statement in line ${loaded.line}` : `\`${loaded.text}\` in line ${loaded.line}`} changed as the module loaded.\n${loaded.isDeclaration ? "The build runs this declaration and the browser does not, since no client code there reads what it declares" : "A statement that stands alone at the top of such a module runs at build time only"}, so the browser would have the value from before it.`
       : held !== undefined
@@ -67,11 +72,13 @@ const ss2020 = {
         : isFunction(found)
         ? `The value captured here is not JSON: found ${found}${path === "" ? "" : ` at \`${path}\``}.\nThe script of \`${component}\` takes the first value of each use from the page, which cannot hold a function.`
         : `The value captured here is not JSON: found ${found}${path === "" ? "" : ` at \`${path}\``}.\nIts type allowed it, but the value at build time cannot be written into the page.`,
-  fix: (found: string, _path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded, unsent?: Unsent) =>
+  fix: (found: string, _path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded | Late, unsent?: Unsent) =>
     unsent !== undefined
       ? unsent.prop === "children"
         ? "Give it under a name of its own, such as `textOf={…}`, and call that."
         : `Write ${/^on/.test(unsent.prop) ? "the handler" : "it"} in the component that passes it, such as \`${unsent.prop}={${/^on/.test(unsent.prop) ? "() => …" : "(…) => …"}}\`.`
+      : loaded?.text === undefined && loaded !== undefined
+      ? `Give the component what the build worked out as a prop or as the first value of a state, \`$state(…)\`. Or let client code work it out.`
       : loaded !== undefined
       ? `Declare \`${loaded.name}\` with its final value, or let a function make it: \`const ${loaded.name} = make();\`.`
       : held !== undefined
@@ -87,6 +94,6 @@ const ss2020 = {
         : isFunction(found)
         ? `Call ${functionName(found)} where it is given, and pass its result in place of the function.`
         : "Convert it in the component body before client code reads it.",
-} satisfies DiagnosticDefinition<[found: string, path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded, unsent?: Unsent]>;
+} satisfies DiagnosticDefinition<[found: string, path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded | Late, unsent?: Unsent]>;
 
 export default ss2020;

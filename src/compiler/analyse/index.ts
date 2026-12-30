@@ -361,7 +361,6 @@ export interface ComponentWork {
 export interface ModuleWork {
   clientImports: Range[];
   clientReads: string[];
-  clientHeld: string[];
   types: Range[];
   clientScope: Range[];
   clientExports: Range[][];
@@ -703,7 +702,6 @@ function merge(passes: readonly Analysis[]): Analysis {
       ...first.model,
       tags: uniteTags(models),
       components: models.flatMap(({ components }, form) => components.filter((component) => form === 0 || component.form === form)),
-      clientHeld: [...new Set(models.flatMap(({ clientHeld }) => clientHeld))],
       clientImports: unite(models.map(({ clientImports }) => clientImports)),
       clientScope: unite(models.map(({ clientScope }) => clientScope)),
       clientExports: [...new Map(models.flatMap(({ clientExports }) => clientExports).map((specifiers) => [JSON.stringify(specifiers), specifiers])).values()],
@@ -741,7 +739,7 @@ function startWork(input: AnalyseInput, form: number, hidden: Set<Node>): Work {
     diagnostics: [],
     failed: noFailures(),
     keyless: [],
-    module: { clientImports: [], clientReads: [], clientHeld: [], clientScope: [], clientExports: [], leftOut: [], clientOnlyImports: [], stores: [], contexts: [], types: [...input.tree.statements].filter((statement) => isInterfaceDeclaration(statement) || isTypeAliasDeclaration(statement)).map(rangeOf) },
+    module: { clientImports: [], clientReads: [], clientScope: [], clientExports: [], leftOut: [], clientOnlyImports: [], stores: [], contexts: [], types: [...input.tree.statements].filter((statement) => isInterfaceDeclaration(statement) || isTypeAliasDeclaration(statement)).map(rangeOf) },
   };
 }
 

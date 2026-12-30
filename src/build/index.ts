@@ -13,7 +13,8 @@ import { configFileName, loadConfig } from "../config/load.ts";
 import { asciiUrl, redirectClash, redirectLinks, redirectStub, redirectsOf, redirectTarget } from "../router/redirects.ts";
 import { byCodeUnit, matchRoute, outputFile, withBase } from "../router/routes.ts";
 import { budgetReport, checkBudgets, gzipBytes, type Measured } from "./budgets.ts";
-import { buildClient, changesUnseen, type ClientBuild } from "./client-graph.ts";
+import { buildClient, type ClientBuild } from "./client-graph.ts";
+import { changesUnseen, reachable, readBy } from "./moved-values.ts";
 import { buildCss } from "./css-graph.ts";
 import { pageEntry } from "./entry.ts";
 import { pagePolicy, styleAttributeWarning } from "./csp.ts";
@@ -24,7 +25,7 @@ import { buildLibrary } from "./library.ts";
 import { checkLinks } from "./links.ts";
 import { createManifest, type Listed, manifestName } from "./manifest.ts";
 import type { Link, SiteInfo, Usage } from "./protocol.ts";
-import { createRenderPool, type RenderPool } from "./render-pool.ts";
+import { createRenderPool, type RenderPool, trace } from "./render-pool.ts";
 import { capturesOf, measuredComponents, type PageReport, pageScript, type Report } from "./report.ts";
 import { cacheDir, createServerGraph, graphRoutes, rootLayoutOf, type ServerBuild, type ServerGraph } from "./server-graph.ts";
 import type { StackMap } from "./stack-map.ts";
@@ -144,8 +145,10 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const emit = [...new Set(options.emit)];
     const hasStubs = !emit.includes("redirects");
     const site: SiteInfo = { site: config.site, base: config.base, urls: config.urls, assetsDir: config.assetsDir, routes, redirects: redirectLinks(config.redirects, config.urls, hasStubs) };
+    const noted = reachable(server);
     pool = createRenderPool({
       entryUrl: server.entryUrl,
+      noted,
       site,
       ...(options.workers === undefined ? {} : { workers: options.workers }),
       ...(config.workers === "auto" ? {} : { maxWorkers: config.workers }),
@@ -154,6 +157,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const planned = await pool.paths();
     if (planned.diagnostics.length > 0) return failed(planned.diagnostics);
     const rendered = await pool.render();
+    const moved = await pool.moved();
     const files = await pool.renderFiles();
 
     const inline = config.scripts === "inline";
@@ -181,6 +185,16 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
         ? undefined
         : await buildClient({ config, root, session, components: started, models, split, direct: true, sourceMaps: options.sourceMaps === true && !inline });
     if (client !== undefined && hasError(client.diagnostics)) return failed(client.diagnostics);
+    const unseen =
+      client === undefined || moved.length === 0
+        ? []
+        : await changesUnseen({
+            moved,
+            components: [...client.holds.keys()],
+            client: await buildClient({ config, root, session, components: started, models, split, named: true }),
+            ...readBy(root, session),
+            trace: (keys) => trace(server.entryUrl, noted, keys),
+          });
     const prefix = publicPath(config.base);
     const serverAssets = new Set(server.assets.map((file) => file.path));
     const clientFiles = (client?.files ?? []).filter((file) => !serverAssets.has(file.path));
@@ -204,7 +218,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const linked = new Set<string>();
     const pages: { url: string; file: string; source: string; html: string; policy: string | undefined; links: readonly Link[]; report: PageReport }[] = [];
     const finaliseDiagnostics: Diagnostic[] = [];
-    const renderDiagnostics = markWritten(rendered.flatMap((page) => [...page.usage.diagnostics, ...changesUnseen(page.usage, client)]), server.models);
+    const renderDiagnostics = markWritten(rendered.flatMap((page) => page.usage.diagnostics).concat(unseen), server.models);
     for (const page of rendered) {
       if (page.html === "" && hasError(page.usage.diagnostics)) continue;
       const linkedHere = css.stylesheets(page.route, page.usage.stylesheets);
