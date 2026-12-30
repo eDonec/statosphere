@@ -1871,7 +1871,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
         const key = keyOf(file, name);
         if (unused.has(key)) continue;
         for (const { always: isAlways, provides, from } of found) {
-          if (!isAlways && !follows(key, file, [], from)) continue;
+          if (!isAlways && !(provides && ofLive.has(key)) && !follows(key, file, [], from)) continue;
           const read = new Set(from.map((origin) => (origin.kind === "context" || origin.kind === "import" ? contextKey(file, origin.kind === "context" ? { local: origin.name } : origin) : undefined)).filter((one) => one !== undefined));
           const isMixed = isAlways || read.size > 1 || isOwn(key, file, [...read][0]);
           const byProp = from.some((origin) => origin.kind === "prop" && follows(key, file, [], [origin]));
