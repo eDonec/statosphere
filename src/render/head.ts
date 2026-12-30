@@ -1,8 +1,9 @@
 import { type HeadEntry, type RenderContext, stateOf, token } from "./context.ts";
 import { collect, type Html, type Part } from "./html.ts";
+import { Refusal } from "./refusal.ts";
 
 export function Head(_props: { children?: unknown }): never {
-  throw new Error("<Head> is compiled away; it cannot be called as a function.");
+  throw new Refusal("<Head> is compiled away; it cannot be called as a function.");
 }
 
 export function $head(ctx: RenderContext, entries: readonly (readonly [key: string | null, html: Html])[]): Part {

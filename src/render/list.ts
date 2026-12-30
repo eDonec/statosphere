@@ -4,6 +4,7 @@ import { add, escapeAttribute, type Html, join, later, map, type Part } from "./
 import { checkCount, checkKeys, type ListPlace } from "./keys.ts";
 import { type Scan, scan } from "./scan.ts";
 import type { Island } from "./serialize.ts";
+import { Refusal } from "./refusal.ts";
 
 export interface Row {
   key: unknown;
@@ -72,7 +73,7 @@ function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[
   };
   const part = guarded(() => join(skeleton.map(({ html }) => html)), unmade);
   const fail = (what: string, fix: string): never => {
-    throw new Error(`${file}:${position}: The list of \`<${nameIn(ctx)}>\` ${what} ${fix}`);
+    throw new Refusal(`${file}:${position}: The list of \`<${nameIn(ctx)}>\` ${what} ${fix}`);
   };
   const checkRow = ({ top, loose }: Scan): void => {
     if (position !== "" && skeleton.length === 1 && (top.length !== 1 || loose)) {
@@ -93,14 +94,14 @@ function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[
       const count = written("data-t") || written("data-r", "data-o");
       if (count !== 1) {
         const [at, takers] = where.split("\n");
-        throw new Error(`${file}:${at}: The list of \`<${nameIn(ctx)}>\` changes this part of its row. It is in ${takers}, which writes it ${count === 0 ? "nowhere" : `${count} times`}. It has one place in the row: write \`{children}\`, or the prop that holds it, once.`);
+        throw new Refusal(`${file}:${at}: The list of \`<${nameIn(ctx)}>\` changes this part of its row. It is in ${takers}, which writes it ${count === 0 ? "nowhere" : `${count} times`}. It has one place in the row: write \`{children}\`, or the prop that holds it, once.`);
       }
     }
     return html;
   });
   return (at, out) => {
     const lists = templateOf(at)?.lists ?? [];
-    if (lists.includes(place)) throw new Error(`${file}:${position}: The rows of this list hold \`<${nameIn(ctx)}>\` itself, so its row template would have no end. Write the inner level as a list in the row, or give each level a component of its own.`);
+    if (lists.includes(place)) throw new Refusal(`${file}:${position}: The rows of this list hold \`<${nameIn(ctx)}>\` itself, so its row template would have no end. Write the inner level as a list in the row, or give each level a component of its own.`);
     add(checked, inTemplate(at, { lists: [...lists, place], ids }), out);
   };
 }

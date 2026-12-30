@@ -3,6 +3,7 @@ import { $marks, inTemplate, type RenderContext, reportOnce, stateOf, templateOf
 import { guarded, hiddenError } from "./hidden.ts";
 import { $t, add, type Html, join, map, type Part } from "./html.ts";
 import { type Scan, scan, type Tag } from "./scan.ts";
+import { Refusal } from "./refusal.ts";
 
 export interface Side {
   marker: string;
@@ -49,14 +50,14 @@ function writeSide(ctx: RenderContext, file: string, at: string, side: Side, on:
   const part = foreignPart(found, side);
   if (shape !== undefined) reportOnce(ctx, { code: ss1120.code, severity: "error", file, start: side.start, end: side.end, message: ss1120.message(side.name, shape), fix: ss1120.fix(side.name, shape) });
   if (part === "marker" && !holds) {
-    throw new Error(`${file}:${at}: \`<${side.name}>\` is a branch of a condition on state and holds an element that another component changes, given in a way the compiler does not follow. Give it as JSX in the children or an attribute of this component.`);
+    throw new Refusal(`${file}:${at}: \`<${side.name}>\` is a branch of a condition on state and holds an element that another component changes, given in a way the compiler does not follow. Give it as JSX in the children or an attribute of this component.`);
   }
   if (found.tags.some(({ attributes }) => attributes.has("data-c") && (!on || [...attributes.keys()].some((name) => /^data-l(-|$)/.test(name))))) stateOf(ctx).branches = true;
   let text = html;
   const root = found.top[0];
   if (side.mark !== undefined && root !== undefined && shape === undefined && (part === undefined || holds)) {
     if (root.attributes.has("data-r")) {
-      throw new Error(`${file}:${at}: \`<${side.name}>\` is a branch and returns an element that this component already binds, and an element has one marker. Write that element as the branch itself.`);
+      throw new Refusal(`${file}:${at}: \`<${side.name}>\` is a branch and returns an element that this component already binds, and an element has one marker. Write that element as the branch itself.`);
     }
     text = html.slice(0, root.end) + side.mark.join("") + html.slice(root.end);
   }

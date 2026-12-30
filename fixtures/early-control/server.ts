@@ -5,7 +5,7 @@ const $file = "input.tsx";
 const Choice = $x("Choice", "pcnupa");
 
 function Box({ checked, onChange, label }: { checked: boolean; onChange: () => void; label: string }, $ctx: RenderContext, $load?: string, $own?: string) {
-  $ctx.used($file), $takes({ onChange: onChange }, $file, "5:14");
+  $ctx.used($file), $takes({ onChange: onChange }, $file, 111, "Box");
   return $h("<input type=\"checkbox\"", $a("aria-label", label), $a("checked", checked), !$own ? "" : $c($ctx, "sssa", $file, [checked ?? null], [113], $load), $own ?? "", ">");
 }
 

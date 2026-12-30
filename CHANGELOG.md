@@ -24,6 +24,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - Fixed: a function chosen by state, `<Give fn={n > 1 ? loud : quiet} />` in `{open ? … : null}`, stopped the build where `Give` hands it to a live context or into the object of a function between its tags: "c.fn is not a function". What is worked out from it is left out of the hidden side, as for any live prop.
 - Fixed: what a function between the tags gives to the component it returns was written into a hidden side before it had a value, `null + 1` as `1`, and stood there until the script of that component started.
 - Fixed: a row of a list in state may test a function that comes from a context, `{format ? "yes" : "no"}`. The build stopped with "holds a function the build cannot send to the browser".
+- Fixed: a function that the build cannot send to the browser is `SS2020`, with its place. It was an error without a code, and in a hidden side it came with advice about values that are `null`.
 
 ## 0.10.0 (2026-12-30)
 

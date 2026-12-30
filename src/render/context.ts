@@ -12,6 +12,7 @@ import { mergeHead } from "./head.ts";
 import { add, Html, join, type Part } from "./html.ts";
 import { givenAt, type Island } from "./serialize.ts";
 import { byteLength } from "./tokens.ts";
+import { Refusal } from "./refusal.ts";
 
 export interface RenderContext {
   id(): string;
@@ -143,7 +144,7 @@ class Frame implements RenderContext {
 
   id(): string {
     if (this.template?.ids === false) {
-      throw new Error(`\`<${this.names?.name}>\` calls \`$id\` in a row of a client list and is given to the row in a way the compiler does not follow. Write the component in the row itself.`);
+      throw new Refusal(`\`<${this.names?.name}>\` calls \`$id\` in a row of a client list and is given to the row in a way the compiler does not follow. Write the component in the row itself.`);
     }
     return this.page.id() + "-r0_".repeat(this.template?.lists.length ?? 0);
   }
@@ -263,7 +264,7 @@ function tokensIn(text: string): Token[] {
 }
 
 function frameOf(ctx: RenderContext): Frame {
-  if (!(ctx instanceof Frame)) throw new Error("A render context must come from createContext.");
+  if (!(ctx instanceof Frame)) throw new Refusal("A render context must come from createContext.");
   return ctx;
 }
 
@@ -453,7 +454,7 @@ export function inTemplate(ctx: RenderContext, template: Template): RenderContex
 function contextOf(value: unknown, what: string, file: string, position: string): Context {
   if (value instanceof Context) return value;
   const given = value === null ? "null" : typeof value;
-  throw new Error(`${file}:${position}: ${what} is ${given}, not a context. A context is made by \`$context\` or \`$context.live\`.`);
+  throw new Refusal(`${file}:${position}: ${what} is ${given}, not a context. A context is made by \`$context\` or \`$context.live\`.`);
 }
 
 export function $x(name: string, id: string | undefined, ...fallback: readonly unknown[]): Context {

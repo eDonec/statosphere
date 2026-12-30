@@ -12,7 +12,7 @@ type TextOf = (one: Country) => string;
 const Root = $x("Root", "kknhmq");
 
 function List({ picked, textOf, children }: { picked: string; textOf?: TextOf; children: Children }, $ctx: RenderContext, $load?: string, $own?: string) {
-  $ctx.used($file), $takes({ textOf: textOf }, $file, "12:15");
+  $ctx.used($file), $takes({ textOf: textOf }, $file, 219, "List");
   return (
     $o([Root], $h("<div role=\"listbox\"", $own === undefined ? $late($ctx, "fysw", $load, $own) : $lend($ctx, "fysw", $load, $own, false, () => $c($ctx, "fysw", $file, [], [], $load)), $own === undefined ? "" : " data-x=\"kknhmq\"", $own ?? "", ">", $p($ctx, Root, { picked, textOf }, $h($t(children)), $file, "15:8", $own === undefined), "</div>"))
   );
@@ -27,7 +27,7 @@ function Row({ value }: { value: Country }, $ctx: RenderContext, $load?: string,
 }
 
 function Badge({ value, textOf }: { value: Country; textOf?: TextOf }, $ctx: RenderContext, $load?: string, $own?: string) {
-  $ctx.used($file), $own === undefined || $takes({ textOf: textOf }, $file, "29:16");
+  $ctx.used($file), $own === undefined || $takes({ textOf: textOf }, $file, 676, "Badge");
   return $h("<b", $own === undefined ? $late($ctx, "wgdd", $load, $own) : $lend($ctx, "wgdd", $load, $own, false, () => $c($ctx, "wgdd", $file, [], [], $load)), $own ?? "", ">", $t(textOf ? textOf(value) : value.code), "</b>");
 }
 

@@ -1274,7 +1274,7 @@ function Choice({ value, onPick }: { value: string; onPick?: (value: string) => 
 - Its prop may hold a value as well, `boolean | ((day: number) => boolean)`: such a value is captured where a use gives it. One that follows state is `SS1900` in a site where another use gives a function, because the two reach the browser by different ways. There it is `disabled={() => isOff}`.
 - It must run in both places. One that reaches a Node module or `process` is `SS1134`, and the message names the component that calls it.
 - `load="eager"` on a component that is given one is `SS1900`, because it could start before the component that gives it.
-- A function alone between the tags, `<List>{(n) => …}</List>`, or the name of one of the module or the component, `{upper}` or `{fmt.low}`, is the attribute `children`. One that is imported or comes from a prop is known only as a value there: where the browser has to call it, the build stops and asks for a prop with a name of its own. One that makes JSX is a value of the build, and `SS1900` where it reads state.
+- A function alone between the tags, `<List>{(n) => …}</List>`, or the name of one of the module or the component, `{upper}` or `{fmt.low}`, is the attribute `children`. One that is imported or comes from a prop is known only as a value there: where the browser has to call it, the build stops with `SS2020` and asks for a prop with a name of its own. One that makes JSX is a value of the build, and `SS1900` where it reads state.
 
 `onClickCapture` (any event name plus `Capture`) listens in the capture phase.
 

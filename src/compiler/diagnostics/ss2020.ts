@@ -17,6 +17,12 @@ interface Loaded {
   isDeclaration: boolean;
 }
 
+// A function that a use gives and that no script has: `component` is the one that calls it, where it is known.
+interface Unsent {
+  prop: string;
+  component?: string | undefined;
+}
+
 interface Changed {
   text: string;
   tag: string;
@@ -33,6 +39,11 @@ export interface Held {
 }
 
 const inTag = ({ tag, spread, base }: Held, prop: string, value: string): string => `\`<${tag} ${spread ? `{...${base}} ` : ""}${prop}={${value}}>\``;
+const unsentText = ({ prop, component }: Unsent): string => {
+  const use = component === undefined ? "" : ` of this use of \`<${component}>\``;
+  if (prop === "children") return `The function between the tags${use} cannot be sent to the browser from here.\nIt is imported, or handed on by another component, and ${component === undefined ? "the browser calls it" : `the script of \`${component}\` calls it`}.`;
+  return `The prop \`${prop}\`${use} holds a function the build cannot send to the browser.\n${component === undefined ? "It" : `The script of \`${component}\` takes it, and it`} stands in no script of the page.`;
+};
 const isFunction = (found: string): boolean => found.startsWith("the function ") || found === "a function";
 const functionName = (found: string): string => (found.startsWith("the function ") ? found.slice("the function ".length) : "it");
 const isNamed = (base: string): boolean => /^[\w$.]+$/.test(base);
@@ -40,8 +51,10 @@ const isNamed = (base: string): boolean => /^[\w$.]+$/.test(base);
 const ss2020 = {
   code: "SS2020",
   severity: "error",
-  message: (found: string, path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded) =>
-    loaded !== undefined
+  message: (found: string, path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded, unsent?: Unsent) =>
+    unsent !== undefined
+      ? unsentText(unsent)
+      : loaded !== undefined
       ? `Client code reads \`${loaded.name}\`, which ${loaded.text.includes("`") ? `the statement in line ${loaded.line}` : `\`${loaded.text}\` in line ${loaded.line}`} changed as the module loaded.\n${loaded.isDeclaration ? "The build runs this declaration and the browser does not, since no client code there reads what it declares" : "A statement that stands alone at the top of such a module runs at build time only"}, so the browser would have the value from before it.`
       : held !== undefined
       ? `The object \`${held.base}\`, ${held.spread ? "spread on" : "read for"} \`<${held.tag}>\` in \`<${component}>\`, holds a function at \`${held.prop}\` in this use.\nThe browser calls \`${held.prop}\`, and has no function that an object of the build holds.`
@@ -54,8 +67,12 @@ const ss2020 = {
         : isFunction(found)
         ? `The value captured here is not JSON: found ${found}${path === "" ? "" : ` at \`${path}\``}.\nThe script of \`${component}\` takes the first value of each use from the page, which cannot hold a function.`
         : `The value captured here is not JSON: found ${found}${path === "" ? "" : ` at \`${path}\``}.\nIts type allowed it, but the value at build time cannot be written into the page.`,
-  fix: (found: string, _path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded) =>
-    loaded !== undefined
+  fix: (found: string, _path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded, unsent?: Unsent) =>
+    unsent !== undefined
+      ? unsent.prop === "children"
+        ? "Give it under a name of its own, such as `textOf={…}`, and call that."
+        : `Write ${/^on/.test(unsent.prop) ? "the handler" : "it"} in the component that passes it, such as \`${unsent.prop}={${/^on/.test(unsent.prop) ? "() => …" : "(…) => …"}}\`.`
+      : loaded !== undefined
       ? `Declare \`${loaded.name}\` with its final value, or let a function make it: \`const ${loaded.name} = make();\`.`
       : held !== undefined
       ? held.own
@@ -70,6 +87,6 @@ const ss2020 = {
         : isFunction(found)
         ? `Call ${functionName(found)} where it is given, and pass its result in place of the function.`
         : "Convert it in the component body before client code reads it.",
-} satisfies DiagnosticDefinition<[found: string, path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded]>;
+} satisfies DiagnosticDefinition<[found: string, path: string, component?: string, open?: Open, moves?: Moves, changed?: Changed, held?: Held & { prop: string }, loaded?: Loaded, unsent?: Unsent]>;
 
 export default ss2020;

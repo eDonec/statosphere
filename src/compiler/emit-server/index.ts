@@ -70,6 +70,7 @@ import {
   unwrapAll,
   waitsForSide,
   walk,
+  functionNameOf,
 } from "../ts/nodes.ts";
 import { writeRowBranch } from "./branches.ts";
 import { headTargets } from "./head.ts";
@@ -458,8 +459,10 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     const read = (formsAt.get(fn.getStart()) ?? []).flatMap(({ takes }) => takes).flatMap(({ prop, reads: [first] }): [string, string][] => (first === undefined ? [] : [[prop, source.slice(first.range.start, first.range.end)]]));
     return [...new Map([...read, ...handlerProps(fn)])].sort(([one], [other]) => (one < other ? -1 : 1));
   };
-  const check = (taken: readonly [string, string][], at: Node, test = ""): string =>
-    taken.length === 0 ? "" : `, ${test}$takes({ ${taken.map(([prop, text]) => `${propertyKey(prop)}: ${text}`).join(", ")} }, $file, ${positionOf(at)})`;
+  const check = (taken: readonly [string, string][], at: Node, test = ""): string => {
+    const name = isComponentFunction(at.parent, { pageModule: true }) ? functionNameOf(at.parent) : undefined;
+    return taken.length === 0 ? "" : `, ${test}$takes({ ${taken.map(([prop, text]) => `${propertyKey(prop)}: ${text}`).join(", ")} }, $file, ${at.getStart()}${name === undefined || name.includes("$") ? "" : `, ${literal(name)}`})`;
+  };
   const componentAround = (range: Range): Node | undefined => components.filter((fn) => isWithin(rangeOf(fn), range)).sort((one, other) => other.getStart() - one.getStart())[0];
   const memberText = ({ range, names, prop, tag }: GivenMember, inHandler?: HandlerMember): string => {
     const paths = names.map(({ base, keys }) => `[${[base, ...keys.map(literal)].join(", ")}]`);

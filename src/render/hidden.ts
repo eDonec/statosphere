@@ -1,12 +1,13 @@
 import { RenderProblem } from "./context.ts";
 import { add, type Part, write } from "./html.ts";
+import { Refusal } from "./refusal.ts";
 
 class HiddenPartError extends Error {}
 
 export function hiddenError(error: unknown, what: string, advice: string): unknown {
   if (error instanceof HiddenPartError || error instanceof RenderProblem) return error;
   const reason = error instanceof Error ? error.message : String(error);
-  const found = new HiddenPartError(`${what} could not be rendered: ${reason.replace(/\.$/, "")}. ${advice}`, { cause: error });
+  const found = new HiddenPartError(`${what} could not be rendered: ${reason.replace(/\.$/, "")}.${error instanceof Refusal ? "" : ` ${advice}`}`, { cause: error });
   const frames = error instanceof Error ? /\n {4}at [\s\S]*$/.exec(error.stack ?? "")?.[0] : undefined;
   if (frames !== undefined) found.stack = `Error: ${found.message}${frames}`;
   return found;

@@ -1,5 +1,6 @@
 import { type RenderContext, stateOf } from "./context.ts";
 import { behaviourAttributes, serialiseAll } from "./serialize.ts";
+import { Refusal } from "./refusal.ts";
 
 export class BehaviourReference {
   readonly id: string;
@@ -27,7 +28,7 @@ export class BehaviourReference {
 export function $use(ctx: RenderContext, value: unknown, file: string, start: number, position: string, load?: string, onRoot?: boolean): string {
   if (!(value instanceof BehaviourReference)) {
     const given = value === null ? "null" : typeof value;
-    throw new Error(
+    throw new Refusal(
       `${file}:${position}: The value of \`use\` is ${given}, not a behaviour. It takes the default import of a \`.client.ts\` file, or that import's \`with(props)\`.`,
     );
   }

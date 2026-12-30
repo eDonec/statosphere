@@ -1,6 +1,7 @@
 import { classList, styleText } from "./attributes.ts";
 import { BehaviourReference } from "./behaviour.ts";
 import { type Html, map, type Part } from "./html.ts";
+import { Refusal } from "./refusal.ts";
 
 type Props = Readonly<Record<string, unknown>>;
 
@@ -11,7 +12,7 @@ interface SlotProps {
 }
 
 export function Slot(_props: SlotProps): Html {
-  throw new Error("<Slot> is compiled away; it cannot be called as a function. Write `import { Slot } from \"statosphere\";` in the module that writes it.");
+  throw new Refusal("<Slot> is compiled away; it cannot be called as a function. Write `import { Slot } from \"statosphere\";` in the module that writes it.");
 }
 
 // Where a module writes the links of an element, for a message about one of them.
@@ -71,13 +72,13 @@ export function $slot(added: Props, given: Props | undefined, prop: string | und
   const own = { ...(value instanceof Own ? value.props : {}), ...(prop === undefined ? {} : $as(given, prop, undefined)) };
   const all: Record<string | symbol, unknown> = Object.fromEntries(Object.entries(added).filter(([name, one]) => one !== undefined && !name.includes("/") && !(name === prop && one === given?.[name])));
   if (own.use !== undefined && own.use !== null && all.use !== undefined && all.use !== null) {
-    throw new Error(`${file}:${position}: Both the element in \`${prop ?? "of"}\` and this \`<Slot>\` have a behaviour in \`use\`, and an element has one. Leave \`use\` out on one of them, or write one behaviour that starts both.`);
+    throw new Refusal(`${file}:${position}: Both the element in \`${prop ?? "of"}\` and this \`<Slot>\` have a behaviour in \`use\`, and an element has one. Leave \`use\` out on one of them, or write one behaviour that starts both.`);
   }
   for (const [name, one] of Object.entries(own)) {
     if (one === undefined || one === null) continue;
     if (unmixed.includes(name)) {
       const isSpare = value instanceof Own && value.props[name] === one;
-      throw new Error(`${file}:${position}: This \`<Slot>\` changes \`${name}\` in the browser, and the element ${isSpare ? "after `??`" : `in \`${prop ?? "of"}\``} has \`${name}\` of its own, ${isSpare ? "which only the build knows. Write it on `<Slot>`, with what changes there" : `which comes by a spread. The browser does not see that object. Write \`${name}={…}\` on the element in place of it, or leave it out of the object`}.`);
+      throw new Refusal(`${file}:${position}: This \`<Slot>\` changes \`${name}\` in the browser, and the element ${isSpare ? "after `??`" : `in \`${prop ?? "of"}\``} has \`${name}\` of its own, ${isSpare ? "which only the build knows. Write it on `<Slot>`, with what changes there" : `which comes by a spread. The browser does not see that object. Write \`${name}={…}\` on the element in place of it, or leave it out of the object`}.`);
     }
     if (name === "class") all.class = joined(one, all.class, classList, " ");
     else if (name === "style") all.style = joined(all.style, one, styleText, ";");
@@ -93,7 +94,7 @@ export function awaitUse(props: object, part: Part): Part {
   const { use } = props as Props;
   if (!(use instanceof BehaviourReference) || use.from === undefined) return part;
   return map(part, (html) => {
-    if (!use.placed) throw new Error(`${use.from}: This \`<Slot>\` gives its element a behaviour in \`use\`, and the component that is the element puts it on none. Either that component has a behaviour of its own, and an element has one, so leave \`use\` out on one of the two; or it does not hand \`use\` on, as \`use={… ?? rest.use}\` after its spread does.`);
+    if (!use.placed) throw new Refusal(`${use.from}: This \`<Slot>\` gives its element a behaviour in \`use\`, and the component that is the element puts it on none. Either that component has a behaviour of its own, and an element has one, so leave \`use\` out on one of the two; or it does not hand \`use\` on, as \`use={… ?? rest.use}\` after its spread does.`);
     return html;
   });
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import type { SiteInfo } from "../src/build/protocol.ts";
 import { $c, $given, $h, $island, $s, $t, $w, $without, createContext, write } from "../src/render/index.ts";
-import { stateOf } from "../src/render/context.ts";
+import { RenderProblem, stateOf } from "../src/render/context.ts";
 import { openEmitter } from "./helpers/emit.ts";
 
 const site: SiteInfo = { site: "https://example.com", base: "/docs/", urls: "directory", assetsDir: "_stato", routes: [] };
@@ -46,7 +46,6 @@ describe("the attributes of a spread", () => {
 
   for (const [name, tag, given, expected] of [
     ["a React name", "div", { className: "a" }, "The spread on this `<div>` holds the attribute `className`. The name in HTML is `class`."],
-    ["a handler", "div", { onClick: () => {} }, "The prop `onClick` holds a function the build cannot send to the browser. Write the handler in the component that passes it, such as `onClick={() => …}`."],
     ["a handler as text", "div", { onclick: "go()" }, "holds the attribute `onclick`. A handler"],
     ["a ref", "div", { ref: {} }, "holds the attribute `ref`. It is read by the compiler"],
     ["a name of the compiler", "div", { "data-C": "x" }, "holds the attribute `data-C`. The compiler owns this name."],
@@ -60,6 +59,15 @@ describe("the attributes of a spread", () => {
       assert.throws(() => spread(tag, given), (error: Error) => error.message.startsWith("a.tsx:2:3: ") && error.message.includes(expected));
     });
   }
+});
+
+test("a handler in a spread is a diagnostic with the place of the element", () => {
+  assert.throws(() => spread("div", { onClick: () => {} }), (error) => {
+    assert.ok(error instanceof RenderProblem);
+    const { code, file, message, fix } = error.diagnostic;
+    assert.deepEqual([code, file, message.split("\n")[0], fix], ["SS2020", "a.tsx", "The prop `onClick` holds a function the build cannot send to the browser.", "Write the handler in the component that passes it, such as `onClick={() => …}`."]);
+    return true;
+  });
 });
 
 describe("the children of a spread", () => {

@@ -5,6 +5,7 @@ import { hasRoot, nameIn, type Outer, outerOf, ownRoot, ownWaits, type RenderCon
 import { escapeAttribute, join, map, passing, type Part } from "./html.ts";
 import { scan } from "./scan.ts";
 import { byteLength, inert } from "./tokens.ts";
+import { Refusal } from "./refusal.ts";
 
 type Refused = { bad: string; found: string };
 export type Serialised = { json: string } | Refused;
@@ -157,7 +158,7 @@ export function $l(value: unknown, file: string, position: string): string | und
   const trigger = typeof value === "object" && value !== null && "interact" in value ? value.interact : undefined;
   if (typeof trigger === "string" && trigger !== "") return `interact:${trigger}`;
   const given = value !== null && typeof value === "object" ? "an object with no media query and no id" : typeof value === "string" ? JSON.stringify(value) : nameOf(value);
-  throw new Error(
+  throw new Refusal(
     `${file}:${position}: The value of \`load\` is ${given}, which is not a load strategy. It can be "eager", "visible", "idle", "interact", { media: "(...)" } or { interact: "id" }.`,
   );
 }
@@ -256,7 +257,7 @@ export function $q(ctx: RenderContext, id: string, file: string, values: readonl
       const { top, loose, closed } = scan(html);
       const [tag] = top;
       const fail = (reason: string): never => {
-        throw new Error(`${file}: \`${component}\` is a live component and returns \`<${name}>\`, ${reason}`);
+        throw new Refusal(`${file}: \`${component}\` is a live component and returns \`<${name}>\`, ${reason}`);
       };
       const isOne = tag !== undefined && top.length === 1 && !loose && closed;
       if (!isOne && load !== undefined) return refuseLoad(ctx);
@@ -267,7 +268,7 @@ export function $q(ctx: RenderContext, id: string, file: string, values: readonl
         return fail("which gives back an element that a component on it already binds. The element a component binds stands inside its root, so return that element itself, or write one around it.");
       }
       const twice = outer === undefined ? [id, ...inner].find((one, index, all) => all.indexOf(one) !== index && [`data-p-${one}=`, `data-r="${one}`, `data-t="${one}`].some((own) => html.includes(` ${own}`))) : undefined;
-      if (twice !== undefined) throw new Error(`${file}: \`${component}\` stands on one element twice, and has first values or elements of its own there. The script finds what a component holds on an element by its name. Write an element around the second one, or leave one out.`);
+      if (twice !== undefined) throw new Refusal(`${file}: \`${component}\` stands on one element twice, and has first values or elements of its own there. The script finds what a component holds on an element by its name. Write an element around the second one, or leave one out.`);
       if (provides !== "" && tag.attributes.has("data-x")) return fail("and both provide a live context. An element holds the contexts of one component, so write one around it.");
       const shared = outer === undefined && inner.length > 0 ? ` data-b="${inner.join(" ")}"` : "";
       const opening = html.slice(0, tag.end).trimEnd();

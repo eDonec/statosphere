@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
+import { RenderProblem } from "../src/render/context.ts";
 import { $given, $takes } from "../src/render/index.ts";
 import { openEmitter } from "./helpers/emit.ts";
 
@@ -273,9 +274,19 @@ test("the build stops where it calls a handler that a component is given", () =>
 });
 
 test("the build refuses a function that no component of the browser holds", () => {
-  assert.doesNotThrow(() => $takes({ onPick: $given, onClose: undefined }, "a.tsx", "1:2"));
-  assert.throws(() => $takes({ onPick: () => {} }, "a.tsx", "1:2"), /^Error: a\.tsx:1:2: The prop `onPick` holds a function the build cannot send to the browser\./);
-  assert.throws(() => $takes({ children: () => {} }, "a.tsx", "1:2"), /^Error: a\.tsx:1:2: The function between the tags cannot be sent .* such as `textOf=\{…\}`/);
+  assert.doesNotThrow(() => $takes({ onPick: $given, onClose: undefined }, "a.tsx", 12, "Leaf"));
+  const refused = (prop: string, message: RegExp, fix: RegExp): void =>
+    assert.throws(() => $takes({ [prop]: () => {} }, "a.tsx", 12, "Leaf"), (error) => {
+      assert.ok(error instanceof RenderProblem);
+      const { code, file, start } = error.diagnostic;
+      assert.deepEqual([code, file, start], ["SS2020", "a.tsx", 12]);
+      assert.match(error.diagnostic.message, message);
+      assert.match(error.diagnostic.fix ?? "", fix);
+      return true;
+    });
+  refused("onPick", /^The prop `onPick` of this use of `<Leaf>` holds a function the build cannot send to the browser\./, /^Write the handler in .* such as `onPick=\{\(\) => …\}`\.$/);
+  refused("textOf", /^The prop `textOf` of this use of `<Leaf>` holds a function/, /such as `textOf=\{\(…\) => …\}`\.$/);
+  refused("children", /^The function between the tags of this use of `<Leaf>` cannot be sent/, /such as `textOf=\{…\}`/);
 });
 
 const given = 'export function List({ items, onPick, tone }: { items: string[]; onPick?: (item: string) => void; tone: string }) {\n  return <ul>{items.map((item) => <li key={item} title={tone}>{onPick !== undefined ? <b>{item}</b> : <i>{item}</i>}</li>)}</ul>;\n}\n';

@@ -37,7 +37,7 @@ export default function Page({ label = "Chosen" }: { label?: string }, $ctx: Ren
   $ctx.used($file);
   return (
     $h("<main", $own === undefined ? $late($ctx, "ynor", $load, $own) : $c($ctx, "ynor", $file, [], [], $load), $own ?? "", ">", $k(Sizes, { children: $h($k(Popup, { children: (($outer: RenderContext) => $named(({ payload, onReset }, $ctx: RenderContext = $outer, $load?: string, $own?: string, $got = true) => {
-            $ctx.used($file), $takes({ onReset: onReset }, $file, "41:13");
+            $ctx.used($file), $takes({ onReset: onReset }, $file, 1132);
             const context = $get($ctx, Size, $file, 1187, 1197, "42:29");
             const id = $ctx.id();
             return (
