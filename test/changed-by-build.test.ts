@@ -281,6 +281,23 @@ describe("a value that is read as the modules load", () => {
     deepEqual([...(await folders("early-read", cells.map(({ files }) => files)))].map(([at, said]) => [cells[at]?.name, said]), []);
   });
 
+  it("goes by the order of each page, and not by that of another one", async () => {
+    const [change, handler] = [changes.module as readonly [string], places.handler as readonly [string]];
+    const own = site(reads.member ?? "", change, handler, true);
+    const folder = `changed-by-build-${process.pid}-orders`;
+    const saidOf = async (first: string, second: string): Promise<number> => {
+      const { "src/pages/index.tsx": _own, ...base } = devFiles;
+      const { "src/pages/index.tsx": _page, ...modules } = own;
+      const text = (order: string): string => `${order === "change" ? 'import "../other.ts";\n' : ""}import { Part } from "../part.tsx";\n${order === "read" ? 'import "../other.ts";\n' : ""}export default () => <main><Part /></main>;\n`;
+      try {
+        return (await build({ root: writeSite(folder, { ...base, ...modules, "src/pages/a.tsx": text(first), "src/pages/b.tsx": text(second) }) })).diagnostics.filter(({ code, severity }) => code === "SS2020" && severity === "error").length;
+      } finally {
+        removeSite(folder);
+      }
+    };
+    deepEqual([await saidOf("read", "change"), await saidOf("change", "read"), await saidOf("read", "read"), await saidOf("read", "alone")], [1, 1, 0, 0]);
+  });
+
   it("is refused where the change comes first, or where what it keeps changes with it", async () => {
     const [change, handler] = [changes.module as readonly [string], places.handler as readonly [string]];
     const kept: Readonly<Record<string, string>> = { whole: "held", list: "held.list", object: "{ ...held }", inside: "[held.list]", closure: "((to: typeof held) => ({ toJSON: () => to.seen }))(held)", sorted: "held.list.sort()" };
@@ -320,5 +337,13 @@ describe("a change by a timer or a promise", () => {
     const own = (more: string): Files => ({ "src/value.ts": `${value}${more}`, "src/part.tsx": places.text ?? "", "src/pages/index.tsx": page(change, "<Change />") });
     const said = await folders("page-and-timer", [own(""), own("setTimeout(() => { go(); }, 0);\n")]);
     deepEqual([said.get(0), said.get(1)], [[late("error")], [late("warning")]]);
+  });
+
+  it("does not hide a change of the page of another member than the timer changes", async () => {
+    const stats = 'export const stats = { seen: 0, word: "a" };\nexport const go = (): void => { stats.word = "b"; };\nsetTimeout(() => { stats.seen += 1; }, 0);\n';
+    const change = 'import { go } from "../value.ts";\nfunction Change() {\n  go();\n  return <i>x</i>;\n}\n';
+    const reading = (read: string): string => part("<b>{n + read}</b>").replace("{ tell }", "{ stats }").replace("n + read", `n + ":" + ${read}`);
+    const said = await folders("page-beside-timer", [["stats.word", "<Change />"], ["stats.seen", "<Change />"], ["stats.word", ""]].map(([read = "", jsx]): Files => ({ "src/value.ts": stats, "src/part.tsx": reading(read), "src/pages/index.tsx": page(change, jsx) })));
+    deepEqual([0, 1, 2].map((at) => said.get(at)), [[late("error").replace("`list`", "`stats`")], [late("warning").replace("`list`", "`stats`")], undefined]);
   });
 });

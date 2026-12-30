@@ -381,7 +381,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       client: await comparedClient(build, opened.session),
       ...readBy(root, opened.session),
       modules: build.server.modules,
-      starts: routeFiles(build.routes),
+      pages: build.routes.map((route) => routeFiles([route])),
       trace: (keys, declarations) => trace(build.server.entryUrl, reachable(build.server), keys, declarations),
     });
   };

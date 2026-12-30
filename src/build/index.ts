@@ -192,7 +192,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
             client: await buildClient({ config, root, session, components: started, models, split, named: true }),
             ...readBy(root, session),
             modules: server.modules,
-            starts: routeFiles(routes),
+            pages: routes.map((route) => routeFiles([route])),
             trace: (keys, declarations) => trace(server.entryUrl, noted, keys, declarations),
           });
     const prefix = publicPath(config.base);

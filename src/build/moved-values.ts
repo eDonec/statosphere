@@ -67,14 +67,12 @@ export interface MovedInput {
   read(script: string): Script;
   source(file: string): string;
   trace(keys: readonly string[], declarations: readonly string[]): Promise<Traced>;
-  // The files of the routes, in the order of the render entry, and what each module imports.
-  starts: readonly string[];
+  pages: readonly (readonly string[])[];
   modules: ServerBuild["modules"];
 }
 
 const always = new Map<string, number>();
 
-// Where each module runs by the imports of the source, with those that the build leaves to the browser.
 function placesOf(starts: readonly string[], modules: ServerBuild["modules"]): ReadonlyMap<string, number> {
   const places = new Map<string, number>();
   const seen = new Set<string>();
@@ -90,7 +88,7 @@ function placesOf(starts: readonly string[], modules: ServerBuild["modules"]): R
   return places;
 }
 
-export async function changesUnseen({ moved, components, client, read, source, trace, starts, modules }: MovedInput): Promise<Diagnostic[]> {
+export async function changesUnseen({ moved, components, client, read, source, trace, pages, modules }: MovedInput): Promise<Diagnostic[]> {
   if (moved.length === 0) return [];
   const scripts = [...new Set(components)].flatMap((id) => {
     const text = client.sources.get(id);
@@ -103,13 +101,13 @@ export async function changesUnseen({ moved, components, client, read, source, t
   if (readers.length === 0) return [];
   const declarations = readers.flatMap(({ scripts }) => scripts.flatMap(({ readings }) => readings.flatMap(({ at }) => at ?? [])));
   const { changes, times: seen, ran, digests } = await trace(readers.map(({ one }) => keyOf(one)), [...new Set(declarations)]);
-  const [traced, times, ends, known, places] = [new Map(changes), new Map(seen), new Map(digests), new Set(ran), placesOf(starts, modules)];
-  // A module that only the browser loads has read the value before a change that comes after its place.
+  const [traced, times, ends, known, places] = [new Map(changes), new Map(seen), new Map(digests), new Set(ran), pages.map((files) => placesOf(files, modules))];
   const isBefore = (at: string | undefined, { file, isWhole, isUnsure, isLater }: Statement): boolean => {
     const reader = at?.slice(0, at.lastIndexOf("#")) ?? "";
     if (at === undefined || known.has(reader)) return false;
-    const [from, to] = [places.get(reader), places.get(file)];
-    return isLater === true || (isWhole && !isUnsure && from !== undefined && to !== undefined && from < to);
+    if (isLater === true) return true;
+    const isKnown = [reader, file].every((one) => places.some((page) => page.has(one)));
+    return isKnown && isWhole && !isUnsure && places.every((page) => (page.get(reader) ?? -1) <= (page.get(file) ?? Number.POSITIVE_INFINITY));
   };
   const isReadIn = (readings: readonly Reading[], change: Statement, { plain, shape }: Moved): boolean => isRead(readings.filter((reading) => !(isBefore(reading.at, change) && isFinished(reading, plain, shape))), change, times, plain);
   const found = readers.flatMap(({ one, scripts }) => {
@@ -119,10 +117,10 @@ export async function changesUnseen({ moved, components, client, read, source, t
     const runs = ({ file, isWhole, isMeant, declares }: Statement, { script, holds }: (typeof scripts)[number]): boolean => isMeant || (isWhole ? holds?.has(file) === true : declares.some((name) => script.declares(keyOf({ file, name }))));
     const unseen = statements.filter((statement) => scripts.some((script) => isReadIn(script.readings, statement, one) && !runs(statement, script)));
     const part = partLeft(one.name, scripts.flatMap(({ readings }) => readings), one.same, one.plain);
-    const isExplained = later.length > 0 || (statements.length > 0 && !one.isLate);
+    const isSame = ends.get(keyOf(one)) === one.digest;
+    const isExplained = one.isLate ? later.length > 0 && isSame : all.length > 0;
     const byPage: Statement = { file: "", start: 0, end: 0, declares: [], isWhole: false, isMeant: false, isUnsure: false, isLater: one.isLate, same: one.isLate ? one.sameSince : one.same, after: one.isLate ? Number.POSITIVE_INFINITY : 0 };
     const isLeft = !isExplained && scripts.some(({ readings }) => isReadIn(readings, byPage, one));
-    const isSame = ends.get(keyOf(one)) === one.digest;
     const isLater = later.some((change) => scripts.some((script) => isReadIn(script.readings, change, one) && !(isSame && runs(change, script))));
     return [...unseen.map((statement) => (statement.isUnsure ? without(one, statement.declares.length > 0 ? "warning" : ss2020.severity, true, part) : atStatement(one.name, statement, source(statement.file), part))), ...(isLeft || isLater ? [without(one, isLater ? "warning" : ss2020.severity, false, part)] : [])];
   });
