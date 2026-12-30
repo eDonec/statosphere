@@ -162,8 +162,6 @@ const wrong = [];
 for (const c of all) {
   if (refused.has(c.slug)) continue;
   const tab = await browser.newPage();
-  // WebKit has no idle callback, and there an idle part waits for two seconds.
-  await tab.addInitScript(() => { self.requestIdleCallback ??= (run) => setTimeout(run, 1); });
   const errors = [];
   tab.on("pageerror", ({ message }) => errors.push(message));
   if (c.early) await tab.route("**/_stato/**", async (route) => { await new Promise((done) => setTimeout(done, 800)); await route.continue().catch(() => {}); });

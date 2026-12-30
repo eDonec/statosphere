@@ -1,6 +1,8 @@
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { names, only } from "./plan.mjs";
 
+// A known failure holds what the page showed. Another fault of the same case is a finding.
+const known = JSON.parse(readFileSync(new URL("known.json", import.meta.url), "utf8"));
 const [folder, title] = process.argv.slice(2);
 const results = new Map(readdirSync(folder, { recursive: true }).filter((file) => file.endsWith(".json")).map((file) => JSON.parse(readFileSync(`${folder}/${file}`, "utf8"))).map((one) => [one.name, one]));
 const missing = names.filter((name) => !results.has(name) || results.get(name).failed !== undefined);
@@ -17,14 +19,25 @@ for (const { name, notes = [] } of all) for (const note of notes) lines.push(`- 
 lines.push("", "## Findings", "");
 for (const name of missing) if (results.has(name)) lines.push(`### ${name}: no result`, "", "```", results.get(name).failed, "```", "");
 const merged = new Map();
+const still = new Set();
 for (const { set, engine, mode, seed, findings } of all) for (const { id, what, old } of findings) {
+  const name = `${set}-${engine}-${mode}-${seed}-${id}`;
+  if (known[name] !== undefined && /GOT +(.*)/.exec(what)?.[1] === known[name]) {
+    still.add(name);
+    continue;
+  }
   const key = `${set} seed ${seed} case ${id}`;
   const one = merged.get(key) ?? { where: [], what, old };
   one.where.push(`${engine} ${mode}`);
   merged.set(key, one);
 }
 for (const [key, { where, what, old }] of merged) lines.push(`### ${key} (${where.join(", ")})`, "", `On 0.10.0: ${old || "not asked"}`, "", "```", what, "```", "");
+const ran = Object.keys(known).filter((name) => all.some((one) => name.startsWith(`${one.name}-`)));
+const gone = ran.filter((name) => !still.has(name) && !all.some(({ name: run, findings, refused }) => [...findings, ...refused].some(({ id }) => name === `${run}-${id}`)));
+const changed = ran.filter((name) => !still.has(name) && !gone.includes(name));
+const at = lines.indexOf("## Notes");
+lines.splice(at, 0, `Findings: ${merged.size}`, "", "## Known failures", "", ...Object.keys(known).map((name) => `- ${name}: ${still.has(name) ? "still fails" : gone.includes(name) ? "PASSES NOW, take it off known.json" : changed.includes(name) ? "FAILS IN ANOTHER WAY OR IS REFUSED" : "no result"}`), "");
 const text = lines.join("\n");
 console.log(text);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text.length > 900_000 ? `${text.slice(0, 900_000)}\n\nCut here; the log has the rest.` : text);
-if (missing.length + merged.size > 0) process.exit(1);
+if (missing.length + merged.size + gone.length + changed.length > 0) process.exit(1);
