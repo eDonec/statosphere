@@ -60,7 +60,7 @@ function manifestOf({ config, library, server }: LibraryInput, css: CssBuild, cl
     uses: sorted(uses.map(([path, used]) => [inside(path), used.map(inside)])),
     load: config.load,
     ...(mounted === undefined ? {} : { mount: mounted }),
-    ...(kept === undefined ? {} : { kept: { names: sorted(kept.names), runs: sorted(kept.runs), lines: sorted(kept.files.map((file) => [file, linesOf(file)])) } }),
+    ...(kept === undefined ? {} : { kept: { names: sorted(kept.names), reads: sorted(kept.reads), runs: sorted(kept.runs), lines: sorted(kept.files.map((file) => [file, linesOf(file)])) } }),
   };
 }
 
@@ -83,7 +83,7 @@ export async function buildLibrary(input: LibraryInput): Promise<{ ok: boolean; 
   const report: Report = { pages: [], components: componentReport(components, chunkOf), budgets: budgetReport(config.budgets, measured) };
   if (diagnostics.some(({ severity }) => severity === "error")) return { ok: false, diagnostics, report };
 
-  const kept = client === undefined ? undefined : await valuesKept(server, () => buildClient({ config, root, session, components, models, library: true, named: true }), readBy(root, session).declared);
+  const kept = client === undefined ? undefined : await valuesKept(server, () => buildClient({ config, root, session, components, models, library: true, named: true }), readBy(root, session).read);
   const manifest = manifestOf(input, css, client, server.assets.map(({ path }) => path), mount, kept);
   const files: OutputFile[] = [
     ...(await graph.bundle(library.entries, sourceMaps, new Set([...(kept?.names.values() ?? [])].flat()))),

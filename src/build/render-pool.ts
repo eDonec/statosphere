@@ -4,10 +4,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2003 from "../compiler/diagnostics/ss2003.ts";
-import { keyOf, type Moved } from "../render/changed.ts";
+import { keyOf, type Moved, type Traced } from "../render/changed.ts";
 import { realPath } from "../real-path.ts";
 import { byCodeUnit, outputFile, pageUrl, type Route, withBase } from "../router/routes.ts";
-import type { BuiltPage, Request, Response, SiteInfo, PageUsage, Traced, WorkerError } from "./protocol.ts";
+import type { BuiltPage, Request, Response, SiteInfo, PageUsage, WorkerError } from "./protocol.ts";
 
 export interface RenderPoolOptions {
   entryUrl: string;
@@ -160,16 +160,25 @@ function answersOf<T>(settled: readonly PromiseSettledResult<Outcome>[], read: (
 // What any worker saw, whichever pages it rendered.
 function joined(all: readonly (readonly Moved[])[]): readonly Moved[] {
   const found = new Map<string, Moved>();
-  for (const one of all.flat()) found.set(keyOf(one), { ...one, isLate: one.isLate || found.get(keyOf(one))?.isLate === true });
+  const both = (one: readonly string[] | undefined, other: readonly string[] | undefined): readonly string[] | undefined => {
+    const all = new Set(other);
+    return other === undefined ? undefined : one?.filter((path) => all.has(path));
+  };
+  for (const one of all.flat()) {
+    const other = found.get(keyOf(one));
+    const isLate = one.isLate || other?.isLate === true;
+    const sameSince = other === undefined || !other.isLate ? one.sameSince : one.isLate ? both(one.sameSince, other.sameSince) : other.sameSince;
+    found.set(keyOf(one), { ...one, isLate, sameSince, same: other === undefined ? one.same : both(one.same, other.same) });
+  }
   return [...found].sort(([a], [b]) => byCodeUnit(a, b)).map(([, one]) => one);
 }
 
 // Loads the modules once more, in a worker of its own, and sees which statements change the values.
-export async function trace(url: string, noted: readonly string[], keys: readonly string[]): Promise<Traced> {
+export async function trace(url: string, noted: readonly string[], keys: readonly string[], declarations: readonly string[]): Promise<Traced> {
   const lane = openLane(defaultRenderTimeoutMs, () => 1);
   try {
-    const [answer] = answersOf(await Promise.allSettled([lane.send({ kind: "trace", url, noted, keys }, "Loading the render entry again")]), (one) => one);
-    return answer?.kind === "trace" ? answer.seen : [];
+    const [answer] = answersOf(await Promise.allSettled([lane.send({ kind: "trace", url, noted, keys, declarations }, "Loading the render entry again")]), (one) => one);
+    return answer?.kind === "trace" ? answer.seen : { changes: [], times: [] };
   } finally {
     await lane.terminate();
   }

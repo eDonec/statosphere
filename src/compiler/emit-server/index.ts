@@ -1,4 +1,5 @@
 import { decodeReferences } from "../html-tables.ts";
+import { hasAwait } from "../analyse/runs.ts";
 import { cachesIn, cachesOf, changesInPlace, isExported } from "../analyse/changed.ts";
 import { assignmentOf, holdsJsx, isCallee } from "../analyse/classify.ts";
 import { sideOf } from "../analyse/branches.ts";
@@ -417,7 +418,13 @@ const isKept = ({ model }: EmitServerInput, statement: Statement): boolean => mo
 
 // The statements at the top of a module that may change a value which the browser has too.
 function runsIn(input: EmitServerInput): Statement[] {
-  return input.tree.statements.filter((statement) => !isImportDeclaration(statement) && !isExportDeclaration(statement) && !isExportAssignment(statement) && !isInterfaceDeclaration(statement) && !isTypeAliasDeclaration(statement) && !isFunctionDeclaration(statement) && !(isExpressionStatement(statement) && isStringLiteral(statement.expression)) && !isKept(input, statement) && !holdsJsx(statement) && mayRun(statement));
+  return input.tree.statements.filter((statement) => !isImportDeclaration(statement) && !isExportDeclaration(statement) && !isExportAssignment(statement) && !isInterfaceDeclaration(statement) && !isTypeAliasDeclaration(statement) && !isFunctionDeclaration(statement) && !(isExpressionStatement(statement) && isStringLiteral(statement.expression)) && !isKept(input, statement) && mayRun(statement));
+}
+
+function flagsOf(statement: Statement): string {
+  const text = statement.getText();
+  const isMeant = /\btypeof\s+(window|document)\b/.test(text);
+  return hasAwait(statement) || /\bfor\s+await\b/.test(text) ? `, ${isMeant}, true` : isMeant ? ", true" : "";
 }
 
 // The classes at the top of a module, by the name that they have there.
@@ -495,7 +502,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   for (const { statement, name, node } of made) insert(statement.end, removable("class", `;$class(${name}, ${JSON.stringify(cachesOf(node))});`));
   if (!hasWhole) for (const [at, one] of own.entries()) insert(one.statement.end, shippedIn === undefined ? `;$own($file, { ${ownOf(one)} }, ${at === 0}${listed});` : notedIn(one));
   for (const statement of runs) {
-    insert(statement.end, removable(hasWhole ? "ran whole" : "ran", `;${shippedIn === undefined ? "$ran(" : `$passed(${literal(shippedIn)}, `}$file, ${statement.getStart()}, ${statement.end - (source[statement.end - 1] === ";" ? 1 : 0)}, ${JSON.stringify(changesInPlace(statement) ? [] : topLevelNames(statement))}, ${hasWhole}${/\btypeof\s+(window|document)\b/.test(statement.getText()) ? ", true" : ""});`));
+    insert(statement.end, removable(hasWhole ? "ran whole" : "ran", `;${shippedIn === undefined ? "$ran(" : `$passed(${literal(shippedIn)}, `}$file, ${statement.getStart()}, ${statement.end - (source[statement.end - 1] === ";" ? 1 : 0)}, ${JSON.stringify(changesInPlace(statement) ? [] : topLevelNames(statement))}, ${hasWhole}${flagsOf(statement)});`));
   }
   const headNames = headImportNames(tree);
   const diagnostics: Diagnostic[] = [];

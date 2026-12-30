@@ -1,3 +1,5 @@
+import { isPlain, plainIn, sameIn } from "./readings.ts";
+
 export interface Statement {
   file: string;
   start: number;
@@ -8,6 +10,9 @@ export interface Statement {
   isWhole: boolean;
   // Whether it asks for `window` or `document`, and so is for one side on purpose.
   isMeant: boolean;
+  isUnsure: boolean;
+  after: number;
+  same?: readonly string[] | undefined;
 }
 
 // A name at the top of a module that has another value, or other contents, than when it was declared.
@@ -18,6 +23,9 @@ export interface Moved {
   end: number;
   // Whether it changed after every module had loaded.
   isLate: boolean;
+  same?: readonly string[] | undefined;
+  sameSince?: readonly string[] | undefined;
+  plain: readonly string[];
 }
 
 export type Contents = ReadonlyMap<object | undefined, readonly unknown[]>;
@@ -36,7 +44,36 @@ const noted = new Map<object, { file: string; held: readonly unknown[] }>();
 let early = new Map<Own, Contents>();
 let wanted: ReadonlySet<string> = new Set();
 const told = new Set<unknown>();
-let watched: Map<string, { last: Contents | undefined; statements: Statement[] }> | undefined;
+let watched: Map<string, { last: Contents | undefined; statements: Statement[]; since: Look }> | undefined;
+let timed: ReadonlySet<string> = new Set();
+const times = new Map<string, number>();
+
+let go = 0;
+let isGoing = false;
+let looks = 0;
+
+export interface Look {
+  go: number;
+  count: number;
+}
+
+export function lookedAt(waited = false): Look {
+  if (waited || !isGoing) {
+    isGoing = true;
+    go += 1;
+    queueMicrotask(() => {
+      isGoing = false;
+    });
+  }
+  return { go, count: looks };
+}
+
+export const nextLook = (waited: boolean): Look => {
+  looks += 1;
+  return lookedAt(waited);
+};
+
+export const whenOf = (since: Look, now: Look): Pick<Statement, "isUnsure" | "after"> => (since.go === now.go ? { isUnsure: false, after: now.count } : { isUnsure: true, after: since.count });
 
 export const keyOf = ({ file, name }: Pick<Moved, "file" | "name">): string => `${file}#${name}`;
 
@@ -88,7 +125,7 @@ function walk(start: unknown, visit: (value: object) => readonly unknown[] | und
   }
 }
 
-export function contentsOf(own: Own): Contents {
+export function contentsOf(own: Pick<Own, "read">): Contents {
   const value = current(own);
   const found = new Map<object | undefined, readonly unknown[]>([[undefined, [value]]]);
   walk(value, (one) => {
@@ -123,6 +160,10 @@ export function $own(file: string, values: Readonly<Record<string, readonly [rea
   for (const [name, [read, start, end]] of Object.entries(values)) {
     const value = current({ read });
     own.set(name, { read, value, start, end, isCache: caches.includes(name) });
+    const key = keyOf({ file, name });
+    const seen = watched?.get(key);
+    if (seen !== undefined) seen.since = lookedAt();
+    if (timed.has(key) && isPlain({ read })) times.set(key, looks);
     walk(value, (one) => {
       if (noted.has(one)) return undefined;
       const held = heldIn(one);
@@ -144,15 +185,17 @@ function notedAt(start: unknown): Contents {
 }
 
 // After a statement that may change a value, where a second run looks for the one that did.
-export function $ran(file: string, start: number, end: number, declares: readonly string[], isWhole: boolean, isMeant = false): void {
+export function $ran(file: string, start: number, end: number, declares: readonly string[], isWhole: boolean, isMeant = false, waited = false): void {
   if (watched === undefined) return;
+  const now = nextLook(waited);
   for (const [key, one] of watched) {
     const at = key.lastIndexOf("#");
     const own = owned.get(key.slice(0, at))?.get(key.slice(at + 1));
     if (own === undefined) continue;
     const last = one.last ?? notedAt(own.value);
-    if (!isAlike(last, own)) one.statements.push({ file, start, end, declares, isWhole, isMeant });
+    if (!isAlike(last, own)) one.statements.push({ file, start, end, declares, isWhole, isMeant, ...whenOf(one.since, now), same: sameIn(last, own) });
     one.last = contentsOf(own);
+    one.since = now;
   }
 }
 
@@ -170,7 +213,7 @@ function movedNow(): Map<Own, Moved> {
   for (const [file, names] of owned) {
     for (const [name, own] of names) {
       if (Object.is(current(own), own.value) && !leadsTo(own.value, changed)) continue;
-      found.set(own, { file, name, start: own.start, end: own.end, isLate: false });
+      found.set(own, { file, name, start: own.start, end: own.end, isLate: false, plain: [] });
     }
   }
   return found;
@@ -199,12 +242,20 @@ export function moved(): readonly Moved[] {
     const then = early.get(own);
     const isLate = then === undefined || !isAlike(then, own);
     if ((own.isCache && (then === undefined || isGrown(own, isHeld(own.value) ? noted.get(own.value)?.held : undefined))) || leadsTo(own.value, told)) return [];
-    return [{ ...one, isLate }];
+    const declared = notedAt(own.value);
+    const same = sameIn(declared, own);
+    return [{ ...one, isLate, same, sameSince: then === undefined ? same : sameIn(then, own), plain: plainIn(declared) }];
   });
 }
 
-export function watch(keys: readonly string[]): void {
-  watched = new Map(keys.map((key) => [key, { last: undefined, statements: [] }]));
+export function watch(keys: readonly string[], declarations: readonly string[]): void {
+  watched = new Map(keys.map((key) => [key, { last: undefined, statements: [], since: lookedAt() }]));
+  timed = new Set(declarations);
 }
 
-export const seen = (): readonly (readonly [key: string, statements: readonly Statement[]])[] => [...(watched ?? [])].map(([key, { statements }]) => [key, statements]);
+export interface Traced {
+  changes: readonly (readonly [key: string, statements: readonly Statement[]])[];
+  times: readonly (readonly [key: string, count: number])[];
+}
+
+export const seen = (): Traced => ({ changes: [...(watched ?? [])].map(([key, { statements }]) => [key, statements]), times: [...times] });

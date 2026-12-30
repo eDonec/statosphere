@@ -80,7 +80,7 @@ export function ownLevel(fn: Node, visit: (node: Node) => void): void {
   });
 }
 
-function hasAwait(root: Node): boolean {
+export function hasAwait(root: Node): boolean {
   let found = false;
   ownLevel(root, (node) => {
     if (isAwaitExpression(node)) found = true;

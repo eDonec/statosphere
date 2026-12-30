@@ -16,10 +16,11 @@ interface Loaded {
   line: number;
   isDeclaration: boolean;
   inProgram?: boolean;
+  part?: string | undefined;
 }
 
 // One that changed later, by no statement at the top of a module.
-type Late = Pick<Loaded, "name" | "inProgram"> & { text?: undefined };
+type Late = Pick<Loaded, "name" | "inProgram" | "part"> & { text?: undefined; isLoading?: boolean };
 
 // A function that a use gives and that no script has: `component` is the one that calls it, where it is known.
 interface Unsent {
@@ -52,6 +53,8 @@ const isFunction = (found: string): boolean => found.startsWith("the function ")
 const functionName = (found: string): string => (found.startsWith("the function ") ? found.slice("the function ".length) : "it");
 const isNamed = (base: string): boolean => /^[\w$.]+$/.test(base);
 
+const byName = (part: string | undefined): string => (part === undefined ? "" : ` What did not change can be read by its name: \`${part}\`.`);
+
 const ss2020 = {
   code: "SS2020",
   severity: "error",
@@ -59,7 +62,9 @@ const ss2020 = {
     unsent !== undefined
       ? unsentText(unsent)
       : loaded?.text === undefined && loaded !== undefined
-      ? loaded.inProgram === true
+      ? loaded.isLoading === true
+        ? `Client code reads \`${loaded.name}\`, which changed ${loaded.inProgram === true ? "in the program" : "in the build"} while the modules were loading.\nSome module waits, so it is not known which one changed it. The browser does not run it and has the value as it is declared.`
+        : loaded.inProgram === true
         ? `Client code reads \`${loaded.name}\`, which this program changed after its module had loaded.\nThe browser has the value as it is declared, whatever the page shows.`
         : `Client code reads \`${loaded.name}\`, which changed in the build after its module had loaded.\nThat was as a page was rendered, or by a timer or a promise. The browser does none of it and has the value as it is declared.`
       : loaded !== undefined
@@ -80,10 +85,10 @@ const ss2020 = {
       ? unsent.prop === "children"
         ? "Give it under a name of its own, such as `textOf={…}`, and call that."
         : `Write ${/^on/.test(unsent.prop) ? "the handler" : "it"} in the component that passes it, such as \`${unsent.prop}={${/^on/.test(unsent.prop) ? "() => …" : "(…) => …"}}\`.`
-      : loaded?.text === undefined && loaded !== undefined
-      ? `Give the component what the build worked out as a prop or as the first value of a state, \`$state(…)\`. Or let client code work it out.`
+      : loaded?.text === undefined && loaded !== undefined && loaded.isLoading !== true
+      ? `Give the component what the build worked out as a prop or as the first value of a state, \`$state(…)\`. Or let client code work it out.${byName(loaded.part)}`
       : loaded !== undefined
-      ? `Declare \`${loaded.name}\` with its final value, or let a function make it: \`const ${loaded.name} = make();\`.`
+      ? `Declare \`${loaded.name}\` with its final value, or let a function make it: \`const ${loaded.name} = make();\`.${byName(loaded.part)}`
       : held !== undefined
       ? held.own
         ? `Give it to \`<${component}>\` as a prop of its own, \`${held.prop}={…}\`, and hand that on${held.spread ? " beside the object" : ""}: ${inTag(held, held.prop, held.prop)}.`

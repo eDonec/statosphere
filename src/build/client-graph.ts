@@ -177,7 +177,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
       ],
       bundle: true,
       format: "esm",
-      splitting: !(named && options.library === true),
+      splitting: options.named !== true,
       minify: !named,
       ...(options.sourceMaps === true ? { sourcemap: "linked" as const } : {}),
       platform: "browser",

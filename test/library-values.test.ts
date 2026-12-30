@@ -48,6 +48,9 @@ const quiet: Readonly<Record<string, Files>> = {
     "src/fill.ts": 'import { twice } from "./list";\nexport const four = twice(2);\n',
     "src/page.tsx": pageOf('import { twice } from "./list";\nimport { four } from "./fill";', "twice(3) + four"),
   },
+  "a value that a script read before": { "src/list.ts": `${list}export const size = list.length;\n`, "src/fill.ts": fill, "src/page.tsx": pageOf('import { size } from "./list";\nimport "./fill";', "size") },
+  "a member beside one that changes": { "src/list.ts": 'export const stats = { seen: 0, word: "v" };\n', "src/fill.ts": 'import { stats } from "./list";\nstats.seen += 1;\n', "src/page.tsx": pageOf('import { stats } from "./list";\nimport "./fill";', "stats.word.length") },
+  "a list that a script only writes to": { "src/list.ts": "const list: number[] = [];\nexport const add = (n: number): number => { list.push(n); return n; };\n", "src/fill.ts": 'import { add } from "./list";\nadd(1);\n', "src/page.tsx": pageOf('import { add } from "./list";\nimport "./fill";', "add(2)") },
   "a value that no script keeps": { "src/list.ts": list, "src/fill.ts": fill, "src/page.tsx": pageOf('import { list } from "./list";\nimport "./fill";\nexport const Size = () => <i>{list.length}</i>;', "n + 1") },
 };
 

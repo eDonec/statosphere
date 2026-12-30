@@ -126,3 +126,90 @@ export const right: Readonly<Record<string, Files>> = {
     "src/pages/index.tsx": 'import "../other.ts";\n' + page("<Part />"),
   },
 };
+
+const shown = (head: string, read: string): string => counter(`n + ":" + ${read}`, head);
+const from = (names: string): string => `import { ${names} } from "./value.ts";\n`;
+const fromOther = 'import "../other.ts";\n';
+const changing = 'import { change } from "./value.ts";\nchange();\n';
+const inRender = 'import { change } from "../value.ts";\nfunction Setter() {\n  change();\n  return <i>x</i>;\n}\n';
+const box = "class Box { at = 1; own() { return this.at; } }\nconst box = new Box();\nexport function change(): void { box.at = 2; }\n";
+const stats = 'export const stats = { seen: 0, word: "v", deep: { at: 1, name: "d" }, say: (): string => "s" };\nexport function change(): void { stats.seen += 1; stats.deep.at += 1; }\n';
+
+export const taken: Readonly<Record<string, string>> = {
+  "by its member": `${box}export const start = box.at;\n`,
+  "by a method": `${box}export const start = box.own();\n`,
+  "in a function that is called at once": `${box}const read = (): number => box.at + 1;\nexport const start = read();\n`,
+  "in an object": `${box}export const start = { at: box.at, all: [box.at] }.all[0];\n`,
+  "by a function of the language": `${box}export const start = String(box.at);\n`,
+  "by a function of its own that gets the number": `${box}const twice = (x: number): number => x * 2;\nexport const start = twice(box.at);\n`,
+  "in a copy of a list": 'const list: string[] = ["a"];\nexport function change(): void { list.push("b"); }\nexport const start = [...list, "z"].join();\n',
+  "in a list made from it": 'const list: string[] = ["a"];\nexport function change(): void { list.push("b"); }\nexport const start = list.map((one) => one + "!").join();\n',
+  "by a function of its own that gets the object": `${box}const pick = (of: Box): number => { const at = of.own(); return at; };\nexport const start = pick(box);\n`,
+  "by a function of its own that takes a member": `${box}const pick = ({ at }: { at: number }): number => at;\nexport const start = pick(box);\n`,
+  "in a function that keeps the number": `${box}const all: (() => number)[] = [];\nconst keep = (of: number): number => { all.push(() => of); return of; };\nexport const start = keep(box.at);\n`,
+  "in a variable of a function": `${box}const read = (): number => { const of = box; return of.at; };\nexport const start = read();\n`,
+  "in a variable": "let size = 1;\nexport function change(): void { size = 2; }\nexport const start = size;\n",
+};
+
+export const beside: Readonly<Record<string, string>> = {
+  "a member": "stats.word",
+  "a member with a question mark": "stats?.word",
+  "a member in quotes": 'stats["word"]',
+  "a member of a member": "stats.deep.name",
+  "a function that needs nothing of the object": "stats.say()",
+  "a method of a member": "stats.word.toUpperCase()",
+};
+
+export const written: Readonly<Record<string, string>> = {
+  "a list": "const all: number[] = [];\nexport function change(): void { all.push(1); }\nexport const twice = (n: number): number => { all.push(n); return n * 2; };\n",
+  "a count": "let all = 0;\nexport function change(): void { all += 1; }\nexport const twice = (n: number): number => { all += 1; return n * 2; };\n",
+  "a member": "const all = { count: 0 };\nexport function change(): void { all.count += 1; }\nexport const twice = (n: number): number => { all.count++; return n * 2; };\n",
+};
+
+export const kept: Readonly<Record<string, string>> = { "a fixed index": "list[0].at", "a list in a list": "list[1].all.length" };
+
+const others: Readonly<Record<string, readonly [more: Files, head: string, body: string]>> = {
+  "a module": [{ "src/other.ts": changing }, fromOther, "<Part />"],
+  "a render": [{}, inRender, "<Setter /><Part />"],
+};
+
+export const early: Readonly<Record<string, Files>> = Object.fromEntries(
+  Object.entries(others).flatMap(([actor, [more, head, body]]) => [
+    ...Object.entries(taken).map(([name, value]) => [`read ${name} before ${actor} changes it`, { "src/value.ts": value, ...more, "src/part.tsx": shown(from("start"), "start"), "src/pages/index.tsx": page(body, head) }] as const),
+    ...Object.entries(written).map(([name, value]) => [`${name} that client code only writes to and ${actor} changes`, { "src/value.ts": value, ...more, "src/part.tsx": shown(from("twice"), "twice(2)"), "src/pages/index.tsx": page(body, head) }] as const),
+    ...Object.entries(kept).map(([name, read]) => [`${name} of a list that ${actor} makes longer`, { "src/value.ts": 'export const list = [{ at: 1, all: ["a"] }, { at: 2, all: ["b"] }] as [{ at: number; all: string[] }, { at: number; all: string[] }];\nexport function change(): void { (list as object[]).push({ at: 3, all: [] }); }\n', ...more, "src/part.tsx": shown(from("list"), read), "src/pages/index.tsx": page(body, head) }] as const),
+    ...Object.entries(beside).map(([name, read]) => [`${name} beside one that ${actor} changes`, { "src/value.ts": stats, ...more, "src/part.tsx": shown(from("stats"), read), "src/pages/index.tsx": page(body, head) }] as const),
+  ]),
+);
+
+const stopped = (value: string, names: string, read: string, more: Files = { "src/other.ts": changing }, head = fromOther, body = "<Part />"): Files => ({ "src/value.ts": value, ...more, "src/part.tsx": shown(from(names), read), "src/pages/index.tsx": page(body, head) });
+
+export const wrong: Readonly<Record<string, readonly [name: string, files: Files]>> = {
+  "a function that keeps the object it gets": ["box", stopped(`${box}const keep = (of: Box): (() => number) => () => of.at;\nexport const start = keep(box);\n`, "start", "start()")],
+  "a function that gives back the object it gets": ["start", stopped(`${box}const same = (of: Box): Box => of;\nexport const start = same(box);\n`, "start", "start.at")],
+  "a length after a push": ["list", stopped('export const list = ["a"];\nexport function change(): void { list.push("b"); }\n', "list", "list.length")],
+  "an index after an unshift": ["list", stopped('export const list = ["a"];\nexport function change(): void { list.unshift("b"); }\n', "list", "list[0]")],
+  "an index that a push fills": ["list", stopped('export const list = ["a"];\nexport function change(): void { list.push("b"); }\n', "list", "list[1]")],
+  "a list that is written and counted": ["all", stopped("const all: number[] = [];\nexport function change(): void { all.push(1); }\nexport const twice = (n: number): number => { all.push(n); return all.length; };\n", "twice", "twice(2)")],
+  "a number that is counted up and given": ["all", stopped("let all = 0;\nexport function change(): void { all += 1; }\nexport const twice = (): number => ++all;\n", "twice", "twice()")],
+  "a class with a push of its own": ["all|out", stopped("class All { count = 0; seen = 0; push(n: number) { this.count += n; this.seen = this.count; out.at = this.count; } }\nconst out = { at: 0 };\nconst all = new All();\nexport function change(): void { all.count = 5; }\nexport const twice = (): number => { all.push(1); return out.at; };\n", "twice", "twice()")],
+  "a value read at load after the change": ["box", { "src/value.ts": box.replace("const box", "export const box"), "src/part.tsx": shown('import { box, change } from "./value.ts";\nchange();\nconst start = box.at;\n', "start"), "src/pages/index.tsx": page("<Part />") }],
+  "a value read in a function at load after the change": ["box", { "src/value.ts": `${box}export const read = (): number => box.at;\n`, "src/part.tsx": shown('import { change, read } from "./value.ts";\nchange();\nconst start = read();\n', "start"), "src/pages/index.tsx": page("<Part />") }],
+  "a value read at load and later": ["box", stopped(`${box}export const start = box.at;\nexport const now = (): number => box.at;\n`, "now, start", "start + now()")],
+  "a function made at load": ["box", stopped(`${box}const make = () => (): number => box.at;\nexport const start = make();\n`, "start", "start()")],
+  "a function kept at load": ["box", stopped(`${box}const kept: (() => number)[] = [];\nconst keep = (of: Box): number => { kept.push(() => of.at); return 1; };\nexport const start = keep(box);\nexport const now = (): number => (kept[0]?.() ?? 0) + start;\n`, "now", "now()")],
+  "a method that keeps its object": ["box", stopped(`const kept: (() => number)[] = [];\nclass Box { at = 1; keep(): number { kept.push(() => this.at); return 1; } }\nconst box = new Box();\nexport function change(): void { box.at = 2; }\nexport const start = box.keep();\nexport const now = (): number => (kept[0]?.() ?? 0) + start;\n`, "now", "now()")],
+  "the member that changes": ["stats", stopped(stats, "stats", "stats.seen")],
+  "a member of a member that changes": ["stats", stopped(stats, "stats", "stats.deep.at")],
+  "the object around the member that changes": ["stats", stopped(stats, "stats", "JSON.stringify(stats.deep)")],
+  "the whole object": ["stats", stopped(stats, "stats", "JSON.stringify(stats)")],
+  "a spread": ["stats", stopped(stats, "stats", "{ ...stats }.seen")],
+  "a computed name": ["stats", stopped(`${stats}export const key: keyof typeof stats = ["seen" as const][0]!;\n`, "key, stats", "stats[key]")],
+  "a method of the object": ["stats", stopped("export const stats = { seen: 0, say() { return this.seen; } };\nexport function change(): void { stats.seen += 1; }\n", "stats", "stats.say()")],
+  "a getter": ["stats", stopped("export const stats = { seen: 0, get twice() { return this.seen * 2; } };\nexport function change(): void { stats.seen += 1; }\n", "stats", "stats.twice")],
+  "a method of a class": ["box", stopped(box.replace("const box", "export const box"), "box", "box.own()")],
+  "a member that is added": ["stats", stopped("export const stats: { word: string; more?: string } = { word: \"v\" };\nexport function change(): void { stats.more = \"m\"; }\n", "stats", "stats.more")],
+  "a member that a render changes": ["stats", stopped(stats, "stats", "stats.seen", {}, inRender, "<Setter /><Part />")],
+  "an object that is put in the place of another": ["stats", stopped('export let stats = { word: "v" };\nexport function change(): void { stats = { word: "w" }; }\n', "stats", "stats.word")],
+  "the length of a list": ["list", stopped("export const list: number[] = [];\nexport function change(): void { list.push(1); }\n", "list", "list.length")],
+};

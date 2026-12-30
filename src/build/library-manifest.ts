@@ -1,3 +1,4 @@
+import type { Reading } from "../render/readings.ts";
 import type { LoadOptions } from "../config/define.ts";
 
 export const libraryManifestName = "stato-library.json";
@@ -23,6 +24,7 @@ export interface LibraryMount {
 
 export interface LibraryValues {
   names: Readonly<Record<string, readonly string[]>>;
+  reads: Readonly<Record<string, Readonly<Record<string, readonly Reading[]>>>>;
   runs: Readonly<Record<string, readonly string[]>>;
   lines: Readonly<Record<string, string>>;
 }

@@ -186,7 +186,7 @@ function serve(port: MessagePort): void {
         return { id, ok: true, kind: "moved", moved: moved() };
       case "trace":
         note(request.noted);
-        watch(request.keys);
+        watch(request.keys, request.declarations);
         await importEntry(request.url);
         return { id, ok: true, kind: "trace", seen: seen() };
       case "paths": {

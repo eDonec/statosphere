@@ -191,6 +191,7 @@ export {
   isParenthesizedExpression,
   isSatisfiesExpression,
   isPostfixUnaryExpression,
+  isTemplateSpan,
   isNumericLiteral,
   isNamespaceImport,
   isPrefixUnaryExpression,

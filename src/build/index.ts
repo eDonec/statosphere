@@ -193,7 +193,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
             components: [...client.holds.keys()],
             client: await buildClient({ config, root, session, components: started, models, split, named: true }),
             ...readBy(root, session),
-            trace: (keys) => trace(server.entryUrl, noted, keys),
+            trace: (keys, declarations) => trace(server.entryUrl, noted, keys, declarations),
           });
     const prefix = publicPath(config.base);
     const serverAssets = new Set(server.assets.map((file) => file.path));

@@ -1,7 +1,7 @@
 import { deepEqual, equal, match } from "node:assert/strict";
 import { describe, it } from "node:test";
 import { build } from "../src/build/index.ts";
-import { type Files, filesOf, right, what, where, who } from "./helpers/changed-values.ts";
+import { early, type Files, filesOf, right, what, where, who, wrong } from "./helpers/changed-values.ts";
 import { openDev } from "./helpers/dev.ts";
 import { devFiles } from "./helpers/dev-site.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
@@ -67,7 +67,7 @@ describe("a change of a module-scope value that only the build sees", () => {
   const own = {
     "src/all.ts": `${list}let count = 0;
 const cache = new Map<number, number>();
-const first = () => list[0];
+const first = () => list.at(-1);
 export const size = () => list.length;
 export function add(x: number) { list.push(x); }
 export const inc = () => { count += 1; };
@@ -96,6 +96,40 @@ export const twice = (x: number) => { if (!cache.has(x)) cache.set(x, x * 2); re
   it("is refused for a change by a promise of the module", async () =>
     deepEqual(await found(page('import { size } from "../all.ts";\nimport "../fill.ts";', "size()"), { ...own, "src/fill.ts": 'import { add } from "./all.ts";\nvoid Promise.resolve().then(() => add(2));\n' }), ["SS2020 error src/all.ts Client code reads `list`, which changed in the build after its module had loaded."]));
 
+  const loading = "SS2020 error src/all.ts Client code reads `list`, which changed in the build while the modules were loading.";
+  const waiting: Readonly<Record<string, readonly [other: string, said: readonly string[], page?: string]>> = {
+    "names the call after an await": ['import { add } from "./all.ts";\nawait Promise.resolve();\nadd(2);\nexport {};\n', said("list", "add(2);", 3, "error", "src/fill.ts")],
+    "blames no await for a change by a promise": ['import { add } from "./all.ts";\nvoid Promise.resolve().then(() => add(2));\nawait new Promise((done) => setTimeout(done, 1));\nexport {};\n', [loading]],
+    "blames no statement after a wait of another module": ['import { add } from "./all.ts";\nvoid Promise.resolve().then(() => add(2));\nawait new Promise((done) => setTimeout(done, 1));\nexport {};\n', [loading], 'import "../next.ts";\n'],
+  };
+  for (const [name, [fill, expected, more = ""]] of Object.entries(waiting)) {
+    it(name, async () => deepEqual(await found(page(`import { size } from "../all.ts";\nimport "../fill.ts";\n${more}`, "size()"), { ...own, "src/fill.ts": fill, "src/next.ts": "const seen = new Set<number>();\nseen.add(1);\nexport {};\n" }), expected));
+  }
+
+  it("names the statement that holds JSX", async () => {
+    const fill = 'import { add } from "./all.ts";\nconst both = (...all: unknown[]): number => all.length;\nexport const two = both(<i>x</i>, add(2));\nconst later = new Set<number>();\nlater.add(1);\n';
+    match(String(await found(page('import { size } from "../all.ts";\nimport "../fill.tsx";', "size()"), { ...own, "src/fill.tsx": fill })), /`export const two = both\(.*in line 3/);
+  });
+
+  it("says what can be read by its name, where only a part changed", async () => {
+    const site = `changed-by-build-${process.pid}-part`;
+    const fixOf = async (read: string): Promise<string> => (await build({ root: writeSite(site, { ...devFiles, "src/pages/index.tsx": page('const stats = { seen: 0, word: "v" };\nconst up = () => { stats.seen += 1; };\n[0].forEach(up);', read) }) })).diagnostics[0]?.fix ?? "";
+    try {
+      match(await fixOf("Object.keys(stats).length"), / What did not change can be read by its name: `stats\.word`\.$/);
+      match(await fixOf("stats.seen"), /make\(\);`\.$/);
+    } finally {
+      removeSite(site);
+    }
+  });
+
+  it("blames no await of another page", async () => {
+    const waits = 'import { add } from "./all.ts";\nvoid Promise.resolve().then(() => add(2));\nawait new Promise((done) => setTimeout(done, 1));\nexport {};\n';
+    const other = "await Promise.resolve();\nexport {};\n";
+    deepEqual(await found(page('import { size } from "../all.ts";\nimport "../fill.ts";', "size()"), { ...own, "src/fill.ts": waits, "src/other.ts": other, "src/pages/second.tsx": 'import "../other.ts";\nexport default () => <main>two</main>;\n' }), [loading]);
+  });
+
+  it("builds with an await that the browser runs too", async () => deepEqual(await found(page('import { size } from "../all.ts";\nimport { two } from "../fill.ts";', "size() + two"), { ...own, "src/fill.ts": 'import { add } from "./all.ts";\nconst later = async (): Promise<void> => { await Promise.resolve(); add(2); };\nawait later();\nexport const two = 2;\n' }), []));
+
   it("says how to write it", async () => {
     const site = `changed-by-build-${process.pid}-fix`;
     try {
@@ -103,6 +137,20 @@ export const twice = (x: number) => { if (!cache.has(x)) cache.set(x, x * 2); re
       match(diagnostics[0]?.fix ?? "", /const list = make\(\);/);
     } finally {
       removeSite(site);
+    }
+  });
+
+  it("builds in dev too where another member changes, or the value was read before", async () => {
+    const site = `changed-by-build-${process.pid}-early`;
+    for (const name of ["a member beside one that a render changes", "read by its member before a render changes it", "a list that client code only writes to and a module changes"]) {
+      const project = await openDev(writeSite(site, { ...devFiles, ...early[name] }));
+      try {
+        const page = await fetch(project.url);
+        deepEqual([name, page.status, (await page.text()).includes("SS2020")], [name, 200, false]);
+      } finally {
+        await project.close();
+        removeSite(site);
+      }
     }
   });
 
@@ -190,6 +238,13 @@ describe("a value that another place changes, wherever client code reads it", ()
     const one = await folders("one", all, 1);
     equal(one.size, 2);
     for (const workers of [2, 5]) deepEqual(await folders(`many-${workers}`, all, workers), one);
+  });
+
+  it("builds where the value is read before the change, or another member changes", async () => deepEqual([...(await folders("early", Object.values(early)))].map(([at, said]) => [Object.keys(early)[at], said]), []));
+
+  it("stops where a read comes after the change, or reads what changes", async () => {
+    const said = await folders("wrong", Object.values(wrong).map(([, files]) => files));
+    deepEqual(Object.entries(wrong).map(([name, [value]], at) => [name, said.has(at) && said.get(at)?.every((one) => new RegExp(`^SS2020 error Client code reads \`(${value})\`, which `).test(one))]), Object.keys(wrong).map((name) => [name, true]));
   });
 
   it("builds right code", async () => deepEqual([...(await folders("right", Object.values(right)))].map(([at, said]) => [Object.keys(right)[at], said]), []));

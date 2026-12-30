@@ -2,14 +2,17 @@ import { type LibraryManifest, placeOf } from "../build/library-manifest.ts";
 import type { Usage } from "../build/protocol.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2020 from "../compiler/diagnostics/ss2020.ts";
-import { type Contents, contentsOf, current, isAlike, isGrown, isHeld, keyOf, type Moved, type Own, type Statement } from "./changed.ts";
+import { type Contents, contentsOf, current, isAlike, isGrown, isHeld, keyOf, type Look, lookedAt, type Moved, nextLook, type Own, type Statement, whenOf } from "./changed.ts";
 import { comparison, readFrom } from "./comparison.ts";
+import { isPlain, isRead, partLeft, plainIn, type Reading, sameIn, whole } from "./readings.ts";
 
 interface Shipped {
   own: Own;
   first: Contents;
   last: Contents;
   statements: Statement[];
+  since: Look;
+  time?: number;
 }
 
 const shipped = new Map<string, Map<string, Shipped>>();
@@ -19,22 +22,30 @@ export function $noted(library: string, file: string, name: string, read: () => 
   const own = { read, value: current({ read }), start, end, isCache };
   const first = contentsOf(own);
   const names = shipped.get(library) ?? new Map<string, Shipped>();
-  shipped.set(library, names.set(keyOf({ file, name }), { own, first, last: first, statements: [] }));
+  shipped.set(library, names.set(keyOf({ file, name }), { own, first, last: first, statements: [], since: lookedAt(), ...(isPlain(own) ? { time: lookedAt().count } : {}) }));
 }
 
-export function $passed(library: string, file: string, start: number, end: number, declares: readonly string[], isWhole: boolean, isMeant = false): void {
+export function $passed(library: string, file: string, start: number, end: number, declares: readonly string[], isWhole: boolean, isMeant = false, waited = false): void {
+  const now = nextLook(waited);
   for (const one of shipped.get(library)?.values() ?? []) {
+    const since = one.since;
+    one.since = now;
     if (isAlike(one.last, one.own)) continue;
-    one.statements.push({ file, start, end, declares, isWhole, isMeant });
+    one.statements.push({ file, start, end, declares, isWhole, isMeant, ...whenOf(since, now), same: sameIn(one.last, one.own) });
     one.last = contentsOf(one.own);
   }
 }
 
-interface ShippedMove extends Moved {
+interface ShippedMove extends Omit<Moved, "plain"> {
   statement?: Statement;
+  part: string | undefined;
 }
 
-function movedIn(library: string, keys: readonly string[], runs: readonly string[] | undefined, isAsLoaded: (one: Shipped) => boolean): ShippedMove[] {
+function movedIn(library: string, keys: readonly string[], reads: Readonly<Record<string, readonly Reading[]>> | undefined, runs: readonly string[] | undefined, isAsLoaded: (one: Shipped) => boolean): ShippedMove[] {
+  const times = new Map(keys.flatMap((key) => {
+    const time = shipped.get(library)?.get(key)?.time;
+    return time === undefined ? [] : [[key, time] as const];
+  }));
   return keys.flatMap((key) => {
     const one = shipped.get(library)?.get(key);
     if (one === undefined) return [];
@@ -42,10 +53,12 @@ function movedIn(library: string, keys: readonly string[], runs: readonly string
     const isLater = !isAsLoaded(one);
     if (statements.length === 0 && !isLater) return [];
     if (own.isCache && isGrown(own, isHeld(own.value) ? first.get(own.value) : undefined)) return [];
+    const readings = reads?.[key] ?? whole;
+    const plain = plainIn(first);
     const at = key.lastIndexOf("#");
-    const moved = { file: key.slice(0, at), name: key.slice(at + 1), start: own.start, end: own.end };
-    const unseen = statements.filter(({ file, declares, isWhole, isMeant }) => !isMeant && !(isWhole ? runs?.includes(file) === true : declares.some((name) => keys.includes(keyOf({ file, name })))));
-    return [...unseen.map((statement) => ({ ...moved, isLate: false, statement })), ...(own.isCache || !isLater ? [] : [{ ...moved, isLate: true }])];
+    const moved = { file: key.slice(0, at), name: key.slice(at + 1), start: own.start, end: own.end, part: partLeft(key.slice(at + 1), readings, sameIn(first, own), plain) };
+    const unseen = statements.filter(({ file, declares, isWhole, isMeant, ...change }) => !isMeant && isRead(readings, change, times, plain) && !(isWhole ? runs?.includes(file) === true : declares.some((name) => keys.includes(keyOf({ file, name })))));
+    return [...unseen.map((statement) => ({ ...moved, isLate: false, statement })), ...(own.isCache || !isLater || !isRead(readings, { same: sameIn(one.last, own), after: Number.POSITIVE_INFINITY }, times, plain) ? [] : [{ ...moved, isLate: true }])];
   });
 }
 
@@ -57,11 +70,11 @@ function changedIn({ package: name, kept }: LibraryManifest, { components, diagn
     compared.set(one, isSame);
     return isSame;
   };
-  const found = [...new Set(components.flatMap(({ id, inner = [] }) => [id, ...inner]))].flatMap((id) => (Object.hasOwn(kept.names, id) ? movedIn(name, kept.names[id] ?? [], kept.runs[id], isAsLoaded) : []));
-  const said = found.map(({ name, statement, ...own }): Diagnostic => {
-    const { file, start, end } = statement ?? own;
+  const found = [...new Set(components.flatMap(({ id, inner = [] }) => [id, ...inner]))].flatMap((id) => (Object.hasOwn(kept.names, id) ? movedIn(name, kept.names[id] ?? [], kept.reads[id], kept.runs[id], isAsLoaded) : []));
+  const said = found.map(({ name, statement, part, ...own }): Diagnostic => {
+    const { file, start, end } = statement === undefined || statement.isUnsure ? own : statement;
     const isDeclaration = statement !== undefined && statement.declares.length > 0;
-    const loaded = statement === undefined ? { name, inProgram: true } : { name, text: "", line: placeOf({ lines: kept.lines[file] ?? "" }, start).line, isDeclaration, inProgram: true };
+    const loaded = statement === undefined || statement.isUnsure ? { name, inProgram: true, isLoading: statement !== undefined, part } : { name, text: "", line: placeOf({ lines: kept.lines[file] ?? "" }, start).line, isDeclaration, inProgram: true, part };
     const args = ["", "", undefined, undefined, undefined, undefined, undefined, loaded] as const;
     return { file, start, end, code: ss2020.code, severity: statement === undefined || isDeclaration ? "warning" : ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) };
   });

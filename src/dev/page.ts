@@ -61,7 +61,7 @@ export function messagePage(title: string, text: string, entry?: string): string
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeAttribute(title)}</title>${script}</head><body><h1>${escapeAttribute(title)}</h1><pre>${escapeAttribute(text)}</pre></body></html>`;
 }
 
-const buildId = (id: string): string => id.slice(id.lastIndexOf("_") + 1);
+export const buildId = (id: string): string => id.slice(id.lastIndexOf("_") + 1);
 
 export function buildForm(
   components: readonly LiveComponent[],

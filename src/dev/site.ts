@@ -36,7 +36,7 @@ import { redirectLinks, redirectOverRoute } from "../router/redirects.ts";
 import type { Route } from "../router/routes.ts";
 import { classify } from "./classify.ts";
 import type { DevChange, ShownError } from "./events.ts";
-import { buildForm, type Explained, type PageInfo, pageComponents } from "./page.ts";
+import { buildForm, buildId, type Explained, type PageInfo, pageComponents } from "./page.ts";
 import { createRenderer, PageProblem } from "./renderer.ts";
 import { createSurfaces, type Surfaces } from "./surfaces.ts";
 import { type FileChanges, ignored } from "./watch.ts";
@@ -362,16 +362,25 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     }
   };
 
-  const unseenIn = async (build: GoodBuild, usage: Usage): Promise<Diagnostic[]> =>
-    opened === undefined || usage.components.length === 0
-      ? []
-      : changesUnseen({
-          moved: await renderer.moved(),
-          components: usage.components.map(({ id }) => id),
-          client: build.client,
-          ...readBy(root, opened.session),
-          trace: (keys) => trace(build.server.entryUrl, reachable(build.server), keys),
-        });
+  const compared = new WeakMap<GoodBuild, Promise<ClientBuild>>();
+  const comparedClient = (build: GoodBuild, session: Session): Promise<ClientBuild> => {
+    const made = compared.get(build) ?? buildClient({ config: build.config, root, session, ...buildForm(build.server.components, build.server.models), named: true });
+    compared.set(build, made);
+    return made;
+  };
+
+  const unseenIn = async (build: GoodBuild, usage: Usage): Promise<Diagnostic[]> => {
+    if (opened === undefined || usage.components.length === 0) return [];
+    const moved = await renderer.moved();
+    if (moved.length === 0) return [];
+    return changesUnseen({
+      moved,
+      components: usage.components.map(({ id }) => buildId(id)),
+      client: await comparedClient(build, opened.session),
+      ...readBy(root, opened.session),
+      trace: (keys, declarations) => trace(build.server.entryUrl, reachable(build.server), keys, declarations),
+    });
+  };
 
   const componentBytes = async (build: GoodBuild, component: string): Promise<{ bytes: number; gzip: number }> => {
     if (opened === undefined) return { bytes: 0, gzip: 0 };
