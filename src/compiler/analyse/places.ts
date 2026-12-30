@@ -5,6 +5,7 @@ import { contrary, type PropTest, type Tests } from "./forms.ts";
 import { type Given, isPossible, type Known, knownIn, meets, type Results, type Shape, testIn, testText } from "./shapes.ts";
 import { type Find, followsState, isFixedTest, isWhole, lengthLimit, type LiveUse, type ModulePasses, type Origin, type Reached, type SitePasses, type Slot, type Target, type Traits, type Tuck, type Use } from "./passes.ts";
 import type { StoreField } from "./starts.ts";
+import { isHandlerProp } from "../ts/nodes.ts";
 
 // How the site uses a component: as the root of a live component, or with live props where they may have no value at build.
 export interface Place {
@@ -468,6 +469,11 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
     }
   }
   const calls = new Map([...modules].flatMap(([file, module]) => [...module.calls].map(([name, props]) => [keyOf(file, name), new Set(props)] as const)));
+  // Any reader of a context may call what its provider was given.
+  for (const [file, module] of modules) for (const [name, found] of module.provides) {
+    const given = found.flatMap(({ fields }) => fields.flatMap(({ name: field, called }) => (isHandlerProp(field) ? [] : (called?.props ?? []).flatMap((origin) => (origin.kind === "prop" ? [origin.name] : [])))));
+    if (given.length > 0) calls.set(keyOf(file, name), new Set([...(calls.get(keyOf(file, name)) ?? []), ...given]));
+  }
   for (let changed = true; changed; ) {
     changed = false;
     for (const { key, pass, to } of passed) {
