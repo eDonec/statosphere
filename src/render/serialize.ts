@@ -227,9 +227,6 @@ function shareRoot(ctx: RenderContext, opening: string, id: string, attributes: 
 }
 
 function innerAttributes(ctx: RenderContext, { id: outermost, inner }: Outer, id: string, json: string | undefined, file: string, at: number): string {
-  if (id === outermost || inner.includes(id)) {
-    throw new Error(`${file}: \`${nameIn(ctx)}\` stands twice on one element with the same component on it. The script finds what a component holds on an element by those two. Write one of the two around the other, or leave one out.`);
-  }
   inner.push(id);
   stateOf(ctx).holds(outermost, id);
   stateOf(ctx).shares(id);
@@ -269,6 +266,8 @@ export function $q(ctx: RenderContext, id: string, file: string, values: readonl
       if ([...inner, outer?.id ?? id].some((own) => ["data-r", "data-t"].some((attribute) => tag.attributes.get(attribute)?.replace(/\.?[0-9]+$/, "") === own))) {
         return fail("which gives back an element that a component on it already binds. The element a component binds stands inside its root, so return that element itself, or write one around it.");
       }
+      const twice = outer === undefined ? [id, ...inner].find((one, index, all) => all.indexOf(one) !== index && [`data-p-${one}=`, `data-r="${one}`, `data-t="${one}`].some((own) => html.includes(` ${own}`))) : undefined;
+      if (twice !== undefined) throw new Error(`${file}: \`${component}\` stands on one element twice, and has first values or elements of its own there. The script finds what a component holds on an element by its name. Write an element around the second one, or leave one out.`);
       if (provides !== "" && tag.attributes.has("data-x")) return fail("and both provide a live context. An element holds the contexts of one component, so write one around it.");
       const shared = outer === undefined && inner.length > 0 ? ` data-b="${inner.join(" ")}"` : "";
       const opening = html.slice(0, tag.end).trimEnd();

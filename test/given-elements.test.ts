@@ -352,8 +352,10 @@ export function Demo() { let n = $state(0); return <main onClick={() => (n += 1)
     match(await mainOf(siteOf(live, page(`<Part render={<Part render={<a href="#x" />} />}>a</Part>`))), /^<a [^>]*data-c="\w+"[^>]* data-b="\w+"[^>]*>a<\/a>$/);
   });
 
-  it("refuses a component that stands twice on one element with itself on it", async () => {
-    await rejects(mainOf(siteOf(live, page(`<Part render={<Part render={<Part render={<a href="#x" />} />} />}>a</Part>`))), /`Part` stands twice on one element/);
+  it("lets a component stand twice on one element with itself on it, unless it has first values there", async () => {
+    match(await mainOf(siteOf(live, page(`<Part render={<Part render={<Part render={<a href="#x" />} />} />}>a</Part>`))), /^<a [^>]*data-c="(\w+)"[^>]* data-b="\1 \w+"[^>]*>a<\/a>$/);
+    const kept = live.replace("{ render,", "{ first = 1, render,").replace(": Props", ": Props & { first?: number }").replace("$state(false)", "$state(first > 1)");
+    await rejects(mainOf(siteOf(kept, page(`<Part render={<Part first={2} render={<Part render={<a href="#x" />} />} />}>a</Part>`))), /`Part` stands on one element twice, and has first values or elements of its own there/);
   });
 
   it("asks a given element, and the one after `??`, for the prop that chooses its root", async () => {

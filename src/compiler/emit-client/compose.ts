@@ -38,11 +38,15 @@ function reach(models: Models, file: string, component: ComponentModel, isTaken:
   return all;
 }
 
+// Whether the first one is also one that stands inside.
+const comesBack = (all: readonly { cores: readonly number[] }[]): boolean => all.some(({ cores }) => cores.includes(0));
+
 // The ids of the forms inside `component` that a page shows, or undefined where there is nothing to choose.
 export function formsShown(models: Models, file: string, name: string, shown: ReadonlySet<string>): string[] | undefined {
   const component = componentAt(models, file, name);
   if (component === undefined || !isOpen(models, component)) return undefined;
-  return reach(models, file, component, ({ id }) => shown.has(id)).slice(1).map((one) => one.component.id).sort();
+  const all = reach(models, file, component, ({ id }) => shown.has(id));
+  return all.slice(comesBack(all) ? 0 : 1).map((one) => one.component.id).sort();
 }
 
 // A module that starts `component` with the forms that stand inside it, all of them where no page says which.
@@ -51,11 +55,11 @@ export function composed(models: Models, file: string, name: string, shown: Read
   if (component === undefined || !isOpen(models, component)) return undefined;
   const all = reach(models, file, component, ({ id }) => shown === undefined || shown.has(id));
   const imports = all.map((one, index) => `import { $${one.component.name} as $a${index} } from ${JSON.stringify(`${corePrefix}${one.file}#${one.component.name}`)};\n`);
-  const locals = all.map((one, index) => (index > 0 && isOpen(models, one.component) ? `$b${index}` : `$a${index}`));
+  const locals = all.map((one, index) => ((index > 0 || comesBack(all)) && isOpen(models, one.component) ? `$b${index}` : `$a${index}`));
   const start = (index: number): string => {
     const list = `[${all[index]?.cores.map((core) => locals[core]).join(", ")}]`;
     return all[index]?.component.inner === true ? `($root, $link) => $a${index}($root, $link, ${list})` : `($root) => $a${index}($root, ${list})`;
   };
   const inner = locals.flatMap((local, index) => (local.startsWith("$b") ? [`const ${local} = ${start(index)};\n`] : []));
-  return `${imports.join("")}${inner.join("")}export default ${start(0)};\n`;
+  return `${imports.join("")}${inner.join("")}export default ${locals[0] === "$b0" ? "$b0" : start(0)};\n`;
 }
