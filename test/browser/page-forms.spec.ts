@@ -3,8 +3,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { build } from "../../src/build/index.ts";
 import { startStaticServer } from "../../src/dev/static.ts";
+import { type LibraryManifest, renderPage } from "../../dist/library/index.js";
 import { openDev } from "../helpers/dev.ts";
 import { devFiles } from "../helpers/dev-site.ts";
+import { buildOk, libraryFiles, loadLibrary } from "../helpers/library.ts";
 import { removeSite, writeSite } from "../helpers/site.ts";
 
 const parts = `import { type Children, Slot } from "statosphere";
@@ -116,6 +118,49 @@ test("an edit in dev that gives a part an element it never had starts that one",
         await button.click();
         expect(await button.getAttribute("data-own")).not.toBe("C 0");
       }).toPass();
+    } finally {
+      await server.close();
+    }
+  } finally {
+    removeSite(site);
+  }
+});
+
+test("a page that a library makes on request has the script of the element that its data asks for", async ({ page: tab }) => {
+  const site = `page-forms-library-${process.pid}`;
+  const blocks = `import { A } from "./ui/a";
+import { B } from "./ui/b";
+import { Trigger } from "./parts";
+function Demo({ kind }: { kind: string }) {
+  let n = $state(0); let shown = $state(false);
+  const add = () => { n += 1; };
+  return <section><i onClick={() => { shown = !shown; }}>show</i>
+{kind === "a" ? <Trigger render={<A />} onClick={add}>first</Trigger> : kind === "b" ? <Trigger render={<B />} onClick={add}>first</Trigger> : <Trigger onClick={add}>first</Trigger>}
+{shown && <p>{kind === "a" ? <Trigger render={<B />} onClick={add}>side</Trigger> : <Trigger render={<A />} onClick={add}>side</Trigger>}</p>}<output>{n}</output></section>;
+}
+export const Page = ({ kind }: { kind: string }) => <html lang="en"><head><meta charset="utf-8" /><title>t</title></head><body><Demo kind={kind} /></body></html>;
+`;
+  const root = writeSite(site, libraryFiles({ "src/index.ts": 'export { Page } from "./blocks";\n', "src/blocks.tsx": blocks, "src/parts.tsx": parts, "src/ui/a.tsx": element("A"), "src/ui/b.tsx": element("B") }));
+  try {
+    await buildOk(root);
+    const { library, module } = await loadLibrary<{ Page: (props: { kind: string }) => unknown }>(root);
+    const server = await startStaticServer({ root: `${root}/dist/_stato`, level: 1, port: 0 });
+    try {
+      for (const [kind, first, side] of [["a", "A", "B"], ["b", "B", "A"], ["none", undefined, "A"]] as const) {
+        const { html } = await renderPage(library as LibraryManifest, module.Page, { kind }, { assets: "/" });
+        await tab.route("**/made/", (route) => route.fulfill({ contentType: "text/html", body: html }));
+        await tab.goto(`${server.url.replace(/\/$/, "")}/made/`);
+        const button = tab.getByRole("button", { name: "first" });
+        await button.click();
+        await expect(tab.locator("output")).toHaveText("1");
+        if (first !== undefined) await expect(button).toHaveAttribute("data-own", `${first} 1`);
+        await tab.getByText("show", { exact: true }).click();
+        const late = tab.getByRole("button", { name: "side" });
+        await late.click();
+        await expect(tab.locator("output")).toHaveText("2");
+        await expect(late).toHaveAttribute("data-own", `${side} 1`);
+        await tab.unroute("**/made/");
+      }
     } finally {
       await server.close();
     }

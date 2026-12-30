@@ -1950,7 +1950,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
           changed = true;
         };
         const doubts = spreads.flatMap((spread) => heldIn(key, spread).map((one) => [one, spread.place] as const));
-        if (to !== "" && called?.writes === false && !onRoot.has(`${to}\n${prop}`) && follows(key, file, needs, value) && make(to, prop)) changed = true;
+        if (to !== "" && called?.writes === false && (callers.has(`${to}\n${prop}`) || givesFunction(key, file, needs, called) !== undefined) && !onRoot.has(`${to}\n${prop}`) && follows(key, file, needs, value) && make(to, prop)) changed = true;
         if (except === undefined && called !== undefined && !made.has(`${to}\n${prop}`) && to !== "" && isTaken(to, prop)) {
           const source = givesFunction(key, file, needs, called);
           // What a script of the child calls stays on its root, and a push says only that it may answer otherwise.
