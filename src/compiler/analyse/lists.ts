@@ -397,14 +397,15 @@ function reportRow(work: Work, at: Node, problem: RowProblem): "reported" {
   return "reported";
 }
 
-function checkRowTag(work: Work, names: Names, opening: JsxTagged, fact: ComponentFact | undefined): undefined {
-  if (isHostElement(work.tags, opening)) {
-    const read = [opening.tagName, ...identifiersIn(opening.tagName)].some((node) => names.get(node)?.class === "row");
-    if (read) {
-      refuse(work, opening.tagName, "A tag read from the item of a client-list row", "The browser copies one template for every row, so its tags are fixed.", 'Write each kind of element in a condition: `{item.level === 1 ? <h2>…</h2> : <h3>…</h3>}`.');
-    }
-    return undefined;
-  }
+const isRowTag = (names: Names, { tagName }: JsxTagged): boolean => [tagName, ...identifiersIn(tagName)].some((node) => names.get(node)?.class === "row");
+
+function refuseRowTag(work: Work, opening: JsxTagged): undefined {
+  const other = isHostElement(work.tags, opening) ? "" : " If the list is a constant, write it in a component of its own, `<Links />`: the build then writes its rows.";
+  return refuse(work, opening.tagName, "A tag read from the item of a client-list row", "The browser copies one template for every row, so its tags are fixed.", `Write each kind of element in a condition: \`{item.level === 1 ? <h2>…</h2> : <h3>…</h3>}\`.${other}`);
+}
+
+function checkRowTag(work: Work, opening: JsxTagged, fact: ComponentFact | undefined): undefined {
+  if (isHostElement(work.tags, opening)) return undefined;
   if (isFailedTag(work, opening)) return leave();
   const why = fact === undefined ? "a tag whose component the compiler cannot find" : "whose only client code may be on a tag held in a variable";
   const tag = jsxTagName(opening);
@@ -590,6 +591,7 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
     }
     if (!isJsxElement(node) && !isJsxSelfClosingElement(node)) return undefined;
     const opening = openingOf(node);
+    if (isRowTag(names, opening)) return refuseRowTag(work, opening);
     const fact = isHostElement(work.tags, opening) ? undefined : factOf(work, opening);
     if (fact?.liveness === "static" || fact?.liveness === "live") {
       if (isWholeUse(opening) || isWholeFact(work, fact, form.outer !== undefined)) whole(node, opening, fact);
@@ -600,7 +602,7 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
       whole(node, opening, undefined);
       return false;
     }
-    return checkRowTag(work, names, opening, fact);
+    return checkRowTag(work, opening, fact);
   };
   walk(form.row, visit);
   return reported ? "reported" : bindings;

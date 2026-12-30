@@ -68,6 +68,7 @@ const refused: readonly (readonly [string, string, string, string, string])[] = 
   ["a `key` on a component inside a row", box(row("<Pair key={p.id} a={p.name}>x</Pair>"), "", pair("<b>{a}</b>")), "key={p.id} a", "A `key` attribute on `<Pair>` in a client-list row", none],
   ["a provider in a row", box(row("<Tone.Provider value=\"b\"><b>x</b></Tone.Provider>"), "", "const Tone = $context(\"a\");"), "Tone.Provider", "`<Tone.Provider>` in a client-list row, a tag whose component the compiler cannot find,", none],
   ["a tag read from the item", box(row("<p.tag>x</p.tag>")), "p.tag", "A tag read from the item of a client-list row", none],
+  ["a component read from the item of a constant list in a row", box(row("{parts.map((part) => <b key={part.name}><part.icon /></b>)}"), "", "const Icon = () => <i>x</i>;\nconst parts = [{ name: \"a\", icon: Icon }];"), "part.icon", "A tag read from the item of a client-list row", none],
 ];
 
 const many = 'const Many = ({ children }: { children: (one: string) => JSX.Element }) => <p>{["a"].map((one) => children(one))}</p>;';
@@ -104,6 +105,7 @@ const accepted: readonly (readonly [string, string, readonly string[]])[] = [
   ["a component in a row that holds a branch", box(row("<Pair a={p.name} />"), "", pair("<b>{a && <i />}</b>")), ['$push($e2, [p.name]);']],
   ["a component in a row with text beside a value", box(row("<Pair a={p.name} />"), "", pair("<b>by {a}</b>")), []],
   ["a function that reads nothing, called in a statement of a component in a row", box(row('<Says of={(one) => one.trim()} />'), "", "function Says({ of }: { of: (one: string) => string }) {\n  const said = of('x');\n  if (!said) throw new Error();\n  return <b>{said}</b>;\n}"), []],
+  ["a constant list with a component from its item, in a component in a row", box(row("<Parts at={p.name} />"), "", "const Icon = () => <i>x</i>;\nconst parts = [{ name: \"a\", icon: Icon }];\nfunction Parts({ at }: { at: string }) {\n  return <div>{parts.map((part) => <b key={part.name}><part.icon />{at}</b>)}</div>;\n}"), []],
   ["a component in a row with a statement", box(row("<Two a={p.name} />"), "", "function Two({ a }: { a: string }) {\n  const b = 'x'.padEnd(2);\n  return <b title={b}>{a}</b>;\n}"), []],
   ["a component in a row that calls `$id`", box(row("<Pair a={p.name} />"), "", pair("<b id={$id()}>{a}</b>")), ['$row.dataset.k ?? $fresh($row, ++$n1);']],
   ["a component with state as a side", box(row("{p.done && <Live />}")), []],
