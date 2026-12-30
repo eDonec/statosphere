@@ -463,6 +463,7 @@ export interface Wrapper {
   assigns: number;
 }
 
+// What stands between the tags of a component is not in the page where an element given to it has children of its own: `outdone`.
 export interface MarkedElement {
   marker: number;
   opening: Range;
@@ -475,6 +476,7 @@ export interface MarkedElement {
   scope: number | undefined;
   each: "one" | "many";
   path?: string;
+  outdone?: true;
 }
 
 export interface ConditionalTest {
@@ -492,6 +494,7 @@ export interface Conditional {
   scope: number | undefined;
   each: "one" | "many";
   constant: number | undefined;
+  outdone?: true;
 }
 
 export interface Projection {
@@ -527,6 +530,7 @@ export interface ClientList {
   mask: number;
   scope: number | undefined;
   each: "one" | "many";
+  outdone?: true;
   elements: readonly MarkedElement[];
   bindings: readonly Binding[];
   conditionals: readonly Conditional[];

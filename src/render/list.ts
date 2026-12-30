@@ -63,8 +63,8 @@ export function $list<T>(
   );
 }
 
-// An element of the row that a component is given: its marker, and its position and the props it goes through, on two lines.
-type Given = readonly [marker: string, where: string];
+// An element of the row that a component is given: its marker, its position and the props it goes through, on two lines, and whether an element that is given has children in its place.
+type Given = readonly [marker: string, where: string, outdone?: boolean];
 
 function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[], once: readonly Given[], ids: boolean, position: string): Part {
   const place = `${file}:${start}`;
@@ -89,10 +89,10 @@ function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[
     checkRow(found);
     const { tags } = found;
     if (tags.some(({ attributes }) => attributes.has("data-c"))) stateOf(ctx).branches = true;
-    for (const [marker, where] of once) {
+    for (const [marker, where, outdone] of once) {
       const written = (...names: readonly string[]): number => tags.filter(({ attributes }) => names.some((name) => attributes.get(name) === marker)).length;
       const count = written("data-t") || written("data-r", "data-o");
-      if (count !== 1) {
+      if (count !== 1 && !(count === 0 && outdone === true)) {
         const [at, takers] = where.split("\n");
         throw new Refusal(`${file}:${at}: The list of \`<${nameIn(ctx)}>\` changes this part of its row. It is in ${takers}, which writes it ${count === 0 ? "nowhere" : `${count} times`}. It has one place in the row: write \`{children}\`, or the prop that holds it, once.`);
       }

@@ -97,7 +97,7 @@ import type {
   Taken,
 } from "./model.ts";
 import { formName, type HeldValues } from "./forms.ts";
-import { refuseLost } from "./lost.ts";
+import { markOutdone, refuseLost, refuseLostChildren } from "./lost.ts";
 import type { ContextMoves, Followed, Lost } from "./passes.ts";
 import type { Place, Places } from "./places.ts";
 import { failReact, findReact } from "./react.ts";
@@ -803,7 +803,7 @@ function analyseWork(work: Work): Analysis {
     if (parameter !== undefined) props.set(component, parameter);
   }
   run(() => typesStep(work, captureNodes, bindingNodes, props, names));
-  run(numberMarkers, () => setConditionals(work, names), setProjections, setPassive, setIslands);
+  run(numberMarkers, () => setConditionals(work, names), setProjections, () => refuseLostChildren(work), () => markOutdone(work), setPassive, setIslands);
   if (hasErrors(work)) return finish();
   findControls(work, names);
   setInlined(work, names);

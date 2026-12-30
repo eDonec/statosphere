@@ -76,7 +76,7 @@ const cases: readonly (Advice & { page: string })[] = [
     fix: /^Name the props that are needed: `props\.onClick`, or `\(\{ onClick \}\)` in the parameter\. A component that passes on whatever it is given does so in JSX: `<Part \{\.\.\.props\} \/>`\.$/,
     page: page("<Page />"),
     refused: spread("<Part attributes={{ ...props }} />"),
-    applied: [spread("<Inner {...props} />"), spread('<Inner title="own" {...props} />'), spread("<Inner onClick={props.onClick}>x</Inner>")],
+    applied: [spread("<Inner {...props} />"), spread('<Inner title="own" {...props} />'), spread("<Inner onClick={props.onClick}>{props.children}</Inner>")],
   },
   {
     name: "a function that client code calls",
