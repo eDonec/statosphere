@@ -80,8 +80,8 @@ export function markerParts(
     });
   }
   const unmarked = name === "data-o" ? undefined : unmarkedTest(component);
-  if (name === "data-r" && lends(component)) return parts.map((part) => cut(out, helpers, part));
-  return unmarked === undefined ? parts : parts.map((part) => unless(out, unmarked, part));
+  const marks = name === "data-r" && lends(component) ? parts.map((part) => cut(out, helpers, part)) : parts;
+  return unmarked === undefined ? marks : marks.map((part) => unless(out, unmarked, part));
 }
 
 function cut(out: Splice, helpers: Set<string>, part: Piece): Piece {

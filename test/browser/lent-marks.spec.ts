@@ -75,3 +75,51 @@ for (const mode of ["build", "dev"] as const) {
     }
   });
 }
+
+const still = `import { type Children, Slot } from "statosphere";
+type Size = number | (() => number);
+type P = { size?: Size; tone?: string; children?: Children; render?: JSX.Element } & Omit<JSX.IntrinsicElements["b"], "children">;
+function Gauge({ of }: { of?: () => number }) { let n = $state(0); return <button type="button" class="gauge" onClick={() => (n = of?.() ?? 0)}>{n}</button>; }
+function Own({ size, tone, children }: P) { return <div class="own"><b title={tone}>{children}</b>{typeof size === "function" && <Gauge of={typeof size === "function" ? size : undefined} />}</div>; }
+function Slotted({ size, tone, children, render, ...rest }: P) { return <div class="slotted"><Slot of={render ?? <b />} {...rest} title={tone}>{children}</Slot>{typeof size === "function" && <Gauge of={typeof size === "function" ? size : undefined} />}</div>; }
+function Listed({ size, tone, children }: P) { return <div class="listed">{["a", "b"].map((one) => <i key={one} title={tone}>{one}</i>)}{children}{typeof size === "function" && <Gauge of={typeof size === "function" ? size : undefined} />}</div>; }
+function Sided({ size, tone, children }: P) { return <div class="sided">{tone === "z" ? <b>{children}</b> : <i>{children}</i>}{typeof size === "function" && <Gauge of={typeof size === "function" ? size : undefined} />}</div>; }
+function Outer(props: P) { return <section><Slotted {...props} /><Own {...props} /></section>; }
+const Fixed = () => <p><Own>1</Own><Slotted>2</Slotted><Listed>3</Listed><Sided>4</Sided><Outer>5</Outer></p>;
+export default function Page() {
+  let on = $state(false); let tone = $state("a"); let rows = $state(["x"]);
+  return <main><button type="button" class="turn" onClick={() => { on = !on; tone += "b"; rows = [...rows, "y" + rows.length]; }}>turn</button>
+    <div id="rest"><Fixed /></div>
+    <div id="side">{on ? <div><Fixed /></div> : <u>no</u>}</div>
+    <div id="shown">{!on ? <div><Fixed /></div> : <u>no</u>}</div>
+    <div id="rows">{rows.map((one) => <div key={one}><Fixed /></div>)}</div>
+    <div id="live"><Own size={() => 7} tone={tone}>1</Own><Slotted size={() => 7} tone={tone}>2</Slotted><Listed size={() => 7} tone={tone}>3</Listed><Sided size={() => 7} tone={tone}>4</Sided><Outer size={() => 7} tone={tone}>5</Outer></div>
+  </main>;
+}
+`;
+
+test("a component that may be given a function leaves no mark where a use gives it nothing", async ({ page: tab }) => {
+  const site = `lent-still-${process.pid}`;
+  const root = writeSite(site, { ...devFiles, "src/pages/index.tsx": still });
+  const errors: string[] = [];
+  tab.on("pageerror", ({ message }) => errors.push(message));
+  expect((await build({ root })).diagnostics).toEqual([]);
+  const server = await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
+  const fixed = '<p></p><div class="own"><b>1</b></div><div class="slotted"><b>2</b></div><div class="listed"><i>a</i><i>b</i>3</div><div class="sided"><i>4</i></div><section><div class="slotted"><b>5</b></div><div class="own"><b>5</b></div></section><p></p>';
+  try {
+    await tab.goto(server.url);
+    const inner = (at: string) => tab.locator(at).evaluate((one) => one.innerHTML);
+    for (const at of ["#rest", "#shown > div", "#rows > div:last-of-type"]) expect(await inner(at)).toBe(fixed);
+    await tab.locator(".turn").click();
+    await expect(tab.locator("#live .own > b").first()).toHaveAttribute("title", "ab");
+    for (const at of ["#side > div", "#rows > div:last-of-type"]) expect(await inner(at)).toBe(fixed);
+    for (const button of await tab.locator("#live .gauge").all()) {
+      await button.click();
+      await expect(button).toHaveText("7");
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await server.close();
+    removeSite(site);
+  }
+});
