@@ -157,6 +157,8 @@ function writeShapeKey(out: Splice, component: ComponentModel, source: string, l
 // Takes what would be written to a place that the row does not have.
 const stray = 'Object.assign(document.createElement("p"), { innerHTML: "<template><b></b></template>" }).firstChild';
 
+const findIn = (component: ComponentModel, from: string, selector: string): string => (component.deep ? `$deep(${from}, ${selector}, () => 1)[0]` : `${from}.querySelector(${selector})`);
+
 export function writeRowState(out: Splice, component: ComponentModel, list: ClientList, base: string, depth: string): void {
   const gated = isGated(component, list);
   const inParts = list.elements.some(({ path }) => path !== undefined);
@@ -165,8 +167,7 @@ export function writeRowState(out: Splice, component: ComponentModel, list: Clie
   const plain = [...wanted].filter((marker) => marker !== list.root && !sides.has(marker));
   const outside = plain.filter((marker) => sideOf(list, marker) === undefined);
   const shared = !inParts && outside.length >= 3 && !outside.some((marker) => isPassed(component, marker));
-  const find = (from: string, selector: string): string => (component.deep ? `$deep(${from}, ${selector}, () => 1)[0]` : `${from}.querySelector(${selector})`);
-  if (shared) out.insert(`${depth}const $q = ($n) => ${find(base, anyMarker(component))};\n`);
+  if (shared) out.insert(`${depth}const $q = ($n) => ${findIn(component, base, anyMarker(component))};\n`);
   const outdone = new Set([...list.elements, ...list.conditionals.flatMap((conditional) => (conditional.outdone === true ? conditional.sides.map(({ marker }) => ({ marker, outdone: true })) : []))].filter((one) => one.outdone === true).map(({ marker }) => marker));
   const orStray = (marker: number): string => (outdone.has(marker) ? ` ?? ${stray}` : "");
   const from = (marker: number): string => {
@@ -177,9 +178,9 @@ export function writeRowState(out: Splice, component: ComponentModel, list: Clie
     for (const marker of [...plain, ...sides].sort((one, other) => one - other)) {
       if (sides.has(marker)) {
         const outer = list.conditionals.find((conditional) => conditional.sides.some((side) => side.marker === marker))?.scope;
-        out.insert(`${depth}const $t${marker} = ${find(outer === undefined ? base : lookupName(outer), templateSelector(component, marker))}${orStray(marker)};\n`);
+        out.insert(`${depth}const $t${marker} = ${findIn(component, outer === undefined ? base : lookupName(outer), templateSelector(component, marker))}${orStray(marker)};\n`);
         out.insert(`${depth}const $e${marker} = $t${marker}.content.firstChild || $t${marker}.previousSibling;\n`);
-      } else out.insert(`${depth}const ${lookupName(marker)} = ${shared && from(marker) === base ? `$q(${marker})` : find(from(marker), markerSelector(component, marker))}${orStray(marker)};\n`);
+      } else out.insert(`${depth}const ${lookupName(marker)} = ${shared && from(marker) === base ? `$q(${marker})` : findIn(component, from(marker), markerSelector(component, marker))}${orStray(marker)};\n`);
     }
   } else {
     const written: { marker: number; path: string }[] = [];
@@ -244,8 +245,8 @@ function writeKept(out: Splice, component: ComponentModel, source: string, list:
   }
   for (const handler of attached) writeRowListener(out, component, source, handler, nameOf(handler.element), depth);
   for (const inner of list.lists) {
-    out.insert(`${depth}const $t${inner.marker} = ${inner.scope === undefined ? "$row" : lookupName(inner.scope)}.querySelector(${templateSelector(component, inner.marker)})${inner.outdone === true ? ` ?? ${stray}` : ""};\n`);
-    if (borrowsTemplate(component, list, inner)) out.insert(`${depth}$t${inner.marker}.content.firstChild || $t${inner.marker}.content.append($t${list.marker}.content.querySelector(${templateSelector(component, inner.marker)}).content.cloneNode(true));\n`);
+    out.insert(`${depth}const $t${inner.marker} = ${findIn(component, inner.scope === undefined ? "$row" : lookupName(inner.scope), templateSelector(component, inner.marker))}${inner.outdone === true ? ` ?? ${stray}` : ""};\n`);
+    if (borrowsTemplate(component, list, inner)) out.insert(`${depth}$t${inner.marker}.content.firstChild || $t${inner.marker}.content.append(${findIn(component, `$t${list.marker}.content`, templateSelector(component, inner.marker))}.content.cloneNode(true));\n`);
     writeListFunction(out, component, source, inner, true, depth);
   }
 }
