@@ -503,9 +503,12 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   writeGiven(out, component, source, flush);
   writeWakes(out, component);
   writeListeners(out, component, source, flush);
+  const held = (component.held === true || component.dev) && component.clients.length + component.effects.length > 0;
+  if (held) out.insert(`${indent}const $go = () => {\n`);
   writeClients(out, component, source);
   writeFirstEffects(out, component, source);
   writePause(out, component, source);
+  if (held) out.insert(`${indent}};\n${indent}$root.$h ? $root.$h($go) : $go();\n`);
   writeEnd(out, component);
   writeCores(out, component, file, isOpen);
   if (component.removable) writeDispose(out, component);

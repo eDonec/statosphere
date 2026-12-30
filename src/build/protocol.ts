@@ -47,6 +47,8 @@ export interface Usage {
   nested: boolean;
   // The lists whose rows may hold an id, and whether the finished template of one does.
   numbered: readonly (readonly [marker: string, holds: boolean])[];
+  // Where a behaviour stands around another root in a side or a row that the browser makes: every root in one.
+  made: readonly string[];
   stylesheets: readonly string[];
   head: string;
   reflected: readonly string[];

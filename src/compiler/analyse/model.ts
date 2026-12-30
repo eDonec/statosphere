@@ -105,6 +105,8 @@ export interface ComponentModel {
   island: Island;
   dev: boolean;
   removable: boolean;
+  // It hands its start to a page entry that asks for it.
+  held?: true;
   nested: boolean;
   hosts: boolean;
   // Whether something inside may have a script of its own.

@@ -10,6 +10,7 @@ import { changesFor, type Suspect } from "./changed.ts";
 import { $given, isDeclared } from "./handlers.ts";
 import { mergeHead } from "./head.ts";
 import { add, Html, join, type Part } from "./html.ts";
+import type { Tag } from "./scan.ts";
 import { givenAt, type Island } from "./serialize.ts";
 import { byteLength, rowId } from "./tokens.ts";
 import { Refusal } from "./refusal.ts";
@@ -189,6 +190,9 @@ class PageContext {
   shared = false;
   // The lists whose rows may hold an id, by their markers, and whether the template of one does.
   readonly numbered = new Map<string, boolean>();
+  // The roots that stand in a side or a row of a template, and those of them that have another inside.
+  readonly made = new Set<string>();
+  readonly around = new Set<string>();
   // Whether a root has a `load`, and whether another waits for one.
   late = false;
   nested = false;
@@ -645,6 +649,16 @@ export function $get(ctx: RenderContext, context: unknown, file: string, start: 
   throw new RenderProblem({ ...at, code: ss2050.code, severity: ss2050.severity, message: ss2050.message(...args), fix: ss2050.fix(...args) });
 }
 
+export function noteMade(ctx: RenderContext, tags: readonly Tag[]): void {
+  const { made, around } = stateOf(ctx);
+  for (const { attributes, within } of tags) {
+    const id = attributes.get("data-c");
+    if (id === undefined) continue;
+    made.add(id);
+    for (const one of within) if (one.attributes.has("data-c")) around.add(one.attributes.get("data-c") as string);
+  }
+}
+
 export function reportOnce(ctx: RenderContext, found: Diagnostic): void {
   const { diagnostics } = stateOf(ctx);
   if (!diagnostics.some((d) => d.code === found.code && d.file === found.file && d.start === found.start)) diagnostics.push(found);
@@ -707,6 +721,7 @@ export function finish(ctx: RenderContext, html: string, idPrefix = "s"): Finish
       branches: page.branches,
       shared: page.shared,
       numbered: [...page.numbered].sort(([a], [b]) => compare(a, b)),
+      made: [...page.around].some((id) => page.behaviours.has(id)) ? [...page.made].sort(compare) : [],
       nested: page.nested,
       stylesheets: [...page.stylesheets].sort(compare),
       head: resolve(head),

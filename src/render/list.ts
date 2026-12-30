@@ -1,4 +1,4 @@
-import { $marks, inTemplate, nameIn, type RenderContext, stateOf, templateOf } from "./context.ts";
+import { $marks, inTemplate, nameIn, noteMade, type RenderContext, stateOf, templateOf } from "./context.ts";
 import { guarded, hiddenError } from "./hidden.ts";
 import { add, escapeAttribute, type Html, join, later, map, type Part } from "./html.ts";
 import { checkCount, checkKeys, type ListPlace } from "./keys.ts";
@@ -90,6 +90,7 @@ function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[
     checkRow(found);
     const { tags } = found;
     if (ids) stateOf(ctx).numbered.set(marker, stateOf(ctx).numbered.get(marker) === true || html.includes(rowId));
+    noteMade(ctx, tags);
     if (tags.some(({ attributes }) => attributes.has("data-c"))) stateOf(ctx).branches = true;
     for (const [marker, where, outdone] of once) {
       const written = (...names: readonly string[]): number => tags.filter(({ attributes }) => names.some((name) => attributes.get(name) === marker)).length;

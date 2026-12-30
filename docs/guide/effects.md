@@ -121,7 +121,7 @@ export default function Home() {
 - For a widget of others, return what stops it: `export default (canvas: HTMLCanvasElement, props: { zoom: number }) => startMap(canvas, props);`. The element may also have handlers for its events.
 - `use` may also come in a spread, `<nav {...props} />` with `use` in `props`, to hand a behaviour to an element that a caller renders. The last `use` wins. `load` is written on the element, not in the spread, and holds for the `use` that arrives. Where none does, it is `SS1210`.
 - The element may also be the root of a live component, which starts first, so the behaviour sees what it wrote. Each has its own `load`: on the tag of the component, and beside `use`.
-- In a row of a list from state each row starts its own. Read what is inside the element when you need it, not at the start: components in a new row or a part shown later may not have written their first values yet.
+- In a row of a list from state each row starts its own, once the components inside have written their first values. Read what comes later, such as the rows of a list inside, when you need it.
 - A stylesheet that it imports is linked on the pages that use it.
 - `data-enhanced` is on an element once its script has started, for CSS and tests. Where a component shares the element, it tells of the component.
 - `$dev` is `true` on the dev server only.

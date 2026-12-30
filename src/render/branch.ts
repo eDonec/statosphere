@@ -1,5 +1,5 @@
 import ss1120 from "../compiler/diagnostics/ss1120.ts";
-import { $marks, inTemplate, type RenderContext, reportOnce, stateOf, templateOf } from "./context.ts";
+import { $marks, inTemplate, noteMade, type RenderContext, reportOnce, stateOf, templateOf } from "./context.ts";
 import { guarded, hiddenError } from "./hidden.ts";
 import { $t, add, type Html, join, map, type Part } from "./html.ts";
 import { type Scan, scan, type Tag } from "./scan.ts";
@@ -53,6 +53,7 @@ function writeSide(ctx: RenderContext, file: string, at: string, side: Side, on:
     throw new Refusal(`${file}:${at}: \`<${side.name}>\` is a branch of a condition on state and holds an element that another component changes, given in a way the compiler does not follow. Give it as JSX in the children or an attribute of this component.`);
   }
   if (found.tags.some(({ attributes }) => attributes.has("data-c") && (!on || [...attributes.keys()].some((name) => /^data-l(-|$)/.test(name))))) stateOf(ctx).branches = true;
+  if (!on) noteMade(ctx, found.tags);
   let text = html;
   const root = found.top[0];
   if (side.mark !== undefined && root !== undefined && shape === undefined && (part === undefined || holds)) {

@@ -965,7 +965,9 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     return {
       contents:
         component.behaviour === true
-          ? `import attach from ${JSON.stringify(module)};\nexport default (root) => attach(root, root.dataset.p && JSON.parse(root.dataset.p));\n`
+          ? options.devUrl !== undefined
+            ? `import attach from ${JSON.stringify(module)};\nexport default (root) => { const p = root.dataset.p && JSON.parse(root.dataset.p), go = () => { end = attach(root, p); }; let end; root.$h ? root.$h(go) : go(); return () => end?.(); };\n`
+            : `import attach from ${JSON.stringify(module)};\nexport default (root) => attach(root, root.dataset.p && JSON.parse(root.dataset.p));\n`
           : `export { $${component.name} as default } from ${JSON.stringify(splitNames(component.file) === undefined ? module : `${ownPrefix}${component.file}#${component.name}`)};\n`,
       resolveDir: root,
       loader: "js",

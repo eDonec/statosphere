@@ -112,6 +112,9 @@ function idlessForm(models: ServerBuild["models"], idless: ReadonlySet<string>):
   return new Map([...models].map(([file, analysis]) => [file, { ...analysis, model: { ...analysis.model, components: analysis.model.components.map(formOf) } }]));
 }
 
+const heldForm = (models: ServerBuild["models"], held: ReadonlySet<string>): ServerBuild["models"] =>
+  new Map([...models].map(([file, analysis]) => [file, { ...analysis, model: { ...analysis.model, components: analysis.model.components.map((component) => (held.has(component.id) ? { ...component, held: true } : component)) } }]));
+
 export async function build(options: BuildOptions): Promise<BuildResult> {
   const root = resolve(options.root);
   let session: Session | undefined;
@@ -159,7 +162,10 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const late = new Set(rendered.flatMap((page) => page.usage.components.filter(({ load }) => load !== "eager").map(({ id }) => id)));
     const numbered = rendered.flatMap(({ usage }) => usage.numbered);
     const withId = new Set(numbered.filter(([, holds]) => holds).map(([marker]) => marker));
-    const models = idlessForm(server.models, new Set(numbered.map(([marker]) => marker).filter((marker) => !withId.has(marker))));
+    const numberless = idlessForm(server.models, new Set(numbered.map(([marker]) => marker).filter((marker) => !withId.has(marker))));
+    const held = new Set(rendered.flatMap(({ usage }) => usage.made.flatMap((id) => [id, ...usage.components.filter((one) => one.id === id).flatMap(({ inner = [] }) => inner)])));
+    const behaviours = new Set(live.filter(({ behaviour }) => behaviour === true).map(({ id }) => id));
+    const models = held.size === 0 ? numberless : heldForm(numberless, held);
     const split = new Set([...live.filter(({ id }) => late.has(id)).map(({ file }) => file), ...filesOfForms(server.models)]);
     const shownOn = (components: Usage["components"]): LiveComponent[] => {
       const inner = new Map(components.map(({ id, inner = [] }) => [id, new Set(inner)]));
@@ -207,7 +213,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       const stylesheets = relative ? linkedHere.map((url) => posix.relative(posix.dirname(page.file), url.slice(prefix.length))) : linkedHere;
       const layout = page.route.layouts[0] === rootLayout ? rootLayout : undefined;
       const here = client && startsOf(client, shownOn(page.usage.components));
-      const text = here === undefined ? undefined : pageEntry(page.usage.components, here.chunks, config.load, { whole: inline, branches: page.usage.branches, shared: page.usage.shared, nested: page.usage.nested, names: here.names, imports: here.imports });
+      const text = here === undefined ? undefined : pageEntry(page.usage.components, here.chunks, config.load, { whole: inline, branches: page.usage.branches, shared: page.usage.shared, nested: page.usage.nested, held: page.usage.made.filter((id) => behaviours.has(id)), names: here.names, imports: here.imports });
       const entry = text === undefined ? undefined : await entryOf(text);
       const { eager, preloads, lazy } = pageChunks(here, page.usage.components);
       const result = finalisePage(page.html, page.usage, {
