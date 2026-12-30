@@ -305,3 +305,14 @@ describe("a component that chooses its result by any plain test of a prop", { co
     });
   }
 });
+
+test("a value that may be missing keeps its box in the page, empty where the list sends it to the row", async () => {
+  const cell = (type: string): string =>
+    `function Cell({ k, onSay }: { ${type}; onSay: () => void }) {\n  let open = $state(true);\n  return <p><button type="button" onClick={() => { open = !open; onSay(); }}>turn</button>{open ? <b>{String(k)}</b> : null}</p>;\n}\nfunction List({ k }: { ${type} }) {\n  let rows = $state([1]);\n  return <ul>{rows.map((row) => <li key={row}><Cell k={k} onSay={() => (rows = [1, 2])} /></li>)}</ul>;\n}\nexport default function Page() {\n  let n = $state(4);\n  return <main><i onClick={() => (n += 1)}>n</i><List k={n} /></main>;\n}\n`;
+  for (const [type, given] of [["k?: number", "[[]]"], ["k: number | null", "[null]"]] as const) {
+    const root = written("row-props-boxed", { "src/pages/index.tsx": cell(type) });
+    assert.deepEqual((await build({ root })).diagnostics, []);
+    const page = readFileSync(join(root, "dist", "index.html"), "utf8");
+    assert.equal(/<li[^>]*><p[^>]* data-p="([^"]*)"/.exec(page)?.[1], given, type);
+  }
+});
