@@ -173,6 +173,17 @@ describe("a function that gives the root", () => {
     assert.match(htmlOf("render-around"), /data-p-[a-z]+="\[&quot;X&quot;\]"/);
   });
 
+  test("a choice of two functions is called by a name or a default, and the advice for the choice itself is that name", async () => {
+    const choice = (name: string, takes: string, body: string) =>
+      built(name, `${parts}const plain = (given: Rest) => <button class="plain" {...given} />;\nfunction Pick({ ${takes} }: { render?: Render }) {\n  let n = $state(0);\n  ${body}({ title: "t" + n, onClick: () => (n += 1) });\n}\nexport const App = () => <p><Pick /><Pick render={(given) => <a {...given} />} /></p>;\n`);
+    const refusal = (await choice("render-choice", "render", "return (render ?? plain)")).diagnostics.map(({ code, fix }) => `${code} ${fix}`).join("\n");
+    assert.match(refusal, /^SS1001 .*`const show = render \?\? plain;`, then `return show\(\{ … \}\)`/);
+    for (const [name, takes, body] of [["render-choice-name", "render", "const show = render ?? plain;\n  return show"], ["render-choice-default", "render = plain", "return render"]] as const) {
+      assert.deepEqual((await choice(name, takes, body)).diagnostics, []);
+      assert.match(htmlOf(name), /<p><button class="plain" title="t0"[^>]*><\/button><a title="t0"/);
+    }
+  });
+
   const refused: readonly (readonly [string, string, RegExp])[] = [
     ["state of the component around it", box("<Trigger render={(props) => <button {...props} disabled={busy} />}>x</Trigger>"), /SS1900.*`busy` of `App`, read in a function that another component calls/],
     ["a function that assigns that state", box("<Trigger render={(props) => <button {...props} onFocus={go} />}>x</Trigger>", "const go = () => { busy = true; };"), /SS1900.*`go` of `App`, read in a function/],
