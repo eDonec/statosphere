@@ -373,6 +373,7 @@ interface Site {
   tags: SitePasses["tags"];
   together: SitePasses["together"];
   doubted: SitePasses["doubted"];
+  lost: SitePasses["lost"];
 }
 
 // What the builds of one server plugin share: the build of a site finds its modules in the first and has them all as entries in the second.
@@ -486,7 +487,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       if (!modules.has(path) || written.get(path)?.compiled === true) continue;
       record.modules.set(toRootPath(root, path), { component: false, written: true, imports: await recordsOf(path, runtimeImports(session.tree(path)), new Set()) });
     }
-    const links = linksTo({ live: new Map(), places: new Map(), contexts: new Map(), tags: new Map(), together: new Map(), doubted: new Set() });
+    const links = linksTo({ live: new Map(), places: new Map(), contexts: new Map(), tags: new Map(), together: new Map(), doubted: new Set(), lost: new Map() });
     const find = (specifier: string, name: string, importer: string): Fact | undefined => {
       const file = fileOf(specifier, importer);
       return file === undefined ? undefined : findFact(file, name, links);
@@ -548,6 +549,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
     followed ??= findFollowed();
     const site = await followed;
     const { live, places, contexts, tags, doubted } = site;
+    const lost = site.lost.get(path);
     const values = tagValues(path, site, linksTo(site));
     const handed = handedIn(path, tags);
     const given = values === undefined && handed.length === 0 ? "" : JSON.stringify([handed, [...(values ?? [])].map(([component, held]) => [component, [...held.tags], held.together.map((given) => [...given])])]);
@@ -567,7 +569,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
         const name = toRootPath(root, other);
         return reached.has(name) ? [JSON.stringify([name, ...[...named].map(([context, { fields, fixed, first, unread, written, functions, asked }]) => [context, [...asked].sort(), [...fields.keys()].sort(), [...first].sort(), [...unread].sort(), [...written].sort(), [...functions].map(([field, { readers }]) => [field, ...[...readers].map((reader) => toRootPath(root, reader)).sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)), ...[...fixed.keys()].sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1))])] : [];
       });
-      return [...found.sort(), "", ...placed.sort(), "", ...moving.sort(), String(doubted.has(path)), given].join("\n");
+      return [...found.sort(), "", ...placed.sort(), "", ...moving.sort(), String(doubted.has(path)), JSON.stringify(lost ?? []), given].join("\n");
     };
     const previous = cache.get(file);
     const fresh = previous?.ids === ids && previous.followed === followedBy(previous.imports) && ((own === undefined && contexts.size === 0) || previous.diagnostics.length === 0) && (options.cache !== undefined || previous.analysis.source === session.tree(path).text);
@@ -588,7 +590,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       },
     };
     const module = written.get(path);
-    const analysed = reading(file, () => analyse({ file, path, root, srcDir, tree, session: noting, queries, pageModule, ids: options.ids, dev: options.dev ?? false, rootLayout, facts, followed: own, contexts: contexts.get(path), tags: values, ...(used === undefined ? {} : { places: used }) }));
+    const analysed = reading(file, () => analyse({ file, path, root, srcDir, tree, session: noting, queries, pageModule, ids: options.ids, dev: options.dev ?? false, rootLayout, facts, followed: own, contexts: contexts.get(path), tags: values, lost, ...(used === undefined ? {} : { places: used }) }));
     const analysis: Analysis = module === undefined ? analysed : { ...analysed, written: { plugin: module.plugin, address: module.address, resolveDir: module.resolveDir, pluginData: module.pluginData } };
     const emitted = reading(file, () => emitServer({
       file,

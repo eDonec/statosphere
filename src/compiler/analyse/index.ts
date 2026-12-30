@@ -97,7 +97,8 @@ import type {
   Taken,
 } from "./model.ts";
 import { formName, type HeldValues } from "./forms.ts";
-import type { ContextMoves, Followed } from "./passes.ts";
+import { refuseLost } from "./lost.ts";
+import type { ContextMoves, Followed, Lost } from "./passes.ts";
 import type { Place, Places } from "./places.ts";
 import { failReact, findReact } from "./react.ts";
 import { placeRefs, placeStaticRefs, readRefs } from "./refs.ts";
@@ -133,6 +134,7 @@ export interface AnalyseInput {
   heard?: Heard;
   // The values of the tags of each component that the build chooses, as the whole site gives them.
   tags?: ReadonlyMap<string, TagValues> | undefined;
+  lost?: readonly Lost[] | undefined;
 }
 
 export type TagValues = HeldValues<{ element: string } | { fact: ComponentFact }>;
@@ -756,7 +758,7 @@ function analyseWork(work: Work): Analysis {
     for (const step of steps) stage(work, () => step(work));
   };
   work.shared = sharedNames(work);
-  run(reportGiven, findReact, findTags, refuseHeadSpreads, readStores, findComponents, findHeadless, checkReturned, failReact, readContexts, checkLiveTags, refuseOutsideHandlers, refuseLiveShapes, checkLoad);
+  run(reportGiven, findReact, findTags, refuseHeadSpreads, readStores, findComponents, findHeadless, checkReturned, failReact, readContexts, checkLiveTags, refuseOutsideHandlers, refuseLiveShapes, checkLoad, refuseLost);
   run(readLiveProps, readState, readConsumers, refuseLateFirsts, readLifecycle, readRefs, checkReserved, checkStyleNames);
   if (liveComponents(work).length === 0) {
     run(() => unfollowedStep(work));

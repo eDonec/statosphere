@@ -117,6 +117,19 @@ export function Demo() { let n = $state(0); return <p onClick={() => (n += 1)}><
   return <ul onClick={() => (items = [...items, "b"])}>{items.map((item) => <li key={item}><Slot of={render ?? <b />} {...rest} title={item}>{item}</Slot></li>)}</ul>;
 }`, page(`<Part render={<a href="#x" />} />`), /^`<Slot>` in a client-list row, with an attribute that follows the item/, /<Item render=/],
     ["a component that drops what it is given", `${live}\nexport const Icon = () => <i />;`, page("<Part render={<parts.Icon />}>a</Part>"), /^`onClick` on `<Slot of=\{render\}>`, which is given a component that does not take it/, /given as `render` take the rest of its props/],
+    ["state on a `<Slot>` for a component that takes no props", `const Icon = () => <i />;
+export function Part({ children }: Props) { let on = $state(false); return <p onClick={() => (on = !on)}><Slot of={<Icon />} title={on ? "on" : "off"}>{children}</Slot></p>; }`, page("<Part />"), /^`title` on `<Slot>`, which is given a component that does not take it/, /^Let `Icon` take the rest of its props/],
+    ["state through a part and the part it is in", `${plain}
+export const Outer = ({ render, ...rest }: Props) => <Part render={render} {...rest} />;
+export const Icon = ({ lang }: { lang?: string }) => <i lang={lang} />;
+export function Demo() { let n = $state(0); return <p onClick={() => (n += 1)}><Outer render={<Icon />} lang="de" title={"n" + n} /></p>; }`, page("<parts.Demo />"), /^`title` on `<Outer>`, which is given a component that does not take it/, /^Let `Icon` take the rest of its props/],
+    ["a handler through a part", `${plain}
+export const Icon = () => <i />;
+export function Demo() { let n = $state(0); return <p title={"n" + n}><Part render={<Icon />} onClick={() => (n += 1)} /></p>; }`, page("<parts.Demo />"), /^`onClick` on `<Part>`, which is given a component that does not take it/, /^Let `Icon` take the rest of its props/],
+    ["a function that drops what the part changes", `export function Part({ render, ...rest }: { render: () => JSX.Element }) { let on = $state(false); return <Slot of={render} {...rest} aria-pressed={on} />; }`, page("<Part render={() => <i />} />"), /^The function in `render` of `<Part>`, to which `<Slot>` in `Part` adds `aria-pressed`/, /^Let the function take the rest of its props/],
+    ["an element after `??` that drops what a use gives", `const Icon = () => <i />;
+export const Part = ({ render, ...rest }: Props) => <Slot of={render ?? <Icon />} {...rest} />;
+export function Demo() { let n = $state(0); return <p onClick={() => (n += 1)}><Part title={"n" + n} /></p>; }`, page("<parts.Demo />"), /^`title` on `<Slot of=\{render\}>`, which is given a component that does not take it/, /^Let `Icon` take the rest of its props/],
     ["`Slot` as a member of a namespace", `import * as stato from "statosphere";\n${plain.replace("<Slot ", "<stato.Slot ").replace("</Slot>", "</stato.Slot>")}`, page("<Part>a</Part>"), /^`stato\.Slot` is not supported/, /import \{ Slot \} from "statosphere"/],
     ["`Slot` exported again", `${plain}\nexport { Slot };`, page("<Part>a</Part>"), /^`Slot`, exported by a module of the site/, /import \{ Slot \} from "statosphere"/],
     ["`Slot` as a value", `${plain}\nexport const Mine = Slot;`, page("<Part>a</Part>"), /^`Slot` used as a value/, /import \{ Slot \} from "statosphere"/],
@@ -143,6 +156,18 @@ export function Part({ render, children, ...rest }: Props) {
       match(found?.message ?? "", message);
       match(found?.fix ?? "", fix);
       deepEqual(more, []);
+    });
+  }
+
+  const dropped: readonly [name: string, parts: string, use: string][] = [
+    ["is spread on an element", "export const Icon = (props: JSX.IntrinsicElements[\"i\"]) => <i {...props} />;", '<Part render={<Icon />} title={"n" + n} />'],
+    ["is taken by its name", "export const Icon = ({ title }: { title?: string }) => <i>{title ?? \"\"}</i>;", '<Part render={<Icon />} title={"n" + n} />'],
+    ["goes to an element after `??` in no use", "export const Icon = () => <i />;\nexport const Late = ({ render, ...rest }: Props) => <Slot of={render ?? <Icon />} {...rest} />;", '<Late render={<b />} title={"n" + n} />'],
+  ];
+  for (const [name, parts, use] of dropped) {
+    it(`builds where an attribute that follows state ${name}`, async () => {
+      const demo = `export function Demo() { let n = $state(0); return <p onClick={() => (n += 1)}>${use}</p>; }`;
+      deepEqual(await built(siteOf(`${plain}\n${parts}\n${demo}`, page("<parts.Demo />")), (_, diagnostics) => diagnostics), []);
     });
   }
 

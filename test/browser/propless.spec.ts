@@ -28,7 +28,7 @@ function Slots() {
   let month = $state(1);
   return <section id="slots">
     <button type="button" onClick={() => (month += 1)}>{month}</button>
-    <p><Place title={"n " + month}>a</Place><Place render={<Own />} title={"n " + month}>b</Place><Place render={Own} title={"n " + month}>c</Place></p>
+    <p><Place title={"n " + month}>a</Place></p>
   </section>;
 }
 export default () => <main>
@@ -71,3 +71,16 @@ for (const kind of ["build", "dev"] as const) {
     }
   });
 }
+
+test("a component that takes no props is refused where `<Slot>` gives it an attribute that follows state", async () => {
+  const site = `propless-refused-${process.pid}-${test.info().project.name}`;
+  const place = '<Place title={"n " + month}>a</Place>';
+  const root = writeSite(site, { ...devFiles, "src/pages/index.tsx": source.replace(place, `${place}<Place render={<Own />} title={"n " + month}>b</Place><Place render={Own} title={"n " + month}>c</Place>`) });
+  try {
+    const { diagnostics } = await build({ root });
+    const message = "`title` on `<Place>`, which is given a component that does not take it, is not supported.";
+    expect(diagnostics.map((one) => [one.code, one.message.split("\n")[0]])).toEqual([["SS1900", message], ["SS1900", message]]);
+  } finally {
+    removeSite(site);
+  }
+});
