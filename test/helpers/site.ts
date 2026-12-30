@@ -1,6 +1,8 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { freeNames } from "./free-names.ts";
 
 export const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -38,6 +40,16 @@ export function copySite(name: string, from: string, skip: readonly string[] = [
   return root;
 }
 
+function scriptsOf(root: string): Map<string, string> {
+  const folders = existsSync(root) ? readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name !== "node_modules") : [];
+  const chunks = folders.map(({ name }) => join(root, name, "_stato")).filter((folder) => existsSync(folder));
+  return new Map(chunks.flatMap((folder) => readdirSync(folder).filter((file) => file.endsWith(".js")).map((file) => [join(folder, file), readFileSync(join(folder, file), "utf8")] as const)));
+}
+
+// The scripts that a build left there are read for names that nothing declares, so each site that a test builds is a test of that too.
 export function removeSite(name: string): void {
-  rmSync(join(tmpRoot, name), { recursive: true, force: true });
+  const root = join(tmpRoot, name);
+  const scripts = scriptsOf(root);
+  rmSync(root, { recursive: true, force: true });
+  assert.deepEqual(freeNames(scripts), []);
 }
