@@ -68,8 +68,8 @@ function moduleCase(n: number, next: Next): Case {
       [`src/cases/k${n}.tsx`]: `import { ${reader.name}${who === "case" && c !== "none" ? ", add" : ""} } from "./a-k${n}.tsx";\n${who === "case" ? (c === "none" ? "" : `${changers[c]}\n`) : who === "loaded" ? `import { full } from "./b-k${n}.tsx";\n` : `import "./b-k${n}.tsx";\n`}${u === "child" ? 'function Child({ val }: { val: string }) { return <b class="out">{val}</b>; }\n' : ""}export function Case${n}() {\n  let n = $state(1);\n  ${u === "row" ? "let rows = $state([1]);" : ""}${use.state.replaceAll("CALL", call)}\n  return <section id="k${n}"><button type="button" class="step" onClick={() => { n += 1;${u === "row" ? " rows = [...rows, n];" : ""}${u === "handler" ? ` seen = n + ":" + ${call};` : ""} }}>{n${who === "loaded" ? " + full" : ""}}</button>${use.at.replaceAll("CALL", call)}</section>;\n}\n`,
     },
     wants: Array.from({ length: steps }, (_, step) => text(step)),
-    expect: c === "none" || who === "loaded" ? "build" : late || c === "declaration" ? "either" : "refuse",
-    ...(late && { apart: "a timer or a promise (SPEC 28.1)" }), ...(c === "declaration" && { apart: "a declaration that calls a function (a warning by SPEC 28.2)" }),
+    expect: c === "none" ? "build" : late || c === "declaration" ? "either" : who === "loaded" ? "build" : "refuse",
+    ...(c === "declaration" && { apart: "a declaration that calls a function (a warning by SPEC 28.2)" }),
   };
 }
 

@@ -2,6 +2,7 @@ import { buildKept, engineOf, type Finding, finish, isDev, listed, loader, serve
 import { familyCase } from "./family-cases.ts";
 import { legitCase } from "./legit-cases.ts";
 import { caseOf } from "./more-cases.ts";
+import { readsCase } from "./reads-cases.ts";
 
 const [repo, seed, count] = process.argv.slice(2) as [string, string, string];
 const load = loader(repo);
@@ -10,7 +11,7 @@ const { removeSite } = await load("test/helpers/site.ts");
 const perPage = 20;
 const kind = process.env.MORE ?? "modules";
 const name = `${kind}-${seed}-${process.pid}`;
-const all = Array.from({ length: Number(count) }, (_, n) => (kind === "family" ? familyCase(n, Number(seed)) : kind === "legit" ? legitCase(n, Number(seed)) : caseOf(kind, n, Number(seed))));
+const all = Array.from({ length: Number(count) }, (_, n) => (kind === "family" ? familyCase(n, Number(seed)) : kind === "legit" ? legitCase(n, Number(seed)) : kind === "reads" ? readsCase(n, Number(seed)) : caseOf(kind, n, Number(seed))));
 const pagesOf = <T>(list: T[]): T[][] => Array.from({ length: Math.ceil(list.length / perPage) }, (_, at) => list.slice(at * perPage, (at + 1) * perPage));
 const { root, cases, refused, warned } = await buildKept(repo, name, all, (kept) => ({
   ...devFiles,
@@ -51,7 +52,7 @@ for (const [at, on] of pagesOf(cases).entries()) {
       return faults;
     }, { n: one.n, wants: one.wants, still: one.still });
     if (errors.length > seen) faults.push(`ERROR ${errors.slice(seen).join(" / ")}`);
-    if (kind === "legit" && warned.has(one.n)) apart.push(`${one.n} WARNED though right, ${one.name}: ${warned.get(one.n)}`);
+    if ((kind === "legit" || kind === "reads" && faults.length === 0) && warned.has(one.n)) apart.push(`${one.n} WARNED though right, ${one.name}: ${warned.get(one.n)}`);
     if (kind !== "legit" && faults.length > 0 && warned.has(one.n)) apart.push(`${one.n} WARNED ${one.name}: ${warned.get(one.n)}`);
     else if (faults.length > 0 && one.apart !== undefined) apart.push(`${one.n} ${one.apart}: ${faults.at(-1)}`);
     else if (faults.length > 0) wrong.push({ id: String(one.n), what: `${one.name}\n${faults.slice(0, 4).join("\n")}\n${Object.values(one.files).join("\n---\n")}` });
@@ -65,11 +66,11 @@ await server.close();
 removeSite(name);
 const over = [...refused].filter(([n]) => all[n]!.expect === "build");
 const rightPages = cases.length - new Set(wrong.map(({ id }) => id)).size;
-if (kind === "legit") {
+if (kind === "legit" || kind === "reads") {
   for (const [n, why] of over) {
     refused.delete(n);
     wrong.push({ id: String(n), what: `REFUSED though right: ${all[n]!.name}\n${why}\n${Object.values(all[n]!.files).join("\n---\n")}` });
   }
-  for (const [n, why] of refused) apart.push(`${n} refused, open to argument, ${all[n]!.name}: ${why.slice(0, 160)}`);
+  for (const [n, why] of refused) if (!all[n]!.name.startsWith("other")) apart.push(`${n} refused, open to argument, ${all[n]!.name}: ${why.slice(0, 160)}`);
 }
 await finish({ total: all.length, right: rightPages, wrong, refused: listed(refused), notes: [`${[...refused].filter(([n]) => all[n]!.expect === "refuse").length} refused as the model wants, ${over.length} refused where the model wants a page${over.map(([n, why]) => ` | ${n} ${all[n]!.name}: ${why.slice(0, 200)}`).join("")}`, ...apart] });

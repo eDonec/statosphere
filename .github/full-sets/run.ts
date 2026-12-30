@@ -4,7 +4,7 @@ import type { Result } from "./shared.ts";
 
 const [set, engine, mode, count, ...seeds] = process.argv.slice(2) as [string, string, string, string, ...string[]];
 const { OLD, NEW, REF, OUT } = process.env as Record<string, string>;
-const script = { handed: "handed.ts", values: "values.ts", played: "values.ts", slots: "slots.ts", starts: "starts.ts", modules: "more.ts", spreads: "more.ts", family: "more.ts", legit: "more.ts", kids: "kids.ts", rows: "rows.mjs", first: "first.ts", "bytes-handed": "bytes.ts", "bytes-pages": "bytes.ts" }[set];
+const script = { handed: "handed.ts", values: "values.ts", played: "values.ts", slots: "slots.ts", starts: "starts.ts", modules: "more.ts", spreads: "more.ts", family: "more.ts", legit: "more.ts", reads: "more.ts", kids: "kids.ts", rows: "rows.mjs", first: "first.ts", "bytes-handed": "bytes.ts", "bytes-pages": "bytes.ts" }[set];
 if (script === undefined || !OLD || !NEW || !OUT) throw new Error("usage");
 mkdirSync(OUT, { recursive: true });
 

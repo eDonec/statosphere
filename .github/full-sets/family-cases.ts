@@ -115,6 +115,6 @@ export function familyCase(n: number, seed: number): Case {
     if (place === "client" || place === "behaviour") return [`c:${value}`];
     return [`${now}:${value}`];
   };
-  const silent = via.early ? undefined : kind.silent ?? (whenName === "timer" || whenName === "promise" ? "a timer or a promise" : undefined);
-  return { n, name: `${kindName} / ${viaName} / ${who} ${whenName} / ${place}`, files, wants: Array.from({ length: steps }, (_, step) => wantAt(step)), expect: "either", ...(silent !== undefined && { apart: `${silent} (SPEC 28.1)` }) };
+  const silent = via.early ? undefined : kind.silent ?? (who.startsWith("own") && (whenName === "timer" || whenName === "promise") ? "a timer or a promise that the browser runs too" : undefined);
+  return { n, name: `${kindName} / ${viaName} / ${who} ${whenName} / ${place}`, files, wants: Array.from({ length: steps }, (_, step) => wantAt(step)), expect: "either", ...(silent !== undefined && { apart: `${silent} (SPEC 28)` }) };
 }
