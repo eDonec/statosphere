@@ -1769,6 +1769,8 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
       }
     }
   }
+  // A live context has a script that calls what it holds, also where nothing else in the component changes.
+  const ofLive = new Set(provided.filter(({ context, provider }) => !context.built || provider.live).map(({ key }) => key));
   // The props of functions that their component holds on its root, with the component whose script calls each, and those along the way to it: no push can bring them.
   const onRoot = new Map(scripted);
   const hold = (one: string, by: string): void => void (onRoot.has(one) || onRoot.set(one, by));
@@ -1782,9 +1784,8 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     }
   }
   for (const { key, provider, context } of provided) {
-    if (!context.built || provider.live) continue;
     for (const { name, called, from } of provider.fields) {
-      const by = readers.get(`context\n${keyOf(context.file, context.name)}\n${name}`);
+      const by = ofLive.has(key) ? key.slice(key.indexOf("\n") + 1) : readers.get(`context\n${keyOf(context.file, context.name)}\n${name}`);
       if (called === undefined || by === undefined) continue;
       for (const origin of from) if (origin.kind === "prop") hold(`${key}\n${origin.name}`, by);
     }
@@ -1873,7 +1874,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
           const read = new Set(from.map((origin) => (origin.kind === "context" || origin.kind === "import" ? contextKey(file, origin.kind === "context" ? { local: origin.name } : origin) : undefined)).filter((one) => one !== undefined));
           const isMixed = isAlways || read.size > 1 || isOwn(key, file, [...read][0]);
           const byProp = from.some((origin) => origin.kind === "prop" && follows(key, file, [], [origin]));
-          if (askFor(key, file, from, isAlways || (provides && isOwn(key, file)) || isMoved(key, file, [], from) ? calledIf.always : calledIf.state, isMixed || byProp ? calledIf.always : calledIf.any)) changed = true;
+          if (askFor(key, file, from, isAlways || (provides && (isOwn(key, file) || ofLive.has(key))) || isMoved(key, file, [], from) ? calledIf.always : calledIf.state, isMixed || byProp ? calledIf.always : calledIf.any)) changed = true;
         }
       }
     }
