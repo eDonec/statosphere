@@ -1,4 +1,3 @@
-// Pages where `<Slot>` gives attributes, state, handlers and children to an element of the page. `takes` is what the given component puts on its element.
 const random = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 type Name = "title" | "class" | "data-q" | "onClick" | "children";
 const everything: Name[] = ["title", "class", "data-q", "onClick", "children"];
@@ -84,7 +83,6 @@ export function moduleOf({ n, uses }: Case): string {
 `;
 }
 
-// What the page has to show at each step. What a given component does not take and never changes may go.
 export function wantOf({ uses }: Case): object[][] {
   return Array.from({ length: steps }, (_, step) => uses.map((use) => {
     const { takes } = givens[use.given] as Given;

@@ -1,7 +1,6 @@
 import { buildKept, engineOf, type Finding, finish, isDev, listed, loader, serve } from "./shared.ts";
 import { caseOf, losesOf, moduleOf, steps, wantOf } from "./slots-cases.ts";
 
-// usage: slots.ts <compiler> <seed> <count>: a page that builds may lose nothing that follows state and no handler.
 const [repo, seed, count] = process.argv.slice(2) as [string, string, string];
 const load = loader(repo);
 const { devFiles } = await load("test/helpers/dev-site.ts");

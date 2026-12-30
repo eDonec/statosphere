@@ -19,7 +19,6 @@ export async function serve(repo: string, root: string): Promise<{ url: string; 
   return server;
 }
 
-// Builds until no case is refused, taking the refused ones out.
 export async function buildKept<Case extends { n: number }>(repo: string, name: string, first: Case[], filesOf: (cases: Case[]) => Record<string, string>) {
   const load = loader(repo);
   const [{ build }, { writeSite }] = [await load("src/build/index.ts"), await load("test/helpers/site.ts")];

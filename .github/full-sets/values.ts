@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { buildKept, engineOf, finish, isDev, listed, loader, serve } from "./shared.ts";
 import type { Case } from "./values-cases.ts";
 
-// PLAY=1 plays the pages of pages-cases.ts, from seed 5000 those with `<Slot>`.
 const { caseOf, moduleOf, steps }: { caseOf(n: number, seed: number): Case; moduleOf(one: Case, step: number | undefined): string; steps: number } = await import(process.env.PLAY === "1" ? "./pages-cases.ts" : "./values-cases.ts");
 const [repo, seedText, countText] = process.argv.slice(2) as [string, string, string];
 const load = loader(repo);

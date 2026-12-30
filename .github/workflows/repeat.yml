@@ -1,6 +1,5 @@
 name: One test again
 
-# A push that changes .github/full-sets/repeat.json runs one browser test many times, with one worker and with several.
 on:
   push:
     branches: [ci/full-sets]
@@ -44,6 +43,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - uses: actions/checkout@v4
+        with:
+          path: full-sets-of-ci
+          sparse-checkout: .github/full-sets
       - run: npm ci
       - run: npm run build
       - run: npm install && npm install --prefix ../ui-kit && npm install --prefix ../block-kit
@@ -53,4 +56,5 @@ jobs:
           WORKERS: ${{ matrix.workers }}
         run: |
           read_one() { node -p "JSON.parse(process.env.ALL).$1"; }
+          cp "full-sets-of-ci/.github/full-sets/$(read_one patch)" ../patch.mjs && rm -r full-sets-of-ci && node ../patch.mjs
           npx playwright test "$(read_one file)" --project "$(read_one project)" -g "$(read_one test)" --repeat-each "$(read_one times)" --workers "$WORKERS" --retries 0

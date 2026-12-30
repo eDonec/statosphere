@@ -2,7 +2,6 @@ import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import type { Result } from "./shared.ts";
 
-// usage: run.ts <set> <engine> <mode> <count> <seed>...   with OLD, NEW, REF and OUT. What is wrong on NEW runs on OLD too.
 const [set, engine, mode, count, ...seeds] = process.argv.slice(2) as [string, string, string, string, ...string[]];
 const { OLD, NEW, REF, OUT } = process.env as Record<string, string>;
 const script = { handed: "handed.ts", values: "values.ts", played: "values.ts", slots: "slots.ts", rows: "rows.mjs", first: "first.ts", "bytes-handed": "bytes.ts", "bytes-pages": "bytes.ts" }[set];

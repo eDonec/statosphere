@@ -1,8 +1,6 @@
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { names, only } from "./plan.mjs";
 
-// `mended` is the code that the case is refused with once it is mended.
-// A known failure holds what the page showed, or what the build said when it stopped. Another fault of the same case is a finding.
 const known = JSON.parse(readFileSync(new URL("known.json", import.meta.url), "utf8"));
 const [folder, title] = process.argv.slice(2);
 const results = new Map(readdirSync(folder, { recursive: true }).filter((file) => file.endsWith(".json")).map((file) => JSON.parse(readFileSync(`${folder}/${file}`, "utf8"))).map((one) => [one.name, one]));

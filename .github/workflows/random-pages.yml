@@ -1,6 +1,5 @@
 name: Random pages
 
-# The commits to compare stand in .github/full-sets/random.json: a push that changes it starts the set.
 on:
   push:
     branches: [ci/full-sets]
