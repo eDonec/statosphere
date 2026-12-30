@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import { build } from "esbuild";
 import { docsLink } from "../src/compiler/diagnostics/print.ts";
 import { definitions } from "../src/compiler/diagnostics/index.ts";
 import { dateOf, draftsOf, guideFiles, linksOf, missingFrom, notesOf, reportOf, unpublished, versionOf } from "../scripts/release-check.ts";
@@ -115,6 +116,15 @@ test("every diagnostic links to a page of its own on the site of the package", (
   const links = [...definitions.keys()].map((code) => new URL(docsLink(code)));
   assert.ok(links.every(({ hostname }) => hostname === site));
 });
+
+for (const script of ["smoke", "release-check"]) {
+  test(`${script} reaches only Node and files of the repository, because its job installs nothing`, async () => {
+    const { metafile } = await build({ absWorkingDir: repoRoot, entryPoints: [`scripts/${script}.ts`], bundle: true, packages: "external", platform: "node", format: "esm", tsconfigRaw: { compilerOptions: { verbatimModuleSyntax: true } }, metafile: true, write: false, logLevel: "error" });
+    const packages = Object.entries(metafile.inputs).flatMap(([file, { imports }]) => imports.filter(({ path, external }) => external === true && !path.startsWith("node:")).map(({ path }) => `${file} imports ${path}`));
+    assert.ok(Object.keys(metafile.inputs).length > 1);
+    assert.deepEqual(packages, []);
+  });
+}
 
 describe("the image of the browser tests", () => {
   test("has the version of Playwright that is installed, which finds its browsers in no other", () => {

@@ -1,9 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { listFiles } from "../src/build/write.ts";
 import { definitions } from "../src/compiler/diagnostics/index.ts";
 import { docsLink } from "../src/compiler/diagnostics/print.ts";
-import { repoRoot } from "../test/helpers/site.ts";
+
+const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 
 export function versionOf(tag: string, version: string): string {
   if (tag !== `v${version}`) throw new Error(`The tag is "${tag}" and package.json has ${version}, so the tag has to be v${version}.`);
