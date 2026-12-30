@@ -71,6 +71,9 @@ export function renderComponent<Props extends object>({ library, component, prop
   };
   const finished = (text: string): RenderedComponent => {
     const done = finish(ctx, text, idPrefix);
+    for (const [name, file] of page.libraries) {
+      if (name !== library.package) throw new Error(`The ${thing} holds a component of ${file} in the library \`${name}\`, and the manifest is that of \`${library.package}\`. Every component of a ${thing} comes from the library whose manifest is given.`);
+    }
     stop(library, done.usage.diagnostics);
     for (const file of page.stylesheets) {
       if (!Object.hasOwn(library.modules, file)) throw new Error(`The ${thing} holds a component of ${file}, which the library \`${library.package}\` does not list. Every component of a ${thing} comes from the library whose manifest is given.`);

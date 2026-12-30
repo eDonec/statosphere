@@ -17,7 +17,7 @@ import { Refusal } from "./refusal.ts";
 
 export interface RenderContext {
   id(): string;
-  used(file: string): void;
+  used(file: string, library?: string): void;
   readonly site: SiteInfo;
 }
 
@@ -152,9 +152,10 @@ class Frame implements RenderContext {
     return this.page.id() + rowId.repeat(this.template?.lists.length ?? 0);
   }
 
-  used(file: string): void {
+  used(file: string, library?: string): void {
     if (this.names !== undefined) this.names.file = file;
     this.page.used(file);
+    if (library !== undefined && !this.page.libraries.has(library)) this.page.libraries.set(library, file);
   }
 }
 
@@ -174,6 +175,7 @@ class PageContext {
   ids = 0;
   readonly heads: (readonly HeadEntry[])[] = [];
   readonly stylesheets = new Set<string>();
+  readonly libraries = new Map<string, string>();
   readonly links: Link[] = [];
   readonly diagnostics: Diagnostic[] = [];
   readonly reflected = new Set<string>();

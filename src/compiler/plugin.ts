@@ -92,6 +92,7 @@ export interface ServerPluginOptions {
   root: string;
   srcDir: SourceRoot;
   library?: boolean;
+  package?: string | undefined;
   // The code of a test, which may set a function again before it renders.
   testing?: boolean;
   routes: readonly Route[];
@@ -608,6 +609,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       },
       comparesHandlers: options.library !== true && options.testing !== true,
       comparesValues: options.library !== true && options.testing !== true,
+      package: options.package,
       named: handed,
       treeOf: (other) => noting.tree(resolve(root, other)),
     }));

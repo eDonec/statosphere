@@ -133,6 +133,7 @@ export function createServerGraph(
     root: absRoot,
     srcDir,
     library: config.library !== undefined,
+    package: config.library?.name,
     routes,
     others,
     rootLayout: rootLayoutOf(config, absRoot, routes),
