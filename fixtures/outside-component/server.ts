@@ -1,4 +1,4 @@
-import { $a, $at, $f, $get, $h, $head, $held, $k, $p, $r, $s, $t, $u, $w, $x, $y, type RenderContext } from "statosphere/render";
+import { $a, $at, $f, $get, $h, $head, $held, $holds, $k, $p, $r, $s, $t, $u, $w, $x, $y, type RenderContext } from "statosphere/render";
 import { Head } from "statosphere";
 const $file = "input.tsx";
 
@@ -53,3 +53,5 @@ export default function Page($props: unknown, $ctx: RenderContext) {
     $h("<main>", $t(extras("red")), $k($held(Slot, $file, 1732, "65:7"), { class: "list" }), $t(mark), $t(about), $t(picture), $t(quote), $t(form), $t(plain), $t(link), $t(go({ title: "i", children: "from the props" }, "/about/")), $t(go({}, "javascript:alert(1)")), "</main>")
   );
 }
+
+$holds({ more: () => more }, [[go, ["more"]]]);

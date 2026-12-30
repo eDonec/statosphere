@@ -41,6 +41,9 @@ import {
   isTypeAliasDeclaration,
   moduleConstants,
   type Statement,
+  exportsOf,
+  isLiteralInitialiser,
+  NodeFlags,
   topLevelNames,
   valueImports,
   isFunctionDeclaration,
@@ -427,6 +430,51 @@ function watchedIn({ tree, model, isSite = (specifier) => specifier.startsWith("
   const touches = (statement: Statement): boolean => !/\btypeof\s+(window|document)\b/.test(statement.getText()) && identifiersIn(statement).some(({ text }) => reached.has(text) && !topLevelNames(statement).includes(text));
   const hoisted = own.filter(isFunctionDeclaration).flatMap(topLevelNames);
   return runs.filter(touches).map((statement) => ({ statement, names: [...new Set([...imported, ...hoisted, ...own.filter((one) => one.end <= statement.pos).flatMap(topLevelNames)])].filter((name) => !runes.has(name)), isDeclaration: topLevelNames(statement).length > 0 && !changesInPlace(statement) })).filter(({ names }) => names.length > 0);
+}
+
+// For each exported value with functions in it, the names at the top of the module that those read, also through functions of the module.
+function heldByExports({ tree, isSite = (specifier) => specifier.startsWith(".") }: EmitServerInput): { names: string[]; held: [string, string[]][] } {
+  const skipped = new Set([...componentFunctions(tree).keys(), ...cachesIn(tree)]);
+  const values = new Map(tree.statements.filter((statement) => !isImportDeclaration(statement)).flatMap((statement) => {
+    if (isFunctionDeclaration(statement) || isClassDeclaration(statement)) return topLevelNames(statement).map((name) => [name, statement as Node] as const);
+    return isVariableStatement(statement) ? statement.declarationList.declarations.flatMap((one) => (isIdentifier(one.name) ? [[one.name.text, one.initializer ?? one] as const] : [])) : [];
+  }));
+  const runes = new Set(moduleConstants(tree).filter(({ value }) => runeOf(value) !== undefined).map(({ name }) => name));
+  const imported = new Set(valueImports(tree).filter(({ specifier }) => isSite(specifier)).map(({ local }) => local));
+  // A text, a number or JSX under `const` is the same for good.
+  const isSettled = (statement: Statement): boolean => isVariableStatement(statement) && (statement.declarationList.flags & NodeFlags.Const) !== 0;
+  const settled = new Set(tree.statements.filter(isSettled).flatMap((statement) => topLevelNames(statement)).filter((name) => {
+    const value = values.get(name);
+    return value !== undefined && ((isLiteralInitialiser(value) && !/^[[{]/.test(value.getText())) || unwrapAll(value).getText().startsWith("<"));
+  }));
+  const functionsIn = (node: Node): Node[] => {
+    const found: Node[] = [];
+    walk(node, (one) => {
+      if (!isFunctionLikeDeclaration(one)) return undefined;
+      found.push(one);
+      return false;
+    });
+    return isFunctionLikeDeclaration(node) ? [node] : found;
+  };
+  const isFunction = (name: string): boolean => {
+    const value = values.get(name);
+    return value !== undefined && isFunctionLikeDeclaration(value);
+  };
+  const named = new Map<string, ReadonlySet<string>>();
+  const namesIn = (name: string): ReadonlySet<string> => {
+    const found = named.get(name) ?? new Set(functionsIn(values.get(name) as Node).flatMap((fn) => identifiersIn(fn).map(({ text }) => text)));
+    named.set(name, found);
+    return found;
+  };
+  const readBy = (name: string, seen: Set<string>): string[] =>
+    [...namesIn(name)].flatMap((text) => {
+      if (seen.has(text) || skipped.has(text) || runes.has(text) || settled.has(text)) return [];
+      seen.add(text);
+      return isFunction(text) ? readBy(text, seen) : values.has(text) || imported.has(text) ? [text] : [];
+    });
+  const exported = [...new Set(tree.statements.flatMap((statement) => exportsOf(statement).map(({ local }) => local)))].filter((name) => values.has(name) && !skipped.has(name) && !runes.has(name));
+  const held = exported.map((name): [string, string[]] => [name, readBy(name, new Set([name]))]).filter(([, names]) => names.length > 0);
+  return { names: [...new Set(held.flatMap(([, names]) => names))], held };
 }
 
 export function emitServer(input: EmitServerInput): EmitServerResult {
@@ -1050,6 +1098,11 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   if (kept.length > 0) {
     e.helpers.add("$reads");
     out.insert(`\n$reads($file, () => ({ ${kept.join(", ")} }));`);
+  }
+  const { names: cells, held: holding } = input.library === true ? { names: [], held: [] } : heldByExports(input);
+  if (holding.length > 0) {
+    e.helpers.add("$holds");
+    out.insert(`\n$holds({ ${cells.map((name) => `${name}: () => ${name}`).join(", ")} }, [${holding.map(([name, read]) => `[${name}, ${JSON.stringify(read)}]`).join(", ")}]);`);
   }
   const body = out.finish();
 

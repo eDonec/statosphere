@@ -59,6 +59,35 @@ describe("a change of a module-scope value that only the build sees", () => {
   };
   for (const [name, source] of Object.entries(builds)) it(`builds with ${name}`, async () => deepEqual(await found(source), []));
 
+  const own = {
+    "src/all.ts": `${list}let count = 0;
+const cache = new Map<number, number>();
+const first = () => list[0];
+export const size = () => list.length;
+export function add(x: number) { list.push(x); }
+export const inc = () => { count += 1; };
+export const now = () => count;
+export const api = { first: () => first() };
+export const twice = (x: number) => { if (!cache.has(x)) cache.set(x, x * 2); return cache.get(x); };
+`,
+  };
+  const reading = (names: string, read: string): string => page(`import "../fill.ts";\nimport { ${names} } from "../all.ts";`, read);
+  const through: Readonly<Record<string, readonly [name: string, read: string, given: string, call: string]>> = {
+    "a function": ["size", "size()", "add", "add(2);"],
+    "a function of a name that is assigned": ["now", "now()", "inc", "inc();"],
+    "a member that calls another function": ["api", "api.first()", "add", "add(2);"],
+  };
+  for (const [form, [name, read, given, call]] of Object.entries(through)) {
+    it(`is refused for what a module keeps for itself, read through ${form}`, async () =>
+      deepEqual(await found(reading(name, read), { ...own, "src/fill.ts": `import { ${given} } from "./all.ts";\n${call}\n` }), said(name, call, 2, "error", "src/fill.ts")));
+  }
+
+  it("is refused for what a module keeps for itself where the page changes it", async () => deepEqual(await found(page('import { add, size } from "../all.ts";\nadd(2);', "size()"), own), said("size", "add(2);", 2)));
+
+  it("builds with a cache of another module that a call fills", async () => deepEqual(await found(page('import { four } from "../fill.ts";\nimport { twice } from "../all.ts";', "twice(3) + four"), { ...own, "src/fill.ts": 'import { twice } from "./all.ts";\nexport const four = twice(2);\n' }), []));
+
+  it("builds with a call that only reads what a module keeps for itself", async () => deepEqual(await found(page('import { one } from "../fill.ts";\nimport { size } from "../all.ts";', "size() + one"), { ...own, "src/fill.ts": 'import { size } from "./all.ts";\nexport const one = size();\n' }), []));
+
   it("says how to write it", async () => {
     const site = `changed-by-build-${process.pid}-fix`;
     try {

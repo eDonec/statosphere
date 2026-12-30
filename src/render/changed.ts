@@ -25,12 +25,31 @@ const before = new Map<string, Before>();
 const own = new Map<string, Suspect[]>();
 const reads = new Map<string, Values>();
 const changedBy = new Map<object, Statement[]>();
+// What a module was found to read, for all pages, until another module loads.
+const known = new Map<string, readonly Suspect[]>();
+
+// A name at the top of a module that functions of it read.
+class Cell {
+  readonly read: () => unknown;
+  constructor(read: () => unknown) {
+    this.read = () => {
+      // A module that is still loading has names with no value yet.
+      try {
+        return read();
+      } catch {
+        return undefined;
+      }
+    };
+  }
+}
+const cells = new WeakMap<object, readonly Cell[]>();
 
 const isHeld = (value: unknown): value is object => value !== null && (typeof value === "object" || typeof value === "function");
 
 // What an object holds itself. A getter is not called.
 function heldIn(value: object): readonly unknown[] {
-  const found: unknown[] = [];
+  if (value instanceof Cell) return [value.read()];
+  const found: unknown[] = [...(cells.get(value) ?? [])];
   if (value instanceof Date) found.push(value.getTime());
   else if (value instanceof URLSearchParams || value instanceof URL) found.push(String(value));
   else if (value instanceof Map) for (const [key, one] of value) found.push(key, one);
@@ -67,6 +86,7 @@ function foundAt({ file, start, end, line, text, isDeclaration }: Statement, nam
 
 // Before a statement that only the build runs: the values of the module that the browser may have too.
 export function $before(file: string, values: Values, isFirst: boolean): void {
+  known.clear();
   if (isFirst) {
     own.delete(file);
     for (const [value, found] of changedBy) changedBy.set(value, found.filter((one) => one.file !== file));
@@ -76,6 +96,7 @@ export function $before(file: string, values: Values, isFirst: boolean): void {
 
 // `held` are the names that client code of the module itself reads, and `caches` those that it reads only in functions which fill them.
 export function $after(file: string, start: number, end: number, line: number, text: string, isDeclaration: boolean, isWhole: boolean, held: readonly string[], caches: readonly string[]): void {
+  known.clear();
   const { values, contents } = before.get(file) as Before;
   const statement = { file, start, end, line, text, isDeclaration, isWhole };
   for (const [name, value] of Object.entries(values())) {
@@ -88,8 +109,16 @@ export function $after(file: string, start: number, end: number, line: number, t
   before.delete(file);
 }
 
+// What the functions in each exported value read of their module: a caller has them, and the build cannot see it in the text.
+export function $holds(values: Readonly<Record<string, () => unknown>>, held: readonly (readonly [value: unknown, names: readonly string[]])[]): void {
+  known.clear();
+  const made = new Map(Object.entries(values).map(([name, read]) => [name, new Cell(read)]));
+  for (const [value, names] of held) if (isHeld(value)) cells.set(value, names.map((name) => made.get(name) as Cell));
+}
+
 // What client code of a module reads from others.
 export function $reads(file: string, values: Values): void {
+  known.clear();
   reads.set(file, values);
 }
 
@@ -102,12 +131,18 @@ export interface Suspect {
 }
 
 export function changesFor(file: string): readonly Suspect[] {
+  const found = known.get(file) ?? findChanges(file);
+  known.set(file, found);
+  return found;
+}
+
+function findChanges(file: string): readonly Suspect[] {
   const found: Suspect[] = [...(own.get(file) ?? [])];
   const values = changedBy.size === 0 ? undefined : reads.get(file);
   if (values === undefined) return found;
   for (const [name, value] of Object.entries(values())) {
     for (const from of contentsOf(value).keys()) {
-      for (const one of (isHeld(from) && changedBy.get(from)) || []) if (one.file !== file) found.push({ found: foundAt(one, name), from: [from], ...(one.isWhole && { unless: one.file }) });
+      for (const one of (isHeld(from) && changedBy.get(from)) || []) if (one.file !== file || (!one.isWhole && !found.some((other) => other.found.start === one.start))) found.push({ found: foundAt(one, name), from: [from], ...(one.isWhole && { unless: one.file }) });
     }
   }
   return found;
