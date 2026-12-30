@@ -151,6 +151,8 @@ export interface ComponentModel {
   core: Core | undefined;
   // Which of the things it may return this is compiled for. The first one has the plain name.
   form: number;
+  // What that is, in words that no other use of the component changes. It is empty for the component as it would be alone.
+  variant: string;
   picks: readonly TagPick[];
   split: SplitRoot | undefined;
   // The build chooses between more than one, or the value of a tag.

@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { findComponents } from "../src/compiler/analyse/components.ts";
-import { longerIds, idOf, setIds } from "../src/compiler/analyse/ids.ts";
+import { idKey, longerIds, idOf, setIds } from "../src/compiler/analyse/ids.ts";
 import { throwRefusal } from "./helpers/refusal.ts";
 import { type AnalyseInput, analyse, noFailures, type Work } from "../src/compiler/analyse/index.ts";
 import { isSourceFile, type Node } from "../src/compiler/ts/nodes.ts";
@@ -1427,9 +1427,9 @@ describe("ids after a collision", () => {
   });
 
   test("a form that is still equal at five letters takes seven, since nobody can rename it", () => {
-    const [one, other] = ["item.tsx#Item$$7285", "item.tsx#Item$$7957"] as const;
-    const ids = longerIds([{ ...entry(one, "Item$$7285"), id: "abcd" }, { ...entry(other, "Item$$7957"), id: "abcd" }]);
-    assert.deepEqual([...ids], [[one, "ygbhwlw"], [other, "ygbhwbl"]]);
+    const [one, other] = [2070, 2963].map((part) => idKey({ file: "item.tsx", root: "/", srcDir: "/" }, { name: `Item$$${part}`, exportName: undefined, variant: `[0,false,["Tag","part${part}.tsx#Part"]]` })) as [string, string];
+    const ids = longerIds([{ ...entry(one, "Item$$2070"), id: "abcd" }, { ...entry(other, "Item$$2963"), id: "abcd" }]);
+    assert.deepEqual([...ids], [[one, "cdqdpyj"], [other, "cdqdpkt"]]);
   });
 
   test("two keys forced equal stop with an error that names both components", () => {

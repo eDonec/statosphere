@@ -3,9 +3,9 @@ import { consume as $consume, provide as $provide } from "stato:helper/context";
 import { store as $store } from "stato:helper/store";
 export function $Popup($root) {
   let payload = null;
-  const $own = ($el) => $el.parentElement.closest("[data-c=yvon]") === $root;
-  const $e0 = [...$root.querySelectorAll("[data-r=yvon0]")].find($own);
-  const $e1 = [...$root.querySelectorAll("[data-o=yvon1]")].find($own);
+  const $own = ($el) => $el.parentElement.closest("[data-c=jcgf]") === $root;
+  const $e0 = [...$root.querySelectorAll("[data-r=jcgf0]")].find($own);
+  const $e1 = [...$root.querySelectorAll("[data-o=jcgf1]")].find($own);
   const $flush = ($v) => {
     $push($e1, [payload]);
     return $v;
@@ -21,8 +21,8 @@ export function $Popup($root) {
 
 export function $Late($root) {
   let step = 1;
-  const $own = ($el) => $el.parentElement.closest("[data-c=nigj]") === $root;
-  const $e0 = [...$root.querySelectorAll("[data-o=nigj0]")].find($own);
+  const $own = ($el) => $el.parentElement.closest("[data-c=hlin]") === $root;
+  const $e0 = [...$root.querySelectorAll("[data-o=hlin0]")].find($own);
   const $flush = () => {
     $push($e0, [step]);
   };
@@ -96,8 +96,8 @@ export function $Page$children($root) {
 
 export function $Popup$$1($root) {
   let payload = null;
-  const $own = ($el) => $el.closest("[data-c=vlhm]") === $root;
-  const $e0 = [...$root.querySelectorAll("[data-r=vlhm0]")].find($own);
+  const $own = ($el) => $el.closest("[data-c=scaf]") === $root;
+  const $e0 = [...$root.querySelectorAll("[data-r=scaf0]")].find($own);
   $e0.addEventListener("click", () => {
     (payload = "one");
   });

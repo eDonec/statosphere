@@ -13,14 +13,14 @@ function Popup({ children }: { children?: Children | ((given: Given) => Children
   $ctx.used($file);
   let payload = null;
   return (
-    ($which(typeof children === "function" ? children : "", ["input.tsx#Page$children", ""], $file, "13:5", ["Popup", "children", 443, 497]) === 0 ? $h("<div", $c($ctx, "yvon", $file, [], [], $load), "><button type=\"button\" data-r=\"yvon0\">One</button><section>", $t(typeof children === "function" ? $h($k($held(children, $file, 443, "15:50"), { payload: payload, onReset: $given }, undefined, " data-o=\"yvon1\"")) : children), "</section></div>") : $h("<div", $own === "" ? "" : $c($ctx, "vlhm", $file, [], [], $load), "><button type=\"button\"", $own === "" ? "" : " data-r=\"vlhm0\"", ">One</button><section>", $t(typeof children === "function" ? $h($e($n(children, [""], $file, "15:50"), $a("payload", payload), ">")) : children), "</section></div>"))
+    ($which(typeof children === "function" ? children : "", ["input.tsx#Page$children", ""], $file, "13:5", ["Popup", "children", 443, 497]) === 0 ? $h("<div", $c($ctx, "jcgf", $file, [], [], $load), "><button type=\"button\" data-r=\"jcgf0\">One</button><section>", $t(typeof children === "function" ? $h($k($held(children, $file, 443, "15:50"), { payload: payload, onReset: $given }, undefined, " data-o=\"jcgf1\"")) : children), "</section></div>") : $h("<div", $own === "" ? "" : $c($ctx, "scaf", $file, [], [], $load), "><button type=\"button\"", $own === "" ? "" : " data-r=\"scaf0\"", ">One</button><section>", $t(typeof children === "function" ? $h($e($n(children, [""], $file, "15:50"), $a("payload", payload), ">")) : children), "</section></div>"))
   );
 }
 
 function Late({ render }: { render: (given: { step: number }) => JSX.Element }, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
   let step = 1;
-  return ($which(render, ["input.tsx#renderStep"], $file, "22:10", ["Late", "render", 686, 702]), $h("<p", $c($ctx, "nigj", $file, [], [], $load), ">", $t($h($k($held(render, $file, 686, "22:42"), { step: step }, undefined, " data-o=\"nigj0\""))), "</p>"));
+  return ($which(render, ["input.tsx#renderStep"], $file, "22:10", ["Late", "render", 686, 702]), $h("<p", $c($ctx, "hlin", $file, [], [], $load), ">", $t($h($k($held(render, $file, 686, "22:42"), { step: step }, undefined, " data-o=\"hlin0\""))), "</p>"));
 }
 
 function Sizes({ children }: { children: Children }, $ctx: RenderContext, $load?: string) {

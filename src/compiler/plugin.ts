@@ -887,6 +887,7 @@ function helperFile(name: string): string {
 
 export const partSuffix = "?part=";
 const ownSuffix = "?own=";
+const formNumber = /\$\$\d+$/;
 export const variantSuffix = /\?(?:part|own)=.*$/;
 
 const stub = (part: string) => ({ contents: `export const $${part} = () => {};\nexport const $on_${part} = () => {};`, loader: "js" as const });
@@ -999,7 +1000,13 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     effects.set(path, asked);
     return { path, sideEffects: await asked, ...(suffix === undefined ? {} : { suffix }) };
   };
-  const ownAt = (file: string, name: string) => fileAt(file, `${ownSuffix}${name}`);
+  // The address is part of the hash in the name of a chunk, so it holds no number of a form, which another page can change.
+  const addressOf = ({ name, variant, id }: { name: string; variant: string; id: string }): string => `${name.replace(formNumber, "")}${variant === "" ? "" : `$$${id}`}`;
+  const formAt = (file: string, address: string): string => options.models().get(file)?.model.components.find((component) => addressOf(component) === address)?.name ?? address;
+  const ownAt = (file: string, name: string) => {
+    const component = options.models().get(file)?.model.components.find((one) => one.name === name);
+    return fileAt(file, `${ownSuffix}${component === undefined ? name : addressOf(component)}`);
+  };
   build.onResolve({ filter: /^stato:own\/.*#/ }, ({ path }) => {
     const [file = "", name = ""] = path.slice(ownPrefix.length).split("#");
     return ownAt(file, name);
@@ -1098,7 +1105,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   build.onLoad({ filter: siteModuleFilter }, ({ path, namespace, suffix }) => {
     if (namespace !== "file" || !isSiteModule(path)) return undefined;
     return reading(toRootPath(root, path), () => {
-      if (suffix.startsWith(ownSuffix)) return wholeOf(path, dirname(path), suffix.slice(ownSuffix.length));
+      if (suffix.startsWith(ownSuffix)) return wholeOf(path, dirname(path), formAt(toRootPath(root, path), suffix.slice(ownSuffix.length)));
       return suffix.startsWith(partSuffix) ? partOf(path, suffix.slice(partSuffix.length), dirname(path)) : wholeOf(path, dirname(path));
     });
   });

@@ -3,6 +3,7 @@ import ss1001 from "../diagnostics/ss1001.ts";
 import {
   attributeValue,
   calledTags,
+  type RootLeaf,
   declarationAround,
   type ComponentFunction,
   exportNameOf,
@@ -54,7 +55,7 @@ import { type ComponentSyntax, type ComponentWork, contains, type HostElement, l
 import { isFailedTag, isInFailedCall } from "./failed.ts";
 import { factOf, mayGive } from "./load.ts";
 import { givenTo } from "./live-props.ts";
-import { formsOf, isUnseen, rootedLeaves, propsNeeded, splitAt } from "./forms.ts";
+import { type Form, formsOf, heldBy, isUnseen, rootedLeaves, propsNeeded, splitAt } from "./forms.ts";
 import { calledProps, type ComponentFact } from "./facts.ts";
 import type { Place } from "./places.ts";
 import { reflectedBy, usesShared } from "./shared.ts";
@@ -183,7 +184,29 @@ function chooseForm(work: Work, component: ComponentWork): void {
     work.tags = work.tags.map((use) => (at.has(use.opening) ? { ...use, names } : use));
   }
   component.facts = facts;
+  component.variant = variantOf(work, component, form);
   nameElements(work, component, form.leaf.node);
+}
+
+// Whether the text of the component itself gives the tag this value, or none.
+function isOwnValue(work: Work, opening: JsxTagged | undefined, value: Form<unknown, { element: string } | { fact: ComponentFact }>["picks"][number]["value"]): boolean {
+  if (opening === undefined) return false;
+  const { components, elements } = heldBy(work.input.tree, opening.tagName, calledTags.has(opening));
+  if ("none" in value) return components.length + elements.length === 0;
+  if (components.length + elements.length !== 1) return false;
+  if ("element" in value) return elements[0] === value.element;
+  const [own] = components;
+  if (own === undefined) return false;
+  if ("local" in own) return value.fact.file === work.input.file && value.fact.name === own.local;
+  const fact = work.input.facts?.get(own.specifier)?.get(own.name);
+  return fact?.kind === "component" && fact.file === value.fact.file && fact.name === value.fact.name;
+}
+
+function variantOf(work: Work, component: ComponentWork, { leaf, picks, apart, place }: Form<RootLeaf, { element: string } | { fact: ComponentFact }>): string {
+  const openings = jsxOpenings(leaf.node);
+  const isOwn = picks.every(({ tag, value }) => isOwnValue(work, openings.find((opening) => jsxTagName(opening) === tag), value));
+  if (place === 0 && apart !== true && isOwn) return "";
+  return JSON.stringify([place, apart === true, ...component.picks.map(({ tag, key }) => [tag, key])]);
 }
 
 // A tag whose type allows a component too, and that no use gives one.
@@ -358,6 +381,7 @@ export function findComponents(work: Work): void {
       filled: (part === undefined ? placeOf(work, node)?.filled : work.input.filled) !== false,
       heard: (part === undefined ? placeOf(work, node)?.heard : work.input.heard) ?? { met: true, values: [], brings: true, hard: true },
       form: 0,
+      variant: "",
       forms: 1,
       picks: [],
       facts: new Map(),

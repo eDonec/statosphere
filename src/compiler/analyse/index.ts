@@ -337,6 +337,7 @@ export interface ComponentWork {
   filled: boolean;
   heard: Heard;
   form: number;
+  variant: string;
   forms: number;
   picks: TagPick[];
   facts: ReadonlyMap<string, ComponentFact>;

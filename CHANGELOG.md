@@ -25,6 +25,7 @@ What each version of `statosphere` changed, newest first. [Versions](https://www
 - Fixed: what a function between the tags gives to the component it returns was written into a hidden side before it had a value, `null + 1` as `1`, and stood there until the script of that component started.
 - Fixed: a row of a list in state may test a function that comes from a context, `{format ? "yes" : "no"}`. The build stopped with "holds a function the build cannot send to the browser".
 - Fixed: a function that the build cannot send to the browser is `SS2020`, with its place. It was an error without a code, and in a hidden side it came with advice about values that are `null`.
+- Fixed: a component that is compiled once for each thing a tag in it can be, `as: Tag = Button`, numbered those forms over the whole site, so a new use on one page could rename the script of a page that did not change, and visitors fetched it again. A form is named by its values now. The ids and chunk names of such components change once with this version.
 
 ## 0.10.0 (2026-12-30)
 
