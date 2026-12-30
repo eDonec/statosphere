@@ -1,0 +1,82 @@
+name: Random pages
+
+# The commits to compare stand in .github/full-sets/random.json: a push that changes it starts the set.
+on:
+  push:
+    branches: [ci/full-sets]
+    paths: [.github/full-sets/**, .github/workflows/random-pages.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: random-pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: plan
+        run: node .github/full-sets/plan.mjs matrix >> "$GITHUB_OUTPUT"
+
+  run:
+    needs: plan
+    name: ${{ matrix.job }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      options: --user 1001 --ipc=host --init
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Build the compilers
+        run: |
+          for one in old new ref; do
+            sha=$(node -p "JSON.parse(fs.readFileSync('.github/full-sets/random.json')).$one")
+            git worktree add --detach "$RUNNER_TEMP/$one" "$sha"
+            (cd "$RUNNER_TEMP/$one" && npm ci --no-audit --no-fund && npm run build)
+          done
+      - name: Run
+        env:
+          JOB: ${{ matrix.job }}
+        run: |
+          export OLD="$RUNNER_TEMP/old" NEW="$RUNNER_TEMP/new" REF="$RUNNER_TEMP/ref" OUT="$PWD/out" WORK="$RUNNER_TEMP/work"
+          node .github/full-sets/plan.mjs commands "$JOB" | while read -r line; do node .github/full-sets/run.ts $line < /dev/null; done
+      - id: name
+        if: always()
+        run: echo "name=$(echo '${{ matrix.job }}' | tr ' /' '--')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: random-${{ steps.name.outputs.name }}
+          path: out
+
+  summary:
+    needs: run
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          path: results
+          pattern: random-*
+      - run: node .github/full-sets/summary.mjs results "Random pages, $(node -p "Object.entries(JSON.parse(fs.readFileSync('.github/full-sets/random.json'))).map((one) => one.join(' ')).join(', ')")"

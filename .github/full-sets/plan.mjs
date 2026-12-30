@@ -1,0 +1,17 @@
+const engines = ["chromium", "firefox", "webkit"];
+const from = (first, count) => Array.from({ length: count }, (_, at) => first + at);
+const run = (set, engine, mode, count, seeds) => ({ set, engine, mode, count, seeds });
+
+export const jobs = [
+  { name: "bytes", engine: "none", runs: [run("bytes-handed", "none", "build", 200, from(96, 10)), run("bytes-pages", "none", "build", 220, [901, 907, 1002, 1003, 1004, 1005])] },
+  ...engines.flatMap((engine) => [
+    { name: `handed ${engine}`, engine, runs: [run("handed", engine, "build", 200, from(96, 10)), run("handed", engine, "dev", 200, from(96, 5)), run("handed", engine, "build", 200, [121])] },
+    { name: `values ${engine}`, engine, runs: [run("values", engine, "build", 160, [41, 42, 43, 51, 52]), run("values", engine, "dev", 160, [41])] },
+    ...[0, 1, 2].map((part) => ({ name: `rows ${engine} ${part + 1}/3`, engine, runs: [run("rows", engine, "build", 100, from(851, 12).filter((_, at) => at % 3 === part))] })),
+    { name: `rows dev ${engine}`, engine, runs: [run("rows", engine, "dev", 100, [851, 852])] },
+    { name: `first ${engine}`, engine, runs: [run("first", engine, "build", 20, [4, 24, 44, 64, 84, 104]), run("first", engine, "dev", 20, [4])] },
+  ]),
+];
+export const names = jobs.flatMap(({ runs }) => runs.flatMap(({ set, engine, mode, seeds }) => seeds.map((seed) => `${set}-${engine}-${mode}-${seed}`)));
+if (process.argv[2] === "matrix") console.log(`matrix=${JSON.stringify({ job: jobs.map(({ name }) => name) })}`);
+if (process.argv[2] === "commands") for (const { set, engine, mode, count, seeds } of jobs.find(({ name }) => name === process.argv[3]).runs) console.log(set, engine, mode, count, ...seeds);
