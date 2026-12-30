@@ -8,8 +8,6 @@ export interface Form {
   refused?: string;
   // The code as `textOf`, where one of the children only writes with it.
   pushed?: string;
-  // Seen in the render, which reads no handler.
-  rendered?: true;
 }
 
 const fmts = "const fmts = { upper: (one: Country) => one.name.toUpperCase(), };";
@@ -58,15 +56,15 @@ export const forms: readonly Form[] = [
   { name: "a constant with a condition of two imports", give: "pick", top: "const pick = countries.length > 1 ? sharedFmts.upper : upperOf;" },
   { name: "a function after a comma", give: "(0, upperOf)" },
   { name: "a member that is set under another name", give: "fmts.upper", top: `${plain}\nconst same = fmts;\nsame.upper = (one) => one.name.toUpperCase();`, refused: "SS1134" },
-  { name: "a member that is set by a function", give: "fmts.upper", top: `${plain}\nconst arm = (all: typeof fmts) => { all.upper = (one) => one.name.toUpperCase(); };\narm(fmts);`, refused: "SS2020", rendered: true },
-  { name: "a member that is set in a loop", give: "fmts.upper", top: `${plain}\nfor (const one of [fmts]) one.upper = (one) => one.name.toUpperCase();`, refused: "SS2020", rendered: true },
-  { name: "a member that is set by `Reflect.set`", give: "fmts.upper", top: `${plain}\nReflect.set(fmts, "upper", (one: Country) => one.name.toUpperCase());`, refused: "SS2020", rendered: true },
-  { name: "a member that is set by `Object.assign`", give: "fmts.upper", top: `${plain}\nObject.assign(fmts, { upper: (one: Country) => one.name.toUpperCase() });`, refused: "SS2020", rendered: true },
+  { name: "a member that is set by a function", give: "fmts.upper", top: `${plain}\nconst arm = (all: typeof fmts) => { all.upper = (one) => one.name.toUpperCase(); };\narm(fmts);`, refused: "SS2020" },
+  { name: "a member that is set in a loop", give: "fmts.upper", top: `${plain}\nfor (const one of [fmts]) one.upper = (one) => one.name.toUpperCase();`, refused: "SS2020" },
+  { name: "a member that is set by `Reflect.set`", give: "fmts.upper", top: `${plain}\nReflect.set(fmts, "upper", (one: Country) => one.name.toUpperCase());`, refused: "SS1134" },
+  { name: "a member that is set by `Object.assign`", give: "fmts.upper", top: `${plain}\nObject.assign(fmts, { upper: (one: Country) => one.name.toUpperCase() });`, refused: "SS1134" },
   { name: "a member that its own module sets, which has no component", give: "ownFmts.upper" },
   { name: "a member of a member that is set under another name", give: "all.text.upper", top: "const text = { upper: (one: Country) => one.name };\nconst all = { text };\nconst same = all.text;\nsame.upper = (one) => one.name.toUpperCase();", refused: "SS1134" },
-  { name: "a member that another module sets", give: "setFmts.upper", refused: "SS2020", rendered: true },
-  { name: "an alias of a member that a function sets before it", give: "alias", top: `${plain}\nconst arm = (all: typeof fmts) => { all.upper = (one) => one.name.toUpperCase(); };\narm(fmts);\nconst alias = fmts.upper;`, refused: "SS2020", rendered: true },
-  { name: "a condition with a member that is set by a function", give: "countries.length > 1 ? fmts.upper : undefined", top: `${plain}\nconst arm = (all: typeof fmts) => { all.upper = (one) => one.name.toUpperCase(); };\narm(fmts);`, refused: "SS2020", rendered: true },
+  { name: "a member that another module sets", give: "setFmts.upper", refused: "SS2020" },
+  { name: "an alias of a member that a function sets before it", give: "alias", top: `${plain}\nconst arm = (all: typeof fmts) => { all.upper = (one) => one.name.toUpperCase(); };\narm(fmts);\nconst alias = fmts.upper;`, refused: "SS2020" },
+  { name: "a condition with a member that is set by a function", give: "countries.length > 1 ? fmts.upper : undefined", top: `${plain}\nconst arm = (all: typeof fmts) => { all.upper = (one) => one.name.toUpperCase(); };\narm(fmts);`, refused: "SS2020" },
   { name: "a function that reads a variable set later", give: "marked", top: "let mark = \"a-\";\nconst marked = (one: Country) => mark + one.name;\nmark = \"b-\";", refused: "SS1134" },
   { name: "a function that reads an array filled later", give: "counted", top: "const seen: string[] = [];\nseen.push(\"x\");\nconst counted = (one: Country) => one.name + seen.length;", refused: "SS1134" },
   { name: "a condition with a call", give: "countries.length > 1 ? make() : undefined", top: "const make = () => (one: Country) => one.name.toUpperCase();", refused: "SS1131" },
@@ -184,4 +182,29 @@ export function Box({ open = false, label = "CANADA", onPick, textOf }: BoxProps
 }
 `,
   "src/pages/index.tsx": `import { Box, type BoxProps } from "../parts";\n${page}\n`,
+});
+
+const armed = "const fmts = { pick: () => 1 };\nconst arm = (all: typeof fmts) => { all.pick = () => 2; };\narm(fmts);\n";
+const clicked = (handler: string): string => `function Example() { let n = $state(0); const got = (one: number) => { n = one; }; return <button type="button" onClick={${handler}}>{n}</button>; }\nexport default () => <main><Example /></main>;\n`;
+const called = (text: string): string => `The function \`${text}\`, called in \`onClick\` of \`<button>\`, is not the one that the object is declared with.`;
+
+export const handlers: readonly { name: string; page: string; message?: string }[] = [
+  { name: "given by a page", page: `import { Press } from "../press.tsx";\n${armed}export default () => <main><Press onPick={fmts.pick} /></main>;\n`, message: "The function `fmts.pick`, given to `<Press>` as `onPick`, is not the one that the object is declared with." },
+  { name: "that calls a member", page: `${armed}${clicked("() => got(fmts.pick())")}`, message: called("fmts.pick") },
+  { name: "that calls a member under another name", page: `${armed}const pick = fmts.pick;\n${clicked("() => got(pick())")}`, message: called("pick") },
+  { name: "that calls a member of a member", page: `const inner = { pick: () => 1 };\nconst all = { inner };\nconst arm = (all: typeof inner) => { all.pick = () => 2; };\narm(inner);\n${clicked("() => got(all.inner.pick())")}`, message: called("all.inner.pick") },
+  { name: "that calls a member of an import which the build reads too", page: `import { setPicks } from "../picks.ts";\nimport "../sets-picks.ts";\n${clicked("() => got(setPicks.pick())").replace("<main>", "<main>{typeof setPicks}")}`, message: called("setPicks.pick") },
+  { name: "that calls a member nothing sets", page: `const fmts = { pick: () => 1 };\n${clicked("() => got(fmts.pick())")}` },
+  { name: "beside a member that only the build calls", page: `${armed}${clicked("() => got(1)").replace("<main>", "<main>{fmts.pick()}")}` },
+  { name: "with a parameter of the same name", page: `${armed}${clicked("() => [{ pick: () => 3 }].forEach((fmts) => got(fmts.pick()))")}` },
+  { name: "from a module that only a browser can run", page: `import { api } from "../browser.ts";\n${clicked("() => got(api.pick())")}` },
+  { name: "of a page, from a module that only a browser can run", page: `import { api } from "../browser.ts";\nimport { Press } from "../press.tsx";\nexport default () => <main><Press onPick={api.pick} /></main>;\n` },
+];
+
+export const handlerFiles = (page: string): Record<string, string> => ({
+  "src/picks.ts": "export const setPicks = { pick: () => 1 };\n",
+  "src/sets-picks.ts": 'import { setPicks } from "./picks.ts";\nsetPicks.pick = () => 2;\n',
+  "src/browser.ts": "const width = window.innerWidth;\nexport const api = { pick: () => width };\n",
+  "src/press.tsx": 'export function Press({ onPick }: { onPick: () => void }) { return <button type="button" onClick={onPick}>x</button>; }\n',
+  "src/pages/index.tsx": page,
 });

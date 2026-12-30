@@ -14,6 +14,12 @@ const refused: Readonly<Record<string, readonly [source: string, name: string, s
   assigned: [`let size = 1;\nsize = 2;\n${own("size")}`, "size", "size = 2;", 2],
   after: [`let size = 1;\n${own("size")}size += 1;\n`, "size", "size += 1;", 7],
   condition: [`let size = 1;\nif (Date.now() > 0) size = 2;\n${own("size")}`, "size", "size = 2;", 2],
+  assigned2: [`const config = { size: 1 };\nObject.assign(config, { size: 2 });\n${own("config.size")}`, "config", "Object.assign(config, { size: 2 });", 2],
+  assignedAlias: [`const lists = { all: { n: 0 } };\nconst alias = lists.all;\nObject.assign(alias, { n: 1 });\n${own("lists.all.n")}`, "lists", "Object.assign(alias, { n: 1 });", 3],
+  assignedInside: [`const config = { size: { n: 1 } };\nObject.assign(config.size, { n: 2 });\n${own("config.size.n")}`, "config", "Object.assign(config.size, { n: 2 });", 2],
+  assignedByFunction: [`const config = { size: 1 };\nfunction arm() {\n  Object.assign(config, { size: 2 });\n}\narm();\n${own("config.size")}`, "config", "arm();", 5],
+  assignedProperty: [`function fmt(n: number) {\n  return n;\n}\nObject.assign(fmt, { step: 2 });\n${own("fmt((fmt as unknown as { step: number }).step)")}`, "fmt", "Object.assign(fmt, { step: 2 });", 4],
+  defined: [`const config = { size: 1 };\nObject.defineProperty(config, "size", { value: 2 });\n${own("config.size")}`, "config", 'Object.defineProperty(config, "size", { value: 2 });', 2],
   filled: [`const map = new Map<string, number>();\nfor (const key of ["a"]) {\n  map.set(key, 1);\n}\n${own("map.size")}`, "map", "map.set(key, 1);", 3],
   callback: [`const list: number[] = [];\n[1, 2].forEach((one) => list.push(one));\n${own("list.length")}`, "list", "[1, 2].forEach((one) => list.push(one));", 2],
   called: [`const list: number[] = [];\nfunction add() {\n  list.push(1);\n}\nconst fill = () => add();\nfill();\n${own("list.length")}`, "list", "fill();", 6],
@@ -94,6 +100,9 @@ const refused: Readonly<Record<string, readonly [source: string, name: string, s
 };
 const kept: Readonly<Record<string, string>> = {
   counted: `let count = 0;\nconst next = () => (count += 1);\n${own("next() + count")}`,
+  assignedFrom: `const config = { size: 1 };\nconst copy = {};\nObject.assign(copy, config);\n${own("config.size")}`,
+  assignedCopy: `const config = { size: 1 };\nconst copy = Object.assign({}, config, { size: 2 });\nvoid copy;\n${own("config.size")}`,
+  assignedOtherProperty: `function fmt(n: number) {\n  return n;\n}\nObject.assign(fmt, { step: 2 });\n${own("fmt(1)")}`,
   build: `const map = new Map<string, number>();\nfor (const key of ["a"]) map.set(key, 1);\nmap.set("b", 2);\n${quiet}${page("<b>{map.size}</b>")}`,
   list: `const list: string[] = [];\nlist.push("a");\nlist.push("b");\n${quiet}${page("<ul>{list.map((one) => <li>{one}</li>)}</ul>")}`,
   captured: `let size = 1;\nsize = 2;\n${own("held", "const held = size;")}`,

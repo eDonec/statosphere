@@ -13,6 +13,7 @@ interface Changed {
   text: string;
   tag: string;
   prop: string;
+  isCalled: boolean;
 }
 
 export interface Held {
@@ -35,7 +36,7 @@ const ss2020 = {
     held !== undefined
       ? `The object \`${held.base}\`, ${held.spread ? "spread on" : "read for"} \`<${held.tag}>\` in \`<${component}>\`, holds a function at \`${held.prop}\` in this use.\nThe browser calls \`${held.prop}\`, and has no function that an object of the build holds.`
       : changed !== undefined
-      ? `The function \`${changed.text}\`, given to \`<${changed.tag}>\` as \`${changed.prop}\`, is not the one that the object is declared with.\nIt was set again while the modules of the build loaded. The browser calls \`${changed.prop}\` too, and has the function of the declaration.`
+      ? `The function \`${changed.text}\`, ${changed.isCalled ? `called in \`${changed.prop}\` of \`<${changed.tag}>\`` : `given to \`<${changed.tag}>\` as \`${changed.prop}\``}, is not the one that the object is declared with.\nIt was set again while the modules of the build loaded. ${/^on/i.test(changed.prop) ? "A handler runs in the browser, which" : `The browser calls \`${changed.prop}\` too, and`} has the function of the declaration.`
       : moves !== undefined
       ? `The field \`${moves.field}\` of \`${moves.context}\` holds a function in this use of \`<${moves.component}>\`, which is not JSON.\nNothing around this use follows state, but another provider does, on this page or another: ${moves.place}. The script of \`${moves.component}\` then takes the first value of each use from the page, which holds it as JSON.`
       : open !== undefined

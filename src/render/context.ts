@@ -509,9 +509,9 @@ function report(ctx: RenderContext | undefined, diagnostic: Diagnostic): void {
 }
 
 // A member of a module object that the browser calls as well, given by one of these names.
-export function $member<Value>(ctx: RenderContext | undefined, value: Value, names: readonly (readonly [unknown, ...string[]])[], file: string, start: number, end: number, text: string, tag: string, prop: string): Value {
+export function $member<Value>(ctx: RenderContext | undefined, value: Value, names: readonly (readonly [unknown, ...string[]])[], file: string, start: number, end: number, text: string, tag: string, prop: string, isCalled = false): Value {
   if (typeof value !== "function" || names.some((name) => isDeclared(value, name))) return value;
-  const args = ["a function", "", undefined, undefined, undefined, { text, tag, prop }] as const;
+  const args = ["a function", "", undefined, undefined, undefined, { text, tag, prop, isCalled }] as const;
   report(ctx, { file, start, end, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
   return value;
 }

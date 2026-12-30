@@ -1097,7 +1097,7 @@ function clientOnlyImports(work: Work): void {
   }
 }
 
-function identifiersBound(statement: Node): string[] {
+export function identifiersBound(statement: Node): string[] {
   const found: string[] = [];
   walk(statement, (node) => {
     if (isIdentifier(node) && importKinds.has(node.parent.kind)) found.push(node.text);

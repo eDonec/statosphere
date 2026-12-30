@@ -48,7 +48,7 @@ import { candidates, classify, setInlined } from "./classify.ts";
 import { checkReturned, findComponents, findHeadless, renderedNodes, setNested } from "./components.ts";
 import { readContexts } from "./context.ts";
 import { type Facts, functionPaths, type SharedFact, isFollowed, type ComponentFact } from "./facts.ts";
-import { delegateLoops, findGiven, findHandlers, refuseUnfollowed, givenInRows, keptByBuild, membersGiven, noteUntold, objectsGiven, toldBy, unfollowedIn } from "./events.ts";
+import { delegateLoops, findGiven, findHandlers, refuseUnfollowed, givenInRows, keptByBuild, membersGiven, membersInHandlers, noteUntold, objectsGiven, toldBy, unfollowedIn } from "./events.ts";
 import { checkControls, findControls } from "./controls.ts";
 import { isInFailedCall, spreadFailure } from "./failed.ts";
 import type { Heard } from "./heard.ts";
@@ -747,7 +747,7 @@ function analyseWork(work: Work): Analysis {
   const { input } = work;
   const finish = (): Analysis => ({
     source: input.tree.text,
-    model: { file: input.file, tags: work.tags, components: work.components.map(strip), functions: [...work.functions], rowGives: givenInRows(work), kept: keptByBuild(work), members: membersGiven(work), untold: [...work.untold, ...objectsGiven(work)], loose: work.loose, follows: [...work.shared].filter(([, fact]) => isFollowed(fact)).map(([name]) => name).sort(), ...work.module },
+    model: { file: input.file, tags: work.tags, components: work.components.map(strip), functions: [...work.functions], rowGives: givenInRows(work), kept: keptByBuild(work), members: membersGiven(work), handlerMembers: membersInHandlers(work), untold: [...work.untold, ...objectsGiven(work)], loose: work.loose, follows: [...work.shared].filter(([, fact]) => isFollowed(fact)).map(([name]) => name).sort(), ...work.module },
     diagnostics: explainFollowed(work),
     facts: input.facts,
   });

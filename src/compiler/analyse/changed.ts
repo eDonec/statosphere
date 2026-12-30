@@ -11,10 +11,12 @@ import {
   isImportDeclaration,
   isNamespaceImport,
   isObjectBindingPattern,
+  isObjectLiteralExpression,
   isPropertyAccessExpression,
   isStatement,
   isStringLiteral,
   isVariableDeclaration,
+  keyIn,
   moduleConstants,
   runeOf,
   type Node,
@@ -44,13 +46,26 @@ interface Found {
   method: string | undefined;
   root: Node;
   call: Node | undefined;
+  // What `Object.assign` and the like set of a function, which is itself the same.
+  sets?: readonly string[] | undefined;
 }
 
-function changeAt(id: Identifier): { target: Node; method: string | undefined } | undefined {
+const setters = /^(Object\.(assign|defineProperty|defineProperties)|Reflect\.set)$/;
+
+// The properties that a call sets of its first argument, as far as the text names them.
+function setBy(node: Node): readonly string[] | undefined {
+  const { parent } = node;
+  if (!isCallExpression(parent) || parent.arguments[0] !== node || !setters.test(parent.expression.getText())) return undefined;
+  return parent.arguments.slice(1).flatMap((given) => (isStringLiteral(given) ? [given.text] : isObjectLiteralExpression(given) ? given.properties.flatMap((one) => keyIn(one) ?? []) : []));
+}
+
+function changeAt(id: Identifier): Pick<Found, "target" | "method" | "sets"> | undefined {
   let node: Node = id;
   for (;;) {
     const { parent } = node;
     if (assignmentOf(node) !== undefined || isDeleteExpression(parent)) return { target: node, method: undefined };
+    const sets = setBy(node);
+    if (sets !== undefined) return { target: node, method: undefined, sets };
     if (isPropertyAccessExpression(node) && isCallExpression(parent) && parent.expression === node) return { target: node.expression, method: node.name.text };
     const next = (isPropertyAccessExpression(parent) || isElementAccessExpression(parent)) && parent.expression === node ? parent : aroundValue(node);
     if (next === undefined) return undefined;
@@ -123,7 +138,7 @@ export function changedAtLoad(work: Work, names: Names): Changes {
     changing.clear();
     owners.clear();
     const calls = found.filter(({ method }) => method !== undefined);
-    const held = found.filter((one) => propertyOf(one.id) !== undefined && !(one.method !== undefined && isPlace(one)));
+    const held = found.filter((one) => (one.sets !== undefined && isPlace(one)) || (propertyOf(one.id) !== undefined && !(one.method !== undefined && isPlace(one))));
     const nodes = [...new Set([...calls.map(({ target }) => target), ...held.map(({ id }) => id)])];
     const types = nodes.length === 0 ? new Map<Node, Type>() : typesOf(work, nodes);
     for (const one of found) if (one.method === undefined || work.input.queries.changedBy(types.get(one.target) as Type, one.method)) changing.add(one);
@@ -161,8 +176,9 @@ export function changedAtLoad(work: Work, names: Names): Changes {
     const { id, target, root, call } = one;
     const quoted = call ?? id;
     const at = bundledAt(id);
-    if (at !== undefined) addAll(at, owners.has(one) || isNamespace(at) ? propertyOf(id) : undefined, quoted);
-    if (target === id && one.method === undefined) continue;
+    const properties = one.sets !== undefined && isPlace(one) && owners.has(one) ? one.sets : [owners.has(one) || (at !== undefined && isNamespace(at)) ? propertyOf(id) : undefined];
+    if (at !== undefined) for (const property of properties) addAll(at, property, quoted);
+    if (target === id && one.method === undefined && one.sets === undefined) continue;
     for (const from of aliases({ id, root, call })) {
       const source = bundledAt(from);
       if (source !== undefined) addAll(source, isNamespace(source) ? propertyOf(from) : undefined, quoted);

@@ -713,7 +713,7 @@ export function objectsNamed(tree: SourceFile, bases: ReadonlySet<string>): Read
   return found;
 }
 
-const keyIn = (entry: ObjectLiteralElementLike): string | undefined => (!isSpreadAssignment(entry) && entry.name !== undefined && (isIdentifier(entry.name) || isStringLiteral(entry.name)) ? entry.name.text : undefined);
+export const keyIn = (entry: ObjectLiteralElementLike): string | undefined => (!isSpreadAssignment(entry) && entry.name !== undefined && (isIdentifier(entry.name) || isStringLiteral(entry.name)) ? entry.name.text : undefined);
 
 function memberIn(object: Node, name: string): Node | undefined {
   if (!isObjectLiteralExpression(object)) return undefined;

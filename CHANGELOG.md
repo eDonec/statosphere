@@ -2,6 +2,11 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## Unreleased
+
+- To change: give an object of the module scope its final functions where it is declared, `const formats = { pick: () => 2 };`. A handler that is or calls a member of it, `onPick={formats.pick}` or `onClick={() => formats.pick()}`, stops the build where the member was set again while the modules loaded, by a function, a loop or another module (`SS2020`). The browser silently called the declared one. A handler that gets there through another function of the component is still not seen, nor is an import that the module needs for handlers alone.
+- To change: `Object.assign(config, …)`, `Object.defineProperty`, `Object.defineProperties` and `Reflect.set` at the top of a module count as a change of their first argument, so code in the browser that reads it is `SS1134`, as it is after `config.size = 2;`. The browser had the value from before.
+
 ## 0.10.0 (2026-12-30)
 
 - To change: give a value of the module scope its whole content where it is declared, or change a copy, `let cur = [...list];`. The build sees more of the bare statements that change such a value as the module loads, and code in the browser that reads it is `SS1134`. It silently had another value than the page.

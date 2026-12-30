@@ -35,6 +35,7 @@ import {
   isHandlerName,
   isStringLiteral,
   isParameterDeclaration,
+  isImportDeclaration,
   isPropertyAccessExpression,
   isReturnStatement,
   isVariableDeclaration,
@@ -58,14 +59,14 @@ import {
 } from "../ts/nodes.ts";
 import type { Type } from "../ts/queries.ts";
 import ss1131 from "../diagnostics/ss1131.ts";
-import type { Names } from "./captures.ts";
+import { identifiersBound, type Names } from "./captures.ts";
 import { assignmentOf, changesState, pushedName, readMask } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { attempt, type ComponentWork, contains, type HandlerOrigin, type HostElement, isWithin, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
 import { readsFailed } from "./failed.ts";
 import { checkBefore, givenIn, givenTo, heldBy, isGeneric, isGiven, isGotIn, isWrittenIn, ownOf, refuseUnknownTag } from "./live-props.ts";
 import { factOf } from "./load.ts";
-import type { Given, GivenMember, Handler, Range } from "./model.ts";
+import type { Given, GivenMember, Handler, HandlerMember, Range } from "./model.ts";
 import { loadingMask, refreshOf } from "./resource.ts";
 import { namedRun, ownRun } from "./runs.ts";
 import { isHostElement, oneAnswer } from "./tags.ts";
@@ -292,25 +293,46 @@ export const objectsGiven = (work: Work): number[] =>
     .flatMap(({ attributes }) => attributes.properties.filter(isJsxAttribute).map(attributeValue))
     .flatMap((value) => (value !== undefined && holdsFunctions(value) ? [value.getStart()] : []));
 
+function membersOf(work: Work, value: Node | undefined, opening: JsxTagged, prop: string): GivenMember[] {
+  return functionIn(value, work.functions).functions.flatMap((node) => {
+    const outer = topLevelAround(node);
+    const names = membersNamed(node).filter(({ base }) => !identifiersIn(outer).some((id) => id.text === base && declarationAround(id) !== undefined));
+    return names.length === 0 ? [] : [{ range: rangeOf(node), prop, tag: jsxTagName(opening), names }];
+  });
+}
+
+export function membersInHandlers(work: Work): HandlerMember[] {
+  const { tree } = work.input;
+  const handlers = jsxOpenings(tree).flatMap((opening) => opening.attributes.properties.filter(isJsxAttribute).filter((attribute) => isHandlerName(jsxAttributeName(attribute))).map((attribute) => ({ opening, attribute, value: attributeValue(attribute) })));
+  const found = handlers.flatMap(({ opening, attribute, value }) =>
+    (value === undefined ? [] : identifiersIn(value)).flatMap((id) => {
+      let node: Node = id;
+      while (isPropertyAccessExpression(node.parent) && node.parent.expression === node) node = node.parent;
+      return membersOf(work, node, opening, jsxAttributeName(attribute)).map((member) => ({ ...member, text: node.getText(), isGiven: functionIn(value, work.functions).functions.some((one) => one.getStart() === node.getStart() && one.end === node.end) }));
+    }));
+  if (found.length === 0) return found;
+  // The build loads an import only for what it reads itself, and a module that only a handler needs may not run there.
+  const inHandler = (id: Node): boolean => handlers.some(({ value }) => value !== undefined && contains(value, id));
+  const read = new Set(identifiersIn(tree).filter((id) => !inHandler(id)).map(({ text }) => text));
+  const loaded = new Set(tree.statements.filter(isImportDeclaration).filter((statement) => !work.module.clientOnlyImports.some(({ start }) => start === statement.getStart()))
+    .map(identifiersBound).filter((names) => names.some((name) => read.has(name))).flat());
+  const imported = new Set(tree.statements.filter(isImportDeclaration).flatMap(identifiersBound));
+  return found.filter(({ names }) => names.every(({ base }) => !imported.has(base) || loaded.has(base)));
+}
+
 export function membersGiven(work: Work): GivenMember[] {
-  const membersOf = (value: Node | undefined, opening: JsxTagged, prop: string): GivenMember[] =>
-    functionIn(value, work.functions).functions.flatMap((node) => {
-      const outer = topLevelAround(node);
-      const names = membersNamed(node).filter(({ base }) => !identifiersIn(outer).some((id) => id.text === base && declarationAround(id) !== undefined));
-      return names.length === 0 ? [] : [{ range: rangeOf(node), prop, tag: jsxTagName(opening), names }];
-    });
   return jsxOpenings(work.input.tree).flatMap((opening) => {
     if (isHostElement(work.tags, opening)) return [];
     const context = providedContext(opening);
     if (context === undefined) {
       return opening.attributes.properties.filter(isJsxAttribute).filter((attribute) => !isHandlerName(jsxAttributeName(attribute)) && isGotIn(work, opening, jsxAttributeName(attribute)))
-        .flatMap((attribute) => membersOf(attributeValue(attribute), opening, jsxAttributeName(attribute)));
+        .flatMap((attribute) => membersOf(work, attributeValue(attribute), opening, jsxAttributeName(attribute)));
     }
     const attribute = findJsxAttribute(opening, "value");
     const given = attribute === undefined ? undefined : attributeValue(attribute);
     const value = given === undefined ? undefined : unwrapAll(given);
     if (value === undefined || !isObjectLiteralExpression(value)) return [];
-    return value.properties.map(entryOf).flatMap((entry) => (entry === undefined || !isIdentifier(entry.name) || !isGotIn(work, opening, entry.name.text) ? [] : membersOf(entry.value, opening, entry.name.text)));
+    return value.properties.map(entryOf).flatMap((entry) => (entry === undefined || !isIdentifier(entry.name) || !isGotIn(work, opening, entry.name.text) ? [] : membersOf(work, entry.value, opening, entry.name.text)));
   });
 }
 

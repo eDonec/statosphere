@@ -1,6 +1,6 @@
 import { decodeReferences } from "../html-tables.ts";
 import { sideOf } from "../analyse/branches.ts";
-import type { Binding, ClientList, ComponentModel, GivenMember, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
+import type { Binding, ClientList, ComponentModel, GivenMember, HandlerMember, MarkedElement, ModuleModel, Projection, Range } from "../analyse/model.ts";
 import { isPassed, isSideComponent, markerOf } from "../analyse/ids.ts";
 import { borrowsTemplate, hasInstances, listsIn } from "../analyse/rows.ts";
 import { isWithin, rangeOf, refusalOf } from "../analyse/index.ts";
@@ -366,7 +366,8 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   });
   const members = input.model?.members ?? [];
   const loose = input.model?.loose ?? [];
-  const objects = objectsNamed(tree, new Set(members.flatMap(({ names }) => names.map(({ base }) => base))));
+  const handlerMembers = input.model?.handlerMembers ?? [];
+  const objects = objectsNamed(tree, new Set([...members, ...handlerMembers].flatMap(({ names }) => names.map(({ base }) => base))));
   const isWhole = input.model !== undefined && !hasVariant(input.model);
   for (const object of objects) {
     insert(object.getStart(), "$keep(");
@@ -387,12 +388,19 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   };
   const check = (taken: readonly [string, string][], at: Node, test = ""): string =>
     taken.length === 0 ? "" : `, ${test}$takes({ ${taken.map(([prop, text]) => `${propertyKey(prop)}: ${text}`).join(", ")} }, $file, ${positionOf(at)})`;
+  const componentAround = (range: Range): Node | undefined => components.filter((fn) => isWithin(rangeOf(fn), range)).sort((one, other) => other.getStart() - one.getStart())[0];
+  const memberText = ({ range, names, prop, tag }: GivenMember, inHandler?: HandlerMember): string => {
+    const paths = names.map(({ base, keys }) => `[${[base, ...keys.map(literal)].join(", ")}]`);
+    const text = [inHandler?.text ?? source.slice(range.start, range.end), tag, prop].map(literal).join(", ");
+    return `, [${paths.join(", ")}], $file, ${range.start}, ${range.end}, ${text}${inHandler?.isGiven === false ? ", true" : ""})`;
+  };
   const usedText = (fn: Node): string => {
     const { reflects = [] } = formsAt.get(fn.getStart())?.[0] ?? {};
     const taken = takenOf(fn);
     const loose = new Set((formsAt.get(fn.getStart()) ?? []).flatMap(({ unforced }) => unforced));
     const at = isFunctionLikeDeclaration(fn) ? fn.parameters[0] : undefined;
-    return `$ctx.used($file)${at === undefined ? "" : check(taken.filter(([prop]) => !loose.has(prop)), at)}${at === undefined ? "" : check(taken.filter(([prop]) => loose.has(prop)), at, "$own === undefined || ")}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
+    const called = [...new Set(handlerMembers.filter(({ range }) => componentAround(range) === fn).map((member) => `, $member($ctx, ${member.text}${memberText(member, member)}`))];
+    return `$ctx.used($file)${called.join("")}${at === undefined ? "" : check(taken.filter(([prop]) => !loose.has(prop)), at)}${at === undefined ? "" : check(taken.filter(([prop]) => loose.has(prop)), at, "$own === undefined || ")}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
   };
   // A function written in a component may be called by the build too, which gives it no render context.
   const isInside = (fn: Node): boolean => !isFunctionDeclaration(fn) && components.some(({ body }) => body !== undefined && body !== (fn as ComponentFunction).body && body.getStart() <= fn.getStart() && fn.end <= body.end);
@@ -517,6 +525,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   if (models.some((component) => component.live && component.core === undefined)) e.helpers.add("$c");
   if (resting) e.helpers.add("$rests");
   if (feeding) e.helpers.add("$fills");
+  if (handlerMembers.some(({ range }) => componentAround(range) !== undefined)) e.helpers.add("$member");
   if (components.some((fn) => takenOf(fn).length > 0)) e.helpers.add("$takes");
   if (input.model?.components.some(({ reflects }) => reflects.length > 0)) e.helpers.add("$reflects");
   if (input.model?.components.some(({ island }) => island !== "never")) e.helpers.add("$island");
@@ -869,13 +878,12 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     };
   };
 
-  const writeMember = (node: Node, { names, prop, tag }: GivenMember): void => {
+  const writeMember = (node: Node, member: GivenMember): void => {
     e.helpers.add("$member");
     if (isShorthandPropertyAssignment(node)) out.insert(`${node.getText()}: `);
     out.insert(`$member(${reportsTo(e)}, `);
     out.copy(node.getStart(), node.end);
-    const paths = names.map(({ base, keys }) => `[${[base, ...keys.map(literal)].join(", ")}]`);
-    out.insert(`, [${paths.join(", ")}], $file, ${node.getStart()}, ${node.end}, ${[node.getText(), tag, prop].map(literal).join(", ")})`);
+    out.insert(memberText(member));
   };
 
   const emitNode = (node: Node): void => {

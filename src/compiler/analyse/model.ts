@@ -17,6 +17,12 @@ export interface GivenMember {
   names: readonly { base: string; keys: readonly string[] }[];
 }
 
+// A member that only a handler takes. `text` is what the handler has for it, `isGiven` that it is the handler.
+export interface HandlerMember extends GivenMember {
+  text: string;
+  isGiven: boolean;
+}
+
 // A value whose type may hold a function, which each use answers for in the render.
 export interface LooseGiven {
   range: Range;
@@ -50,6 +56,7 @@ export interface ModuleModel {
   kept: readonly number[];
   // The functions given by the name of a member, which code that no text shows may have set again.
   members: readonly GivenMember[];
+  handlerMembers: readonly HandlerMember[];
   loose: readonly LooseGiven[];
   // Where the values start that a use gives a prop declared `unknown`, and that JSON may not hold.
   untold: readonly number[];
