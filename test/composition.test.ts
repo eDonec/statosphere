@@ -488,6 +488,28 @@ describe("a function that a use gives and only the build can call", () => {
     assert.match(await stopped("built-call-both-prop", shown(inside, "<Direct value={value}>{(v) => <b>{v}</b>}</Direct>")), /^SS2070 [^`]*`<Direct>` is given `children`, a function that the build calls with `value`[\s\S]*`Moving` > `Direct`\.$/);
   });
 
+  test("is called with a first value that a provider maps, beside a row that takes it", async () => {
+    const page = (inRow: string): string => `import type { Children } from "statosphere";
+const Held = $context<{ picked: readonly string[]; stored: readonly string[] }>();
+function Root({ value, children }: { value: string; children?: Children }) {
+  let picked = $state([value]);
+  return <Held.Provider value={{ picked, stored: picked.map((one) => one + "!") }}><div>{children}</div></Held.Provider>;
+}
+function Shown({ children }: { children?: (stored: readonly string[]) => JSX.Element }) {
+  const { stored } = $use(Held);
+  return <b>{children ? children(stored) : stored.join()}</b>;
+}
+export function App() {
+  let rows = $state([{ id: 1, pick: "b" }]);
+  return <main onClick={() => (rows = [])}><Root value="z"><Shown>{(stored) => <i>{stored.join()}</i>}</Shown></Root><ul>{rows.map((row) => <li key={row.id}><Root value={row.pick}>${inRow}</Root></li>)}</ul></main>;
+}
+`;
+    assert.deepEqual((await built("built-call-first", page("<Shown />"))).diagnostics, []);
+    assert.match(htmlOf("built-call-first"), /<b><i>z!<\/i><\/b>/);
+    const { diagnostics } = await built("built-call-first-row", page("<Shown>{(stored) => <i>{stored.join()}</i>}</Shown>"));
+    assert.deepEqual(diagnostics.map(({ code }) => code), ["SS2070"]);
+  });
+
   test("is still refused where it reads state of its own component", async () => {
     const { diagnostics } = await built("built-call-own", shown("let n = $state(value);\n  return <span onClick={() => (n += 1)}>{children ? children(n) : n}</span>;", text));
     assert.ok(diagnostics.some(({ code }) => code === "SS1131" || code === "SS1900"), String(diagnostics.length));

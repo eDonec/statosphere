@@ -210,6 +210,20 @@ export const holdsFunction = (work: Work, node: Node): boolean => {
   return found;
 };
 
+const callbacks: ReadonlySet<string> = new Set(["every", "filter", "find", "findIndex", "flatMap", "map", "reduce", "some", "toSorted"]);
+
+const isCallback = ({ parent }: Node): boolean => isCallExpression(parent) && isPropertyAccessExpression(parent.expression) && callbacks.has(parent.expression.name.text);
+
+// `list.map((one) => one.name)` calls its function and keeps none, unless that makes a function itself.
+export const keepsFunction = (work: Work, node: Node): boolean => {
+  let found = functionIn(node, work.functions).written;
+  walk(node, (inner) => {
+    found ||= isFunctionLike(inner) && !isCallback(inner);
+    return found ? false : undefined;
+  });
+  return found;
+};
+
 export const isFunctionValue = (names: Names, value: Node): boolean => {
   const inner = unwrap(value);
   return isFunctionLike(inner) || names.get(inner)?.own?.kind === "function";

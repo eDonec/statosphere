@@ -20,6 +20,7 @@ const readers: Readonly<Record<string, readonly [reader: string, shown: (start: 
   Onward: ['const { start } = $use(Shared); return <Shown word={start} />;', (start) => start],
   Follows: ['const { start } = $use(Shared); const loud = $derived(start + "!"); return <b>{loud}</b>;', (start) => `${start}!`],
   Made: ['const { loud } = $use(Shared); return <b>{loud}</b>;', (start) => `${start}!`],
+  Mapped: ['const { made } = $use(Shared); return <b>{made[0]}</b>;', (start) => `${start}#`],
   Counts: ['const { start } = $use(Shared); let n = $state(0); return <b class="count" onClick={() => (n += 1)}>{start}{n}</b>;', (start) => `${start}0`],
   Behaviour: ['const { start, id } = $use(Shared); return <b id={id} use={mark.with({ start, id })}>{start}</b>;', (start) => start],
 };
@@ -27,23 +28,23 @@ const names = Object.keys(readers);
 
 const page = `import type { Children } from "statosphere";
 import mark from "../mark.client";
-const Shared = $context<{ start: string; all: string[]; off: boolean; id: string; loud: string }>();
+const Shared = $context<{ start: string; all: string[]; off: boolean; id: string; loud: string; made: string[] }>();
 const Live = $context.live<{ picked: string }>();
 function Part({ value, off = false, children }: { value: string; off?: boolean; children?: Children }) {
   let start = $state(value);
   const id = $id();
   const loud = $derived(start + "!");
-  return <Shared.Provider value={{ start, all: [start, "x"], off, id, loud }}><p>{children}</p></Shared.Provider>;
+  return <Shared.Provider value={{ start, all: [start, "x"], off, id, loud, made: [start].map((one) => one + "#") }}><p>{children}</p></Shared.Provider>;
 }
 function Bare({ value, children }: { value: string; children?: Children }) {
   let start = $state(value);
-  return <Shared.Provider value={{ start, all: [start], off: false, id: "", loud: "" }}>{children}</Shared.Provider>;
+  return <Shared.Provider value={{ start, all: [start], off: false, id: "", loud: "", made: [] }}>{children}</Shared.Provider>;
 }
 function Picks({ value, children }: { value: string; children?: Children }) {
   let picked = $state(value);
   let first = $state(value);
   let open = $state(false);
-  return <Shared.Provider value={{ start: first, all: [first, "x"], off: false, id: "", loud: "" }}><Live.Provider value={{ picked }}><p class="picks" title={open ? "open" : "shut"} onDoubleClick={() => (open = !open)}>{children}</p></Live.Provider></Shared.Provider>;
+  return <Shared.Provider value={{ start: first, all: [first, "x"], off: false, id: "", loud: "", made: [] }}><Live.Provider value={{ picked }}><p class="picks" title={open ? "open" : "shut"} onDoubleClick={() => (open = !open)}>{children}</p></Live.Provider></Shared.Provider>;
 }
 function Loud({ label, value }: { label: (one: string) => string; value: string }) {
   const loud = label(value);
