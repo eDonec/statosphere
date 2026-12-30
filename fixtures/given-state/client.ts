@@ -80,7 +80,7 @@ export function $Page$children($root) {
       $root.className = context.size;
     }
     if ($mask & 1) {
-      ($e0.childNodes[1] || !$e0.textContent ? $e0 : $e0.lastChild).textContent = payload ?? "none";
+      ($e0.childNodes[1] || $e0.querySelector("br") ? $e0 : $e0.lastChild || $e0).textContent = payload ?? "none";
     }
   };
   $receive($root, ([$n0]) => {

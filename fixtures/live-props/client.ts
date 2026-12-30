@@ -27,7 +27,7 @@ export function $Meter($root) {
   let $dirty = 0;
   let $live;
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $e0 = $root.querySelector("[data-r=dxjp0]");
   const $t1 = $root.querySelector("[data-t=dxjp1]");

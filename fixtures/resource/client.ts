@@ -197,7 +197,7 @@ export function $Report($root) {
   const $e0 = $root.querySelector("[data-r=oehh0]");
   const $e1 = $root.querySelector("[data-r=oehh1]");
   const $flush = () => {
-    ($e1.childNodes[1] || !$e1.textContent ? $e1 : $e1.lastChild).textContent = $rv_report;
+    ($e1.childNodes[1] || $e1.querySelector("br") ? $e1 : $e1.lastChild || $e1).textContent = $rv_report;
   };
   $e0.addEventListener("click", () => {
     $rf_report();

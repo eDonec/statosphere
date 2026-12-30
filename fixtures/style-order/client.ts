@@ -5,7 +5,7 @@ export function $Frame($root) {
   let n = 1;
   const $d_size = () => (`${n}px`);
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $one = ($n) => $root.querySelector("[data-r=omii" + $n + "]");
   const $e0 = $one(0);

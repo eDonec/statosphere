@@ -21,6 +21,7 @@ const files: Readonly<Record<string, string>> = {
     pressed("Other", "let down = $state(false);", "down = !down;", '{down ? "Pressed" : "Pick"}'),
     pressed("Count", "let n = $state(0);", "n += 1;", "{n}"),
     pressed("Empty", 'let text = $state("");', 'text += "x";', "{text}"),
+    pressed("Refilled", 'let text = $state("ab");', 'text = ""; setTimeout(() => (text = "abb"), 60);', "{text}"),
     pressed("Beside", "let down = $state(false);", "down = !down;", 'Now {down ? "down" : "up"} here'),
     pressed("Side", 'let on = $state(true);\n  let text = $state("a");', 'text += "b"; on = true;', "{on && <b>{text}</b>}"),
     pressed("Rows", 'let rows = $state([{ id: 1, text: "a" }]);', 'rows = rows.map((row) => ({ ...row, text: row.text + "b" }));', "{rows.map((row) => <b key={row.id}>{row.text}</b>)}"),
@@ -52,9 +53,9 @@ export function Both() {
 }
 `,
   ].join(""),
-  "src/pages/index.tsx": `import { Same, Other, Count, Empty, Beside, Side, Rows, Edited, Shapes, Number, Word, Both } from "../press.tsx";
+  "src/pages/index.tsx": `import { Same, Other, Count, Empty, Refilled, Beside, Side, Rows, Edited, Shapes, Number, Word, Both } from "../press.tsx";
 export default function Page() {
-  return <main><Same /><Other /><Count /><Empty /><Beside /><Side /><Rows /><Edited /><Shapes />{[0, 1, 2, 3].map(() => <div><Number /><Word /><Both /></div>)}</main>;
+  return <main><Same /><Other /><Count /><Empty /><Refilled /><Beside /><Side /><Rows /><Edited /><Shapes />{[0, 1, 2, 3].map(() => <div><Number /><Word /><Both /></div>)}</main>;
 }
 `,
 };
@@ -105,6 +106,20 @@ async function press(on: Page): Promise<void> {
   }
 }
 
+async function refill(on: Page): Promise<void> {
+  const button = on.locator("#refilled button");
+  await button.scrollIntoViewIfNeeded();
+  await button.evaluate((element) => ((globalThis as unknown as { held: unknown }).held = (element as unknown as { firstChild: unknown }).firstChild));
+  const box = await button.boundingBox();
+  await on.mouse.move((box?.x ?? 0) + (box?.width ?? 0) / 2, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+  await on.mouse.down();
+  await expect(button).toHaveText("");
+  await expect(button).toHaveText("abb");
+  await on.mouse.up();
+  await expect(on.locator("#refilled > span")).toHaveText("1");
+  expect(await button.evaluate((element) => (element as unknown as { firstChild: unknown }).firstChild === (globalThis as unknown as { held: unknown }).held)).toBe(true);
+}
+
 async function edit(on: Page): Promise<void> {
   const text = on.locator("#edited p");
   const number = on.locator("#edited b");
@@ -151,6 +166,7 @@ async function foreign(on: Page): Promise<void> {
 
 const parts = [
   ["a press keeps its click while a text under it is written", press],
+  ["a press keeps its click while a text under it is emptied and filled again", refill],
   ["a text the visitor edited gives way to the state", edit],
   ["a text of each shape is written where it stands", shapes],
   ["a text that an extension has split, marked or wrapped, or put a comment beside, shows the value", foreign],

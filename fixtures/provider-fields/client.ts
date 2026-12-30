@@ -51,7 +51,7 @@ export function $Trigger($root) {
       $root.setAttribute("data-size", menu.size);
     }
     if ($mask & 8) {
-      ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = menu.label;
+      ($root.childNodes[1] || $root.querySelector("br") ? $root : $root.lastChild || $root).textContent = menu.label;
     }
   };
   $y0.add($flush);
@@ -98,7 +98,7 @@ export function $Demo($root) {
   const $e1 = [...$root.querySelectorAll("[data-r=mvoz1]")].find($own);
   const $flush = ($v) => {
     $push($e0, [open]);
-    ($e1.childNodes[1] || !$e1.textContent ? $e1 : $e1.lastChild).textContent = String(open);
+    ($e1.childNodes[1] || $e1.querySelector("br") ? $e1 : $e1.lastChild || $e1).textContent = String(open);
     return $v;
   };
   $e0.$given = {

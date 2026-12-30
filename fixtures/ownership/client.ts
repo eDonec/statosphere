@@ -50,7 +50,7 @@ export function $Menu($root) {
   const $own = ($el) => $el.closest("[data-c=ubpt]") === $root;
   const $e1 = [...$root.querySelectorAll("[data-r=ubpt1]")].find($own);
   const $flush = () => {
-    ($e1.childNodes[1] || !$e1.textContent ? $e1 : $e1.lastChild).textContent = last;
+    ($e1.childNodes[1] || $e1.querySelector("br") ? $e1 : $e1.lastChild || $e1).textContent = last;
   };
   $root.addEventListener("click", ($ev) => {
     const $hit = $ev.composedPath().find(($el) => $el.matches?.("[data-r=ubpt0]") && $own($el));

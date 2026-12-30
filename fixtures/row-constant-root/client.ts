@@ -10,7 +10,7 @@ export function $RowMenu($root) {
   let $c_text, $k0_text;
   const $d_text = () => ((Object.is($k0_text, $k0_text = label)) && $c_text || ($c_text = [`${label.trim()} (${$d_length()})`]))[0];
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $own = ($el) => $scope($el, "aoxe") === $root;
   const $q1 = [...$root.parentNode.querySelectorAll("[data-r=aoxe1],[data-t=aoxe1]")].filter($own);

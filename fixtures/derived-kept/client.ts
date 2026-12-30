@@ -9,7 +9,7 @@ export function $Calendar($root) {
   const $d_days = () => ($c_days ||= [month(first, chosen)])[0];
   const $d_next = () => (first + 1);
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $e0 = $root.querySelector("[data-r=kzdx0]");
   const $e1 = $root.querySelector("[data-r=kzdx1]");
@@ -61,7 +61,7 @@ export function $Count($root) {
   const $d_words = () => ($c_words ||= [`${n} of ${limit}`.split(" ")])[0];
   const word = (at: number) => $d_words($dirty & 1 && ($c_words = 0))[at] ?? "";
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $one = ($n) => $root.querySelector("[data-r=qttd" + $n + "]");
   const $e0 = $one(0);
@@ -93,7 +93,7 @@ export function $Chosen($root) {
   const $d_known = () => ($c_known ||= [new Set(ids)])[0];
   const $flush = () => {
     $c_known = 0;
-    ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = [1, 2, 3].filter((id) => $d_known().has(id)).join(text);
+    ($root.childNodes[1] || $root.querySelector("br") ? $root : $root.lastChild || $root).textContent = [1, 2, 3].filter((id) => $d_known().has(id)).join(text);
   };
   $root.addEventListener("click", () => {
     (ids = [...ids, ids.length + 1]);
@@ -110,7 +110,7 @@ export function $Twice($root) {
   const $d_text = () => (String(n));
   const $flush = () => {
     $root.setAttribute("title", $d_text());
-    ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = $d_text();
+    ($root.childNodes[1] || $root.querySelector("br") ? $root : $root.lastChild || $root).textContent = $d_text();
   };
   $root.addEventListener("click", () => {
     (n += 1);

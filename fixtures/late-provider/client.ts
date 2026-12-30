@@ -44,7 +44,7 @@ export function $Name($root) {
   const Shared = $consume($root, "ntfiuq");
   const [, $y0] = Shared.$;
   const $flush = () => {
-    ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = Shared.start;
+    ($root.childNodes[1] || $root.querySelector("br") ? $root : $root.lastChild || $root).textContent = Shared.start;
   };
   $y0.add($flush);
   $flush();

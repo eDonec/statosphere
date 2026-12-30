@@ -87,12 +87,13 @@ describe("runs in emit-client", () => {
   test("a cleanup that assigns state does not re-enter the flush: each run has its cleanup", () => {
     const { client } = emitter.emit("cleanup.tsx", { pageModule: false });
     const { code } = transformSync(client?.code ?? "", { loader: "ts" });
-    const elements = new Map<string, { textContent?: unknown; childNodes: readonly unknown[]; lastChild: unknown }>();
+    const elements = new Map<string, { textContent?: unknown; childNodes: readonly unknown[]; lastChild: unknown; querySelector: () => null }>();
     let press = (): void => {};
     const root = {
       querySelector(selector: string) {
         const element = elements.get(selector) ?? {
           childNodes: [],
+          querySelector: () => null,
           get lastChild() {
             return this;
           },

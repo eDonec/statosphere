@@ -27,7 +27,7 @@ export function rowUrlLines(element: string, name: string, value: string, media:
   ];
 }
 
-const textNode = (element: string): string => `(${element}.childNodes[1] || !${element}.textContent ? ${element} : ${element}.lastChild).textContent`;
+const textNode = (element: string): string => `(${element}.childNodes[1] || ${element}.querySelector("br") ? ${element} : ${element}.lastChild || ${element}).textContent`;
 
 export const textFunction = `const $text = ($el, $value) => {
     ${textNode("$el")} = $value;

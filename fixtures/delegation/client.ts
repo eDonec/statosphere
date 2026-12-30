@@ -8,7 +8,7 @@ export function $Events($root) {
   }
   const describe = (value: number) => `${label}: ${value}`;
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $one = ($n) => $root.querySelector("[data-r=vowp" + $n + "]");
   const $e0 = $one(0);

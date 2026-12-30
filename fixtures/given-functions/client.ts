@@ -29,7 +29,7 @@ export function $Row($root) {
       $root.ariaSelected = value.code === picked;
     }
     if ($mask & 3) {
-      ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = Root.textOf ? Root.textOf(value) : value.code;
+      ($root.childNodes[1] || $root.querySelector("br") ? $root : $root.lastChild || $root).textContent = Root.textOf ? Root.textOf(value) : value.code;
     }
   };
   $receive($root, ([$n0]) => {
@@ -45,7 +45,7 @@ export function $Row($root) {
 
 export function $Badge($root) {
   $receive($root, ([value]) => {
-    ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = $root.$given?.textOf ? $root.$given?.textOf(value) : value.code;
+    ($root.childNodes[1] || $root.querySelector("br") ? $root : $root.lastChild || $root).textContent = $root.$given?.textOf ? $root.$given?.textOf(value) : value.code;
   });
 }
 

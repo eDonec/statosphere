@@ -41,7 +41,7 @@ export function $Clock($root) {
     }
   };
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $e0 = $root.querySelector("[data-r=snpj0]");
   const $e1 = $root.querySelector("[data-r=snpj1]");

@@ -4,7 +4,7 @@ export function $Loader($root) {
   let tries = 0;
   let $dirty = 0;
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $e4 = $root.querySelector("[data-r=aawr4]");
   const $t4 = document.createElement("template");
@@ -72,7 +72,7 @@ export function $Nested($root) {
   let n = 0;
   let $dirty = 0;
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $e3 = $root.querySelector("[data-r=nlzv3]");
   const $t3 = document.createElement("template");
@@ -219,7 +219,7 @@ export function $Cards($root) {
   let n = 0;
   let $dirty = 0;
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $l3 = [];
   const $k2 = [...$root.querySelectorAll("[data-t=poen2]")].map(($t2) => {
@@ -339,7 +339,7 @@ export function $Picks($root) {
   let n = 0;
   let $dirty = 0;
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $q4 = [...$root.querySelectorAll("[data-r=zoql4],[data-t=zoql4]")];
   const $k2 = [...$root.querySelectorAll("[data-r=zoql2],[data-t=zoql2]")].map(($f2, $at) => {

@@ -62,7 +62,7 @@ export function $Line($root) {
   const $e0 = $root.querySelector("[data-r=zgqo0]");
   const $e1 = $root.querySelector("[data-r=zgqo1]");
   const $flush = () => {
-    ($e0.childNodes[1] || !$e0.textContent ? $e0 : $e0.lastChild).textContent = (cart.lines.find((entry) => entry.id === id)!).name;
+    ($e0.childNodes[1] || $e0.querySelector("br") ? $e0 : $e0.lastChild || $e0).textContent = (cart.lines.find((entry) => entry.id === id)!).name;
     if ($out & 1) {
       $out &= -2;
       $y0.forEach(($f) => $f !== $flush && $f());
@@ -82,7 +82,7 @@ export function $Sized($root) {
   const [$x0, $y0] = config.$;
   let $out = 0;
   const $flush = () => {
-    ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = `${name} ${config.size}`;
+    ($root.childNodes[1] || $root.querySelector("br") ? $root : $root.lastChild || $root).textContent = `${name} ${config.size}`;
     if ($out & 1) {
       $out &= -2;
       $y0.forEach(($f) => $f !== $flush && $f());

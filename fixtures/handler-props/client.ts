@@ -53,7 +53,7 @@ export function $Row($root) {
   const [$p0] = JSON.parse($root.dataset.p);
   let id = $p0;
   const $flush = () => {
-    ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = id;
+    ($root.childNodes[1] || $root.querySelector("br") ? $root : $root.lastChild || $root).textContent = id;
   };
   $receive($root, ([$n0]) => {
     id = $n0;
@@ -96,7 +96,7 @@ export function $Picker($root) {
   const $flush = ($v) => {
     $push($e2, [picked]);
     $push($e3, [picked === "none"]);
-    ($e4.childNodes[1] || !$e4.textContent ? $e4 : $e4.lastChild).textContent = picked;
+    ($e4.childNodes[1] || $e4.querySelector("br") ? $e4 : $e4.lastChild || $e4).textContent = picked;
     return $v;
   };
   $e0.forEach(($el) => {

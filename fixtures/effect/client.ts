@@ -14,7 +14,7 @@ export function $Clock($root) {
   };
   const $w_measure = (...$args) => $flush(measure(...$args));
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $one = ($n) => $root.querySelector("[data-r=snpj" + $n + "]");
   const $e0 = $one(0);

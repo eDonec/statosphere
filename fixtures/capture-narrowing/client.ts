@@ -2,7 +2,7 @@ export function $Greeting($root) {
   const [labels] = JSON.parse($root.dataset.p);
   let lang = "en";
   const $flush = () => {
-    ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = labels[lang];
+    ($root.childNodes[1] || $root.querySelector("br") ? $root : $root.lastChild || $root).textContent = labels[lang];
   };
   $root.addEventListener("click", () => {
     (lang = lang === "en" ? "fr" : "en");

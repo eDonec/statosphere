@@ -1,7 +1,7 @@
 export function $Clicks($root) {
   let count = 0;
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $one = ($n) => $root.querySelector("[data-r=oqol" + $n + "]");
   const $e0 = $one(0);
@@ -24,7 +24,7 @@ export function $Clicks($root) {
 export function $Picks($root) {
   let sel = 0;
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $e1 = $root.querySelectorAll("[data-r=zoql1]");
   const $e2 = $root.querySelectorAll("[data-r=zoql2]");
