@@ -295,8 +295,10 @@ export const objectsGiven = (work: Work): number[] =>
 
 function membersOf(work: Work, value: Node | undefined, opening: JsxTagged, prop: string): GivenMember[] {
   return functionIn(value, work.functions).functions.flatMap((node) => {
+    const named = membersNamed(node);
+    if (named.length === 0) return [];
     const outer = topLevelAround(node);
-    const names = membersNamed(node).filter(({ base }) => !identifiersIn(outer).some((id) => id.text === base && declarationAround(id) !== undefined));
+    const names = named.filter(({ base }) => !identifiersIn(outer).some((id) => id.text === base && declarationAround(id) !== undefined));
     return names.length === 0 ? [] : [{ range: rangeOf(node), prop, tag: jsxTagName(opening), names }];
   });
 }
