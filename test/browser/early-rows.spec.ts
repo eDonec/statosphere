@@ -20,6 +20,13 @@ export function Told() {
   const change = (id: number, text: string) => (rows = rows.map((row) => (row.id === id ? { ...row, text } : row)));
   return <div class="told"><ul>{rows.map((row) => <li key={row.id}><Cell label={\`Told \${row.id}\`} text={row.text} onText={(text) => change(row.id, text)} /></li>)}</ul><b>{rows.map(({ text }) => text).join()}</b></div>;
 }
+export function Kinds() {
+  let rows = $state([{ id: 1, wide: true, parts: [{ id: 2 }] }, { id: 2, wide: false, parts: [] }]);
+  let said = $state<string[]>([]);
+  let boxes = $state("");
+  const say = (label: string, text: string) => (said = [...said, label + ":" + text].sort());
+  return <div class="kinds"><ul>{rows.map((row) => row.wide ? <li key={row.id}><Cell label={\`Wide \${row.id}\`} text="w" onText={(text) => say("Wide " + row.id, text)} /></li> : <li key={row.id}>narrow</li>)}</ul><ul>{rows.map((row) => <li key={row.id}><ol>{row.parts.map((part) => <li key={part.id}><Cell label={\`Deep \${part.id}\`} text="d" onText={(text) => say("Deep " + part.id, text)} /></li>)}</ol></li>)}</ul><ul>{rows.map((row) => <li key={row.id}><input aria-label={\`Own box \${row.id}\`} value={row.wide ? "y" : "n"} onInput={(event) => (boxes += "Own box " + row.id + ":" + event.currentTarget.value + ",")} /><Cell label={\`Box \${row.id}\`} text="c" onText={(text) => say("Box " + row.id, text)} /></li>)}</ul><b>{said.join()}</b><b>{boxes}</b></div>;
+}
 `;
 
 const picks = `export function Picks({ name, multiple = false }: { name: string; multiple?: boolean }) {
@@ -44,7 +51,7 @@ test.beforeAll(async () => {
     "src/components/saved.ts": saved,
     "src/pages/index.tsx": index,
     "src/components/cells.tsx": cells,
-    "src/pages/cells.tsx": 'import { Own, Told } from "../components/cells.tsx";\nexport default () => <main><Own /><Told /><a href="/other/">Other</a></main>;\n',
+    "src/pages/cells.tsx": 'import { Kinds, Own, Told } from "../components/cells.tsx";\nexport default () => <main><Own /><Told /><Kinds /><a href="/other/">Other</a></main>;\n',
     "src/pages/held.tsx": held,
     "src/pages/picks.tsx": picks,
     "src/pages/other.tsx": "export default () => <p>Other</p>;\n",
@@ -314,13 +321,17 @@ test("a component with a script of its own in a row of the build hears what was 
   await beforeScript(page, async () => {
     await field(page, "Own 2").fill("early");
     await field(page, "Told 1").fill("first");
+    await field(page, "Deep 2").fill("under");
+    await field(page, "Wide 1").fill("broad");
+    await field(page, "Own box 2").fill("box");
   }, "/cells/");
   await expect(page.locator(".own i")).toHaveText(["", "early"]);
   await expect(page.locator(".told i")).toHaveText(["first", ""]);
   await page.getByRole("button", { name: "Add" }).click();
   await expect(page.locator(".own i")).toHaveText(["", "early", ""]);
-  expect(await page.locator("p").evaluateAll((cells) => cells.map((cell) => cell.getAttribute("data-times")))).toEqual(["0", "1", "0", "1", "0"]);
+  expect(await page.locator("p").evaluateAll((cells) => cells.map((cell) => cell.getAttribute("data-times")))).toEqual(["0", "1", "0", "1", "0", "1", "1", "0", "0"]);
   await expect(page.locator(".told b")).toHaveText("first,b");
+  await expect(page.locator(".kinds b")).toHaveText(["Deep 2:under,Wide 1:broad", "Own box 2:box,"]);
   await expect(field(page, "Told 1")).toHaveValue("first");
   await field(page, "Own 1").fill("later");
   await expect(page.locator(".own i")).toHaveText(["later", "early", ""]);

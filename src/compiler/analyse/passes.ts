@@ -84,7 +84,7 @@ import type { GivenPlace } from "../ts/elements.ts";
 import { editsOf, isControl } from "./controls.ts";
 import { isFirstValue, settledBy } from "./first.ts";
 import { assignmentOf, computes } from "./classify.ts";
-import { writtenBy, consumedBy, type ContextRead, type Fact, fieldRead, handlerImports, isFunctionAt, livenessOf, statePlace, patternField, type SharedFact, shareable, sharedOf, usedAsShared } from "./facts.ts";
+import { writtenBy, consumedBy, type ContextRead, type Fact, fieldRead, handlerImports, isFunctionAt, isTested, livenessOf, statePlace, patternField, type SharedFact, shareable, sharedOf, usedAsShared } from "./facts.ts";
 import { type Hand, type Held, type HeldValues, giftsOf, handsOf, heldBy, isEmpty, isHeldTag, type Named, propsNeeded } from "./forms.ts";
 import { givenBy, type GivenProps, type GivenSpread } from "./gifts.ts";
 import { controlHandlers, controlValues, type Feed, type Gift as ControlGift, type LooseFeed } from "./heard.ts";
@@ -168,6 +168,8 @@ interface Ask {
   beside: boolean;
   // It is the value of a provider, whose functions a script of any reader may call.
   provides: boolean;
+  // Only a child reads it.
+  handed: boolean;
   from: readonly Origin[];
 }
 
@@ -924,14 +926,17 @@ function asksOf(tree: SourceFile, fn: ComponentFunction): Ask[] {
     const isHandedOn = attribute !== undefined && !isHostTag(attribute.parent.parent as JsxTagged) && propAt(node) !== undefined;
     if (beside && all.length > 0 && !isHandedOn) all.push({ kind: "state", fixed: false });
     const from = isBuiltChild(node) && all.every(({ kind }) => kind !== "state") ? all.filter((origin) => origin.kind !== "prop" || origin.name !== "children") : all;
-    if (from.some(({ kind }) => kind !== "state")) found.push({ always, beside, provides: isJsxAttribute(node.parent?.parent) && jsxAttributeName(node.parent.parent) === "value" && providedContext(node.parent.parent.parent.parent as JsxTagged) !== undefined, from });
+    if (from.some(({ kind }) => kind !== "state")) found.push({ always, beside, handed: isHandedOn, provides: isJsxAttribute(node.parent?.parent) && jsxAttributeName(node.parent.parent) === "value" && providedContext(node.parent.parent.parent.parent as JsxTagged) !== undefined, from });
   };
+  // Whether a prop is given is no news to a use.
+  const onlyTests = (node: Node): boolean =>
+    identifiersIn(node).filter((id) => of(id).some(({ kind }) => kind === "prop")).every((id) => isTested(isPropertyAccessExpression(id.parent) && id.parent.expression === id ? id.parent : id));
   // A control, a row and a side that the component's own state shows are written before a push can bring anything. So is a component that it gives its state too.
   const isBeside = (node: Node): boolean => {
     const attribute = isJsxAttribute(node.parent) ? node.parent : undefined;
     const opening = attribute?.parent.parent as JsxTagged | undefined;
     const beside = opening === undefined || isHostTag(opening) ? [] : opening.attributes.properties.flatMap((other) => (other !== attribute && isJsxAttribute(other) ? (attributeValue(other) ?? []) : []));
-    if (beside.some((value) => of(value).some(({ kind }) => kind === "state"))) return true;
+    if (beside.some((value) => of(value).some(({ kind }) => kind === "state")) && !onlyTests(node)) return true;
     if (attribute !== undefined && isControl(jsxTagName(attribute.parent.parent as JsxTagged), jsxAttributeName(attribute))) return true;
     for (let outer = node.parent; outer !== fn; outer = outer.parent) if (isJsxExpression(outer) && outer.expression !== undefined && of(outer.expression).some(({ kind }) => kind === "state")) return true;
     return false;
@@ -1818,6 +1823,39 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     }
     return true;
   };
+  const withGivers = (props: Set<string>): Set<string> => {
+    for (let size = -1; size !== props.size; ) {
+      size = props.size;
+      for (const [key, found] of edges) {
+        for (const { to, prop, except, called, rename } of found) {
+          if (except === undefined) for (const origin of props.has(`${to}\n${prop}`) ? (called?.props ?? []) : []) if (origin.kind === "prop") props.add(`${key}\n${origin.name}`);
+          if (except !== undefined) for (const one of [...props]) {
+            const name = one.startsWith(`${to}\n`) ? sourceName(one.slice(to.length + 1), rename) : undefined;
+            if (name !== undefined && !except.includes(name) && !isTooLong(name)) props.add(`${key}\n${name}`);
+          }
+        }
+      }
+    }
+    return props;
+  };
+  const callers = withGivers(new Set([...modules].flatMap(([file, { calls }]) => [...calls].flatMap(([name, props]) => [...props].map((prop) => `${keyOf(file, name)}\n${prop}`)))));
+  // What only tests a function needs it in a new row too.
+  const testers = withGivers(new Set([...modules].flatMap(([file, { asks }]) => [...asks].flatMap(([name, found]) => found.filter(({ handed }) => !handed).flatMap(({ from }) => from.flatMap((origin) => (origin.kind === "prop" ? [`${keyOf(file, name)}\n${origin.name}`] : [])))))));
+  const functionProps = new Set<string>();
+  for (let size = -1; size !== functionProps.size; ) {
+    size = functionProps.size;
+    for (const [key, found] of edges) {
+      for (const { file, to, prop, except, called, rename } of found) {
+        if (called !== undefined && (called.written || called.functions.some((one) => isFunction(one, file)) || called.props.some((origin) => origin.kind === "prop" && functionProps.has(`${key}\n${origin.name}`)))) functionProps.add(`${to}\n${prop}`);
+        if (except !== undefined) for (const one of [...functionProps]) {
+          const given = one.startsWith(`${key}\n`) ? one.slice(key.length + 1) : undefined;
+          const name = given === undefined || except.includes(given) ? undefined : renamed(given, rename);
+          if (name !== undefined && !isTooLong(name)) functionProps.add(`${to}\n${name}`);
+        }
+      }
+    }
+  }
+  const isReadInRow = (one: string): boolean => callers.has(one) || (testers.has(one) && functionProps.has(one));
   // Parents come before children, so one pass settles all but components that render each other.
   for (let changed = true; changed; ) {
     changed = false;
@@ -1876,7 +1914,10 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     for (const key of order) {
       for (const edge of edges.get(key) ?? []) {
         const { file, to, prop, place, value, row, whole, inner, handler, functions = [], except, given, spreads, handed: passedOn, needs, opening, hidden, settledBy, called, named, rename, tag: held } = edge;
-        if (!isWhole(modules, find, { whole, inner }, to) && follows(key, file, needs, row)) {
+        const isRow = follows(key, file, needs, row);
+        // A new row is written in the browser, which calls there what the build called for the others.
+        if (isRow && called !== undefined && isReadInRow(`${to}\n${prop}`) && askFor(key, file, value, calledIf.always)) changed = true;
+        if (isRow && !isWhole(modules, find, { whole, inner }, to)) {
           if (called !== undefined) inRows.set(key, (inRows.get(key) ?? new Set<number>()).add(opening));
           continue;
         }
@@ -1986,7 +2027,6 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     return isRun ? [[name, onRoot.get(`${key}\n${name}`) ?? key.slice(key.lastIndexOf("\n") + 1)]] : [];
   }))]));
   // A component that calls a prop takes it from its root, also where no use gives a function that the compiler can name.
-  const callers = new Set([...modules].flatMap(([file, { calls }]) => [...calls].flatMap(([name, props]) => [...props].map((prop) => `${keyOf(file, name)}\n${prop}`))));
   for (let size = -1; size !== callers.size; ) {
     size = callers.size;
     for (const [key, found] of edges) {

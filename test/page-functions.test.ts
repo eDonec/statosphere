@@ -36,6 +36,29 @@ describe("a function that a page gives to a component", () => {
     match(html, /class="still">United States<\/b>/);
   });
 
+  it("keeps a component that is a tag and is only tested beside state in the build", async () => {
+    const calendar = `
+type Look = (props: { day: number }) => Children;
+const Day = ({ day }: { day: number }) => <b>{day}</b>;
+const Month = ({ look: Look = Day, days, plain }: { look?: Look; days: number[]; plain?: boolean }) => <div class={plain ? "plain" : "own"}>{days.map((day) => <Look key={day} day={day} />)}</div>;
+function Calendar({ look }: { look?: Look }) {
+  let first = $state(1);
+  const days = $derived([first, first + 1]);
+  return <div><button type="button" onClick={() => (first += 1)}>Next</button><Month days={days} plain={!look} look={look} /></div>;
+}
+const Priced = ({ day }: { day: number }) => <i>{day}<small>$</small></i>;
+type Given = Omit<JSX.IntrinsicElements["button"], "children"> & { children?: Children };
+const Plain = ({ children, ...props }: Given) => <button {...props}>{children}</button>;
+function Toggle({ render, children, ...props }: Given & { render?: JSX.Element | ((props: Given) => JSX.Element) }) {
+  let on = $state(false);
+  return <Slot of={render ?? <button />} type={render ? undefined : "button"} {...props} aria-pressed={on} onClick={() => (on = !on)}>{children}</Slot>;
+}`;
+    const { result, html } = await built("tag", { "src/parts.tsx": parts, "src/pages/index.tsx": `import { Slot, type Children } from "statosphere";${calendar}\nexport default () => <main><Calendar look={Priced} /><Calendar /><Toggle render={<Plain />}>x</Toggle><Toggle render={Plain}>x</Toggle><Toggle>x</Toggle></main>;\n` });
+    deepEqual(result.diagnostics, []);
+    match(html, /class="own"[^>]*>.*<small>.*class="plain"[^>]*>.*<b/);
+    equal(html.match(/<button type="button" aria-pressed/g)?.length, 1);
+  });
+
   it("costs nothing where only the build reads it", async () => {
     const { result, html, scripts } = await built("still", only('<Still value={all[0] as Country} textOf={(one) => one.name} /><Direct value={all[0] as Country} textOf={nameOf} /><Through one={all[0] as Country} write={nameOf} /><List picked="US" textOf={(one) => one.name}><Row value={all[0] as Country} /></List>'));
     deepEqual(result.diagnostics, []);
