@@ -679,7 +679,7 @@ function unite(found: readonly (readonly Range[])[]): Range[] {
 function uniteTags(models: readonly ModuleModel[]): TagUse[] {
   const found = new Map<number, TagUse>();
   for (const { tags, components } of models) {
-    const isPicked = ({ opening, tag }: TagUse): boolean => components.some(({ fn, picks }) => fn.start <= opening && opening < fn.end && picks.some((pick) => pick.tag === tag));
+    const isPicked = ({ opening, tag, inner }: TagUse): boolean => inner !== true && components.some(({ fn, picks }) => fn.start <= opening && opening < fn.end && picks.some((pick) => pick.tag === tag));
     for (const use of tags) if (found.get(use.opening)?.names === undefined) found.set(use.opening, isPicked(use) ? { ...use, names: undefined } : use);
   }
   return [...found.values()].sort((one, other) => one.opening - other.opening);

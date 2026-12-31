@@ -89,7 +89,7 @@ import { editsOf, isControl } from "./controls.ts";
 import { isFirstValue, settledBy } from "./first.ts";
 import { assignmentOf, computes } from "./classify.ts";
 import { writtenBy, consumedBy, type ContextRead, type Fact, fieldRead, handlerImports, isFunctionAt, isTested, livenessOf, statePlace, patternField, type SharedFact, shareable, sharedOf, usedAsShared } from "./facts.ts";
-import { type Hand, type Held, type HeldValues, giftsOf, handsOf, heldBy, isEmpty, isHeldTag, type Named, propsNeeded } from "./forms.ts";
+import { type Hand, type Held, type HeldValues, giftsOf, handsOf, heldBy, isEmpty, isHeldTag, isInnerName, type Named, propsNeeded } from "./forms.ts";
 import { givenBy, type GivenProps, type GivenSpread } from "./gifts.ts";
 import { controlHandlers, controlValues, type Feed, type Gift as ControlGift, type LooseFeed } from "./heard.ts";
 import { links } from "./lists.ts";
@@ -1209,7 +1209,8 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
     const element = slotUses.get(opening)?.prop;
     if (fn !== undefined && slotUses.has(opening)) slotTags.set(within, [...(slotTags.get(within) ?? []), { at: opening.getStart(), tag: jsxTagName(opening), prop: element, needs: propsNeeded(fn as ComponentFunction, opening), inside: isJsxElement(opening.parent) && opening.parent.openingElement === opening ? opening.parent.children.flatMap(originsIn(tree, fn as ComponentFunction).of) : [] }]);
     if (element !== undefined) slotted.set(within, [...(slotted.get(within) ?? []), element]);
-    if (fn !== undefined && isHeldTag(tree, opening)) held.set(within, (held.get(within) ?? new Map<string, Held>()).set(jsxTagName(opening), heldBy(tree, opening.tagName, calledTags.has(opening))));
+    const isShadow = held.get(within)?.has(jsxTagName(opening)) === true && isInnerName(opening);
+    if (fn !== undefined && isHeldTag(tree, opening) && !isShadow) held.set(within, (held.get(within) ?? new Map<string, Held>()).set(jsxTagName(opening), heldBy(tree, opening.tagName, calledTags.has(opening))));
     if (fn === undefined) {
       const targets = targetsOf(tree, undefined, opening);
       loose.push(...targets);

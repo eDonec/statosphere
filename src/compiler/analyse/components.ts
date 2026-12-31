@@ -55,7 +55,7 @@ import { type ComponentSyntax, type ComponentWork, contains, type HostElement, l
 import { isFailedTag, isInFailedCall } from "./failed.ts";
 import { factOf, mayGive } from "./load.ts";
 import { givenTo } from "./live-props.ts";
-import { type Form, formsOf, heldBy, isUnseen, rootedLeaves, propsNeeded, splitAt } from "./forms.ts";
+import { type Form, formsOf, heldBy, isInnerName, isUnseen, literalText, rootedLeaves, propsNeeded, splitAt } from "./forms.ts";
 import { calledProps, type ComponentFact } from "./facts.ts";
 import type { Place } from "./places.ts";
 import { reflectedBy, usesShared } from "./shared.ts";
@@ -171,16 +171,17 @@ function chooseForm(work: Work, component: ComponentWork): void {
   if (component.chosen) component.bare = leaves.filter(({ element }) => element === undefined).map(({ node, guard }) => ({ range: rangeOf(node), guard, empty: isReturnStatement(node) }));
   if (component.chosen) component.unseen = rooted.filter((one) => one.leaf !== form.leaf && isUnseen(one, values)).map(({ leaf, tags, tested }) => ({ range: rangeOf(leaf.node), tags: tags.filter((tag) => isUnseen({ tags: [tag], tested }, values)) }));
   const facts = new Map<string, ComponentFact>();
+  const openingsOf = (tag: string): JsxTagged[] => jsxOpenings(fn).filter((opening) => jsxTagName(opening) === tag && !isInnerName(opening));
   for (const { tag, value } of form.picks) {
     if ("none" in value) {
-      for (const opening of jsxOpenings(fn).filter((one) => jsxTagName(one) === tag)) work.hidden.add(isJsxSelfClosingElement(opening) ? opening : opening.parent);
+      for (const opening of openingsOf(tag)) work.hidden.add(isJsxSelfClosingElement(opening) ? opening : opening.parent);
       component.picks.push({ tag, key: "", test: value.none });
       continue;
     }
     if ("fact" in value) facts.set(tag, value.fact);
     component.picks.push({ tag, key: "fact" in value ? `${siteFile(work, value.fact)}#${value.fact.name}` : value.element });
     const names = "fact" in value ? undefined : [value.element];
-    const at = new Set(jsxOpenings(fn).filter((opening) => jsxTagName(opening) === tag).map((opening) => opening.getStart()));
+    const at = new Set(openingsOf(tag).map((opening) => opening.getStart()));
     work.tags = work.tags.map((use) => (at.has(use.opening) ? { ...use, names } : use));
   }
   component.facts = facts;
@@ -204,7 +205,7 @@ function isOwnValue(work: Work, opening: JsxTagged | undefined, value: Form<unkn
 
 function variantOf(work: Work, component: ComponentWork, { leaf, picks, apart, place }: Form<RootLeaf, { element: string } | { fact: ComponentFact }>): string {
   const openings = jsxOpenings(leaf.node);
-  const isOwn = picks.every(({ tag, value }) => isOwnValue(work, openings.find((opening) => jsxTagName(opening) === tag), value));
+  const isOwn = picks.every(({ tag, value }) => isOwnValue(work, openings.find((opening) => jsxTagName(opening) === tag && !isInnerName(opening)), value));
   if (place === 0 && apart !== true && isOwn) return "";
   return JSON.stringify([place, apart === true, ...component.picks.map(({ tag, key }) => [tag, key])]);
 }
@@ -213,6 +214,7 @@ function variantOf(work: Work, component: ComponentWork, { leaf, picks, apart, p
 function nameElements(work: Work, component: ComponentWork, leaf: Node): void {
   const values = work.input.tags?.get(functionNameOf(component.fn) ?? "default")?.tags;
   for (const opening of jsxOpenings(leaf)) {
+    if (isInnerName(opening)) continue;
     const names = (values?.get(jsxTagName(opening)) ?? []).flatMap((value) => ("element" in value ? [value.element] : []));
     if (names.length === 0 || names.length !== values?.get(jsxTagName(opening))?.length) continue;
     const at = opening.getStart();
@@ -415,10 +417,13 @@ export function findComponents(work: Work): void {
 const liveRunes: ReadonlySet<string | undefined> = new Set(["$state", "$effect", "$client", "$resource"]);
 
 // A function that is named and written as a live component and returns no element is one with no root.
+// The runes that a component of the build may call too.
+const builtRunes: ReadonlySet<string | undefined> = new Set(["$use", "$id", "$ref", "$derived"]);
+
 export function findHeadless(work: Work): void {
   const found = new Set<Node>();
-  walk(work.input.tree, (node) => {
-    if (!liveRunes.has(runeOf(node)) || work.components.some(({ fn }) => contains(fn, node))) return undefined;
+  for (const runes of [liveRunes, builtRunes]) walk(work.input.tree, (node) => {
+    if (!runes.has(runeOf(node)) || work.components.some(({ fn }) => contains(fn, node))) return undefined;
     let fn: Node | undefined = node.parent;
     while (fn !== undefined && !(isFunctionDeclaration(fn) || isArrowFunction(fn) || isFunctionExpression(fn))) fn = fn.parent;
     if (fn === undefined || found.has(fn) || isInFailedCall(work, fn)) return undefined;
@@ -426,8 +431,21 @@ export function findHeadless(work: Work): void {
     const isPage = work.input.pageModule === true && exportNameOf(fn) === "default";
     if (!/^[A-Z]/.test(name) && !isPage) return undefined;
     found.add(fn);
+    const returned = isBlock(fn.body as Node) ? returnsOf(fn)[0]?.expression : fn.body;
+    if (runes === builtRunes) {
+      const value = returned === undefined ? undefined : unwrapAll(returned);
+      const isNothing = value === undefined || literalText(value) === "null" || literalText(value) === "undefined";
+      reportForm(
+        work,
+        returned ?? (isFunctionDeclaration(fn) && fn.name !== undefined ? fn.name : fn),
+        `A component that holds no JSX, \`${name || "default"}\`, and calls \`${runeOf(node)}\``,
+        "The compiler tells a component from any other function by its name and the JSX in it, and gives only a component what the rune needs.",
+        isNothing ? "Return an empty fragment: `return <></>;`." : `Return the value in a fragment: \`return <>{${value.getText()}}</>;\`. If it is no component, call the rune in the component and give this function what it returns.`,
+      );
+      work.failed.calls.push(fn);
+      return undefined;
+    }
     work.failed.calls.push(fn);
-    const returned = returnsOf(fn)[0]?.expression;
     reportRoot(work, returned ?? (isFunctionDeclaration(fn) && fn.name !== undefined ? fn.name : fn), name || "default");
     return undefined;
   });

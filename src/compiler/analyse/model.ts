@@ -8,6 +8,8 @@ export interface TagUse {
   opening: number;
   tag: string;
   names: readonly string[] | undefined;
+  // It is a name of a function inside the component.
+  inner?: true;
 }
 
 export interface GivenMember {

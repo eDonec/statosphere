@@ -14,6 +14,7 @@ import {
   isBlock,
   isCaseBlock,
   isCaseClause,
+  isComponentFunction,
   isConditionalExpression,
   isDefaultClause,
   isElementAccessExpression,
@@ -390,7 +391,14 @@ export function giftsOf(tree: SourceFile, opening: JsxTagged): Hand[] {
 }
 
 export function heldTagsIn(tree: SourceFile, root: Node): string[] {
-  return [...new Set(jsxOpenings(root).filter((opening) => isHeldTag(tree, opening)).map(jsxTagName))];
+  return [...new Set(jsxOpenings(root).filter((opening) => isHeldTag(tree, opening) && !isInnerName(opening)).map(jsxTagName))];
+}
+
+// A name of a function inside a component, such as the callback of a list, has another value at each call, and none for the component.
+export function isInnerName({ tagName }: JsxTagged): boolean {
+  let node = isIdentifier(tagName) ? declarationAround(tagName) : undefined;
+  while (node !== undefined && !isFunctionLikeDeclaration(node)) node = node.parent;
+  return node !== undefined && !isComponentFunction(node, { pageModule: true });
 }
 
 // The values of the tags of one component, and where it has several, the places of those that a use gives together.
@@ -461,7 +469,7 @@ function tagTestOf(opening: JsxTagged): TagTest | undefined {
 function testedIn(root: Node, tags: readonly string[]): Record<string, TagTest> {
   const openings = jsxOpenings(root);
   return Object.fromEntries(tags.flatMap((tag) => {
-    const own = openings.filter((opening) => jsxTagName(opening) === tag);
+    const own = openings.filter((opening) => jsxTagName(opening) === tag && !isInnerName(opening));
     if (own.some((opening) => (isJsxSelfClosingElement(opening) ? opening : opening.parent) === unwrapAll(root))) return [];
     const tests = own.map(tagTestOf);
     const [first] = tests;

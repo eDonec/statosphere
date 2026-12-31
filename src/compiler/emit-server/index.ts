@@ -160,7 +160,7 @@ function jsxOutsideComponents(tree: SourceFile, file: string, components: Readon
         end = node.end;
       }
     }
-    if (runeOf(node) === "$id") {
+    if (runeOf(node) === "$id" && !isInHeadless(node)) {
       diagnostics.push(
         refusalOf(
           file,
@@ -174,6 +174,13 @@ function jsxOutsideComponents(tree: SourceFile, file: string, components: Readon
     return undefined;
   });
   return { inTests, outside, outermost };
+}
+
+// `findHeadless` says what such a function lacks.
+function isInHeadless(node: Node): boolean {
+  let fn: Node | undefined = node.parent;
+  while (fn !== undefined && !(isFunctionDeclaration(fn) || isArrowFunction(fn) || isFunctionExpression(fn))) fn = fn.parent;
+  return fn !== undefined && /^[A-Z]/.test(functionNameOf(fn) ?? "");
 }
 
 function awaits(root: Node): boolean {
@@ -825,7 +832,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     const element = new Map(component.picks.filter(({ key }) => !key.includes("#")).map(({ tag, key }) => [tag, [key]]));
     e.live = live;
     e.tags = e.tags.map((use) => {
-      const found = isWithin(component.fn, { start: use.opening, end: use.opening }) ? component.picks.find(({ tag }) => use.tag === tag) : undefined;
+      const found = isWithin(component.fn, { start: use.opening, end: use.opening }) && use.inner !== true ? component.picks.find(({ tag }) => use.tag === tag) : undefined;
       return found === undefined ? use : { ...use, names: element.get(found.tag) };
     });
     emitNode(node);
