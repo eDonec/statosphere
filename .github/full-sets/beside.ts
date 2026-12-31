@@ -19,7 +19,7 @@ async function inNode({ n, plain, parts }: BesideCase, order: string[]): Promise
   mkdirSync(at);
   for (const [file, text] of Object.entries(plain)) writeFileSync(`${at}/${file}`, text);
   const shown: Record<string, string> = {};
-  for (const id of order) shown[id] = (await import(pathToFileURL(`${at}/part${id}-k${n}.ts`).href)).shown;
+  for (const file of order) { const { shown: own } = await import(pathToFileURL(`${at}/${file}-k${n}.ts`).href); if (own !== undefined) shown[file.slice(4)] = own; }
   return JSON.stringify(parts.map(({ id }) => shown[id]));
 }
 const ordersOf = (left: string[]): string[][] => (left.length === 0 ? [[]] : left.flatMap((one) => ordersOf(left.filter((other) => other !== one)).map((rest) => [one, ...rest])));
@@ -41,7 +41,7 @@ const notes: string[] = [];
 const textOf = (files: Record<string, string>): string => Object.entries(files).map(([file, text]) => `--- ${file}\n${text}`).join("");
 for (const one of cases) {
   const faults: string[] = [];
-  const want = await inNode(one, one.parts.map(({ id }) => id));
+  const want = await inNode(one, one.page);
   const url = new URL(`p-k${one.n}/`, server.url).href;
   const html = isDev ? await (await fetch(url)).text() : readFileSync(`${root}/dist/p-k${one.n}/index.html`, "utf8");
   const written = JSON.stringify(one.parts.map(({ id }) => new RegExp(`id="part${id}"[\\s\\S]*?<b[^>]*>1:([^<]*)</b>`).exec(html)?.[1] ?? "nothing"));
@@ -82,8 +82,8 @@ removeSite(name);
 const right = cases.length - wrong.length;
 for (const [n, why] of refused) {
   const one = all[n]!;
-  const ways = new Set<string>([await inNode(one, one.parts.map(({ id }) => id))]);
-  for (const order of startsOf(one)) ways.add(await inNode(one, order));
+  const ways = new Set<string>([await inNode(one, one.page)]);
+  for (const order of startsOf(one)) ways.add(await inNode(one, order.map((id) => `part${id}`)));
   if (ways.size > 1 && one.parts.some(({ load: when }) => when !== "eager")) continue;
   refused.delete(n);
   wrong.push({ id: String(n), what: `REFUSED though right: ${one.name}\n${why}\n${textOf(one.files)}` });
