@@ -46,7 +46,7 @@ const built = async (workers: number, more: Record<string, string> = {}): Promis
   const root = writeSite(site, { ...files, ...more });
   const { ok, diagnostics } = await build({ root, workers });
   deepEqual([ok, diagnostics.map(({ code, file, message }) => `${code} ${file} ${message}`)], [true, []]);
-  return new Map(readdirSync(join(root, "dist"), { recursive: true, encoding: "utf8" }).filter((file) => file.includes(".")).sort().map((file) => [file, readFileSync(join(root, "dist", file), "utf8")]));
+  return new Map(readdirSync(join(root, "dist"), { recursive: true, encoding: "utf8" }).filter((file) => file.includes(".")).sort().map((file) => [file.replaceAll("\\", "/"), readFileSync(join(root, "dist", file), "utf8")]));
 };
 
 describe("the modules that a page is made with", () => {

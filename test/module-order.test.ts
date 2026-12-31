@@ -2,6 +2,7 @@ import { deepEqual, equal, rejects } from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
 import { renderPage } from "../dist/library/index.js";
 import { build } from "../src/build/index.ts";
 import { openDev } from "./helpers/dev.ts";
@@ -82,7 +83,7 @@ const site = `module-order-${process.pid}`;
 
 async function asNode(): Promise<void> {
   const root = writeSite(`${site}-node`, { ...sources, ...tells, "package.json": '{ "type": "module" }' });
-  for (const name of Object.keys(cases)) expected.set(name, ((await import(join(root, "src", name, "start.ts"))) as { seen: string }).seen);
+  for (const name of Object.keys(cases)) expected.set(name, ((await import(pathToFileURL(join(root, "src", name, "start.ts")).href)) as { seen: string }).seen);
   delete (globalThis as { log?: unknown }).log;
 }
 
