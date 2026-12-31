@@ -75,6 +75,52 @@ describe("the modules that a page is made with", () => {
     }
   });
 
+  it("are those of the build where an edit of a page turns the order of the modules round", async () => {
+    const project = await openDev(writeSite(site, { ...devFiles, "package.json": files["package.json"] ?? "", "src/list.ts": files["src/list.ts"] ?? "", ...fills("a"), ...fills("b"), "src/pages/alpha.tsx": page(["a"]), "src/pages/back.tsx": page(["b", "a"]), "src/pages/both.tsx": page(["a", "b"]) }));
+    const read = async (name: string): Promise<string[]> => shown(await (await fetch(new URL(`/${name}/`, project.url))).text());
+    try {
+      deepEqual(await read("back"), expected.back);
+      await project.after(() => project.edit("src/pages/alpha.tsx", "part-a", "part-b"));
+      deepEqual([await read("alpha"), await read("back"), await read("both")], [["own,b"], expected.back, expected.both]);
+    } finally {
+      await project.close();
+    }
+  });
+
+  it("are found for every kind of client code that reads the value", async () => {
+    const more: Record<string, string> = {
+      "src/states.tsx": 'import { list } from "./list.ts";\nexport function States({ kind }: { kind: "one" | "two" }) {\n  let n = $state(0);\n  if (kind === "one") return <button type="button" onClick={() => (n += 1)}>{n + ":" + list.join()}</button>;\n  return <p><button type="button" onClick={() => (n += 2)}>{n + ":" + list.join()}</button></p>;\n}\n',
+      "src/tagged.tsx": 'import { list } from "./list.ts";\nexport function Tagged({ as: As = "button" }: { as?: "button" | "div" }) {\n  let n = $state(0);\n  return <As onClick={() => (n += 1)}>{n + ":" + list.join()}</As>;\n}\n',
+      "src/words.ts": 'import { list } from "./list.ts";\nexport const words = $store({ text: list.join() });\n',
+      "src/worded.tsx": 'import { words } from "./words.ts";\nexport function Worded() {\n  return <button type="button" onClick={() => (words.text += "!")}>{"0:" + words.text}</button>;\n}\n',
+      "src/pages/forms.tsx": 'import "../b.ts";\nimport { States } from "../states.tsx";\nimport { Part } from "../part-b.tsx";\nexport default () => <main><States kind="two" /><Part /></main>;\n',
+      "src/pages/store.tsx": 'import { Part } from "../part-b.tsx";\nimport { Worded } from "../worded.tsx";\nexport default () => <main><Part /><Worded /></main>;\n',
+      "src/pages/tags.tsx": 'import { Part } from "../part-b.tsx";\nimport { Tagged } from "../tagged.tsx";\nexport default () => <main><Part /><Tagged as="button" /></main>;\n',
+    };
+    const wanted = { forms: ["own,b", "own,b"], store: ["own,b", "own,b"], tags: ["own,b"] };
+    const texts = async (htmlOf: (name: string) => Promise<string> | string): Promise<Record<string, string[]>> => Object.fromEntries(await Promise.all(Object.keys(wanted).map(async (name) => [name, shown(await htmlOf(name)).slice(0, name === "tags" ? 1 : 2)] as const)));
+    const made = await built(2, more);
+    deepEqual(await texts((name) => made.get(`${name}/index.html`) ?? ""), wanted);
+    const project = await openDev(writeSite(site, { ...files, ...more }));
+    try {
+      deepEqual(await texts(async (name) => (await fetch(new URL(`/${name}/`, project.url))).text()), wanted);
+    } finally {
+      await project.close();
+    }
+  });
+
+  it("are found beside a component that no page shows and no browser can load", async () => {
+    const more = {
+      "node_modules/only-node/package.json": '{ "name": "only-node", "version": "1.0.0", "type": "module", "exports": { "types": "./index.d.ts", "node": "./index.js" } }',
+      "node_modules/only-node/index.d.ts": "export declare const word: () => string;\n",
+      "node_modules/only-node/index.js": 'export const word = () => "w";\n',
+      "src/broken.tsx": 'import { word } from "only-node";\nexport function Broken() {\n  return <button type="button" onClick={() => console.log(word())}>a</button>;\n}\n',
+      "src/pages/beta.tsx": `import { Broken } from "../broken.tsx";\n${page(["b"])}export const kept = Broken;\n`,
+    };
+    const made = await built(1, more);
+    deepEqual(shown(made.get("beta/index.html") ?? ""), expected.beta);
+  });
+
   it("are judged for each page: a change that a page makes and its scripts do not is refused there alone", async () => {
     const root = writeSite(site, { ...files, "src/pages/alone.tsx": `import "../c.ts";\n${page(["a"])}` });
     const { ok, diagnostics } = await build({ root });

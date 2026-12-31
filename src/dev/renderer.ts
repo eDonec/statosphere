@@ -1,6 +1,7 @@
 import type { Alone, BuiltPage, SiteInfo, Usage } from "../build/protocol.ts";
 import { type Answer, defaultRenderTimeoutMs, type Lane, named, openLane, type Outcome, paramsKey, type Payload, thrown, trace } from "../build/render-pool.ts";
-import { fileOf } from "../build/route-modules.ts";
+import { routeFiles } from "../compiler/plugin.ts";
+import { fileOf, isTurned } from "../build/route-modules.ts";
 import type { ServerBuild } from "../build/server-graph.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import type { Moved, Traced } from "../render/changed.ts";
@@ -17,7 +18,6 @@ export class PageProblem extends Error {
 export interface Renderer {
   prepare(build: Loading): void;
   load(build: Loading, site: SiteInfo): Promise<void>;
-  // The values that the modules changed as they loaded, and what changed them.
   changed(): Promise<readonly string[]>;
   changes(): Promise<Traced["changes"]>;
   page(route: Route, params: Readonly<Record<string, string>>, alone?: Alone): Promise<{ html: string; usage: Usage } | undefined>;
@@ -29,7 +29,7 @@ export interface Renderer {
   close(): Promise<void>;
 }
 
-export type Loading = Pick<ServerBuild, "entryUrl" | "chunks"> & Partial<Pick<ServerBuild, "modules" | "isSeen">>;
+export type Loading = Pick<ServerBuild, "entryUrl" | "chunks"> & Partial<Pick<ServerBuild, "modules" | "isSeen" | "placesOf">>;
 
 interface Target {
   build: Loading;
@@ -48,6 +48,7 @@ export function createRenderer(log: (line: string) => void): Renderer {
   let loads = 0;
   let heap = 0;
   let before: Loading["chunks"] = new Map();
+  let places: ReadonlyMap<string, number> = new Map();
   let changed: readonly string[] = [];
   let changes: Promise<Traced["changes"]> | undefined;
   const own = new Map<string, Lane>();
@@ -95,13 +96,27 @@ export function createRenderer(log: (line: string) => void): Renderer {
   const nearOf = ({ chunks, modules, isSeen }: Loading): string[] | undefined => {
     if (before.size === 0 || modules === undefined || isSeen === undefined) return undefined;
     const near = new Set([...chunks].flatMap(([file, chunk]) => (before.get(file) !== chunk && isSeen(file) ? [file] : [])));
-    for (const file of near) for (const one of modules.get(file)?.imports ?? []) if (one.kind === "module") near.add(one.file);
+    const importsOf = (file: string): string[] => (modules.get(file)?.imports ?? []).flatMap((one) => (one.kind === "module" ? [one.file] : []));
+    if (near.size === 0) return [];
+    const running = [...chunks.keys()].filter(isSeen);
+    for (let size = 0; size !== near.size; ) {
+      size = near.size;
+      for (const file of near) for (const one of importsOf(file)) near.add(one);
+      for (const file of running) if (importsOf(file).some((one) => near.has(one))) near.add(file);
+    }
     return [...near];
   };
 
   const isLeft = async ({ chunks }: Loading): Promise<boolean> => {
     const isKept = (file: string): boolean => chunks.get(file) === before.get(file);
     return ((await changes) ?? []).some(([key, statements]) => isKept(fileOf(key)) && statements.some(({ file }) => !isKept(file)));
+  };
+
+  const isTurnedIn = async ({ build, site }: Target): Promise<boolean> => {
+    const known = (await changes) ?? [];
+    if (known.length === 0 || build.modules === undefined || build.placesOf === undefined) return false;
+    const now = build.placesOf(routeFiles(site.routes));
+    return isTurned(known, build.modules, places, now);
   };
 
   const worn = (): boolean => loads >= maxLoads || heap > maxHeapBytes;
@@ -119,6 +134,7 @@ export function createRenderer(log: (line: string) => void): Renderer {
       }
       heap = answer.heap;
       before = target.build.chunks;
+      places = target.build.placesOf?.(routeFiles(target.site.routes)) ?? new Map();
       changed = answer.changed;
       if (near?.length !== 0) changes = changed.length === 0 ? undefined : trace(target.build.entryUrl, notedIn(target.build), changed, []).then((traced) => traced.changes, () => []);
       tracing = Promise.all([tracing, changes]);
@@ -188,7 +204,7 @@ export function createRenderer(log: (line: string) => void): Renderer {
         log(`Restarting the render worker after ${loads} rebuilds, with ${Math.round(heap / 1024 / 1024)} MB of heap in use.`);
         await recycle();
       }
-      if (loads > 0 && (await isLeft(build))) await recycle();
+      if (loads > 0 && ((await isLeft(build)) || (await isTurnedIn({ build, site })))) await recycle();
       await start({ build, site });
       wanted = { build, site };
     },

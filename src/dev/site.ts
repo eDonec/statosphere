@@ -4,7 +4,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { BuildFailure, Message } from "esbuild";
 import { arrangedOn } from "../build/index.ts";
-import { fileOf, routesAlone, writtenBy } from "../build/route-modules.ts";
+import { fileOf, routesAlone } from "../build/route-modules.ts";
 import { changesUnseen, reachable, readBy } from "../build/moved-values.ts";
 import { buildClient, type ClientBuild, type ClientGraph, createClientGraph } from "../build/client-graph.ts";
 import { type CssBuild, type CssGraph, createCssGraph } from "../build/css-graph.ts";
@@ -382,7 +382,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const { session } = opened;
     const own = server.placesOf(routeFiles([route]));
     const found = changed.some((key) => own.has(fileOf(key)))
-      ? await routesAlone(routes, [route], server, await renderer.changes(), readBy(root, session).read, async () => writtenBy((await comparedClient(build, session)).sources, server.components.map(({ id, file }) => ({ id: buildId(id), file }))))
+      ? await routesAlone(routes, [route], server, await renderer.changes(), readBy(root, session).read, () => comparedClient(build, session), server.components.map(({ id, file }) => ({ id: buildId(id), file })))
       : undefined;
     known.set(route, found?.get(route));
     return known.get(route);

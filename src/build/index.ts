@@ -14,7 +14,7 @@ import { asciiUrl, redirectClash, redirectLinks, redirectStub, redirectsOf, redi
 import { byCodeUnit, matchRoute, outputFile, type Route, withBase } from "../router/routes.ts";
 import { budgetReport, checkBudgets, gzipBytes, type Measured } from "./budgets.ts";
 import { buildClient, type ClientBuild } from "./client-graph.ts";
-import { routesAlone, writtenBy } from "./route-modules.ts";
+import { routesAlone } from "./route-modules.ts";
 import { changesUnseen, type MovedPage, reachable, readBy } from "./moved-values.ts";
 import { buildCss } from "./css-graph.ts";
 import { pageEntry } from "./entry.ts";
@@ -157,8 +157,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const changed = await pool.changed();
     const alone = changed.length === 0
       ? new Map<Route, Alone>()
-      : await routesAlone(routes, routes, server, (await trace(server.entryUrl, noted, changed, [])).changes, readBy(root, session).read, async () =>
-          writtenBy((await buildClient({ config, root, session: opened, components: server.components, models: server.models, named: true })).sources, server.components));
+      : await routesAlone(routes, routes, server, (await trace(server.entryUrl, noted, changed, [])).changes, readBy(root, session).read, () => buildClient({ config, root, session: opened, components: server.components, models: server.models, named: true }), server.components);
     pool.part(alone);
     const planned = await pool.paths();
     if (planned.diagnostics.length > 0) return failed(planned.diagnostics);

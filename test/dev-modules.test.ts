@@ -61,6 +61,26 @@ describe("the modules of dev after an edit", () => {
       equal(await shown("/both/"), "a|a");
     }));
 
+  it("start from what they declare where one that runs again calls what another left behind", async () => {
+    const project = await openDev(writeSite(site, {
+      ...devFiles,
+      "src/hub.ts": "const calls: (() => void)[] = [];\nexport const on = (call: () => void): number => calls.push(call);\nexport const fire = (): void => calls.forEach((call) => call());\n",
+      "src/mine.ts": 'import { on } from "./hub.ts";\nexport const mine: string[] = [];\non(() => mine.push("x"));\n',
+      "src/start.ts": 'import { fire } from "./hub.ts";\nexport const run = fire;\nexport const word = "one";\n',
+      "src/pages/index.tsx": page('import { mine } from "../mine.ts";\nimport { word } from "../start.ts";\n', 'word + mine.join()'),
+    }));
+    const shown = async (): Promise<string | undefined> => /id="?seen"?>([^<]*)</.exec(await (await fetch(project.url)).text())?.[1];
+    try {
+      equal(await shown(), "one");
+      await project.after(() => project.edit("src/start.ts", "export const run = fire;", "fire();"));
+      equal(await shown(), "onex");
+      await project.after(() => project.edit("src/start.ts", '"one"', '"two"'));
+      equal(await shown(), "twox");
+    } finally {
+      await project.close();
+    }
+  });
+
   it("keep what the pages changed, where no such module runs again", () =>
     opened(async (project, shown) => {
       equal(await shown("/"), "2:a,b");
