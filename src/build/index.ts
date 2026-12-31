@@ -224,6 +224,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
           client: compared,
           ...by,
           modules: server.modules,
+          ranOn: server.placesOf,
           pages: pages.map((page) => movedPage(page, client)),
           trace: (keys, declarations) => trace(server.entryUrl, noted, keys, declarations, only),
         })) found.set(JSON.stringify(one), one);

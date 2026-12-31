@@ -199,7 +199,7 @@ export const twice = (x: number) => { if (!cache.has(x)) cache.set(x, x * 2); re
 const inFolder = (files: Files, folder: string): Files =>
   Object.fromEntries(Object.entries(files).map(([file, text]) => (file === "src/pages/index.tsx" ? [`src/pages/${folder}.tsx`, text.replaceAll('"../', `"../${folder}/`)] : file.startsWith("src/pages/") ? [file.replace("src/pages/", `src/pages/${folder}/`), text.replaceAll('"../', `"../../${folder}/`)] : file.startsWith("node_modules/") ? [file, text] : [file.replace("src/", `src/${folder}/`), text])));
 
-async function folders(name: string, sites: readonly Files[], workers?: number): Promise<Map<number, string[]>> {
+async function folders(name: string, sites: readonly Files[], workers?: number, isWhole = false): Promise<Map<number, string[]>> {
   const site = `changed-by-build-${process.pid}-${name}`;
   try {
     const { "src/pages/index.tsx": _own, ...base } = devFiles;
@@ -207,7 +207,7 @@ async function folders(name: string, sites: readonly Files[], workers?: number):
     const said = new Map<number, string[]>();
     for (const { code, severity, file, message } of (await build({ root, ...(workers === undefined ? {} : { workers }) })).diagnostics) {
       const at = Number(/^src\/(?:pages\/)?c(\d+)/.exec(file)?.[1]);
-      said.set(at, [...(said.get(at) ?? []), `${code} ${severity} ${message.split("\n")[0]}`]);
+      said.set(at, [...(said.get(at) ?? []), `${code} ${severity} ${isWhole ? message : message.split("\n")[0]}`]);
     }
     return said;
   } finally {
@@ -431,6 +431,45 @@ describe("a value that a module copies as it loads, beside another script that c
     };
     const said = await folders("copied-known", Object.values(pages));
     deepEqual(Object.keys(pages).map((name, at) => [name, said.get(at)]), Object.keys(pages).map((name) => [name, undefined]));
+  });
+
+  it("says in which order the build ran the two and in which the browser runs them", async () => {
+    const [start, fill, First, Count] = ['import "../start.ts";\n', 'import "../fill.ts";\n', 'import { First } from "../first.tsx";\n', 'import { Count } from "../count.tsx";\n'] as const;
+    const inHandler = (name: string, imports: string, read: string): string => button(name, imports, '"x"').replace("n += 1", `n = Number(${read})`);
+    const page = (imports: readonly string[], jsx = "<First /><Count />"): string => `${imports.join("")}export default () => <main>${jsx}</main>;\n`;
+    const own = (imports: readonly string[], count = ""): Files => ({
+      ...files("", "", true, false),
+      "src/first.tsx": inHandler("First", 'import { two } from "./fill.ts";\n', "two()"),
+      "src/count.tsx": inHandler("Count", 'import { start } from "./start.ts";\n', "start"),
+      "src/pages/index.tsx": page(imports, `<First /><Count${count} />`),
+    });
+    const third: Files = {
+      ...own([]),
+      "src/count.tsx": button("Count", 'import { start } from "./start.ts";\n', "start"),
+      "src/third.tsx": button("Third", 'import { two } from "./fill.ts";\n', "two()"),
+      "src/pages/index.tsx": page([First, Count, 'import { Third } from "../third.tsx";\n'], "<First /><Count /><Third />"),
+    };
+    const both = { ...own([start, fill, Count]), "src/count.tsx": inHandler("Count", 'import { two } from "./fill.ts";\nimport { start } from "./start.ts";\n', "two() + start"), "src/pages/index.tsx": page([start, fill, Count], "<Count />") };
+    const copied = (at: number, how: string, second: string, other = "a script of another component"): string => `SS2027 error \`start\` takes \`held\` as its module loads, and ${other} changes it, before or after.\nThe build ran src/c${at}/start.ts ${how} line 2 of src/c${at}/fill.ts. In the browser ${second}, so \`start\` may be another value there.`;
+    const leftOut = "\nThe build leaves out an import that only client code needs, so the other imports of the page decided its order.";
+    const [countFirst, firstFirst] = [(at: number) => `the script of \`<Count>\`, with src/c${at}/start.ts, starts before that of \`<First>\``, (at: number) => `the script of \`<First>\`, with src/c${at}/fill.ts, starts before that of \`<Count>\``] as const;
+    const beside = "SS2022 error Client code reads `held`, which `held.seen += 1;` in line 2 changed as the module loaded.\nThe browser runs it only with a script that needs it, as that of `<First>`. Where no such script has started, that of `<Count>` would have the value from before it.";
+    const cells: Readonly<Record<string, readonly [Files, ((at: number) => string)?]>> = {
+      "the lines of the page after its components": [own([Count, First, fill, start]), (at) => copied(at, "after", countFirst(at)) + leftOut],
+      "those lines, the copy first": [own([First, Count, start, fill]), (at) => copied(at, "before", firstFirst(at)) + leftOut],
+      "those lines, and one starts later": [own([First, Count, start, fill], ' load="visible"'), (at) => copied(at, "before", firstFirst(at)) + leftOut],
+      "the lines above the components, as the message says": [own([start, fill, Count, First])],
+      "the lines above the components, the change first": [own([fill, start, First, Count])],
+      "the lines above the components, and one starts later": [own([fill, start, First, Count], ' load="visible"')],
+      "the lines above the components, as they stood": [own([fill, start, Count, First])],
+      "another component brings the change": [third, (at) => copied(at, "before", firstFirst(at).replace("<First>", "<Third>")) + leftOut],
+      "one starts later": [files("", ' load="visible"', true, false), (at) => copied(at, "before", firstFirst(at))],
+      "both start later": [files(' load="visible"', ' load="visible"', true, false), (at) => copied(at, "before", "`<Count>` brings the one and `<First>` the other, and on this page they do not surely start in that order")],
+      "one script has both": [both, (at) => copied(at, "before", `the script of \`<Count>\` runs both, src/c${at}/fill.ts first`, "another module")],
+      "a script that may start before the change": [files(' load="visible"', "", false, false), () => beside],
+    };
+    const said = await folders("copied-said", Object.values(cells).map(([files]) => files), undefined, true);
+    deepEqual(Object.keys(cells).map((name, at) => [name, said.get(at)]), Object.entries(cells).map(([name, [, expected]], at) => [name, expected === undefined ? undefined : [expected(at)]]));
   });
 
   it("names both modules and both components, in dev too", async () => {

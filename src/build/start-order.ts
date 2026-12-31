@@ -101,6 +101,7 @@ export function loadsIn(components: Components, first: readonly string[], urlOf:
 export interface Beside {
   change: string;
   reader: string;
+  isSure: boolean;
 }
 
 export function turnedIn({ first, later }: Loads, change: string, reader: string, isChangedFirst: boolean): Beside | undefined {
@@ -117,7 +118,11 @@ export function turnedIn({ first, later }: Loads, change: string, reader: string
     if (before.every(Boolean)) return true;
     return before.some(Boolean) || changing.some((one) => !reading.includes(one)) ? undefined : false;
   };
-  if (known() === isChangedFirst) return undefined;
+  const inBrowser = known();
+  if (inBrowser === isChangedFirst) return undefined;
   const nameIn = (among: readonly Loaded[], other: readonly Loaded[]): string => (among.find((one) => !other.includes(one)) ?? (among[0] as Loaded)).name;
-  return { change: nameIn(changing, reading), reader: nameIn(reading, changing) };
+  if (inBrowser === undefined) return { change: nameIn(changing, reading), reader: nameIn(reading, changing), isSure: false };
+  const [changes, reads] = [first.find(holds(change)), first.find(holds(reader))];
+  if (changes === undefined && reads === undefined) return { change: (reading[0] as Loaded).name, reader: (reading[0] as Loaded).name, isSure: true };
+  return { change: changes?.name ?? nameIn(changing, reading), reader: reads?.name ?? nameIn(reading, changing), isSure: true };
 }

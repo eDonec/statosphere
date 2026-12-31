@@ -124,16 +124,16 @@ describe("a value of a library that the server has changed", () => {
   };
   const visible = ' load="visible"';
 
-  for (const [name, files, code] of [
-    ["starts later than the one that changes it", copied("", visible), "SS2027"],
-    ["starts later, as the one that changes it", copied(visible, visible), "SS2027"],
-    ["starts with the page, and the change comes later", copied(visible, "", false), "SS2022"],
+  for (const [name, files, code, said] of [
+    ["starts later than the one that changes it", copied("", visible), "SS2027", "The program ran src/start.ts before line 2 of src/fill.ts. In the browser the script of `<First>`, with src/fill.ts, starts before that of `<Count>`, so"],
+    ["starts later, as the one that changes it", copied(visible, visible), "SS2027", "The program ran src/start.ts before line 2 of src/fill.ts. In the browser `<Count>` brings the one and `<First>` the other, and on this page they do not surely start in that order, so"],
+    ["starts with the page, and the change comes later", copied(visible, "", false), "SS2022", "The browser runs it only with a script that needs it, as that of `<First>`. Where no such script has started, that of `<Count>` would have"],
   ] as const) {
     it(`stops a page where a module copies the value and its script ${name}`, async () => {
       const { library, module } = await built(files);
       await rejects(renderPage(library, module.Page, {}, assets), (error: Error & { code?: string }) => {
         equal(error.code, code);
-        if (code === "SS2027") for (const text of ["src/start.ts", "line 2 of src/fill.ts", "<Count>", "<First>"]) equal(`${text} ${error.message.includes(text)}`, `${text} true`);
+        equal(`${said} ${error.message.includes(said)}`, `${said} true`);
         return true;
       });
     });

@@ -48,7 +48,7 @@ export function unrunOn(parts: readonly UnrunPart[], loads: Loads): Diagnostic[]
     const isBefore = copy.place < place;
     const beside = turnedIn(loads, file, copy.file, !isBefore);
     if (beside === undefined) return isBefore ? [] : unrun();
-    const said = { name, reader: { name: copy.name, file: copy.file, component: beside.reader }, change: { file, line, component: beside.change }, isBefore };
+    const said = { name, reader: { name: copy.name, file: copy.file, component: beside.reader }, change: { file, line, component: beside.change }, isBefore, isSure: beside.isSure, by: "imports" as const };
     return [{ ...at, code: ss2027.code, severity: "warning", message: ss2027.message(said), fix: ss2027.fix(said) }];
   })));
   return [...new Map(found.map((one) => [`${one.file}:${one.start}:${one.code}`, one])).values()];

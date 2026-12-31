@@ -396,8 +396,8 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const by = readBy(root, opened.session);
     const isUnrun = hasUnrun(page, { ranOn: build.server.placesOf, isActive: by.isActive });
     if (moved.length === 0 && !isUnrun) return [];
-    const input = { client: await comparedClient(build, opened.session), ...by, modules: build.server.modules, pages: [page] };
-    const unrun = isUnrun ? changesUnrun({ ...input, ranOn: build.server.placesOf }) : [];
+    const input = { client: await comparedClient(build, opened.session), ...by, modules: build.server.modules, ranOn: build.server.placesOf, pages: [page] };
+    const unrun = isUnrun ? changesUnrun(input) : [];
     return [...unrun, ...await changesUnseen({
       ...input,
       moved,

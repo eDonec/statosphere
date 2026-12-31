@@ -5,7 +5,7 @@ interface Value {
   name: string;
   inProgram?: boolean;
   part?: string | undefined;
-  by?: { text: string; line: number; isDeclaration: boolean } | undefined;
+  by?: { text: string; line: number; isDeclaration: boolean; beside?: { reader: string; holder: string } | undefined } | undefined;
 }
 
 interface Again {
@@ -17,8 +17,10 @@ interface Again {
 
 const ofValue = ({ name, inProgram, by }: Value): string => {
   if (by === undefined) return `Client code reads \`${name}\`, which changed ${inProgram === true ? "in the program" : "in the build"} while the modules were loading.\nSome module waits, so it is not known which one changed it. The browser does not run it and has the value as it is declared.`;
-  const { text, line, isDeclaration } = by;
-  return `Client code reads \`${name}\`, which ${text === "" || text.includes("`") ? `the statement in line ${line}` : `\`${text}\` in line ${line}`} changed as the module loaded.\n${isDeclaration ? `The ${inProgram === true ? "program" : "build"} runs this declaration and the browser does not, since no client code there reads what it declares` : `A statement that stands alone at the top of such a module runs ${inProgram === true ? "in the program" : "at build time"} only`}, so the browser would have the value from before it.`;
+  const { text, line, isDeclaration, beside } = by;
+  const first = `Client code reads \`${name}\`, which ${text === "" || text.includes("`") ? `the statement in line ${line}` : `\`${text}\` in line ${line}`} changed as the module loaded.`;
+  if (beside !== undefined) return `${first}\nThe browser runs it only with a script that needs it, as that of \`<${beside.holder}>\`. Where no such script has started, that of \`<${beside.reader}>\` would have the value from before it.`;
+  return `${first}\n${isDeclaration ? `The ${inProgram === true ? "program" : "build"} runs this declaration and the browser does not, since no client code there reads what it declares` : `A statement that stands alone at the top of such a module runs ${inProgram === true ? "in the program" : "at build time"} only`}, so the browser would have the value from before it.`;
 };
 
 const ss2022 = {

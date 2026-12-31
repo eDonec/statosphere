@@ -41,7 +41,7 @@ export function $passed(library: string, file: string, start: number, end: numbe
 
 interface ShippedMove extends Omit<Moved, "plain" | "shape" | "digest"> {
   statement?: Statement;
-  turned?: { reader: { name: string; file: string; component: string }; component: string; isBefore: boolean };
+  turned?: { reader: { name: string; file: string; component: string }; component: string; isBefore: boolean; isSure: boolean; by: "program" | "imports" };
   part: string | undefined;
 }
 
@@ -73,7 +73,7 @@ function movedIn(library: string, keys: readonly string[], reads: Readonly<Recor
       const [reader, then] = [at.slice(0, cut), times.get(at)];
       const isChangedFirst = then === undefined ? reading.before?.includes(statement.file) !== true : statement.after <= then;
       const found = reader === statement.file ? undefined : turnedIn(beside.loads, statement.file, reader, isChangedFirst);
-      return found === undefined ? [] : [{ ...moved, isLate: false, statement, turned: { reader: { name: at.slice(cut + 1), file: reader, component: found.reader }, component: found.change, isBefore: !isChangedFirst } }];
+      return found === undefined ? [] : [{ ...moved, isLate: false, statement, turned: { reader: { name: at.slice(cut + 1), file: reader, component: found.reader }, component: found.change, isBefore: !isChangedFirst, isSure: found.isSure, by: then === undefined ? "imports" as const : "program" as const } }];
     }));
     return [...unseen.map((statement) => ({ ...moved, isLate: false, statement })), ...turned.slice(0, 1), ...(own.isCache || !isLater || !isRead(readings, { same: sameIn(one.last, own), after: Number.POSITIVE_INFINITY }, times, plain) ? [] : [{ ...moved, isLate: true }])];
   });
@@ -89,8 +89,13 @@ function changedIn({ package: name, kept, components: known }: LibraryManifest, 
   };
   const started = new Set(components.flatMap(({ id, load }) => (load === "eager" && Object.hasOwn(known, id) ? (known[id]?.runs ?? []) : [])));
   const loads = loadsFor({ components: known }, components, isMount);
-  const found = [...new Set(components.flatMap(({ id, inner = [] }) => [id, ...inner]))].flatMap((id) => (Object.hasOwn(kept.names, id) ? movedIn(name, kept.names[id] ?? [], kept.reads[id], kept.runs[id], { started, loads }, isAsLoaded) : []));
-  const said = found.map(({ name, statement, part, turned, ...own }): Diagnostic => {
+  const found = [...new Set(components.flatMap(({ id, inner = [] }) => [id, ...inner]))].flatMap((id) => (Object.hasOwn(kept.names, id) ? movedIn(name, kept.names[id] ?? [], kept.reads[id], kept.runs[id], { started, loads }, isAsLoaded).map((one) => ({ ...one, id })) : []));
+  const besideOf = (id: string, { file, isWhole, declares }: Statement): { reader: string; holder: string } | undefined => {
+    const runs = (other: string): boolean => (isWhole ? known[other]?.runs?.includes(file) === true || kept.runs[other]?.includes(file) === true : declares.some((name) => kept.names[other]?.includes(keyOf({ file, name })) === true));
+    const [reader, holder] = [known[id]?.name, Object.entries(known).find(([other]) => runs(other))?.[1].name];
+    return reader === undefined || holder === undefined ? undefined : { reader, holder };
+  };
+  const said = found.map(({ name, statement, part, turned, id, ...own }): Diagnostic => {
     const { file, start, end } = statement === undefined || statement.isUnsure ? own : statement;
     const value = { name, inProgram: true, part };
     if (statement === undefined) return { file, start, end, code: ss2023.code, severity: "warning", message: ss2023.message(value), fix: ss2023.fix(value) };
@@ -100,7 +105,7 @@ function changedIn({ package: name, kept, components: known }: LibraryManifest, 
       return { file, start, end, code: ss2027.code, severity: ss2027.severity, message: ss2027.message(copied), fix: ss2027.fix(copied) };
     }
     const isDeclaration = statement.declares.length > 0;
-    const known = statement.isUnsure ? value : { ...value, by: { text: "", line: placeOf({ lines: kept.lines[file] ?? "" }, start).line, isDeclaration } };
+    const known = statement.isUnsure ? value : { ...value, by: { text: "", line: placeOf({ lines: kept.lines[file] ?? "" }, start).line, isDeclaration, beside: besideOf(id, statement) } };
     return { file, start, end, code: ss2022.code, severity: isDeclaration ? "warning" : ss2022.severity, message: ss2022.message(known), fix: ss2022.fix(known) };
   });
   const later = new Set(found.flatMap((one) => {

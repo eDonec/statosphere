@@ -73,13 +73,15 @@ const atLoad = (one: Place, isDeclaration: boolean, ...args: Parameters<typeof s
 const byRender = (one: Moved, part: string | undefined): Diagnostic => ({ ...placed(one), code: ss2023.code, severity: ss2023.severity, message: ss2023.message({ name: one.name, part }), fix: ss2023.fix({ name: one.name, part }) });
 const byTimer = (one: Moved, part: string | undefined): Diagnostic => ({ ...placed(one), code: ss2024.code, severity: ss2024.severity, message: ss2024.message(one.name, part), fix: ss2024.fix(one.name, part) });
 
-const atStatement = (name: string, statement: Statement, source: string, part: string | undefined): Diagnostic => {
+type Beside = { reader: string; holder: string } | undefined;
+
+const atStatement = (name: string, statement: Statement, source: string, part: string | undefined, beside: Beside): Diagnostic => {
   const whole = source.slice(statement.start, statement.end);
   const first = (whole.split("\n")[0] ?? "").trim();
   const text = whole.includes("\n") || first.endsWith("}") ? first : `${first};`;
   const line = source.slice(0, statement.start).split("\n").length;
   const isDeclaration = statement.declares.length > 0;
-  return atLoad(statement, isDeclaration, { name, part, by: { text, line, isDeclaration } });
+  return atLoad(statement, isDeclaration, { name, part, by: { text, line, isDeclaration, beside } });
 };
 
 export interface MovedPage {
@@ -96,6 +98,7 @@ export interface MovedInput {
   trace(keys: readonly string[], declarations: readonly string[]): Promise<Traced>;
   pages: readonly MovedPage[];
   modules: ServerBuild["modules"];
+  ranOn: ServerBuild["placesOf"];
 }
 
 const always = new Map<string, number>();
@@ -115,16 +118,17 @@ export function placesOf(starts: readonly string[], modules: ServerBuild["module
   return places;
 }
 
-export async function changesUnseen({ moved, client, read, source, trace, pages, modules }: MovedInput): Promise<Diagnostic[]> {
+export async function changesUnseen({ moved, client, read, source, trace, pages, modules, ranOn }: MovedInput): Promise<Diagnostic[]> {
   if (moved.length === 0) return [];
   const startedOn = ({ components }: MovedPage): ReadonlySet<string> => new Set(components.filter(({ load }) => load === "eager").flatMap(({ id }) => [...(client.holds.get(id) ?? [])]));
   const started = new Map(pages.map((page) => [page, startedOn(page)]));
-  const scripts = [...new Set(pages.flatMap(({ components }) => components.map(({ id }) => id)))].flatMap((id) => {
+  const scripts = [...new Map(pages.flatMap(({ components }) => components.map(({ id, name }) => [id, name] as const)))].flatMap(([id, name]) => {
     const text = client.sources.get(id);
     const beside = pages.filter(({ components }) => components.some((one) => one.id === id)).map((page) => started.get(page));
     const holds = (file: string): boolean => client.holds.get(id)?.has(file) === true || beside.every((files) => files?.has(file) === true);
-    return text === undefined ? [] : [{ script: read(text), holds }];
+    return text === undefined ? [] : [{ name, script: read(text), holds, isIn: (file: string): boolean => client.holds.get(id)?.has(file) === true }];
   });
+  const allScripts = scripts;
   const readers = moved.map((one) => ({ one, scripts: scripts.flatMap((at) => {
     const readings = at.script.readings(keyOf(one));
     return isRead(readings, { same: one.same, after: 0 }, always, one.plain) ? [{ ...at, readings }] : [];
@@ -147,13 +151,18 @@ export async function changesUnseen({ moved, client, read, source, trace, pages,
     const later = all.filter(({ isLater }) => isLater === true);
     const runs = ({ file, isWhole, isMeant, declares }: Statement, { script, holds }: (typeof scripts)[number]): boolean => isMeant || (isWhole ? holds(file) : declares.some((name) => script.declares(keyOf({ file, name }))));
     const unseen = statements.filter((statement) => scripts.some((script) => isReadIn(script.readings, statement, one) && !runs(statement, script)));
+    const besideOf = (statement: Statement): Beside => {
+      const reader = scripts.find((script) => isReadIn(script.readings, statement, one) && !runs(statement, script));
+      const holder = allScripts.find(({ script, isIn }) => (statement.isWhole ? isIn(statement.file) : statement.declares.some((name) => script.declares(keyOf({ file: statement.file, name })))));
+      return reader === undefined || holder === undefined ? undefined : { reader: reader.name, holder: holder.name };
+    };
     const part = partLeft(one.name, scripts.flatMap(({ readings }) => readings), one.same, one.plain);
     const isSame = ends.get(keyOf(one)) === one.digest;
     const isExplained = one.isLate ? later.length > 0 && isSame : all.length > 0;
     const byPage: Statement = { file: "", start: 0, end: 0, declares: [], isWhole: false, isMeant: false, isUnsure: false, isLater: one.isLate, same: one.isLate ? one.sameSince : one.same, after: one.isLate ? Number.POSITIVE_INFINITY : 0 };
     const isLeft = !isExplained && scripts.some(({ readings }) => isReadIn(readings, byPage, one));
     const isLater = later.some((change) => scripts.some((script) => isReadIn(script.readings, change, one) && !(isSame && runs(change, script))));
-    const said = [...unseen.map((statement) => (statement.isUnsure ? atLoad(one, statement.declares.length > 0, { name: one.name, part }) : atStatement(one.name, statement, source(statement.file), part))), ...(isLater ? [byTimer(one, part)] : isLeft ? [byRender(one, part)] : [])];
+    const said = [...unseen.map((statement) => (statement.isUnsure ? atLoad(one, statement.declares.length > 0, { name: one.name, part }) : atStatement(one.name, statement, source(statement.file), part, besideOf(statement)))), ...(isLater ? [byTimer(one, part)] : isLeft ? [byRender(one, part)] : [])];
     return said.map((diagnostic) => ({ of: one, ...diagnostic }));
   });
   const loads = [...new Map(pages.map((page, at) => [JSON.stringify([page.files, page.loads]), { ...page, places: places[at] as ReadonlyMap<string, number> }])).values()];
@@ -163,13 +172,16 @@ export async function changesUnseen({ moved, client, read, source, trace, pages,
     return (traced.get(keyOf(one)) ?? []).filter(({ isWhole, isMeant, isUnsure, isLater }) => isWhole && !isMeant && !isUnsure && isLater !== true).flatMap((change) => readings.flatMap(({ at, reading }) => {
       const [file, name] = [at.slice(0, at.lastIndexOf("#")), at.slice(at.lastIndexOf("#") + 1)];
       if (file === change.file || !isRead([reading], change, always, one.plain)) return [];
-      return loads.flatMap(({ loads, places }) => {
+      return loads.flatMap(({ files, loads, places }) => {
         const then = times.get(at);
         const [read, changedAt] = [places.get(file), places.get(change.file)];
         const isChangedFirst = then === undefined ? (read === undefined || changedAt === undefined ? undefined : changedAt < read) : change.after <= then;
         const beside = isChangedFirst === undefined ? undefined : turnedIn(loads, change.file, file, isChangedFirst);
         if (beside === undefined || isChangedFirst === undefined) return [];
-        const said = { name: one.name, reader: { name, file, component: beside.reader }, change: { file: change.file, line: source(change.file).slice(0, change.start).split("\n").length, component: beside.change }, isBefore: !isChangedFirst };
+        const own = ranOn(files);
+        const [ownRead, ownChanged] = [own.get(file), own.get(change.file)];
+        const isLeftOut = then !== undefined && beside.isSure && read !== undefined && changedAt !== undefined && changedAt < read !== isChangedFirst && ownRead !== undefined && ownChanged !== undefined && ownChanged < ownRead === isChangedFirst;
+        const said = { name: one.name, reader: { name, file, component: beside.reader }, change: { file: change.file, line: source(change.file).slice(0, change.start).split("\n").length, component: beside.change }, isBefore: !isChangedFirst, isSure: beside.isSure, by: then === undefined ? "imports" as const : "build" as const, isLeftOut };
         return [{ ...placed(change), code: ss2027.code, severity: ss2027.severity, message: ss2027.message(said), fix: ss2027.fix(said) }];
       });
     }));
