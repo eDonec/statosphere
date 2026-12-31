@@ -90,7 +90,7 @@ import { editsOf, isControl } from "./controls.ts";
 import { isFirstValue, settledBy } from "./first.ts";
 import { assignmentOf, computes } from "./classify.ts";
 import { writtenBy, consumedBy, type ContextRead, type Fact, fieldRead, handlerImports, isFunctionAt, isTested, livenessOf, statePlace, patternField, type SharedFact, shareable, sharedOf, usedAsShared } from "./facts.ts";
-import { type Hand, type Held, type HeldValues, giftsOf, handsOf, heldBy, isEmpty, isHeldTag, isInnerName, type Named, propsNeeded } from "./forms.ts";
+import { type Hand, type Held, type HeldValues, giftsOf, handsOf, heldBy, isEmpty, isHeldTag, isInnerName, type Named, propsNeeded, settledIn } from "./forms.ts";
 import { givenBy, type GivenProps, type GivenSpread } from "./gifts.ts";
 import { controlHandlers, controlValues, type Feed, type Gift as ControlGift, type LooseFeed } from "./heard.ts";
 import { links } from "./lists.ts";
@@ -331,6 +331,7 @@ export interface Gift extends GivenProps {
   opening: number;
   target: Target;
   handed: Pass["handed"];
+  settled: readonly string[];
 }
 
 interface SlotTag {
@@ -1212,7 +1213,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
     const gift = givenBy(tree, opening, (spread) => placeOf(tree, file, opening, spread));
     if (gift.names.length + gift.spreads.length > 0) {
       const target = inNamespace(tree, opening.tagName) ?? importedAs(tree, jsxTagName(opening)) ?? { local: jsxTagName(opening) };
-      gives.set(within, [...(gives.get(within) ?? []), { ...gift, opening: opening.getStart(), target, handed: handedOn(opening) }]);
+      gives.set(within, [...(gives.get(within) ?? []), { ...gift, opening: opening.getStart(), target, handed: handedOn(opening), settled: settledIn(tree, opening) }]);
     }
     if (handed.length > 0) hands.set(within, [...(hands.get(within) ?? []), ...handed]);
     const given = giftsOf(tree, opening);
@@ -1750,7 +1751,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
   const hasSlots = [...modules.values()].some(({ slotted }) => slotted.size > 0);
   const hasTags = hasSlots || [...modules.values()].some(({ shaped }) => shaped.size > 0);
   // What the text of each tag gives, and whether a spread of an object may hold more.
-  const named = new Map<string, { names: readonly string[]; isVague: boolean }>(hasTags ? [...modules].flatMap(([file, { gives }]) => [...gives].flatMap(([name, gifts]) => gifts.map(({ opening, names, spreads }) => [`${keyOf(file, name)}\n${opening}`, { names, isVague: spreads.some(({ own }) => !own) }] as const))) : []);
+  const named = new Map<string, { names: readonly string[]; settled: readonly string[]; vague: readonly GivenSpread[] }>(hasTags ? [...modules].flatMap(([file, { gives }]) => [...gives].flatMap(([name, gifts]) => gifts.map(({ opening, names, spreads, settled }) => [`${keyOf(file, name)}\n${opening}`, { names, settled, vague: spreads.filter(({ own }) => !own) }] as const))) : []);
   const handsAt = new Map<string, Hand[]>();
   if (hasTags) for (const [file, { hands }] of modules) for (const [name, all] of hands) for (const hand of all) {
     const at = `${keyOf(file, name)}\n${hand.at}`;
@@ -1765,7 +1766,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     // A value that the text does not settle may be any function of the site.
     const isSeen = (prop: string): boolean => {
       const own = hands.filter((hand) => hand.except === undefined && hand.prop === prop);
-      return use?.isVague !== true && own.every(({ held }) => held.open !== true) && (own.length > 0 || use?.names.includes(prop) !== true);
+      return use?.vague.some(({ except }) => !except.includes(prop)) !== true && own.every(({ held }) => held.open !== true) && (own.length > 0 || use?.names.includes(prop) !== true || use.settled.includes(prop));
     };
     return new Map([...(heldBy.get(to)?.keys() ?? [])].filter((prop) => !shaped.has(`${to}\n${prop}`) || isSeen(prop)).map((prop) => {
       const written = hands.filter((hand) => hand.except === undefined && hand.prop === prop);

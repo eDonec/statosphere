@@ -390,6 +390,12 @@ export function handsOf(tree: SourceFile, opening: JsxTagged): Hand[] {
   })];
 }
 
+export const settledIn = (tree: SourceFile, { attributes }: JsxTagged): string[] => attributes.properties.filter(isJsxAttribute).filter((attribute) => {
+  const value = attributeValue(attribute);
+  const held = value === undefined || isStringLiteral(unwrapAll(value)) || isNumericLiteral(unwrapAll(value)) ? undefined : heldBy(tree, value);
+  return held === undefined || (isEmpty(held) && held.open !== true);
+}).map(jsxAttributeName);
+
 // The attributes that hold markup, which a component may write or add to.
 export function giftsOf(tree: SourceFile, opening: JsxTagged): Hand[] {
   if (isHostTag(opening) || providedContext(opening) !== undefined || slotUses.has(opening)) return [];

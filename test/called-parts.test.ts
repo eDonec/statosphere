@@ -142,3 +142,54 @@ describe("a function given to a reader of a context", () => {
     match(html("live/index.html"), /<i[^>]*>a!<\/i>/);
   });
 });
+
+describe("a function that a component picks out of a prop", () => {
+  const picks = `type Draw = (props: { n: number; end: string }) => JSX.Element;
+const given = (n: number) => ({ n });
+const Item = ({ n, draw }: { key?: number; n: number; draw?: Draw }) => <li>{draw ? draw({ ...given(n), end: "." }) : <u>{n}</u>}</li>;
+const Items = ({ rows, draw }: { rows: readonly number[]; draw?: Draw }) => <ul>{rows.map((n, i) => <Item key={i} n={n} draw={draw} />)}</ul>;
+export const List = ({ rows, label }: { rows: readonly number[]; label?: boolean | null | Draw }) => <Items rows={rows} draw={typeof label === "function" ? label : undefined} />;
+`;
+  for (const label of ["label", "label={true}", "label={false}", "label={null}", "label={undefined}", ""]) {
+    it(`stays with the build beside a live list with ${label === "" ? "nothing" : `\`${label}\``}`, async () => {
+      const { diagnostics, html, scripts } = await run({
+        index: 'import { List } from "../list.tsx";\nexport default () => <main><List rows={[1, 2]} label={({ n }) => <b>{n}</b>} /></main>;\n',
+        live: `import { List } from "../list.tsx";\nexport default function Page() {\n  let rows = $state([1, 2]);\n  return <main><button onClick={() => (rows = [3])}>Change</button><List rows={rows} ${label} /></main>;\n}\n`,
+      }, picks);
+      deepEqual(diagnostics, []);
+      equal(html("index.html"), "<main><ul><li><b>1</b></li><li><b>2</b></li></ul></main>");
+      equal(scripts("index.html"), 0);
+      match(html("live/index.html"), /<u[^>]*>1<\/u>/);
+    });
+  }
+});
+
+describe("a function written beside a spread of an object", () => {
+  const spreads = (tag: string): string => `type Shape = (props: { index: number }) => JSX.Element;
+const Data = $context<{ data: readonly number[] }>();
+export const Chart = ({ data, children }: { data: readonly number[]; children: JSX.Element }) => <Data.Provider value={{ data }}><div>{children}</div></Data.Provider>;
+const band = (at: number): { at: number } => ({ at });
+export const Bar = ({ shape }: { shape?: Shape }) => <section>{shape ? ${tag} : <u>plain</u>}</section>;
+const Bars = ({ at, shape }: { at: number; shape: Shape }) => {
+  const { data } = $use(Data);
+  return <ul title={String(at)}>{data.map((value, index) => <Slot key={value} index={index} shape={shape} />)}</ul>;
+};
+const Slot = ({ index, shape }: { key?: number; index: number; shape: Shape }) => <li>{shape({ index })}</li>;
+`;
+  const pages = {
+    index: `import { Bar, Chart } from "../list.tsx";\nexport default () => <main><Chart data={[1, 2]}><Bar shape={${chooser}} /></Chart></main>;\n`,
+    live: 'import { Bar, Chart } from "../list.tsx";\nexport default function Page() {\n  let data = $state([1]);\n  return <main><button onClick={() => (data = [2])}>Change</button><Chart data={data}><Bar /></Chart></main>;\n}\n',
+  };
+
+  it("is the one that is written after the spread", async () => {
+    const { diagnostics, html, scripts } = await run(pages, spreads("<Bars {...band(1)} shape={shape} />"));
+    deepEqual(diagnostics, []);
+    equal(html("index.html"), '<main><div><section><ul title="1"><li><i>other</i></li><li><b>second</b></li></ul></section></div></main>');
+    equal(scripts("index.html"), 0);
+  });
+
+  it("may be another one where the spread comes later", async () => {
+    const { diagnostics } = await run(pages, spreads("<Bars shape={shape} {...band(1)} />"));
+    deepEqual([...new Set(diagnostics.map(({ code }) => code))], ["SS1900"]);
+  });
+});
