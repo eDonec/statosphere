@@ -23,6 +23,7 @@ import type { Session } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
 import { sourceRootOf } from "../config/library.ts";
 import { byCodeUnit } from "../router/routes.ts";
+import { orderKey, textsKey } from "./kept-order.ts";
 import { apartPrefix, asWritten, oncePrefix, walkFrom, withImports, withoutApart } from "./module-order.ts";
 import { namedSwaps, orderOf, startedBy, swapsIn, withoutWaits, wrapFor } from "./run-order.ts";
 import type { Start } from "./start-order.ts";
@@ -316,6 +317,8 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
     }
   };
 
+  let last: { texts: string; order: string; result: Awaited<ReturnType<typeof bundled>>["result"] } | undefined;
+
   const inOrder = async (components: readonly LiveComponent[]) => {
     if (!dev) [apart, once] = [[], []];
     for (;;) {
@@ -325,7 +328,16 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
         return bundled(components);
       });
       if (options.named === true) return { result: made, siteResolve };
+      const texts = dev ? textsKey(made) : undefined;
+      if (last !== undefined && texts === last.texts) return { result: last.result, siteResolve };
       const result = await written(components, made);
+      const key = texts === undefined ? "" : orderKey(result.metafile, (module) => Object.values(atLoad(module)).join());
+      if (texts !== undefined && key === last?.order) {
+        const settled = withoutApart(result);
+        last = { texts, order: key, result: settled };
+        return { result: settled, siteResolve };
+      }
+      last = undefined;
       const order = orderOf(result.metafile, chunksWanted(result.metafile), isSeen);
       const more = order.apart.filter((module) => !apart.includes(module));
       if (more.length === 0) {
@@ -336,6 +348,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
         const wrapped = [...whole, ...wrapFor(settled.metafile, swaps.filter(({ entry }) => !whole.includes(entry)), isSeen, waits)].filter((entry) => !once.includes(entry));
         if (wrapped.length === 0) {
           diagnostics.push(...namedSwaps(swaps));
+          if (texts !== undefined && order.imports.size + swaps.length === 0) last = { texts, order: key, result: settled };
           return { result: settled, siteResolve };
         }
         once = [...once, ...wrapped].sort(byCodeUnit);

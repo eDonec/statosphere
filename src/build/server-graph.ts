@@ -30,6 +30,7 @@ import { chunksDir, sourceRootOf } from "../config/library.ts";
 import type { SourceRoot } from "../compiler/source-packages.ts";
 import { discoverRoutes } from "../router/discover.ts";
 import { byCodeUnit, type Route } from "../router/routes.ts";
+import { orderKey, textsKey } from "./kept-order.ts";
 import { apartPrefix, inSourceOrder, oncePrefix, withoutApart } from "./module-order.ts";
 import { createModuleStore, type ModuleStore } from "./module-store.ts";
 import { withoutUnkept } from "./moved-values.ts";
@@ -264,32 +265,49 @@ export function createServerGraph(
     return settle();
   };
 
-  const treeOf = (module: string) => {
+  const treeOf = (module: string, isListed: (file: string) => boolean = (file) => session.files().includes(file)) => {
     const file = resolve(absRoot, module);
-    return !session.provides(file) && !session.files().includes(file) ? undefined : session.tree(file);
+    return !session.provides(file) && !isListed(file) ? undefined : session.tree(file);
   };
-  const isSeen = (module: string): boolean => {
+  const isSeenBy = (isListed?: (file: string) => boolean) => (module: string): boolean => {
     if (module.startsWith(startPrefix) || isData(module)) return false;
-    const tree = treeOf(module);
+    const tree = treeOf(module, isListed);
     return tree === undefined || isSeenAtLoad(tree);
   };
+  const isSeen = isSeenBy();
   const waits = (module: string): boolean => {
     const tree = treeOf(module);
     return tree !== undefined && waitsAtLoad(tree);
   };
+  const orderOfAll = (metafile: Metafile): string => {
+    const files = new Set(session.files());
+    const isSeenNow = isSeenBy((file) => files.has(file));
+    return orderKey(metafile, (module) => String(isSeenNow(module)));
+  };
 
   let starts: ReadonlySet<string> = new Set();
 
-  const inOrder = async (): Promise<{ result: ReturnType<typeof inSourceOrder<Awaited<ReturnType<typeof build>>>>; swaps: readonly Swap[] }> => {
+  interface Made {
+    result: ReturnType<typeof inSourceOrder<Awaited<ReturnType<typeof build>>>>;
+    swaps: readonly Swap[];
+  }
+  let last: { texts: string; order: string; made: Made } | undefined;
+
+  const inOrder = async (): Promise<Made> => {
     for (;;) {
-      const result = inSourceOrder(await build().catch(async (error: unknown) => {
+      const built = await build().catch(async (error: unknown) => {
         if (once.length === 0) throw error;
         once = [];
         await current?.dispose();
         current = undefined;
         return build();
-      }), absRoot, renderEntryPath);
-      const swaps = swapsIn(result.metafile, isSeen, (entry) => entry === renderEntryPath || starts.has(entry));
+      });
+      const texts = dev === undefined || starts.size > 0 ? undefined : textsKey(built);
+      if (last !== undefined && texts === last.texts) return last.made;
+      const result = inSourceOrder(built, absRoot, renderEntryPath);
+      const order = texts === undefined ? "" : orderOfAll(result.metafile);
+      const isAsBefore = texts !== undefined && order === last?.order && last.made.swaps.length === 0;
+      const swaps = isAsBefore ? [] : swapsIn(result.metafile, isSeen, (entry) => entry === renderEntryPath || starts.has(entry));
       if (swaps.length > 0 && !startsApart) {
         startsApart = true;
         await current?.dispose();
@@ -297,7 +315,10 @@ export function createServerGraph(
         continue;
       }
       const more = wrapFor(result.metafile, swaps, isSeen, waits).filter((module) => !once.includes(module));
-      if (more.length === 0) return { result, swaps };
+      if (more.length === 0) {
+        last = texts === undefined ? undefined : { texts, order, made: { result, swaps } };
+        return { result, swaps };
+      }
       once = [...once, ...more].sort(byCodeUnit);
       await current?.dispose();
       current = undefined;
