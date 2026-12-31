@@ -1587,20 +1587,21 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     return fields.map((field) => statePlace(moves, field)).find((place) => place !== undefined);
   };
   const idsOf = (candidates: Iterable<Candidate>): string[] => [...candidates].filter(isComponent).map((one) => keyOf(one.file, one.name));
+  const handings = [...modules].flatMap(([file, { hands }]) => [...hands].flatMap(([name, found]) => found.map(({ to, prop, held, except, rename }) => {
+    const key = keyOf(file, name);
+    const targets = idsOf(("local" in to ? tags.get(file)?.get(name)?.get(to.local) : undefined) ?? resolveNamed(modules, find, file, to));
+    const sources = except === undefined ? held.props : [...(heldBy.get(key)?.keys() ?? [])].filter((source) => !except.includes(source));
+    return { targets, pairs: sources.flatMap((source) => {
+      const given = except === undefined ? prop : renamed(source, rename);
+      return given === undefined ? [] : [{ given, source: `${key}\n${source}` }];
+    }) };
+  }))).filter(({ targets, pairs }) => targets.length > 0 && pairs.length > 0);
   // Such props of a component, and those of the components around it that lead there.
   const leadingTo = (props: (module: ModulePasses) => Iterable<readonly [name: string, props: readonly string[]]>): Set<string> => {
     const all = new Set<string>([...modules].flatMap(([file, module]) => [...props(module)].flatMap(([name, own]) => own.map((prop) => `${keyOf(file, name)}\n${prop}`))));
     for (let size = all.size === 0 ? 0 : -1; size !== all.size; ) {
       size = all.size;
-      for (const [file, { hands }] of modules) for (const [name, found] of hands) for (const { to, prop, held, except, rename } of found) {
-        const key = keyOf(file, name);
-        const targets = idsOf(("local" in to ? tags.get(file)?.get(name)?.get(to.local) : undefined) ?? resolveNamed(modules, find, file, to));
-        const sources = except === undefined ? held.props : [...(heldBy.get(key)?.keys() ?? [])].filter((source) => !except.includes(source));
-        for (const source of sources) {
-          const given = except === undefined ? prop : renamed(source, rename);
-          if (given !== undefined && targets.some((target) => all.has(`${target}\n${given}`))) all.add(`${key}\n${source}`);
-        }
-      }
+      for (const { targets, pairs } of handings) for (const { given, source } of pairs) if (!all.has(source) && targets.some((target) => all.has(`${target}\n${given}`))) all.add(source);
     }
     return all;
   };
@@ -2033,24 +2034,45 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     }
   }
   const isReadInRow = (one: string): boolean => callers.has(one) || (testers.has(one) && functionProps.has(one));
-  const placings = shaped.size === 0 ? [] : [...modules].flatMap(([file, module]) => [...module.uses].flatMap(([name, found]) => found.map((use) => ({ file, name, key: keyOf(file, name), use, to: use.target === undefined ? [] : targetsAt(file, name, use.target) }))));
-  const placed = new Set(placings.flatMap(({ to }) => to));
-  // One that is handed around as a value, or placed outside every component, may stand anywhere.
-  const anywhere = new Set([...values, ...[...modules].flatMap(([file, { loose }]) => loose.flatMap((target) => (target === undefined ? [] : idsOf(reachedBy(file, target)))))]);
+  const readsOf = new Map<string, Set<string>>();
+  const asksUnder = new Set<string>();
+  if (shaped.size > 0) for (const [file, { lives }] of modules) for (const [name, { contexts: own, uses: imported }] of lives) {
+    const read = [...own.map((one) => contextKey(file, { local: one.name })), ...imported.map(({ specifier, name: from }) => contextKey(file, { specifier, name: from }))].filter((one) => one !== undefined);
+    const key = keyOf(file, name);
+    readsOf.set(key, new Set(read));
+    if (madeBy(key).length > 0) for (const one of read) asksUnder.add(one);
+  }
+  const providersOf = new Map<string, typeof provided>();
+  if (asksUnder.size > 0) for (const one of provided) {
+    const context = contextKey(one.file, one.provider.context);
+    if (context !== undefined) providersOf.set(context, [...(providersOf.get(context) ?? []), one]);
+  }
+  for (const context of asksUnder) for (const { key } of providersOf.get(context) ?? []) for (const one of readsOf.get(key) ?? []) asksUnder.add(one);
+  const placings = asksUnder.size === 0 ? [] : [...modules].flatMap(([file, module]) => [...module.uses].flatMap(([name, found]) => found.map((use) => ({ file, name, key: keyOf(file, name), use, to: use.target === undefined ? [] : targetsAt(file, name, use.target) }))));
+  const placedBy = readersOf(placings, ({ to }) => to);
   const upwards = (from: Iterable<string>): Set<string> => {
     const all = new Set(from);
-    for (let size = -1; size !== all.size; ) {
-      size = all.size;
-      for (const { key, to } of placings) if (to.some((one) => all.has(one))) all.add(key);
-    }
+    for (const one of all) for (const at of placedBy.get(one) ?? []) all.add(placings[at]?.key ?? one);
     return all;
   };
-  const providersOf = new Map<string, Set<string>>();
-  if (placings.length > 0) for (const { file, provider } of provided) {
-    const context = contextKey(file, provider.context);
-    if (context !== undefined && !providersOf.has(context)) providersOf.set(context, upwards(provided.filter((one) => contextKey(one.file, one.provider.context) === context).map(({ key }) => key)));
-  }
-  const placeUnder = (context: string, providing: ReadonlySet<string>): boolean => {
+  // One that is handed around as a value, or placed outside every component, may stand anywhere.
+  const anywhere = new Set([...values, ...[...modules].flatMap(([file, { loose }]) => loose.flatMap((target) => (target === undefined ? [] : idsOf(reachedBy(file, target)))))]);
+  const leading = upwards([...readsOf].filter(([key, read]) => [...read].some((one) => asksUnder.has(one)) && (madeBy(key).length > 0 || [...asksUnder].some((context) => providersOf.get(context)?.some((one) => one.key === key) === true))).map(([key]) => key));
+  const components = placings.length === 0 ? [] : [...modules].flatMap(([file, { takes }]) => [...takes.keys()].map((name) => keyOf(file, name))).filter((key) => leading.has(key));
+  const ways = placings.flatMap(({ file, name, key, use, to }) => {
+    const ends = to.filter((one) => leading.has(one));
+    return ends.length === 0 ? [] : [{ file, key, use, to: ends, around: use.within.map(({ target, at }) => ({ at, by: target === undefined ? undefined : targetsAt(file, name, target) })) }];
+  });
+  const searches = [...asksUnder].flatMap((context) => {
+    const providers = providersOf.get(context) ?? [];
+    if (providers.length === 0) return [];
+    const providing = upwards(providers.map(({ key }) => key));
+    // A layout has its page inside it, which no tag says.
+    const isAround = [...providing].some((key) => basename(key.split("\n")[0] ?? "").startsWith("_layout."));
+    const steps = ways.map((way) => ({ ...way, around: way.around.filter(({ by }) => by === undefined || by.some((one) => providing.has(one))), providers: providers.filter(({ key, provider }) => key === way.key && way.use.providers.includes(provider.opening)) }));
+    return [{ context, providing, steps, free: components.filter((key) => anywhere.has(key) || (isAround && !placedBy.has(key))) }];
+  });
+  const placeUnder = ({ context, providing, steps, free }: (typeof searches)[number]): boolean => {
     const known = under.get(context) ?? new Map<string, Tags>();
     under.set(context, known);
     let isNew = false;
@@ -2063,13 +2085,8 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
       known.set(key, all);
       isNew = true;
     };
+    for (const key of free) put(key, new Map());
     const always = upwards([...providing].filter((key) => isOwn(key, key.split("\n")[0] ?? "", context)));
-    // A layout has its page inside it, which no tag says.
-    const isAround = [...providing].some((key) => basename(key.split("\n")[0] ?? "").startsWith("_layout."));
-    for (const module of modules) for (const name of module[1].takes.keys()) {
-      const key = keyOf(module[0], name);
-      if (anywhere.has(key) || (isAround && !placed.has(key))) put(key, new Map());
-    }
     // What a value of a provider brings into it: undefined for nothing, and no parts for any.
     const broughtBy = (key: string, file: string, needs: readonly string[], origin: Origin): Tags | undefined => {
       if (causeOf(key, file, needs, [origin]) === undefined) return undefined;
@@ -2077,13 +2094,9 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
       if (from !== undefined) return under.get(from)?.get(key);
       return (origin.kind === "prop" ? live.get(key)?.get(origin.name)?.tags : undefined) ?? new Map();
     };
-    for (const { file, name, key, use, to } of placings) {
-      const isLive = use.within.some(({ target, at }) => {
-        const around = target === undefined ? undefined : targetsAt(file, name, target);
-        return around === undefined || (around.some((one) => providing.has(one)) && (passing.has(`${key}\n${at}`) || around.some((one) => always.has(one)) || follows(key, file, [], use.row)));
-      });
-      const brought = provided.filter((one) => one.key === key && use.providers.includes(one.provider.opening) && contextKey(file, one.provider.context) === context)
-        .flatMap(({ provider: { fields, needs } }) => fields.flatMap(({ from, first }) => [...from, ...(late.has(key) ? first : [])].flatMap((origin) => broughtBy(key, file, needs, origin) ?? [])));
+    for (const { file, key, use, to, around, providers } of steps) {
+      const isLive = around.some(({ at, by }) => by === undefined || passing.has(`${key}\n${at}`) || by.some((one) => always.has(one)) || follows(key, file, [], use.row));
+      const brought = providers.flatMap(({ provider: { fields, needs } }) => fields.flatMap(({ from, first }) => [...from, ...(late.has(key) ? first : [])].flatMap((origin) => broughtBy(key, file, needs, origin) ?? [])));
       const own = known.get(key);
       for (const from of [...(isLive ? [undefined] : []), ...brought, ...(own === undefined ? [] : [own])]) for (const one of to) put(one, tagsAt(key, file, use.opening, one, from) ?? new Map());
     }
@@ -2151,7 +2164,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
         changed = true;
       }
     }
-    for (const [context, providing] of providersOf) if (contexts.get(context.slice("context\n".length))?.followed === true && placeUnder(context, providing)) changed = true;
+    for (const search of searches) if (contexts.get(search.context.slice("context\n".length))?.followed === true && placeUnder(search)) changed = true;
     for (const key of order) {
       for (const edge of edges.get(key) ?? []) {
         const { file, to, prop, place, value, row, whole, inner, handler, functions = [], except, given, spreads, handed: passedOn, needs, opening, hidden, settledBy, called, named, rename, tag: held } = edge;
