@@ -1757,26 +1757,34 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     const at = `${keyOf(file, name)}\n${hand.at}`;
     handsAt.set(at, [...(handsAt.get(at) ?? []), hand]);
   }
+  // What each prop of `to` that holds a tag gets from one use: components by name, and what comes with props of the component around it.
+  const sourcesOf = new Map<string, readonly { prop: string; ids: readonly string[]; from: readonly string[] }[]>();
+  const sourcesAt = (key: string, file: string, opening: number, to: string): readonly { prop: string; ids: readonly string[]; from: readonly string[] }[] => {
+    const at = `${key}\n${opening}`;
+    const known = sourcesOf.get(`${at}\n${to}`);
+    if (known !== undefined) return known;
+    const hands = handsAt.get(at) ?? [];
+    const use = named.get(at);
+    const found = [...(heldBy.get(to)?.keys() ?? [])].flatMap((prop) => {
+      const written = hands.filter((hand) => hand.except === undefined && hand.prop === prop);
+      // A value that the text does not settle may be any function of the site.
+      const isSeen = use?.vague.some(({ except }) => !except.includes(prop)) !== true && written.every(({ held }) => held.open !== true) && (written.length > 0 || use?.names.includes(prop) !== true || use.settled.includes(prop));
+      if (!isSeen && shaped.has(`${to}\n${prop}`)) return [];
+      if (written.length > 0) return [{ prop, ids: written.flatMap(({ held }) => [...idsOf(namedBy(modules, find, file, held))]), from: written.flatMap(({ held }) => held.props) }];
+      const from = hands.flatMap(({ except, rename }) => {
+        const name = except === undefined ? undefined : sourceName(prop, rename);
+        return name === undefined || except?.includes(name) === true ? [] : [name];
+      });
+      return [{ prop, ids: [], from }];
+    });
+    sourcesOf.set(`${at}\n${to}`, found);
+    return found;
+  };
   // The components that one use gives in the props of `to` that hold a tag, where what it passes came with `from`.
   const tagsAt = (key: string, file: string, opening: number, to: string, from: Tags | undefined): Tags | undefined => {
     if (!hasTags) return undefined;
     const given = (prop: string): Iterable<string> => from?.get(prop) ?? idsOf(heldBy.get(key)?.get(prop)?.values() ?? []);
-    const hands = handsAt.get(`${key}\n${opening}`) ?? [];
-    const use = named.get(`${key}\n${opening}`);
-    // A value that the text does not settle may be any function of the site.
-    const isSeen = (prop: string): boolean => {
-      const own = hands.filter((hand) => hand.except === undefined && hand.prop === prop);
-      return use?.vague.some(({ except }) => !except.includes(prop)) !== true && own.every(({ held }) => held.open !== true) && (own.length > 0 || use?.names.includes(prop) !== true || use.settled.includes(prop));
-    };
-    return new Map([...(heldBy.get(to)?.keys() ?? [])].filter((prop) => !shaped.has(`${to}\n${prop}`) || isSeen(prop)).map((prop) => {
-      const written = hands.filter((hand) => hand.except === undefined && hand.prop === prop);
-      if (written.length > 0) return [prop, new Set(written.flatMap(({ held }) => [...idsOf(namedBy(modules, find, file, held)), ...held.props.flatMap((one) => [...given(one)])]))];
-      const sources = hands.flatMap(({ except, rename }) => {
-        const name = except === undefined ? undefined : sourceName(prop, rename);
-        return name === undefined || except?.includes(name) === true ? [] : [name];
-      });
-      return [prop, new Set(sources.flatMap((one) => [...given(one)]))];
-    }));
+    return new Map(sourcesAt(key, file, opening, to).map((one) => [one.prop, new Set([...one.ids, ...one.from.flatMap((name) => [...given(name)])])]));
   };
   // The same for what a component takes back from the one it gives its props to.
   const tagsBehind = (key: string, { to, tag, except, rename }: Edge, from: Tags | undefined): Tags | undefined => {
