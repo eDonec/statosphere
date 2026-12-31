@@ -6,7 +6,7 @@ type Rest = { children?: Children } & Omit<JSX.IntrinsicElements["button"], "chi
 
 function Button({ children, ...rest }: Rest, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
-  return $h("<button", $s("button", { type: "button", ...rest }, $ctx, $file, 214, "6:32", { root: $own !== undefined, later: [$own === undefined ? $late($ctx, "dzeh", $load, $own) : $c($ctx, "dzeh", $file, [], [], $load), $own ?? ""].join("") }), ">", $t(children), "</button>");
+  return $h("<button", $s("button", { type: "button", ...rest }, $ctx, $file, 214, "6:32", { root: $own !== undefined, later: [$own === undefined ? $late($ctx, "dzeh", $load, $own) : $c($ctx, "dzeh", $file, [], [], $load, undefined, true), $own ?? ""].join("") }), ">", $t(children), "</button>");
 }
 
 function Badge({ render, children, ...props }: { render?: (props: { children?: Children }) => JSX.Element; children?: Children } & Omit<JSX.IntrinsicElements["span"], "children">, $ctx: RenderContext, $load?: string, $own?: string) {

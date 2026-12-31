@@ -1,5 +1,5 @@
 import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
-import { markerOf } from "../analyse/ids.ts";
+import { isPassed, markerOf } from "../analyse/ids.ts";
 import type { Capture, Channel, ChannelField, ComponentModel, MarkedElement, Picked, Range } from "../analyse/model.ts";
 import { isHandlerName } from "../ts/nodes.ts";
 import type { Splice } from "../splice.ts";
@@ -80,7 +80,7 @@ export function markerParts(
     });
   }
   const unmarked = name === "data-o" ? undefined : unmarkedTest(component);
-  const marks = name === "data-r" && lends(component) ? parts.map((part) => cut(out, helpers, part)) : parts;
+  const marks = name === "data-r" && (lends(component) || isSpare(component)) ? parts.map((part) => cut(out, helpers, part)) : parts;
   return unmarked === undefined ? marks : marks.map((part) => unless(out, unmarked, part));
 }
 
@@ -180,6 +180,9 @@ function lends({ holding, island, inRows, passive, takes, states, channels, give
   return !inRows && (island === "never" || island === "auto") && own.every(({ length }) => length === 0) && ((channels.length > 0 && !passive) || [...takes, ...gives].some(({ prop }) => !isHandlerName(prop))) && channels.every(({ kind }) => kind === "provider");
 }
 
+// Whether it has nothing to say on the element of the component that returns it, unless that one gives it something.
+const isSpare = ({ inner, passive, channels, captures }: ComponentModel): boolean => inner && passive && channels.length === 0 && captures.every(({ scope }) => scope !== "instance");
+
 export function rootPart(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): readonly Piece[] {
   const ids = component.channels.filter(({ kind }) => kind === "provider").map(({ id }) => id);
   const unmarked = unmarkedTest(component);
@@ -227,6 +230,7 @@ export function writeOuter(out: Splice, helpers: Set<string>, component: Compone
   if (last !== undefined) out.insert(`, ${last}`);
   if (isLent) out.insert(`, ${firstsOf(component.channels) !== 0 ? "$got ? " : ""}${component.gives.length > 0}${firstsOf(component.channels) !== 0 ? " : undefined" : ""}`);
   if (component.link) out.insert(', "link"');
+  if ((isLent || component.link) && isPassed(component, -1)) out.insert(", true");
   out.insert(passes ? "))" : ")");
 }
 
@@ -287,4 +291,5 @@ function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel,
     if (waits) out.insert(" : null");
   });
   out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}], $load${component.island === "never" || component.island === "late" ? "" : ", $data"}`);
+  if (helper === "$c" && isSpare(component)) out.insert(`${component.island === "never" || component.island === "late" ? ", undefined" : ""}, true`);
 }

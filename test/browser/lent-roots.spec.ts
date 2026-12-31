@@ -104,38 +104,64 @@ const cases: Readonly<Record<string, Case>> = {
 };
 
 const files = Object.fromEntries(Object.entries(cases).map(([name, { source }]) => [`src/pages/${name}.tsx`, `import { Asked, Axis, Behaved, Card, Chart, Counting, Direct, Framed, Guarded, Pressed, Twice } from "../parts.tsx";\n${source}export default () => <main><Example /></main>;\n`]));
-const site = `lent-roots-${process.pid}`;
-let root: string;
-let server: StaticServer;
+const plainCard = "export const Card = ({ children }: P) => <section>{children}</section>;";
+const cards: Readonly<Record<string, string>> = {
+  "": plainCard,
+  "beside a card with a live attribute": "export const Card = ({ children, gap }: P & { gap?: string }) => <section data-gap={gap}>{children}</section>;",
+  "beside a card with a live attribute inside": "export const Card = ({ children, gap }: P & { gap?: string }) => <section><i data-gap={gap}>{children}</i></section>;",
+};
+const changing = `import { Card } from "../parts.tsx";
+export default function Page() {
+  let gap = $state("a");
+  return <main><button type="button" onClick={() => (gap = "b")}>go</button><Card gap={gap}>card</Card></main>;
+}
+`;
 
-test.beforeAll(async () => {
-  root = writeSite(site, { ...devFiles, "src/parts.tsx": parts, "src/title.client.ts": 'export default (element: HTMLElement) => { element.title = "used"; };\n', ...files });
-  expect((await build({ root })).diagnostics).toEqual([]);
-  server = await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
-});
+for (const [index, [beside, card]] of Object.entries(cards).entries()) {
+  test.describe(beside === "" ? "alone" : beside, () => {
+    const site = `lent-roots-${index}-${process.pid}`;
+    let root: string;
+    let server: StaticServer;
 
-test.afterAll(async () => {
-  await server?.close();
-  removeSite(site);
-});
+    test.beforeAll(async () => {
+      const pages = beside === "" ? files : { ...files, "src/pages/changing.tsx": changing };
+      root = writeSite(site, { ...devFiles, "src/parts.tsx": parts.replace(plainCard, card), "src/title.client.ts": 'export default (element: HTMLElement) => { element.title = "used"; };\n', ...pages });
+      expect((await build({ root })).diagnostics).toEqual([]);
+      server = await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
+    });
 
-for (const [name, { texts, after, free }] of Object.entries(cases)) {
-  test(`a component that only holds a function, ${name}`, async ({ page }) => {
-    const errors: string[] = [];
-    page.on("pageerror", ({ message }) => errors.push(message));
-    const html = readFileSync(`${root}/dist/${name}/index.html`, "utf8");
-    expect(html).not.toMatch(/[\uE000-\uF8FF]/);
-    if (free === true) expect(html.match(/<script[^>]*>|data-[a-z]+=/g)).toBeNull();
-    await page.goto(`${server.url.replace(/\/$/, "")}/${name}/`);
-    const shown = page.locator("main :is(b, button)");
-    await expect(shown).toHaveText(texts.split(" "));
-    if (after !== undefined) {
-      const seen = await shown.count();
-      for (let at = 0; at < seen; at += 1) if ((await shown.nth(at).evaluate(({ tagName }) => tagName)) === "BUTTON") await shown.nth(at).click();
-      for (const added of (await shown.all()).slice(seen)) if ((await added.evaluate(({ tagName }) => tagName)) === "BUTTON") await added.click();
-      await expect(shown).toHaveText(after.split(" "));
+    test.afterAll(async () => {
+      await server?.close();
+      removeSite(site);
+    });
+
+    if (beside !== "") {
+      test("the card itself changes", async ({ page }) => {
+        await page.goto(`${server.url.replace(/\/$/, "")}/changing/`);
+        await page.getByRole("button").click();
+        await expect(page.locator("[data-gap]")).toHaveAttribute("data-gap", "b");
+      });
     }
-    if (name.startsWith("behaved")) await expect(page.locator("section")).toHaveAttribute("title", "used");
-    expect(errors).toEqual([]);
+
+    for (const [name, { texts, after, free }] of Object.entries(cases)) {
+      test(`a component that only holds a function, ${name}`, async ({ page }) => {
+        const errors: string[] = [];
+        page.on("pageerror", ({ message }) => errors.push(message));
+        const html = readFileSync(`${root}/dist/${name}/index.html`, "utf8");
+        expect(html).not.toMatch(/[\uE000-\uF8FF]/);
+        if (free === true) expect(html.match(/<script[^>]*>|data-[a-z]+=/g)).toBeNull();
+        await page.goto(`${server.url.replace(/\/$/, "")}/${name}/`);
+        const shown = page.locator("main :is(b, button)");
+        await expect(shown).toHaveText(texts.split(" "));
+        if (after !== undefined) {
+          const seen = await shown.count();
+          for (let at = 0; at < seen; at += 1) if ((await shown.nth(at).evaluate(({ tagName }) => tagName)) === "BUTTON") await shown.nth(at).click();
+          for (const added of (await shown.all()).slice(seen)) if ((await added.evaluate(({ tagName }) => tagName)) === "BUTTON") await added.click();
+          await expect(shown).toHaveText(after.split(" "));
+        }
+        if (name.startsWith("behaved")) await expect(page.locator("section")).toHaveAttribute("title", "used");
+        expect(errors).toEqual([]);
+      });
+    }
   });
 }

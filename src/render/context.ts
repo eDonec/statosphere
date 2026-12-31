@@ -86,6 +86,8 @@ export interface Outer {
   readonly inner: string[];
   // The component gives state or a handler to the one it returns.
   readonly passes?: boolean;
+  // One around the element gives something to the one it returns, whatever that takes.
+  readonly hands?: boolean;
   readonly lent?: Lent | undefined;
   place(html: string, name: string): string;
 }
@@ -468,6 +470,8 @@ function settleCuts(html: string, { isUsed, cuts }: Lent): string {
   return text;
 }
 
+const holdsMarks = (html: string, ids: readonly string[]): boolean => ids.some((id) => ["r", "t", "o", "x"].some((kind) => html.includes(` data-${kind}="${id}`)));
+
 export function lentOf(ctx: RenderContext): Root["lent"] {
   const { root, waits } = frameOf(ctx);
   return root?.waits === waits ? root.lent : undefined;
@@ -477,7 +481,7 @@ export function lentOf(ctx: RenderContext): Root["lent"] {
 export function settleLent(ctx: RenderContext, html: string): string {
   const { root } = frameOf(ctx);
   if (root?.lent === undefined) return html;
-  root.lent.isUsed ||= html.includes(` data-o="${root.id}`);
+  root.lent.isUsed ||= html.includes(` data-o="${root.id}`) || holdsMarks(settleCuts(html, { ...root.lent, isUsed: false }), root.lent.links);
   const { isUsed } = root.lent;
   const inner = settleCuts(html, root.lent).replace(markToken, (token, kind: string, id: string, n: string) => {
     if (id !== root.id) return token;

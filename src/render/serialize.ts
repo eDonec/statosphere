@@ -227,9 +227,9 @@ function shareRoot(ctx: RenderContext, opening: string, id: string, attributes: 
   return opening.slice(0, at) + written + opening.slice(at + old.length);
 }
 
-function innerAttributes(ctx: RenderContext, { id: outermost, inner, lent }: Outer, id: string, json: string | undefined, file: string, at: number, isLink = false): string {
+function innerAttributes(ctx: RenderContext, { id: outermost, inner, lent, hands }: Outer, id: string, json: string | undefined, file: string, at: number, isLink = false, isSpare = false): string {
   inner.push(id);
-  if (lent !== undefined && isLink && json === undefined) {
+  if (lent !== undefined && (isLink || (isSpare && hands !== true)) && json === undefined) {
     lent.links.push(id);
     return "";
   }
@@ -246,7 +246,7 @@ function captured(ctx: RenderContext, attribute: string, id: string, json: strin
   return written;
 }
 
-export function $q(ctx: RenderContext, id: string, file: string, values: readonly unknown[], offsets: readonly number[], load?: string, provides = "", own = "", data?: Island, gives?: boolean | "link"): Outer {
+export function $q(ctx: RenderContext, id: string, file: string, values: readonly unknown[], offsets: readonly number[], load?: string, provides = "", own = "", data?: Island, gives?: boolean | "link", hands = false): Outer {
   const lent = gives === undefined || gives === "link" ? undefined : lendOuter(ctx, id, load, own === "" ? undefined : own, gives);
   const serialised = (): string | undefined => (values.length === 0 ? undefined : serialiseAll(ctx, values, file, offsets));
   const json = lent === undefined ? serialised() : undefined;
@@ -261,6 +261,7 @@ export function $q(ctx: RenderContext, id: string, file: string, values: readonl
   return {
     id: outer?.id ?? id,
     inner,
+    hands: hands || outer?.hands === true,
     lent: outer === undefined ? lent : outer.lent,
     place(given, name) {
       const html = lent === undefined ? given : settleLent(ctx, given);
@@ -307,6 +308,7 @@ export function $c(
   offsets: readonly number[],
   load?: string,
   data?: Island,
+  isSpare = false,
 ): string {
   const json = values.length === 0 ? undefined : serialiseAll(ctx, values, file, offsets);
   const at = offsets[0] ?? 0;
@@ -314,7 +316,7 @@ export function $c(
   const component = nameIn(ctx);
   if (component !== undefined) stateOf(ctx).named.set(id, component);
   if (outer === undefined) ownRoot(ctx, id, load);
-  const write = (written: string | undefined): string => (outer === undefined ? rootAttributes(ctx, id, written, load, file, at) : innerAttributes(ctx, outer, id, written, file, at));
+  const write = (written: string | undefined): string => (outer === undefined ? rootAttributes(ctx, id, written, load, file, at) : innerAttributes(ctx, outer, id, written, file, at, false, isSpare));
   if (data === undefined || json === undefined || (data.mode === "auto" && byteLength(json) <= islandFrom)) {
     return write(json);
   }
