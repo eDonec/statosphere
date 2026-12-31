@@ -92,9 +92,7 @@ const files = {
   ...reader("only-y", 'import { y } from "./y.ts";\n', "y"),
   ...reader("only-z", 'import { z } from "./z.ts";\n', "z"),
 };
-const expected: Readonly<Record<string, string>> = { first: "3", second: "3", fourth: "2", fifth: "a", every: "z,x,y3", "every-again": "z,x,y3", private: "p,x2", privatex: "x", around: "p,x,q3", aroundx: "x", between: "p,x,q3", "between-too": "p,x,q3", betweenx: "x", ring: "c,b,a1", "ring-too": "c,b,a1", due: "a,c,b,d2", "due-too": "a,c,b,d2", passes: "c,a,b1", "passes-too": "c,a,b1", "only-x": "x", "only-y": "y", "only-z": "z" };
-
-const entered: Readonly<Record<string, string>> = { sides: "b,a1", "sides-too": "b,a1", "other-side": "a,b1" };
+const expected: Readonly<Record<string, string>> = { first: "3", second: "3", fourth: "2", fifth: "a", every: "z,x,y3", "every-again": "z,x,y3", private: "p,x2", privatex: "x", around: "p,x,q3", aroundx: "x", between: "p,x,q3", "between-too": "p,x,q3", betweenx: "x", ring: "c,b,a1", "ring-too": "c,b,a1", due: "a,c,b,d2", "due-too": "a,c,b,d2", passes: "c,a,b1", "passes-too": "c,a,b1", "only-x": "x", "only-y": "y", "only-z": "z", sides: "b,a1", "sides-too": "b,a1", "other-side": "a,b1" };
 
 const afterClick: Readonly<Record<string, readonly string[]>> = { "one-two": ["1:m", "1:m,n,o"], "two-one": ["1:n,o", "1:n,o,m"], slow: ["1:m,n,o"], beside: ["1:first", "1:first,last"], "beside-late": ["1:first", "1:first,last"] };
 
@@ -111,15 +109,15 @@ for (const mode of ["build", "dev"]) {
     }
     try {
       const shown: Record<string, string> = {};
-      for (const name of [...Object.keys(expected), ...Object.keys(entered)]) {
+      for (const name of Object.keys(expected)) {
         await page.goto(new URL(`/${name}/`, project.url).href);
         const button = page.locator("main button");
         const first = await button.textContent();
         await button.click();
         await expect(button).toHaveText(/^1:/);
-        shown[name] = name in entered ? `${await button.textContent()}` : `${first} ${await button.textContent()}`;
+        shown[name] = `${first} ${await button.textContent()}`;
       }
-      expect.soft(shown).toEqual(Object.fromEntries([...Object.entries(expected).map(([name, text]) => [name, `0:${text} 1:${text}`]), ...Object.entries(entered).map(([name, text]) => [name, `1:${text}`])]));
+      expect.soft(shown).toEqual(Object.fromEntries(Object.entries(expected).map(([name, text]) => [name, `0:${text} 1:${text}`])));
       for (const [name, wanted] of Object.entries(afterClick)) {
         await page.goto(new URL(`/${name}/`, project.url).href);
         const buttons = page.locator("main button");

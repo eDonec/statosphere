@@ -4,12 +4,19 @@ import type { Route } from "../router/routes.ts";
 
 export type Request =
   | { id: number; kind: "import"; url: string; noted: readonly string[]; near?: readonly string[] | undefined }
-  | { id: number; kind: "load"; url: string; site: SiteInfo; noted: readonly string[]; near?: readonly string[] | undefined }
+  | { id: number; kind: "load"; url: string; site: SiteInfo; noted: readonly string[]; near?: readonly string[] | undefined; alone?: Alone | undefined }
   | { id: number; kind: "moved"; among?: readonly string[] | undefined }
-  | { id: number; kind: "trace"; url: string; noted: readonly string[]; keys: readonly string[]; declarations: readonly string[] }
+  | { id: number; kind: "trace"; url: string; noted: readonly string[]; keys: readonly string[]; declarations: readonly string[]; alone?: Alone | undefined }
   | { id: number; kind: "paths"; route: string }
   | { id: number; kind: "render"; route: string; index: number }
   | { id: number; kind: "renderFile"; route: string; index: number; pages?: readonly BuiltPage[] };
+
+export interface Alone {
+  route: string;
+  files: readonly string[];
+  module: string;
+  layouts: readonly string[];
+}
 
 export interface SiteInfo {
   site: string;

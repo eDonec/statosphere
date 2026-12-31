@@ -52,6 +52,7 @@ export interface ServerBuild {
   placesOf: (files: readonly string[]) => ReadonlyMap<string, number>;
   chunks: ReadonlyMap<string, string>;
   isSeen: (module: string) => boolean;
+  startsOf: (files: readonly string[]) => Promise<ReadonlyMap<string, string>>;
 }
 
 export interface RegisteredComponent extends LiveComponent {
@@ -277,6 +278,8 @@ export function createServerGraph(
     return tree !== undefined && waitsAtLoad(tree);
   };
 
+  const starts = new Set(routeFiles(routes));
+
   const inOrder = async (): Promise<{ result: ReturnType<typeof inSourceOrder<Awaited<ReturnType<typeof build>>>>; swaps: readonly Swap[] }> => {
     for (;;) {
       const result = inSourceOrder(await build().catch(async (error: unknown) => {
@@ -286,7 +289,7 @@ export function createServerGraph(
         current = undefined;
         return build();
       }), absRoot, renderEntryPath);
-      const swaps = swapsIn(result.metafile, isSeen, (entry) => entry === renderEntryPath);
+      const swaps = swapsIn(result.metafile, isSeen, (entry) => entry === renderEntryPath || starts.has(entry));
       if (swaps.length > 0 && !startsApart) {
         startsApart = true;
         await current?.dispose();
@@ -326,7 +329,7 @@ export function createServerGraph(
         const errors = (error as Partial<BuildFailure>).errors ?? [];
         // What a refused module emits is not worth an error of its own.
         if (errors.length === 0 || !errors.every(({ pluginName, location }) => pluginName === "" && location !== null && refused.has(location.file))) throw error;
-        return { entryUrl: "", written: [], inputs: new Set(), watched: watched(), modules: new Map(), assets: [], diagnostics: [...record.diagnostics].sort(compareDiagnostics), components: [], models: new Map(), codes: new Map(), mapStack: async (stack) => stack, placesOf: () => new Map(), chunks: new Map(), isSeen: () => true };
+        return { entryUrl: "", written: [], inputs: new Set(), watched: watched(), modules: new Map(), assets: [], diagnostics: [...record.diagnostics].sort(compareDiagnostics), components: [], models: new Map(), codes: new Map(), mapStack: async (stack) => stack, placesOf: () => new Map(), chunks: new Map(), isSeen: () => true, startsOf: async () => new Map() };
       }
       const { result, swaps } = made;
       const outputs = Object.entries(result.metafile.outputs);
@@ -336,6 +339,7 @@ export function createServerGraph(
       const code = result.outputFiles
         .filter((output) => used.has(toRootPath(absRoot, output.path)))
         .map((output) => ({ path: toRootPath(store.dir, output.path), contents: output.contents }));
+      const started = new Map<string, OutputAsset>();
       const failed = record.diagnostics.some((d) => d.severity === "error");
       const written = failed ? [] : await store.write(code);
       return {
@@ -354,6 +358,17 @@ export function createServerGraph(
         placesOf: placesIn(result.metafile),
         chunks: chunksOf(result.metafile),
         isSeen,
+        async startsOf(files) {
+          const found = new Map(outputs.flatMap(([output, { entryPoint = "" }]) => (files.includes(entryPoint) ? [[entryPoint, output] as const] : [])));
+          const needed = new Set([...found.values()].flatMap((output) => [...reachable(result.metafile, output)]));
+          const more = result.outputFiles
+            .filter((output) => needed.has(toRootPath(absRoot, output.path)) && !used.has(toRootPath(absRoot, output.path)))
+            .map((output) => ({ path: toRootPath(store.dir, output.path), contents: output.contents }))
+            .filter(({ path }) => !started.has(path));
+          for (const file of more) started.set(file.path, file);
+          if (more.length > 0) await store.write([...code, ...started.values()]);
+          return new Map([...found].map(([file, output]) => [file, pathToFileURL(resolve(absRoot, output)).href]));
+        },
         mapStack: createStackMap({ root: absRoot, metafile: result.metafile, files: result.outputFiles, lines: result.lines, mapped: mapped() }),
       };
     },

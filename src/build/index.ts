@@ -14,6 +14,7 @@ import { asciiUrl, redirectClash, redirectLinks, redirectStub, redirectsOf, redi
 import { byCodeUnit, matchRoute, outputFile, type Route, withBase } from "../router/routes.ts";
 import { budgetReport, checkBudgets, gzipBytes, type Measured } from "./budgets.ts";
 import { buildClient, type ClientBuild } from "./client-graph.ts";
+import { routesAlone, writtenBy } from "./route-modules.ts";
 import { changesUnseen, type MovedPage, reachable, readBy } from "./moved-values.ts";
 import { buildCss } from "./css-graph.ts";
 import { pageEntry } from "./entry.ts";
@@ -24,7 +25,7 @@ import { inlineScript } from "./inline.ts";
 import { buildLibrary } from "./library.ts";
 import { checkLinks } from "./links.ts";
 import { createManifest, type Listed, manifestName } from "./manifest.ts";
-import type { Link, SiteInfo, Usage } from "./protocol.ts";
+import type { Alone, Link, SiteInfo, Usage } from "./protocol.ts";
 import { createRenderPool, type RenderPool, trace } from "./render-pool.ts";
 import { capturesOf, measuredComponents, type PageReport, pageScript, type Report } from "./report.ts";
 import { cacheDir, createServerGraph, graphRoutes, rootLayoutOf, type ServerBuild, type ServerGraph } from "./server-graph.ts";
@@ -132,7 +133,8 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     if (hasError(discovered.diagnostics)) return failed(discovered.diagnostics);
     const { routes } = discovered;
 
-    session = openSession(join(root, "tsconfig.json"));
+    const opened = openSession(join(root, "tsconfig.json"));
+    session = opened;
     graph = createServerGraph(config, routes, session, root);
     const server = await graph.rebuild();
     mapStack = server.mapStack;
@@ -152,10 +154,17 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       ...(config.workers === "auto" ? {} : { maxWorkers: config.workers }),
       ...(options.renderTimeoutMs === undefined ? {} : { renderTimeoutMs: options.renderTimeoutMs }),
     });
+    const changed = await pool.changed();
+    const alone = changed.length === 0
+      ? new Map<Route, Alone>()
+      : await routesAlone(routes, routes, server, (await trace(server.entryUrl, noted, changed, [])).changes, readBy(root, session).read, async () =>
+          writtenBy((await buildClient({ config, root, session: opened, components: server.components, models: server.models, named: true })).sources, server.components));
+    pool.part(alone);
     const planned = await pool.paths();
     if (planned.diagnostics.length > 0) return failed(planned.diagnostics);
     const rendered = await pool.render();
     const moved = await pool.moved();
+    const { movedOn } = pool;
     const files = await pool.renderFiles();
 
     const inline = config.scripts === "inline";
@@ -187,17 +196,22 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
         ? undefined
         : await buildClient({ config, root, session, components: started, models, split, direct: true, sourceMaps: options.sourceMaps === true && !inline });
     if (client !== undefined && hasError(client.diagnostics)) return failed(client.diagnostics);
-    const unseen =
-      client === undefined || moved.length === 0
-        ? []
-        : await changesUnseen({
-            moved,
-            client: await buildClient({ config, root, session, components: started, models, split, named: true }),
-            ...readBy(root, session),
-            modules: server.modules,
-            pages: rendered.map(({ route, usage }) => ({ files: routeFiles([route]), components: loadsOf(usage.components) })),
-            trace: (keys, declarations) => trace(server.entryUrl, noted, keys, declarations),
-          });
+    const groups = [{ pages: rendered.filter(({ route }) => !alone.has(route)), moved, only: undefined }, ...[...alone].map(([own, only]) => ({ pages: rendered.filter(({ route }) => route === own), moved: movedOn(own), only }))].filter(({ pages, moved }) => pages.length > 0 && moved.length > 0);
+    const compared = client === undefined || groups.length === 0 ? undefined : await buildClient({ config, root, session, components: started, models, split, named: true });
+    const found = new Map<string, Diagnostic>();
+    if (compared !== undefined) {
+      for (const { pages, moved, only } of groups) {
+        for (const one of await changesUnseen({
+          moved,
+          client: compared,
+          ...readBy(root, session),
+          modules: server.modules,
+          pages: pages.map(({ route, usage }) => ({ files: routeFiles([route]), components: loadsOf(usage.components) })),
+          trace: (keys, declarations) => trace(server.entryUrl, noted, keys, declarations, only),
+        })) found.set(JSON.stringify(one), one);
+      }
+    }
+    const unseen = [...found.values()];
     const prefix = publicPath(config.base);
     const serverAssets = new Set(server.assets.map((file) => file.path));
     const clientFiles = (client?.files ?? []).filter((file) => !serverAssets.has(file.path));

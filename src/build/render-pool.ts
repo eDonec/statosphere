@@ -7,7 +7,7 @@ import ss2003 from "../compiler/diagnostics/ss2003.ts";
 import { keyOf, type Moved, type Traced } from "../render/changed.ts";
 import { realPath } from "../real-path.ts";
 import { byCodeUnit, outputFile, pageUrl, type Route, withBase } from "../router/routes.ts";
-import type { BuiltPage, Request, Response, SiteInfo, PageUsage, WorkerError } from "./protocol.ts";
+import type { Alone, BuiltPage, Request, Response, SiteInfo, PageUsage, WorkerError } from "./protocol.ts";
 
 export interface RenderPoolOptions {
   entryUrl: string;
@@ -44,6 +44,9 @@ export interface PathsResult {
 }
 
 export interface RenderPool {
+  changed(): Promise<readonly string[]>;
+  part(routes: ReadonlyMap<Route, Alone>): void;
+  movedOn(route: Route): readonly Moved[];
   paths(): Promise<PathsResult>;
   render(): Promise<readonly RenderedPage[]>;
   moved(): Promise<readonly Moved[]>;
@@ -174,10 +177,10 @@ function joined(all: readonly (readonly Moved[])[]): readonly Moved[] {
 }
 
 // Loads the modules once more, in a worker of its own, and sees which statements change the values.
-export async function trace(url: string, noted: readonly string[], keys: readonly string[], declarations: readonly string[]): Promise<Traced> {
+export async function trace(url: string, noted: readonly string[], keys: readonly string[], declarations: readonly string[], alone?: Alone): Promise<Traced> {
   const lane = openLane(defaultRenderTimeoutMs, () => 1);
   try {
-    const [answer] = answersOf(await Promise.allSettled([lane.send({ kind: "trace", url, noted, keys, declarations }, "Loading the render entry again")]), (one) => one);
+    const [answer] = answersOf(await Promise.allSettled([lane.send({ kind: "trace", url, noted, keys, declarations, alone }, "Loading the render entry again")]), (one) => one);
     return answer?.kind === "trace" ? answer.seen : { changes: [], times: [], ran: [], digests: [] };
   } finally {
     await lane.terminate();
@@ -218,6 +221,9 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
   let closed = false;
   const opened: Lane[] = [];
   const lanes: Lane[] = [];
+  const changed = new Set<string>();
+  let parted: ReadonlyMap<Route, Alone> = new Map();
+  const made = new Map<Route, { paths: Outcome; pages: readonly PromiseSettledResult<Outcome>[]; moved: readonly Moved[] }>();
   const home = new Map<Route, Lane>();
 
   const open = async (): Promise<void> => {
@@ -225,6 +231,7 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
     opened.push(lane);
     const outcome = await lane.send({ kind: "load", url: entryUrl, site, noted }, "Loading the render entry");
     if (!outcome.ok) throw thrown(outcome.error);
+    if (outcome.answer.kind === "load") for (const key of outcome.answer.changed) changed.add(key);
     lanes.push(lane);
     join?.(lane);
   };
@@ -277,14 +284,20 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
     });
   };
 
-  const settle = async <T extends { route: Route }>(items: readonly T[], send: (lane: Lane, item: T) => Promise<Outcome>): Promise<PromiseSettledResult<Outcome>[]> => {
+  const settle = async <T extends { route: Route }>(items: readonly T[], send: (lane: Lane, item: T) => Promise<Outcome>, known: (item: T) => Outcome | PromiseSettledResult<Outcome> | undefined = () => undefined): Promise<PromiseSettledResult<Outcome>[]> => {
     const byRoute = new Map<Route, number[]>();
-    for (const [index, { route }] of items.entries()) {
+    const settled: PromiseSettledResult<Outcome>[] = [];
+    for (const [index, item] of items.entries()) {
+      const { route } = item;
+      const found = known(item);
+      if (found !== undefined) {
+        settled[index] = "ok" in found ? { status: "fulfilled", value: found } : found;
+        continue;
+      }
       const indexes = byRoute.get(route);
       if (indexes === undefined) byRoute.set(route, [index]);
       else indexes.push(index);
     }
-    const settled: PromiseSettledResult<Outcome>[] = [];
     await share([...byRoute.keys()], async (lane, route) => {
       const indexes = byRoute.get(route) ?? [];
       const found = await Promise.allSettled(indexes.map((index) => send(lane, items[index] as T)));
@@ -298,16 +311,46 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
     return lane.send({ kind: "paths", route: route.pattern }, `\`paths\` of the route ${named(route)}`);
   };
 
+  const makeAlone = async (route: Route, alone: Alone): Promise<void> => {
+    const lane = openLane(timeoutMs, () => ++id);
+    opened.push(lane);
+    try {
+      answersOf(await Promise.allSettled([lane.send({ kind: "load", url: entryUrl, site, noted, alone }, `Loading the modules of the route ${named(route)}`)]), () => undefined);
+      const paths = await askPaths(lane, route);
+      const count = paths.ok && paths.answer.kind === "paths" ? paths.answer.params.length : 0;
+      const pages = await Promise.allSettled(Array.from({ length: count }, (_, index) => lane.send({ kind: "render", route: route.pattern, index }, `Rendering a page of the route ${named(route)}`)));
+      const moved = lane.stopped ? [] : answersOf(await Promise.allSettled([lane.send({ kind: "moved" }, "Comparing the values of the modules")]), (answer) => (answer.kind === "moved" ? answer.moved : [])).flat();
+      made.set(route, { paths, pages, moved });
+    } finally {
+      await lane.terminate();
+    }
+  };
+
   const ready = (): NonNullable<typeof planned> => {
     if (planned === undefined) throw new Error("`paths` must succeed with no diagnostic before pages are rendered.");
     return planned;
   };
 
   return {
+    async changed() {
+      await start();
+      return [...changed].sort(byCodeUnit);
+    },
+
+    part(routes) {
+      parted = routes;
+    },
+
+    movedOn: (route) => made.get(route)?.moved ?? [],
+
     async paths() {
       await start();
+      const waiting = [...parted];
+      await Promise.all(Array.from({ length: Math.min(most, waiting.length) }, async () => {
+        for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) await makeAlone(...next);
+      }));
       const routes = site.routes.filter((route) => route.kind !== "file" || route.params.length > 0);
-      const settled = await settle(routes.map((route) => ({ route })), (lane, { route }) => askPaths(lane, route));
+      const settled = await settle(routes.map((route) => ({ route })), (lane, { route }) => askPaths(lane, route), ({ route }) => made.get(route)?.paths);
       const diagnostics: Diagnostic[] = [];
       const lists: (readonly Readonly<Record<string, string>>[])[] = [];
       for (const result of settled) {
@@ -368,7 +411,7 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
           { kind: "render", route: page.route.pattern, index: page.index },
           `Rendering the page ${page.url} of the route ${named(page.route)}`,
         );
-      });
+      }, ({ route, index }) => made.get(route)?.pages[index]);
       return answersOf(settled, (answer, index) => {
         const page = pages[index] as PlannedPage;
         if (answer.kind !== "render") throw new Error(`The render worker answered ${answer.kind} for ${page.url}.`);

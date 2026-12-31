@@ -4,6 +4,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { BuildFailure, Message } from "esbuild";
 import { arrangedOn } from "../build/index.ts";
+import { fileOf, routesAlone, writtenBy } from "../build/route-modules.ts";
 import { changesUnseen, reachable, readBy } from "../build/moved-values.ts";
 import { buildClient, type ClientBuild, type ClientGraph, createClientGraph } from "../build/client-graph.ts";
 import { type CssBuild, type CssGraph, createCssGraph } from "../build/css-graph.ts";
@@ -11,7 +12,7 @@ import { finalisePage } from "../build/finalise.ts";
 import { createModuleStore } from "../build/module-store.ts";
 import { gzipBytes } from "../build/budgets.ts";
 import { capturedFields, findComponent } from "../build/report.ts";
-import type { SiteInfo, Usage } from "../build/protocol.ts";
+import type { Alone, SiteInfo, Usage } from "../build/protocol.ts";
 import { trace } from "../build/render-pool.ts";
 import { createServerGraph, rootLayoutOf, type ServerBuild, type ServerGraph } from "../build/server-graph.ts";
 import type { StackMap } from "../build/stack-map.ts";
@@ -370,9 +371,26 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     return made;
   };
 
-  const unseenIn = async (build: GoodBuild, route: Route, usage: Usage): Promise<Diagnostic[]> => {
+  const partedBy = new WeakMap<readonly string[], Map<Route, Alone | undefined>>();
+  const aloneOf = async (build: GoodBuild, route: Route): Promise<Alone | undefined> => {
+    const { server, routes } = build;
+    const changed = await renderer.changed();
+    if (opened === undefined || changed.length === 0) return undefined;
+    const known = partedBy.get(changed) ?? new Map<Route, Alone | undefined>();
+    partedBy.set(changed, known);
+    if (known.has(route)) return known.get(route);
+    const { session } = opened;
+    const own = server.placesOf(routeFiles([route]));
+    const found = changed.some((key) => own.has(fileOf(key)))
+      ? await routesAlone(routes, [route], server, await renderer.changes(), readBy(root, session).read, async () => writtenBy((await comparedClient(build, session)).sources, server.components.map(({ id, file }) => ({ id: buildId(id), file }))))
+      : undefined;
+    known.set(route, found?.get(route));
+    return known.get(route);
+  };
+
+  const unseenIn = async (build: GoodBuild, route: Route, usage: Usage, alone: Alone | undefined): Promise<Diagnostic[]> => {
     if (opened === undefined || usage.components.length === 0) return [];
-    const moved = await renderer.moved(reachable(build.server));
+    const moved = await renderer.moved(reachable(build.server), alone);
     if (moved.length === 0) return [];
     return changesUnseen({
       moved,
@@ -380,7 +398,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       ...readBy(root, opened.session),
       modules: build.server.modules,
       pages: [{ files: routeFiles([route]), components: usage.components.map(({ id, load }) => ({ id: buildId(id), load })) }],
-      trace: (keys, declarations) => trace(build.server.entryUrl, reachable(build.server), keys, declarations),
+      trace: (keys, declarations) => trace(build.server.entryUrl, reachable(build.server), keys, declarations, alone),
     });
   };
 
@@ -435,13 +453,14 @@ export function createDevSite(options: DevSiteOptions): DevSite {
         const build = good;
         if (build === undefined) return { ok: false, errors };
         try {
-          let rendered = await renderer.page(route, params);
+          const own = await aloneOf(build, route);
+          let rendered = await renderer.page(route, params, own);
           if (rendered === undefined) return undefined;
-          let unseen = await unseenIn(build, route, rendered.usage);
-          if (unseen.length > 0 && (await renderer.renew())) {
+          let unseen = await unseenIn(build, route, rendered.usage, own);
+          if (unseen.length > 0 && own === undefined && (await renderer.renew())) {
             rendered = await renderer.page(route, params);
             if (rendered === undefined) return undefined;
-            unseen = await unseenIn(build, route, rendered.usage);
+            unseen = await unseenIn(build, route, rendered.usage, own);
           }
           const { usage, html: written } = rendered;
           report(markWritten([...usage.diagnostics, ...unseen], build.server.models));
@@ -477,7 +496,8 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     file: (route, params) =>
       serial(async () => {
         try {
-          const body = await renderer.file(route, params);
+          const build = good;
+          const body = await renderer.file(route, params, async (other) => (build === undefined ? undefined : aloneOf(build, other)));
           return body === undefined ? undefined : { ok: true, body };
         } catch (error) {
           return { ok: false, errors: shownOf(await mapped(error)) };

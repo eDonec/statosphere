@@ -12,7 +12,7 @@ import { gzipBytes } from "./budgets.ts";
 import { inlineHashes } from "./hash.ts";
 import { serverModuleResolver } from "./module-resolve.ts";
 import { createPathsStore, type PathsEntry } from "./paths-store.ts";
-import type { BuiltPage, Request, Response, SiteInfo, WorkerError } from "./protocol.ts";
+import type { Alone, BuiltPage, Request, Response, SiteInfo, WorkerError } from "./protocol.ts";
 
 type Module = Readonly<Record<string, unknown>>;
 type RenderEntry = Readonly<Record<string, { module: Module; layouts: readonly Module[] }>>;
@@ -73,9 +73,9 @@ function serve(port: MessagePort): void {
   let folder: string | undefined;
   let isTouched = false;
 
-  const importEntry = async (url: string, near?: readonly string[]): Promise<unknown> => {
+  const importEntry = async (url: string, near?: readonly string[], from = url): Promise<unknown> => {
     if (folder === undefined) {
-      folder = new URL(".", url).href;
+      folder = new URL(".", from).href;
       registerHooks({ resolve: serverModuleResolver(folder) });
     }
     const isOther = keptNow(near);
@@ -84,6 +84,14 @@ function serve(port: MessagePort): void {
     } finally {
       isTouched ||= isOther();
     }
+  };
+
+  const importRoutes = async (url: string, alone: Alone | undefined, near?: readonly string[]): Promise<{ routes?: RenderEntry }> => {
+    if (alone === undefined) return (await importEntry(url, near)) as { routes?: RenderEntry };
+    const modules = new Map<string, Module>();
+    for (const file of alone.files) modules.set(file, (await importEntry(file, undefined, url)) as Module);
+    const moduleAt = (file: string): Module => modules.get(file) as Module;
+    return { routes: { [alone.route]: { module: moduleAt(alone.module), layouts: alone.layouts.map(moduleAt) } } };
   };
 
   const state = () => {
@@ -183,7 +191,7 @@ function serve(port: MessagePort): void {
         return { id, ok: true, kind: "import" };
       case "load": {
         note(request.noted);
-        const imported = (await importEntry(request.url, request.near)) as { routes?: RenderEntry };
+        const imported = await importRoutes(request.url, request.alone, request.near);
         if (imported.routes === undefined) throw new Error(`\`${request.url}\` exports no \`routes\`.`);
         loaded = { entry: imported.routes, site: request.site };
         const touched = isTouched;
@@ -198,7 +206,7 @@ function serve(port: MessagePort): void {
           const settled = hurried();
           const later = follow(ranLater);
           watch(request.keys, request.declarations, later);
-          await importEntry(request.url);
+          await importRoutes(request.url, request.alone);
           await settled();
           later.end();
           ranLater(undefined);
