@@ -551,11 +551,13 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const isInside = (fn: Node): boolean => !isFunctionDeclaration(fn) && components.some(({ body }) => body !== undefined && body !== (fn as ComponentFunction).body && body.getStart() <= fn.getStart() && fn.end <= body.end);
   const placed = new Map([...placedFunctions(tree)].filter(([, name]) => input.named?.includes(name)));
   let resting = false;
+  let keeping = false;
   let feeding = false;
   for (const fn of components) {
     const forms = formsAt.get(fn.getStart()) ?? [];
     const still = stillParameter(forms);
     if (still !== "") resting = true;
+    if (still.includes("$unheld(")) keeping = true;
     const fed = fedParameter(forms);
     if (fed !== "") feeding = true;
     const written = forms.length === 0 ? "$ctx: RenderContext" : parametersOf(forms, `${data(forms.find(({ island }) => island !== "never")?.island)}${still}${fed}`);
@@ -672,6 +674,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   };
   if (models.some((component) => component.live && component.core === undefined)) e.helpers.add("$c");
   if (resting) e.helpers.add("$rests");
+  if (keeping) e.helpers.add("$unheld");
   if (feeding) e.helpers.add("$fills");
   if (models.some(showsLate)) e.helpers.add("$shows");
   if (handlerMembers.some(({ range }) => componentAround(range) !== undefined)) e.helpers.add("$member");
@@ -1004,7 +1007,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     if (nothing !== undefined) {
       const run = once(node, () => {
         e.helpers.add("$bare");
-        out.insert(`${nothing.empty ? "return " : ""}$bare($own, `);
+        out.insert(`${nothing.empty ? "return " : ""}$bare($ctx, $own, `);
         if (nothing.empty) out.insert("undefined");
         else emitNode(node);
         out.insert(`${nothing.guard ? ', "guard"' : ""})${nothing.empty ? ";" : ""}`);

@@ -109,11 +109,15 @@ const isPlainRow = (component: ComponentModel): boolean => component.inRows && f
 
 export const stillTest = (component: ComponentModel): string => (followedContexts(component).length > 0 ? "$still" : component.inRows ? "!$own" : "$own === undefined");
 
+// Whether all that it takes are functions to write with. They are called again where a context changes, and nothing else of the parent reaches it.
+const mayKeep = (component: ComponentModel): boolean => component.takes.length > 0 && !component.inRows && component.takes.every(({ prop }) => !isHandlerName(prop)) && [component.receives, component.gives, component.handlers].every(({ length }) => length === 0);
+
 export function stillParameter(forms: readonly ComponentModel[]): string {
   const found = forms.filter(({ passive }) => passive);
   const tests = new Set(found.flatMap(followedContexts).map(({ name, context }) => `$rests($ctx, ${context ?? name})`));
   if (tests.size === 0) return "";
-  return `, $still = ${[...(found.some(isOwned) ? ["$own === undefined"] : []), ...tests].join(" && ")}`;
+  const owned = found.filter(isOwned);
+  return `, $still = ${[...(owned.length === 0 ? [] : [owned.every(mayKeep) ? "$unheld($ctx, $own) !== undefined" : "$own === undefined"]), ...tests].join(" && ")}`;
 }
 
 // Whether each context that this component reads has the values of its fields.
@@ -197,7 +201,7 @@ export function rootPart(out: Splice, helpers: Set<string>, component: Component
   return [
     unmarked === undefined ? root : unless(out, unmarked, root, component.passive && component.mayHold && !component.rootless ? place : undefined),
     ids.length === 0 ? "" : unmarked === undefined ? scopes : unless(out, unmarked, scopes),
-    ...(component.receives.length + component.takes.length === 0 ? [] : [() => out.insert('$own ?? ""')]),
+    ...(component.receives.length + component.takes.length === 0 ? [] : [() => out.insert(component.passive && unmarked === "$still" && mayKeep(component) ? '($still ? $unheld($ctx, $own) : $own) ?? ""' : '$own ?? ""')]),
   ];
 }
 
@@ -216,9 +220,13 @@ export function writeOuter(out: Splice, helpers: Set<string>, component: Compone
   const ids = component.channels.filter(({ kind }) => kind === "provider").map(({ id }) => id);
   writeRoot(out, helpers, component, source, "$q");
   const owned = component.receives.length + component.takes.length > 0;
-  if (ids.length > 0 || owned) out.insert(`, ${literal(ids.join(" "))}`);
-  if (owned) out.insert(", $own");
-  if (component.island === "late") out.insert(`${ids.length > 0 || owned ? "" : ', ""'}${owned ? "" : ', ""'}, $data`);
+  const isLent = lends(component);
+  const last = component.island === "late" ? "$data" : isLent || component.link ? "undefined" : undefined;
+  if (ids.length > 0 || owned || last !== undefined) out.insert(`, ${literal(ids.join(" "))}`);
+  if (owned || last !== undefined) out.insert(owned ? ", $own" : ', ""');
+  if (last !== undefined) out.insert(`, ${last}`);
+  if (isLent) out.insert(`, ${firstsOf(component.channels) !== 0 ? "$got ? " : ""}${component.gives.length > 0}${firstsOf(component.channels) !== 0 ? " : undefined" : ""}`);
+  if (component.link) out.insert(', "link"');
   out.insert(passes ? "))" : ")");
 }
 

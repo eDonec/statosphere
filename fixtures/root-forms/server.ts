@@ -21,7 +21,7 @@ function Slot({ render, children }: { render: (props: { children?: Children }) =
 
 function FieldError({ children, ...props }: { children?: Children } & Omit<JSX.IntrinsicElements["p"], "children">, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
-  if (!children) return $bare($own, null);
+  if (!children) return $bare($ctx, $own, null);
   return $h("<p", $s("p", { role: "alert", ...props }, $ctx, $file, 863, "19:26", { root: $own !== undefined, later: [$own === undefined ? $late($ctx, "dfjs", $load, $own) : $c($ctx, "dfjs", $file, [], [], $load), $own ?? ""].join("") }), ">", $t(children), "</p>");
 }
 

@@ -786,7 +786,7 @@ function writeComponent(e: ServerEmit, opening: JsxTagged, children: readonly Ch
   const idle = e.live?.isIdle(opening) === true;
   if (idle) {
     e.helpers.add("$bare").add("$h").add("$t");
-    e.out.insert("$t($bare($own, $h(");
+    e.out.insert("$t($bare($ctx, $own, $h(");
   }
   if (isMarked) {
     e.helpers.add("$m");
