@@ -5,7 +5,7 @@ import ss2022 from "../compiler/diagnostics/ss2022.ts";
 import ss2023 from "../compiler/diagnostics/ss2023.ts";
 import { type Contents, contentsOf, current, isAlike, isGrown, isHeld, keyOf, type Look, lookedAt, type Moved, nextLook, type Own, type Statement, whenOf } from "./changed.ts";
 import { comparison, readFrom } from "./comparison.ts";
-import { isPlain, isRead, partLeft, plainIn, type Reading, sameIn, whole } from "./readings.ts";
+import { isFinished, isPlain, isRead, partLeft, plainIn, type Reading, sameIn, shapeIn, whole } from "./readings.ts";
 
 interface Shipped {
   own: Own;
@@ -42,7 +42,7 @@ interface ShippedMove extends Omit<Moved, "plain" | "shape" | "digest"> {
   part: string | undefined;
 }
 
-function movedIn(library: string, keys: readonly string[], reads: Readonly<Record<string, readonly Reading[]>> | undefined, runs: readonly string[] | undefined, isAsLoaded: (one: Shipped) => boolean): ShippedMove[] {
+function movedIn(library: string, keys: readonly string[], reads: Readonly<Record<string, readonly Reading[]>> | undefined, runs: readonly string[] | undefined, beside: { started: ReadonlySet<string>; isMount: boolean }, isAsLoaded: (one: Shipped) => boolean): ShippedMove[] {
   const times = new Map(keys.flatMap((key) => {
     const time = shipped.get(library)?.get(key)?.time;
     return time === undefined ? [] : [[key, time] as const];
@@ -58,12 +58,18 @@ function movedIn(library: string, keys: readonly string[], reads: Readonly<Recor
     const plain = plainIn(first);
     const at = key.lastIndexOf("#");
     const moved = { file: key.slice(0, at), name: key.slice(at + 1), start: own.start, end: own.end, part: partLeft(key.slice(at + 1), readings, sameIn(first, own), plain) };
-    const unseen = statements.filter(({ file, declares, isWhole, isMeant, ...change }) => !isMeant && isRead(readings, change, times, plain) && !(isWhole ? runs?.includes(file) === true : declares.some((name) => keys.includes(keyOf({ file, name })))));
+    const isInOrder = !beside.isMount || readings.every(({ at }) => at === undefined);
+    const isRunBeside = (file: string): boolean => isInOrder && beside.started.has(file);
+    const unseen = statements.filter(({ file, declares, isWhole, isMeant, ...change }) => {
+      if (isMeant || (isWhole ? runs?.includes(file) === true || isRunBeside(file) : declares.some((name) => keys.includes(keyOf({ file, name }))))) return false;
+      const isBefore = (reading: Reading): boolean => isWhole && !change.isUnsure && !(beside.isMount && beside.started.has(file)) && reading.before?.includes(file) === true && isFinished(reading, plain, shapeIn(first));
+      return isRead(readings.filter((reading) => !isBefore(reading)), change, times, plain);
+    });
     return [...unseen.map((statement) => ({ ...moved, isLate: false, statement })), ...(own.isCache || !isLater || !isRead(readings, { same: sameIn(one.last, own), after: Number.POSITIVE_INFINITY }, times, plain) ? [] : [{ ...moved, isLate: true }])];
   });
 }
 
-function changedIn({ package: name, kept }: LibraryManifest, { components, diagnostics }: Pick<Usage, "components" | "diagnostics">): { found: Diagnostic[]; changed: Diagnostic[] } {
+function changedIn({ package: name, kept, components: known }: LibraryManifest, { components, diagnostics }: Pick<Usage, "components" | "diagnostics">, isMount: boolean): { found: Diagnostic[]; changed: Diagnostic[] } {
   if (kept === undefined) return { found: [...diagnostics], changed: [] };
   const compared = new Map<Shipped, boolean>();
   const isAsLoaded = (one: Shipped): boolean => {
@@ -71,7 +77,8 @@ function changedIn({ package: name, kept }: LibraryManifest, { components, diagn
     compared.set(one, isSame);
     return isSame;
   };
-  const found = [...new Set(components.flatMap(({ id, inner = [] }) => [id, ...inner]))].flatMap((id) => (Object.hasOwn(kept.names, id) ? movedIn(name, kept.names[id] ?? [], kept.reads[id], kept.runs[id], isAsLoaded) : []));
+  const started = new Set(components.flatMap(({ id, load }) => (load === "eager" && Object.hasOwn(known, id) ? (known[id]?.runs ?? []) : [])));
+  const found = [...new Set(components.flatMap(({ id, inner = [] }) => [id, ...inner]))].flatMap((id) => (Object.hasOwn(kept.names, id) ? movedIn(name, kept.names[id] ?? [], kept.reads[id], kept.runs[id], { started, isMount }, isAsLoaded) : []));
   const said = found.map(({ name, statement, part, ...own }): Diagnostic => {
     const { file, start, end } = statement === undefined || statement.isUnsure ? own : statement;
     const value = { name, inProgram: true, part };

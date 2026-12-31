@@ -6,6 +6,7 @@ export interface Reading {
   isHanded?: boolean;
   copied?: readonly string[];
   isDone?: boolean;
+  before?: readonly string[];
   writes?: "value" | "contents";
 }
 

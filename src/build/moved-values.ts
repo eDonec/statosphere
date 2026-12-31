@@ -154,17 +154,33 @@ export interface KeptValues {
   files: readonly string[];
 }
 
-export async function valuesKept(server: Pick<ServerBuild, "components" | "modules" | "codes">, buildNamed: () => Promise<Pick<ClientBuild, "sources" | "holds">>, read: MovedInput["read"]): Promise<KeptValues | undefined> {
+export async function valuesKept(server: Pick<ServerBuild, "components" | "modules" | "codes">, entries: readonly string[], buildNamed: () => Promise<Pick<ClientBuild, "sources" | "holds">>, read: MovedInput["read"]): Promise<KeptValues | undefined> {
   const own = reachable(server).flatMap((file) => partsOf(server.codes.get(file) ?? "").flatMap(({ what, name }) => (what === "own" ? [{ file, name }] : [])));
   if (own.length === 0) return undefined;
   const { sources, holds } = await buildNamed();
+  const ran = [...server.codes].flatMap(([file, code]) => partsOf(code).flatMap(({ what, name }) => (what === "ran" ? [{ file, isWhole: name === "whole" }] : [])));
+  const whole = new Set(ran.flatMap(({ file, isWhole }) => (isWhole ? [file] : [])));
+  const places = entries.map((entry) => placesOf([entry], server.modules));
+  const known = new Map<string, readonly string[]>();
+  const runAfter = (reader: string): readonly string[] => {
+    const found = known.get(reader) ?? [...whole].filter((file) => {
+      const all = places.filter((one) => one.has(file));
+      return all.length > 0 && all.every((one) => (one.get(reader) ?? Number.POSITIVE_INFINITY) < (one.get(file) ?? 0));
+    }).sort(byCodeUnit);
+    known.set(reader, found);
+    return found;
+  };
+  const readingIn = ({ copied, isDone, ...reading }: Reading): Reading => {
+    const before = reading.at === undefined ? [] : runAfter(reading.at.slice(0, reading.at.lastIndexOf("#")));
+    return before.length === 0 ? reading : { ...reading, ...(copied === undefined ? {} : { copied }), ...(isDone === undefined ? {} : { isDone }), before };
+  };
   const names = new Map<string, readonly string[]>();
   const reads = new Map<string, Readonly<Record<string, readonly Reading[]>>>();
   for (const [id, source] of sources) {
     const script = read(source);
     const found = own.map(keyOf).filter((key) => script.declares(key));
     const partly = found.flatMap((key) => {
-      const readings = [...new Map(script.readings(key).map(({ copied: _copied, isDone: _isDone, ...one }) => [JSON.stringify(one), one])).values()];
+      const readings = [...new Map(script.readings(key).map(readingIn).map((one) => [JSON.stringify(one), one])).values()];
       return readings.some(({ path, at, writes }) => path.length === 0 && at === undefined && writes === undefined) ? [] : [[key, readings] as const];
     });
     if (partly.filter(([, readings]) => readings.length === 0).length === found.length) continue;
@@ -172,8 +188,6 @@ export async function valuesKept(server: Pick<ServerBuild, "components" | "modul
     if (partly.length > 0) reads.set(id, Object.fromEntries(partly));
   }
   if (names.size === 0) return undefined;
-  const ran = [...server.codes].flatMap(([file, code]) => partsOf(code).flatMap(({ what, name }) => (what === "ran" ? [{ file, isWhole: name === "whole" }] : [])));
-  const whole = new Set(ran.flatMap(({ file, isWhole }) => (isWhole ? [file] : [])));
   const runs = new Map([...names.keys()].map((id) => [id, [...(holds.get(id) ?? [])].filter((file) => whole.has(file)).sort(byCodeUnit)] as const).filter(([, files]) => files.length > 0));
   return { names, reads, runs, files: [...new Set([...own, ...ran].map(({ file }) => file))].sort(byCodeUnit) };
 }

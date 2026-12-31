@@ -23,6 +23,21 @@ export const Page = () => <html lang="en"><head><title>a</title></head><body><Co
 const list = "export const list: number[] = [];\n";
 const fill = 'import { list } from "./list";\nconst fill = (to: number[]): void => { to.push(1); };\nfill(list);\n';
 
+const held = "export const held = { seen: 1, list: [1] };\n";
+const readFirst = (start: string, read = "start", imports = 'import { start } from "./start";\nimport "./fill";'): Files => ({
+  "src/held.ts": held,
+  "src/start.ts": `import { held } from "./held";\nexport const start = ${start};\n`,
+  "src/fill.ts": 'import { held } from "./held";\nheld.seen += 1;\nheld.list.push(2);\n',
+  "src/page.tsx": pageOf(imports, read),
+});
+const beside = (first: string, count = "", read = "list.length", order = "<First /><Count />"): Files => ({
+  "src/list.ts": list,
+  "src/fill.ts": `${fill}export const two = (): number => list.length;\n`,
+  "src/first.tsx": 'import { two } from "./fill";\nexport function First() {\n  let n = $state(0);\n  return <button type="button" onClick={() => { n = two(); }}>{n}</button>;\n}\n',
+  "src/count.tsx": `import { list } from "./list";\n${read === "start" ? "const start = [...list].length;\n" : ""}export function Count() {\n  let n = $state(0);\n  return <button type="button" onClick={() => { n = ${read}; }}>{n}</button>;\n}\n`,
+  "src/page.tsx": `import "./fill";\nimport { First } from "./first";\nimport { Count } from "./count";\nexport const Page = () => <html lang="en"><head><title>a</title></head><body>${order.replace("<First", `<First${first}`).replace("<Count", `<Count${count}`)}</body></html>;\n`,
+});
+
 const refused: Readonly<Record<string, readonly [files: Files, place: string, name: string]>> = {
   "another module fills it": [{ "src/list.ts": list, "src/fill.ts": fill, "src/page.tsx": pageOf('import { list } from "./list";\nimport "./fill";', "list.length") }, "src/fill.ts:3:1", "list"],
   "its own module calls what fills it": [{ "src/page.tsx": pageOf(`${list}const fill = (to: number[]): void => { to.push(1); };\nfill(list);`, "list.length") }, "src/page.tsx:3:1", "list"],
@@ -37,6 +52,9 @@ const refused: Readonly<Record<string, readonly [files: Files, place: string, na
     "formats",
   ],
   "a function sets it": [{ "src/list.ts": "export let size = 0;\nexport const go = (): void => { size = 1; };\n", "src/fill.ts": 'import { go } from "./list";\ngo();\n', "src/page.tsx": pageOf('import { size } from "./list";\nimport "./fill";', "size") }, "src/fill.ts:2:1", "size"],
+  "another name for it was made before": [readFirst("held.list", "start.length"), "src/fill.ts:3:1", "held"],
+  "a module copies it after the change": [readFirst("held.seen", "start", 'import "./fill";\nimport { start } from "./start";'), "src/fill.ts:2:1", "held"],
+  "only a script that comes later changes it too": [beside(' load="visible"'), "src/fill.ts:3:1", "list"],
 };
 
 const quiet: Readonly<Record<string, Files>> = {
@@ -51,6 +69,12 @@ const quiet: Readonly<Record<string, Files>> = {
   "a value that a script read before": { "src/list.ts": `${list}export const size = list.length;\n`, "src/fill.ts": fill, "src/page.tsx": pageOf('import { size } from "./list";\nimport "./fill";', "size") },
   "a member beside one that changes": { "src/list.ts": 'export const stats = { seen: 0, word: "v" };\n', "src/fill.ts": 'import { stats } from "./list";\nstats.seen += 1;\n', "src/page.tsx": pageOf('import { stats } from "./list";\nimport "./fill";', "stats.word.length") },
   "a list that a script only writes to": { "src/list.ts": "const list: number[] = [];\nexport const add = (n: number): number => { list.push(n); return n; };\n", "src/fill.ts": 'import { add } from "./list";\nadd(1);\n', "src/page.tsx": pageOf('import { add } from "./list";\nimport "./fill";', "add(2)") },
+  "a number that a module of the script copied before the change": readFirst("held.seen"),
+  "a list that a module of the script copied before the change": readFirst("[...held.list]", "start.length"),
+  "a text that a module of the script made before the change": readFirst("JSON.stringify(held.list)", "start.length"),
+  "a value that another script of the page changes too": beside(""),
+  "a value that a first script of the page changes before a later one reads it": beside("", ' load="visible"'),
+  "a value that a script reads at load after another one has changed it": beside("", "", "start", "<Count /><First />"),
   "a value that no script keeps": { "src/list.ts": list, "src/fill.ts": fill, "src/page.tsx": pageOf('import { list } from "./list";\nimport "./fill";\nexport const Size = () => <i>{list.length}</i>;', "n + 1") },
 };
 
