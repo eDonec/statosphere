@@ -1193,7 +1193,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   };
   const storesOf = (file: string, path: string): Analysis | undefined => {
     const tree = session.tree(path);
-    if (!tree.text.includes("$store")) return undefined;
+    if (!tree.text.includes("$store") && !tree.text.includes("$context")) return undefined;
     const analysis = analyse({ file, root, srcDir: options.srcDir, tree, session, queries: options.queries, pageModule: false });
     options.diagnostics.push(...analysis.diagnostics);
     return analysis.diagnostics.some(({ severity }) => severity === "error") ? undefined : analysis;
@@ -1234,7 +1234,8 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     const analysis = options.models().get(file) ?? analyseStores(file, path);
     if (analysis === undefined) return undefined;
     const { model, source } = analysis;
-    if (!hasVariant(model)) return undefined;
+    // The browser runs any other module as it is written, and has no `$context`.
+    if (!hasVariant(model) && model.contexts.length === 0) return undefined;
     const names = splitNames(file);
     const variants = emitted.get(analysis) ?? new Map<string, string>();
     emitted.set(analysis, variants);
@@ -1248,7 +1249,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
       contents = options.sourceMaps === true ? withSourceMap(basename(path), source, code, ranges) : code;
       variants.set(variant, contents);
     }
-    return { contents, loader: "ts", resolveDir };
+    return { contents, loader: !hasVariant(model) && path.endsWith("x") ? "tsx" : "ts", resolveDir };
   };
 
   const { beside = new Map<string, PlainFile | undefined>() } = options;
