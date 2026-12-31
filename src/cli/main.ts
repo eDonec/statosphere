@@ -2,15 +2,18 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { type Flags, parseCommandLine } from "./args.ts";
+import type { Terminal } from "./build-output.ts";
 
 export interface Io {
   out(line: string): void;
   err(line: string): void;
+  terminal?: Terminal | undefined;
 }
 
 const processIo: Io = {
   out: (line) => process.stdout.write(`${line}\n`),
   err: (line) => process.stderr.write(`${line}\n`),
+  terminal: process.stderr.isTTY && process.env.TERM !== "dumb" ? process.stderr : undefined,
 };
 
 interface Command {
@@ -21,7 +24,7 @@ interface Command {
 
 const commands = {
   dev: { does: "serve the site for development and apply each edit", flags: ["config", "port", "host"] },
-  build: { does: "write the site or the library to its output folder", flags: ["config", "report", "sourcemap", "emit", "watch"] },
+  build: { does: "write the site or the library to its output folder", flags: ["config", "report", "sourcemap", "emit", "watch", "verbose"] },
   preview: { does: "serve the output folder", flags: ["config", "port", "host", "level"] },
   look: { does: "open built pages in a browser and report what goes wrong, or run a file of visits that click and type", flags: ["config", "report", "width"], takes: " [path|file]" },
   check: { does: "report type errors and compiler errors, and write nothing", flags: ["config", "report"] },

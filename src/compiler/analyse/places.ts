@@ -500,14 +500,16 @@ export function followPlaces(given: ReadonlyMap<string, ModulePasses>, find: Fin
 }
 
 // A first value that a component provides is still to come where the build renders the component late, so its readers take it then.
-export function followSite(modules: ReadonlyMap<string, ModulePasses>, find: Find, given: SitePasses & Reached): SitePasses & Reached & { places: ReadonlyMap<string, Places> } {
+export function followSite(modules: ReadonlyMap<string, ModulePasses>, find: Find, given: SitePasses & Reached, tell: () => void = () => undefined): SitePasses & Reached & { places: ReadonlyMap<string, Places> } {
   const giving = [...modules].flatMap(([file, { provides }]) => [...provides].flatMap(([name, found]) => (found.some(({ fields }) => fields.some(({ first }) => first.length > 0)) ? [{ file, name }] : [])));
-  let found = { ...given, places: followPlaces(modules, find, given) };
+  let found = given;
   for (let size = 0; ; ) {
-    const late = new Set(giving.filter(({ file, name }) => found.places.get(file)?.get(name)?.late === true).map(({ file, name }) => keyOf(file, name)));
-    if (late.size <= size) return found;
+    tell();
+    const places = followPlaces(modules, find, found);
+    tell();
+    const late = new Set(giving.filter(({ file, name }) => places.get(file)?.get(name)?.late === true).map(({ file, name }) => keyOf(file, name)));
+    if (late.size <= size) return { ...found, places };
     size = late.size;
-    const again = followPasses(modules, find, late);
-    found = { ...again, places: followPlaces(modules, find, again) };
+    found = followPasses(modules, find, late);
   }
 }

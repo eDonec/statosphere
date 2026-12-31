@@ -157,6 +157,7 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
     nameFunctions(tree, functions.get(file) ?? []);
   };
   const treeGeneration = new WeakMap<SourceFile, number>();
+  const given = new Map<string, { tree: SourceFile; from: readonly unknown[] }>();
   const shown = new Map<string, { own: SourceFile; tree: SourceFile; answers: readonly boolean[]; generation: number }>();
   const provided = new Map<string, Provided>();
   const included = new Map<string, { name: string; text: string }>();
@@ -317,26 +318,36 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
     generation += 1;
   };
 
+  const treeOf = (file: string): SourceFile => {
+    const module = provided.get(file);
+    const name = nameOf(file);
+    if (module !== undefined && name === undefined) {
+      const tree = showCalls(providedTree(file, module));
+      prepare(tree, file);
+      return tree;
+    }
+    return run([file], (current) => {
+      const own = sourceFile(current, name ?? file);
+      const tree = callsInside(own).length === 0 ? showCalls(own) : shownBy(current, file, own);
+      if (tree === own) treeGeneration.set(tree, generation);
+      prepare(tree, file);
+      return tree;
+    });
+  };
+
   return {
     files() {
       const names = new Set([...included.values()].map(({ name }) => resolve(name)));
       return run([config], (current) => current.project.program.getSourceFileNames()).filter((file) => names.size === 0 || !names.has(resolve(file)));
     },
     tree(file) {
-      const module = provided.get(file);
-      const name = nameOf(file);
-      if (module !== undefined && name === undefined) {
-        const tree = showCalls(providedTree(file, module));
-        prepare(tree, file);
-        return tree;
-      }
-      return run([file], (current) => {
-        const own = sourceFile(current, name ?? file);
-        const tree = callsInside(own).length === 0 ? showCalls(own) : shownBy(current, file, own);
-        if (tree === own) treeGeneration.set(tree, generation);
-        prepare(tree, file);
-        return tree;
-      });
+      const deciding = (): readonly unknown[] => [state?.snapshot, generation, provided.get(file), included.get(file), functions.get(file), places.get(file)];
+      const known = given.get(file);
+      const now = deciding();
+      if (known?.from.every((one, index) => one === now[index]) === true) return known.tree;
+      const tree = treeOf(file);
+      given.set(file, { tree, from: deciding() });
+      return tree;
     },
     types(nodes) {
       const first = nodes[0];

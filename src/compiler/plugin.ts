@@ -2,13 +2,14 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire, isBuiltin } from "node:module";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type BuildFailure, build as esbuild, type Loader, type Message, type OnLoadResult, type OnResolveArgs, type OnResolveResult, type PartialMessage, type Plugin, type PluginBuild } from "esbuild";
+import { type BuildFailure, build as esbuild, type Loader, type Message, type OnLoadResult, type OnResolveArgs, type OnResolveResult, type PartialMessage, type Plugin, type PluginBuild, type ResolveResult } from "esbuild";
 import { urlOfFile } from "../render/tokens.ts";
 import { assetToken } from "./asset-token.ts";
 import type { Route } from "../router/routes.ts";
 import { isNodeModule, nodeImport } from "./analyse/captures.ts";
 import { createModelCache, type ModelCache } from "./analyse/cache.ts";
 import { type Fact, type Facts, findFact, handedIn, tagValues, type Links, linkFacts, type ModuleFacts, moduleFacts } from "./analyse/facts.ts";
+import { groupedBy } from "./analyse/settle.ts";
 import { behaviourOf } from "./analyse/ids.ts";
 import { type Analysis, analyse, refusalOf } from "./analyse/index.ts";
 import { readsFacts } from "./analyse/load.ts";
@@ -25,7 +26,7 @@ import { besideImporter, createPluginModules, folderOf, markWritten, type Plugin
 import { Asking, isAskedAgain, OfPart, type ModuleAddress, type SiteResolve } from "./site-resolve.ts";
 import { type Aliases, aliasesOf } from "./aliases.ts";
 import { importedFrom, packageNameOf } from "./package-from.ts";
-import { forgetPackages, isOutside, modulePath, onlyTheSiteHas, packageFolderOf, resolveInPackage, resolveSourcePackage, type SourceRoot, sourcePackageOf } from "./source-packages.ts";
+import { forgetPackages, isOutside, modulePath, onlyTheSiteHas, packageFolderOf, resolveInPackage, resolveSourcePackage, sideEffectsOf, type SourceRoot, sourcePackageOf } from "./source-packages.ts";
 import { withSourceMap } from "./sourcemap.ts";
 import type { CopiedRange } from "./splice.ts";
 import { allImports, holdsComponent, importSpecifierAt, importStatementOf, isAssignable, runtimeImports, type SourceFile, topLevelNames } from "./ts/nodes.ts";
@@ -97,6 +98,7 @@ export interface ServerPluginOptions {
   testing?: boolean;
   routes: readonly Route[];
   startsApart?(): boolean;
+  again?(): boolean;
   others?: readonly string[];
   pages?: readonly string[];
   rootLayout: string | undefined;
@@ -112,6 +114,7 @@ export interface ServerPluginOptions {
   cache?: ModelCache<Compiled>;
   siblings?: SiblingCache;
   written?: ReadonlyMap<string, string>;
+  progress?: ((step: "read" | "follow" | "compile", done?: number, of?: number) => void) | undefined;
   // Where the server modules are run from. Left out where they are only written, by a library or for a test.
   runsIn?: string;
 }
@@ -142,6 +145,7 @@ export interface ClientPluginOptions {
   diagnostics: Diagnostic[];
   assets: Map<string, Uint8Array>;
   assetsBySource?: Map<string, string>;
+  beside?: Map<string, PlainFile | undefined>;
   sourceMaps?: boolean;
   devUrl?: string;
   removable?: boolean;
@@ -177,12 +181,23 @@ const importerPath = ({ namespace, importer, resolveDir }: OnResolveArgs): strin
 const upperDrive = (path: string): string => path.replace(/^[a-z]:/, (drive) => drive.toUpperCase());
 
 export function siblingFile(specifier: string, importer: string): string | undefined {
-  if (!/^\.\.?\//.test(specifier) || /(^|\/)\.{0,2}$/.test(specifier)) return undefined;
+  if (!(/^\.\.?\//.test(specifier) || isAbsolute(specifier)) || /(^|\/)\.{0,2}$/.test(specifier)) return undefined;
   const base = resolve(dirname(importer), specifier);
   const stem = /\.jsx?$/.test(base) ? base.slice(0, base.lastIndexOf(".")) : undefined;
   const typed = stem === undefined ? [] : [`${stem}.ts`, `${stem}.tsx`];
   const file = [base, `${base}.tsx`, `${base}.ts`, ...typed].find((path) => statSync(path, { throwIfNoEntry: false })?.isFile());
   return file !== undefined && upperDrive(realpathSync.native(file)) === upperDrive(file) ? file : undefined;
+}
+
+export interface PlainFile {
+  path: string;
+  sideEffects: boolean;
+}
+
+function plainFile(specifier: string, importer: string): PlainFile | undefined {
+  const path = siblingFile(specifier, importer);
+  const sideEffects = path === undefined || cssFilter.test(path) || assetFilter.test(path) ? undefined : sideEffectsOf(path);
+  return path === undefined || sideEffects === undefined ? undefined : { path, sideEffects };
 }
 
 export interface SiblingCache {
@@ -406,23 +421,44 @@ function serverState({ root, session, siteResolve, cache }: ServerPluginOptions)
     facts: new Map<string, { text: string; tree: SourceFile; named: string; found: ModuleFacts }>(),
     named: new Map<string, readonly string[]>(),
     passes: new Map<string, { text: string; tree: SourceFile; named: string; found: ModulePasses; targets: readonly Target[] }>(),
+    shown: new Map<string, readonly GivenPlace[]>(),
     written: createPluginModules(root, session, siteResolve),
+    last: { followed: undefined } as { followed: FollowedSite | undefined },
   };
 }
 
-function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, facts, named, passes, written }: ReturnType<typeof serverState>): void {
+interface FollowedSite {
+  site: Site;
+  files: ReadonlyMap<string, string>;
+  asks: readonly (readonly Ask[])[];
+  own: readonly string[];
+}
+
+interface Ask {
+  importer: string;
+  specifier: string;
+  file: string;
+  written: boolean;
+}
+
+function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, facts, named, passes, shown, written, last }: ReturnType<typeof serverState>): void {
   const { root, srcDir, record, session, queries } = options;
   const pages = new Set(options.pages ?? options.routes.filter((r) => r.kind !== "file").map((r) => r.file));
   const siblings = options.siblings ?? createSiblingCache(() => true);
   const aliases = aliasesOf(root, session);
   const direct = new Map<string, Promise<(string | undefined)[]>>();
-  const shown = new Map<string, readonly GivenPlace[]>();
-  const namesIn = (path: string): string => JSON.stringify([named.get(path) ?? [], shown.get(path) ?? []]);
+  const nameKeys = new Map<string, string>();
+  const namesIn = (path: string): string => {
+    const known = nameKeys.get(path) ?? JSON.stringify([named.get(path) ?? [], shown.get(path) ?? []]);
+    nameKeys.set(path, known);
+    return known;
+  };
   const files = new Map<string, string>();
   const resolved = new Map<string, Promise<string | undefined>>();
   const packages = new Map<string, Promise<string | undefined>>();
   const external = new Map<string, Promise<boolean>>();
   let followed: Promise<Site> | undefined;
+  let compiledCount = 0;
 
   const isOurs = (path: string): boolean => written.get(path) !== undefined || (!written.isVirtual(path) && isSiteModule(path));
 
@@ -443,6 +479,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
     const known = passes.get(path);
     if (known?.text === tree.text && known.tree === tree && known.named === namesIn(path)) return known;
     const found = reading(toRootPath(root, path), () => modulePasses(tree, toRootPath(root, path)));
+    options.progress?.("read", passes.size + 1);
     const targets = await Promise.all(found.imports.map((specifier) => (cssFilter.test(specifier) ? undefined : resolveFile(specifier, path))));
     const kept = found.imports.flatMap((specifier, index): Target[] => {
       const file = targets[index];
@@ -455,11 +492,35 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
     return read;
   };
 
+  const isAsBefore = async ({ asks }: FollowedSite): Promise<boolean> => {
+    for (const level of asks) {
+      const found = await Promise.all(level.map(({ importer, specifier }) => resolveFile(specifier, importer)));
+      if (found.some((file, index) => file !== level[index]?.file)) return false;
+      const reads = await Promise.all([...new Map(level.map((ask) => [ask.file, ask.written]))].map(async ([file, before]) => ({ file, before, ...(await written.read(file)) })));
+      cache.invalidate(reads.filter(({ changed }) => changed).map(({ file }) => toRootPath(root, file)));
+      if (reads.some(({ before, written, changed }) => changed || written !== before)) return false;
+    }
+    return true;
+  };
+
+  const recordOwn = async (own: readonly string[]): Promise<void> => {
+    for (const path of own) record.modules.set(toRootPath(root, path), { component: false, written: true, ...(await recordsOf(path, runtimeImports(session.tree(path)), new Set(), new Set())) });
+  };
+
   const findFollowed = async (): Promise<Site> => {
+    const before = last.followed;
+    last.followed = undefined;
+    if (before !== undefined && options.again?.() === true && (await isAsBefore(before))) {
+      for (const [key, file] of before.files) files.set(key, file);
+      await recordOwn(before.own);
+      last.followed = before;
+      return before.site;
+    }
     const modules = new Map<string, ModulePasses>();
     session.forgetUses();
     named.clear();
     shown.clear();
+    nameKeys.clear();
     const asked = new Map<string, Promise<boolean>>();
     const isWritten = (path: string): Promise<boolean> => {
       const found = asked.get(path) ?? written.read(path).then((read) => {
@@ -476,6 +537,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       scripts ??= new Set(session.files().map((known) => resolve(known)));
       return scripts.has(file);
     };
+    const asks: Ask[][] = [];
     const reached = new Set([...options.routes.flatMap(({ file, layouts }) => [file, ...layouts]), ...(options.others ?? [])].map((file) => resolve(root, file)).filter(isSiteModule));
     // Goes from importers to what they import a level at a time, so that the plugins load side by side as they do for esbuild.
     const follow = async (from: readonly string[], goesInto: (path: string) => boolean, keep: (path: string, found: ModulePasses) => void): Promise<void> => {
@@ -483,10 +545,11 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
         const reads = await Promise.all(
           level.map(async (path) => {
             const { found, targets } = await passesOf(path, isRead);
-            const kept = await Promise.all(targets.map(async ({ file, asked }) => !asked || (await isWritten(file)) || isRead(file)));
-            return { path, found, targets: targets.filter((_, index) => kept[index]) };
+            const writes = await Promise.all(targets.map(async ({ file, asked }) => asked && (await isWritten(file))));
+            return { path, found, targets: targets.filter(({ asked, file }, index) => !asked || writes[index] || isRead(file)), asks: targets.flatMap(({ specifier, file, asked }, index): Ask[] => (asked ? [{ importer: path, specifier, file, written: writes[index] === true }] : [])) };
           }),
         );
+        asks.push(reads.flatMap(({ asks }) => asks));
         const next: string[] = [];
         for (const { path, found, targets } of reads) {
           keep(path, found);
@@ -506,23 +569,33 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
     if (options.siteResolve.plugins.length > 0) await follow([...reached].filter(isBehaviour), () => true, () => undefined);
     const own = [...reached].filter((path) => written.get(path) !== undefined);
     if (asked.size > 0) session.include(new Map([...asked.keys()].map((path) => [path, written.typedName(path)])));
-    for (const path of own) {
-      if (!modules.has(path) || written.get(path)?.compiled === true) continue;
-      record.modules.set(toRootPath(root, path), { component: false, written: true, ...(await recordsOf(path, runtimeImports(session.tree(path)), new Set(), new Set())) });
-    }
+    const plain = own.filter((path) => modules.has(path) && written.get(path)?.compiled !== true);
+    await recordOwn(plain);
+    const linked = new Map(files);
     const links = linksTo({ live: new Map(), places: new Map(), contexts: new Map(), tags: new Map(), together: new Map(), doubted: new Set(), lost: new Map() });
+    const facts = new Map<string, Fact | undefined>();
     const find = (specifier: string, name: string, importer: string): Fact | undefined => {
       const file = fileOf(specifier, importer);
-      return file === undefined ? undefined : findFact(file, name, links);
+      if (file === undefined) return undefined;
+      const key = `${file}\n${name}`;
+      if (!facts.has(key)) facts.set(key, findFact(file, name, links));
+      return facts.get(key);
+    };
+    const forget = (path: string): void => {
+      nameKeys.delete(path);
+      facts.clear();
     };
     const name = (path: string, functions: readonly string[]): void => {
       named.set(path, functions);
+      forget(path);
       session.name(path, functions);
     };
+    options.progress?.("follow");
     // A function that a tag is given is a component too, and what it passes on may name others.
     let found = followPasses(modules, find);
     for (let changed = true; changed; ) {
       changed = false;
+      options.progress?.("follow");
       for (const path of modules.keys()) {
         const given = handedIn(path, found.tags).filter((name) => modules.get(path)?.placed.includes(name));
         const known = named.get(path) ?? [];
@@ -531,19 +604,33 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
         modules.set(path, (await passesOf(path, isRead)).found);
         changed = true;
       }
+      options.progress?.("follow");
       for (const [path, given] of givenPlaces(modules, find, found.tags)) {
         const known = shown.get(path) ?? [];
         const more = given.filter(({ at, prop }) => !known.some((one) => one.at === at && one.prop === prop));
         if (more.length === 0) continue;
         const places = [...known, ...more].sort((one, other) => one.at - other.at || (one.prop < other.prop ? -1 : 1));
         shown.set(path, places);
+        forget(path);
         session.give(path, places);
         modules.set(path, (await passesOf(path, isRead)).found);
         changed = true;
       }
       if (changed) found = followPasses(modules, find);
     }
-    return followSite(modules, find, found);
+    const site = followSite(modules, find, found, () => options.progress?.("follow"));
+    last.followed = { site, files: linked, asks, own: plain };
+    return site;
+  };
+
+  const linkedFacts = new WeakMap<Site, Map<string, Facts>>();
+  let following = 0;
+  const factsIn = (file: string, site: Site): Facts => {
+    const known = linkedFacts.get(site) ?? new Map<string, Facts>();
+    linkedFacts.set(site, known);
+    const found = known.get(file) ?? linkFacts(file, linksTo(site));
+    if (following === 0) known.set(file, found);
+    return found;
   };
 
   const importedFacts = async (path: string, specifiers: readonly string[], site: Site): Promise<Map<string, Facts>> => {
@@ -557,13 +644,40 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
         await follow(file, [...names.map((name) => name.specifier), ...stars, ...uses]);
       }
     };
-    await follow(path, specifiers);
+    following += 1;
+    try {
+      await follow(path, specifiers);
+    } finally {
+      following -= 1;
+    }
     const linked = new Map<string, Facts>();
     for (const specifier of specifiers) {
       const file = fileOf(specifier, path);
-      if (file !== undefined) linked.set(specifier, linkFacts(file, linksTo(site)));
+      if (file !== undefined) linked.set(specifier, factsIn(file, site));
     }
     return linked;
+  };
+
+  const texts = new WeakMap<Site, Readonly<Record<"placedIn" | "liveIn" | "movingIn", (name: string) => readonly string[]>>>();
+  const textsOf = (site: Site) => {
+    const known = texts.get(site);
+    if (known !== undefined) return known;
+    const byName = <T>(entries: ReadonlyMap<string, T>, textOf: (name: string, entry: T) => string) => {
+      const named = groupedBy([...entries], ([path]) => toRootPath(root, path));
+      const made = new Map<string, readonly string[]>();
+      return (name: string): readonly string[] => {
+        const found = made.get(name) ?? (named.get(name) ?? []).map(([, entry]) => textOf(name, entry));
+        made.set(name, found);
+        return found;
+      };
+    };
+    const found = {
+      placedIn: byName(site.places, (name, components) => JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { gives, written, unused, asked, always, runs, gets, inner, linked, late, unfed, deep, holds, hideable, several, apart, through, split, rowed, ends, ids, again, controls, away, calls, heard, filled }]) => [component, gives, unused, asked, always, runs, [...gets].sort(), [...written].sort((a, b) => a - b), inner, linked, late, unfed, deep, holds, hideable, several, apart, through, [...split], rowed, ends, ids, again, away, [...calls].sort(), heard, filled, ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])),
+      liveIn: byName(site.live, (name, components) => JSON.stringify([name, ...[...components].map(([component, props]) => [component, ...[...props].map(([prop, { handler, moves, given, settled, echo, text }]) => [prop, handler, moves === true, settled, echo === true, text === true, ...[...given].sort()])])])),
+      movingIn: byName(site.contexts, (name, named) => JSON.stringify([name, ...[...named].map(([context, { fields, fixed, first, unread, written, functions, asked }]) => [context, [...asked].sort(), [...fields.keys()].sort(), [...first].sort(), [...unread].sort(), [...written].sort(), [...functions].map(([field, { readers }]) => [field, ...[...readers].map((reader) => toRootPath(root, reader)).sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)), ...[...fixed.keys()].sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1))])),
+    };
+    texts.set(site, found);
+    return found;
   };
 
   const compile = async (path: string): Promise<Compiled | PartialMessage[]> => {
@@ -578,21 +692,11 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
     const given = values === undefined && handed.length === 0 ? "" : JSON.stringify([handed, [...(values ?? [])].map(([component, held]) => [component, [...held.tags], held.together.map((given) => [...given])])]);
     const own = live.get(path);
     const used = places.get(path);
+    const { placedIn, liveIn, movingIn } = textsOf(site);
     const followedBy = (imports: readonly string[]): string => {
-      const reached = new Set([file, ...imports]);
-      const placed = [...places].flatMap(([other, components]) => {
-        const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { gives, written, unused, asked, always, runs, gets, inner, linked, late, unfed, deep, holds, hideable, several, apart, through, split, rowed, ends, ids, again, controls, away, calls, heard, filled }]) => [component, gives, unused, asked, always, runs, [...gets].sort(), [...written].sort((a, b) => a - b), inner, linked, late, unfed, deep, holds, hideable, several, apart, through, [...split], rowed, ends, ids, again, away, [...calls].sort(), heard, filled, ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])] : [];
-      });
-      const found = [...live].flatMap(([other, components]) => {
-        const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...components].map(([component, props]) => [component, ...[...props].map(([prop, { handler, moves, given, settled, echo, text }]) => [prop, handler, moves === true, settled, echo === true, text === true, ...[...given].sort()])])])] : [];
-      });
-      const moving = [...contexts].flatMap(([other, named]) => {
-        const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...named].map(([context, { fields, fixed, first, unread, written, functions, asked }]) => [context, [...asked].sort(), [...fields.keys()].sort(), [...first].sort(), [...unread].sort(), [...written].sort(), [...functions].map(([field, { readers }]) => [field, ...[...readers].map((reader) => toRootPath(root, reader)).sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)), ...[...fixed.keys()].sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1))])] : [];
-      });
-      return [...found.sort(), "", ...placed.sort(), "", ...moving.sort(), String(doubted.has(path)), JSON.stringify(lost ?? []), given].join("\n");
+      const reached = [...new Set([file, ...imports])];
+      const textsIn = (of: (name: string) => readonly string[]): string[] => reached.flatMap(of).sort();
+      return [...textsIn(liveIn), "", ...textsIn(placedIn), "", ...textsIn(movingIn), String(doubted.has(path)), JSON.stringify(lost ?? []), given].join("\n");
     };
     const previous = cache.get(file);
     const fresh = previous?.ids === ids && previous.followed === followedBy(previous.imports) && ((own === undefined && contexts.size === 0) || previous.diagnostics.length === 0) && (options.cache !== undefined || previous.analysis.source === session.tree(path).text);
@@ -652,6 +756,8 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       analysis,
     };
     cache.set(file, compiled);
+    compiledCount += 1;
+    options.progress?.("compile", compiledCount, places.size === 0 ? undefined : Math.max(compiledCount, passes.size));
     return compiled;
   };
 
@@ -694,6 +800,13 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
   });
   build.onLoad({ filter: cssFilter, namespace: "file" }, () => ({ contents: "", loader: "js" }));
 
+  const packageFile = (specifier: string, importer: string, asset: boolean): Promise<string | undefined> => {
+    const key = `${dirname(importer)}\n${specifier}`;
+    const found = packages.get(key) ?? (asset ? resolveInPackage(specifier, importer, root, "browser") : resolveSourcePackage(specifier, importer, root));
+    packages.set(key, found);
+    return found;
+  };
+
   // TypeScript finds packages from the library alone, so it reads a source package that only the site has where a module of the site imports it.
   const isBuiltFor = (specifier: string, importer: string, path: string): boolean => {
     if (!onlyTheSiteHas(specifier, importer, root) || session.files().some((known) => resolve(known) === resolve(path))) return true;
@@ -732,8 +845,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
     };
     if (asset && !(await isPackage())) return undefined;
     // For the browser, as in the client build, so that both give one address.
-    const found = packages.get(key) ?? (asset ? resolveInPackage(specifier, importer, root, "browser") : resolveSourcePackage(specifier, importer, root));
-    packages.set(key, found);
+    const found = packageFile(specifier, importer, asset);
     let unread: Message[] = [];
     const path = await found.catch((error: unknown) => {
       const { errors = [] } = error as Partial<BuildFailure>;
@@ -771,6 +883,11 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
     const beside = besideImporter(from);
     const sibling = options.siteResolve.standard() ? siblings.find(aliases.asRelative(specifier, beside) ?? specifier, beside) : undefined;
     if (sibling !== undefined) return sibling;
+    if (options.siteResolve.standard() && from.pluginData === undefined && /^[^./\\#]/.test(specifier) && !isAbsolute(specifier) && !assetFilter.test(specifier) && !specifier.startsWith("stato:")) {
+      const found = await packageFile(specifier, beside, false).catch(() => undefined);
+      if (found !== undefined && isBuiltFor(specifier, beside, found)) return found;
+      if (found === undefined && aliases.targets(specifier, beside) === undefined) return undefined;
+    }
     const resolved = await build.resolve(specifier, { kind: "import-statement", importer: from.path, namespace: from.namespace, resolveDir: from.resolveDir, pluginData: from.pluginData });
     const unread = configErrors(resolved.errors);
     if (unread.length > 0) throw new UnreadConfig(unread);
@@ -1039,9 +1156,13 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   // esbuild keeps what the first import of a module says of its side effects, so every way to a module gives the answer of esbuild.
   const effects = new Map<string, Promise<boolean>>();
   build.onStart(() => effects.clear());
+  const plainEffects = (path: string): Promise<boolean> | undefined => {
+    const found = existsSync(path) ? sideEffectsOf(path) : undefined;
+    return found === undefined ? undefined : Promise.resolve(found);
+  };
   const fileAt = async (file: string, suffix?: string) => {
     const path = resolve(root, file);
-    const asked = effects.get(path) ?? build.resolve(path, { kind: "import-statement", resolveDir: root, pluginData: new Asking(undefined) }).then(({ sideEffects }) => sideEffects);
+    const asked = effects.get(path) ?? plainEffects(path) ?? build.resolve(path, { kind: "import-statement", resolveDir: root, pluginData: new Asking(undefined) }).then(({ sideEffects }) => sideEffects);
     effects.set(path, asked);
     return { path, sideEffects: await asked, ...(suffix === undefined ? {} : { suffix }) };
   };
@@ -1130,8 +1251,20 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     return { contents, loader: "ts", resolveDir };
   };
 
+  const { beside = new Map<string, PlainFile | undefined>() } = options;
+  const besideOf = async (specifier: string, { path: importer, namespace }: { path: string; namespace: string }): Promise<ResolveResult | undefined> => {
+    if (namespace !== "file" || options.siteResolve?.standard() === false) return undefined;
+    const key = `${dirname(importer)}\n${specifier}`;
+    if (!beside.has(key)) beside.set(key, plainFile(specifier, importer));
+    const found = beside.get(key);
+    if (found === undefined) return undefined;
+    const claimed = await options.siteResolve?.claim(specifier, { path: importer, namespace, resolveDir: dirname(importer) });
+    return claimed === undefined ? { errors: [], warnings: [], ...found, external: false, namespace: "file", suffix: "", pluginData: undefined } : undefined;
+  };
+
   setupReexports(build, {
     errorSource: importErrorSource,
+    besideOf,
     scopeOf({ path, namespace, suffix }) {
       if (namespace !== "file" || suffix !== "" || !isSiteModule(path)) return undefined;
       const file = toRootPath(root, path);

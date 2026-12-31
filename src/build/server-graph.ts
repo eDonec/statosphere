@@ -35,6 +35,7 @@ import { apartPrefix, inSourceOrder, oncePrefix, withoutApart } from "./module-o
 import { createModuleStore, type ModuleStore } from "./module-store.ts";
 import { withoutUnkept } from "./moved-values.ts";
 import { chunksOf, namedSwaps, orderOf, placesFrom, type Swap, swapsIn, wrapFor } from "./run-order.ts";
+import type { Progress } from "./progress.ts";
 import { createStackMap, type StackMap, writtenPrefix } from "./stack-map.ts";
 
 export interface ServerBuild {
@@ -131,6 +132,7 @@ export function createServerGraph(
   root: string,
   dev?: { store: ModuleStore; cache: ModelCache<Compiled>; siblings: SiblingCache },
   others: readonly string[] = [],
+  progress?: Progress,
 ): ServerGraph {
   const absRoot = resolve(root);
   const store = dev?.store ?? createModuleStore(cacheDir(absRoot));
@@ -160,8 +162,11 @@ export function createServerGraph(
     ...(config.library === undefined ? { runsIn: store.dir } : {}),
     ...(dev === undefined ? {} : { dev: true, cache: dev.cache, siblings: dev.siblings }),
     startsApart: () => startsApart,
+    again: () => again,
+    progress,
   };
   let startsApart = false;
+  let again = false;
   const plugin = statoPlugin(pluginOptions);
 
   const registry = (): RegisteredComponent[] => liveRegistry({ models, behaviours: record.behaviours, root: absRoot, srcDir, ids, dev: dev !== undefined });
@@ -227,9 +232,11 @@ export function createServerGraph(
     for (;;) {
       current ??= await open();
       const result = await current.rebuild();
+      again = true;
       const known = new Set(entries);
       const found = [...record.modules].flatMap(([file, { written }]) => (written === true || known.has(file) ? [] : [file]));
       if (found.length === 0) return result;
+      progress?.("link");
       entries = [...entries, ...found].sort();
       await current.dispose();
       current = undefined;
@@ -265,25 +272,22 @@ export function createServerGraph(
     return settle();
   };
 
-  const treeOf = (module: string, isListed: (file: string) => boolean = (file) => session.files().includes(file)) => {
+  let listed: ReadonlySet<string> | undefined;
+  const treeOf = (module: string) => {
     const file = resolve(absRoot, module);
-    return !session.provides(file) && !isListed(file) ? undefined : session.tree(file);
+    listed ??= new Set(session.files().map((one) => resolve(one)));
+    return !session.provides(file) && !listed.has(file) ? undefined : session.tree(file);
   };
-  const isSeenBy = (isListed?: (file: string) => boolean) => (module: string): boolean => {
+  const isSeen = (module: string): boolean => {
     if (module.startsWith(startPrefix) || isData(module)) return false;
-    const tree = treeOf(module, isListed);
+    const tree = treeOf(module);
     return tree === undefined || isSeenAtLoad(tree);
   };
-  const isSeen = isSeenBy();
   const waits = (module: string): boolean => {
     const tree = treeOf(module);
     return tree !== undefined && waitsAtLoad(tree);
   };
-  const orderOfAll = (metafile: Metafile): string => {
-    const files = new Set(session.files());
-    const isSeenNow = isSeenBy((file) => files.has(file));
-    return orderKey(metafile, (module) => String(isSeenNow(module)));
-  };
+  const orderOfAll = (metafile: Metafile): string => orderKey(metafile, (module) => String(isSeen(module)));
 
   let starts: ReadonlySet<string> = new Set();
 
@@ -302,6 +306,7 @@ export function createServerGraph(
         current = undefined;
         return build();
       });
+      listed = undefined;
       const texts = dev === undefined || starts.size > 0 ? undefined : textsKey(built);
       if (last !== undefined && texts === last.texts) return last.made;
       const result = inSourceOrder(built, absRoot, renderEntryPath);
@@ -344,6 +349,7 @@ export function createServerGraph(
     async rebuild() {
       let made: Awaited<ReturnType<typeof inOrder>>;
       starts = new Set();
+      again = false;
       try {
         made = await inOrder();
       } catch (error) {

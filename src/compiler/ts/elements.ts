@@ -34,6 +34,7 @@ import {
 } from "typescript/ast";
 import { type Loose, make, replace, setParent } from "./calls.ts";
 import {
+  edited,
   attributeValue,
   declarationAround,
   elementTags,
@@ -328,7 +329,9 @@ function setProperties(attributes: Node, properties: readonly Node[]): () => voi
     },
   });
   for (const child of properties) setParent(child, attributes);
+  edited(attributes);
   return () => {
+    edited(attributes);
     Object.defineProperty(attributes, "properties", { value: before, configurable: true });
     Object.defineProperty(attributes, "forEachChild", { value: visit, configurable: true });
   };

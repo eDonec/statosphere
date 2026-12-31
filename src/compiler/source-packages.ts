@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { build } from "esbuild";
 import { onlyTheSiteHas as onlyOnDisk, packageNameOf } from "./package-from.ts";
 
@@ -90,8 +90,15 @@ function installedFrom(dir: string, name: string): Nearest {
   return found;
 }
 
+type Platform = "node" | "browser";
+
+interface Question {
+  specifier: string;
+  importer: string;
+}
+
 // The server graph keeps packages external, so a file of one is asked of a build that does not.
-export async function resolveInPackage(specifier: string, importer: string, root: string, platform: "node" | "browser"): Promise<string | undefined> {
+async function resolveAlone({ specifier, importer }: Question, root: string, platform: Platform): Promise<string | undefined> {
   let file: string | undefined;
   await build({
     stdin: { contents: "" },
@@ -114,6 +121,93 @@ export async function resolveInPackage(specifier: string, importer: string, root
     ],
   });
   return file;
+}
+
+const asksPrefix = "asks:";
+
+async function resolveTogether(questions: readonly Question[], root: string, platform: Platform): Promise<ReadonlyMap<Question, string>> {
+  const folders = [...new Set(questions.map(({ importer }) => dirname(importer)))];
+  const specifiers = folders.map(() => new Set<string>());
+  for (const { specifier, importer } of questions) specifiers[folders.indexOf(dirname(importer))]?.add(specifier);
+  const files = new Map<string, string>();
+  const { metafile } = await build({
+    entryPoints: folders.map((_, index) => `${asksPrefix}${index}`),
+    absWorkingDir: root,
+    outdir: root,
+    bundle: true,
+    format: "esm",
+    write: false,
+    metafile: true,
+    logLevel: "silent",
+    platform,
+    plugins: [
+      {
+        name: "statosphere-packages",
+        setup(resolver) {
+          resolver.onResolve({ filter: /^asks:/ }, ({ path, kind }) => (kind === "entry-point" ? { path: path.slice(asksPrefix.length), namespace: "asks" } : undefined));
+          resolver.onLoad({ filter: /.*/, namespace: "asks" }, ({ path }) => ({ contents: [...(specifiers[Number(path)] ?? [])].map((specifier) => `import(${JSON.stringify(specifier)}).catch(() => {});`).join("\n"), resolveDir: folders[Number(path)] ?? root, loader: "js" }));
+          resolver.onLoad({ filter: /.*/, namespace: "file" }, ({ path, suffix }) => {
+            if (suffix === "") files.set(resolve(path), path);
+            return { contents: "", loader: "js" };
+          });
+        },
+      },
+    ],
+  });
+  const found = new Map<string, string>();
+  for (const [index] of folders.entries()) {
+    for (const { original, path, external } of metafile.inputs[`${asksPrefix}${index}`]?.imports ?? []) {
+      const file = external === true ? undefined : files.get(resolve(root, path));
+      if (original !== undefined && file !== undefined) found.set(`${index}\n${original}`, file);
+    }
+  }
+  return new Map(questions.flatMap((question) => {
+    const file = found.get(`${folders.indexOf(dirname(question.importer))}\n${question.specifier}`);
+    return file === undefined ? [] : [[question, file] as const];
+  }));
+}
+
+interface Asked extends Question {
+  answer(file: string | undefined | Promise<string | undefined>): void;
+}
+
+const asked = new Map<string, Asked[]>();
+
+async function answerAll(key: string, root: string, platform: Platform): Promise<void> {
+  for (let waiting = asked.get(key) ?? []; waiting.length > 0; waiting = asked.get(key) ?? []) {
+    asked.set(key, []);
+    const found = await resolveTogether(waiting, root, platform).catch(() => new Map<Question, string>());
+    for (const question of waiting) question.answer(found.get(question) ?? resolveAlone(question, root, platform));
+  }
+  asked.delete(key);
+}
+
+export function resolveInPackage(specifier: string, importer: string, root: string, platform: Platform): Promise<string | undefined> {
+  const key = `${platform}\n${root}`;
+  return new Promise((answer) => {
+    const waiting = asked.get(key);
+    const question = { specifier, importer, answer };
+    if (waiting !== undefined) {
+      waiting.push(question);
+      return;
+    }
+    asked.set(key, [question]);
+    setImmediate(() => void answerAll(key, root, platform));
+  });
+}
+
+export function sideEffectsOf(file: string): boolean | undefined {
+  const { dir } = nearestTo(dirname(file)) ?? {};
+  if (dir === undefined) return undefined;
+  let sideEffects: unknown;
+  try {
+    ({ sideEffects } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { sideEffects?: unknown });
+  } catch {
+    return undefined;
+  }
+  if (sideEffects === undefined || typeof sideEffects === "boolean") return sideEffects ?? true;
+  const isOther = (pattern: unknown): boolean => typeof pattern === "string" && /^\.\w+$/.test(extname(pattern)) && extname(pattern) !== extname(file);
+  return Array.isArray(sideEffects) && sideEffects.every(isOther) ? false : undefined;
 }
 
 export async function resolveSourcePackage(specifier: string, importer: string, root: string): Promise<string | undefined> {
