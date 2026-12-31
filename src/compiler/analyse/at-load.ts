@@ -50,7 +50,15 @@ const isLiteral = (node: Node): boolean => plainKinds.has(node.kind);
 const isDecorator = ({ kind }: Node): boolean => kind === SyntaxKind.Decorator;
 const partOf = (node: Node, part: string): Node | undefined => (node as unknown as Record<string, Node | undefined>)[part];
 
+const seen = new WeakMap<SourceFile, boolean>();
+
 export function isSeenAtLoad(tree: SourceFile): boolean {
+  const known = seen.get(tree) ?? isSeenIn(tree);
+  seen.set(tree, known);
+  return known;
+}
+
+function isSeenIn(tree: SourceFile): boolean {
   const own = new Set([...tree.statements].flatMap((statement) => (isFunctionDeclaration(statement) && statement.name !== undefined ? [statement.name.text] : isImportDeclaration(statement) ? [] : topLevelNames(statement))));
   const isPlainName = (node: Node): boolean => {
     const name = partOf(node, "name");

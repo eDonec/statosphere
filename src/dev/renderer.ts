@@ -98,11 +98,10 @@ export function createRenderer(log: (line: string) => void): Renderer {
     const near = new Set([...chunks].flatMap(([file, chunk]) => (before.get(file) !== chunk && isSeen(file) ? [file] : [])));
     const importsOf = (file: string): string[] => (modules.get(file)?.imports ?? []).flatMap((one) => (one.kind === "module" ? [one.file] : []));
     if (near.size === 0) return [];
-    const running = [...chunks.keys()].filter(isSeen);
     for (let size = 0; size !== near.size; ) {
       size = near.size;
       for (const file of near) for (const one of importsOf(file)) near.add(one);
-      for (const file of running) if (importsOf(file).some((one) => near.has(one))) near.add(file);
+      for (const file of chunks.keys()) if (!near.has(file) && importsOf(file).some((one) => near.has(one)) && isSeen(file)) near.add(file);
     }
     return [...near];
   };
