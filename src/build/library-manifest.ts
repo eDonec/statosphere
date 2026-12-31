@@ -1,5 +1,6 @@
 import type { Reading } from "../render/readings.ts";
 import type { LoadOptions } from "../config/define.ts";
+import type { UnrunPart } from "./unrun.ts";
 
 export const libraryManifestName = "stato-library.json";
 export const libraryFormat = 2;
@@ -13,6 +14,7 @@ export interface LibraryComponent {
   runs?: readonly string[];
   apart?: readonly string[];
   place?: number;
+  places?: readonly number[];
 }
 
 export interface LibraryModule {
@@ -44,6 +46,7 @@ export interface LibraryManifest {
   load: LoadOptions;
   mount?: LibraryMount;
   kept?: LibraryValues;
+  unrun?: { parts: Readonly<Record<string, UnrunPart>>; lines: Readonly<Record<string, string>> };
 }
 
 export const lineLengths = (source: string): string => source.split("\n").map((line) => line.length).join(" ");

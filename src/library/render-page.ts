@@ -4,7 +4,8 @@ import { finalisePage } from "../build/finalise.ts";
 import { inlineHashes, sourceHash } from "../build/hash.ts";
 import type { LibraryComponent, LibraryManifest } from "../build/library-manifest.ts";
 import { reflectScript } from "../build/reflect.ts";
-import { arranged } from "../build/start-order.ts";
+import { arrangedFor, loadsFor } from "../build/start-order.ts";
+import { unrunOn, type UnrunPart } from "../build/unrun.ts";
 import { policyFor, policyProblem } from "../config/csp.ts";
 import type { CspDirectives } from "../config/define.ts";
 import { isPlace, urlOfFile } from "../render/tokens.ts";
@@ -66,8 +67,8 @@ export async function renderPage<Props extends object>(
 
   const [file = component.name] = modules;
   const hashed = { ...usage, inline: inlineHashes(inline) };
-  const starts = new Map(usage.components.flatMap(({ id }) => (isPlace(id) ? [] : [[urlOf((library.components[id] as LibraryComponent).chunk), library.components[id] as LibraryComponent] as const])));
-  const order = arranged(usage.components, (id) => chunks.get(id), (url) => ({ runs: starts.get(url)?.runs ?? [], apart: starts.get(url)?.apart?.map(urlOf) ?? [] }), () => (id) => library.components[id]?.place);
+  const { first, apart } = arrangedFor(library, usage.components);
+  const order = { first: first.map(urlOf), apart: new Set([...apart].map(urlOf)) };
   const entry = pageEntry(usage.components, chunks, library.load, { branches: usage.branches, shared: usage.shared, nested: usage.nested, imports, ...order });
   const finished = finalisePage(html, hashed, {
     stylesheets: stylesheets.map(urlOf),
@@ -81,7 +82,10 @@ export async function renderPage<Props extends object>(
   });
   if (!finished.ok) throw new RenderPageError(finished.diagnostic.code, printed(library, finished.diagnostic));
   const blocked = styleAttributeWarning(csp, { url: component.name, html: finished.html, file });
-  const warnings = [...usage.diagnostics, ...changed, ...(blocked === undefined ? [] : [blocked])];
+  const { unrun } = library;
+  const ids = usage.components.flatMap(({ id, inner = [] }) => [id, ...inner]);
+  const missed = unrun === undefined ? [] : unrunOn([...new Set(ids)].flatMap((id) => (Object.hasOwn(unrun.parts, id) ? [unrun.parts[id] as UnrunPart] : [])), loadsFor(library, usage.components, false));
+  const warnings = [...usage.diagnostics, ...changed, ...missed, ...(blocked === undefined ? [] : [blocked])];
   const scripts = [reflectScript(usage.reflected), entry ?? "", finished.wait].filter((script) => script !== "").map(sourceHash);
   return {
     html: finished.html,

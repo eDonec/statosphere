@@ -370,3 +370,122 @@ describe("a change by a timer or a promise", () => {
     deepEqual(await saidWhen("page-before-timer", 60_000, "void ticked"), [word, undefined, undefined]);
   });
 });
+
+describe("a value that a module copies as it loads, beside another script that changes it", () => {
+  const loads = ["", ' load="visible"', ' load="idle"', ' load="interact"'];
+  const button = (name: string, imports: string, read: string): string => `${imports}export function ${name}() {\n  let n = $state(0);\n  return <button type="button" onClick={() => (n += 1)}>{n + ":" + ${read}}</button>;\n}\n`;
+  const files = (first: string, count: string, isBefore: boolean, isTurned: boolean): Files => {
+    const modules = ['import "../start.ts";\n', 'import "../fill.ts";\n'];
+    const parts = ['import { First } from "../first.tsx";\n', 'import { Count } from "../count.tsx";\n'];
+    return {
+      "src/held.ts": "export const held = { seen: 1 };\n",
+      "src/start.ts": 'import { held } from "./held.ts";\nexport const start = held.seen;\n',
+      "src/fill.ts": 'import { held } from "./held.ts";\nheld.seen += 1;\nexport const two = (): number => held.seen;\n',
+      "src/first.tsx": button("First", 'import { two } from "./fill.ts";\n', "two()"),
+      "src/count.tsx": button("Count", 'import { start } from "./start.ts";\n', "start"),
+      "src/pages/index.tsx": `${[...(isBefore ? modules : modules.reverse()), ...(isTurned ? parts.reverse() : parts)].join("")}export default () => <main><First${first} /><Count${count} /></main>;\n`,
+    };
+  };
+  const cells = loads.flatMap((first) => loads.flatMap((count) => [true, false].flatMap((isBefore) => [true, false].map((isTurned) => ({ name: `First${first}, Count${count}, copied ${isBefore ? "before" : "after"}${isTurned ? ", turned" : ""}`, first, count, isBefore, isTurned })))));
+
+  it("is refused where the visitor decides which script comes first, and right where both start with the page", async () => {
+    const said = await folders("copied-beside", cells.map(({ first, count, isBefore, isTurned }) => files(first, count, isBefore, isTurned)));
+    const expected = ({ first, count, isBefore }: (typeof cells)[number]): readonly string[] | undefined => {
+      if (count === "" ? first === "" || isBefore : first === "" && !isBefore) return undefined;
+      return [isBefore ? "SS2027 error `start` takes `held` as its module loads, and a script of another component changes it, before or after." : "SS2022 error Client code reads `held`, which `held.seen += 1;` in line 2 changed as the module loaded."];
+    };
+    deepEqual(cells.map(({ name }, at) => [name, said.get(at)]), cells.map((cell) => [cell.name, expected(cell)]));
+  });
+
+  it("is judged for each change, where a second one comes in another script", async () => {
+    const third = (load: string): Files => {
+      const own = files("", ' load="visible"', false, false);
+      return {
+        ...own,
+        "src/fill.ts": 'import { held } from "./held.ts";\nheld.seen += 1;\nexport const two = "done";\n',
+        "src/first.tsx": button("First", 'import { two } from "./fill.ts";\n', "two"),
+        "src/last.ts": 'import { held } from "./held.ts";\nheld.seen += 10;\nexport const three = "done";\n',
+        "src/third.tsx": button("Third", 'import { three } from "./last.ts";\n', "three"),
+        "src/pages/index.tsx": (own["src/pages/index.tsx"] ?? "").replace("export default", 'import { Third } from "../third.tsx";\nexport default').replace("</main>", `<Third${load} /></main>`),
+      };
+    };
+    const said = await folders("copied-twice", [third(' load="interact"'), third("")]);
+    const once = ["SS2027 error `start` takes `held` as its module loads, and a script of another component changes it, before or after."];
+    deepEqual([0, 1].map((at) => said.get(at)), [once, once]);
+  });
+
+  it("is no question where the order is the same whichever script comes first", async () => {
+    const map = (start: string, page: readonly string[], jsx: string): Files => ({
+      "src/held.ts": 'const all = new Map([["seen", "a"]]);\nexport { all };\n',
+      "src/start.ts": `${start}import { all } from "./held.ts";\nexport const start = [...all.values()].join("");\n`,
+      "src/fill.ts": 'import { all } from "./held.ts";\nall.set("seen", all.get("seen") + "b");\nexport const two = "done";\n',
+      "src/first.tsx": button("First", 'import { two } from "./fill.ts";\n', "two"),
+      "src/count.tsx": button("Count", 'import { start } from "./start.ts";\n', "start"),
+      "src/pages/index.tsx": `${page.join("")}export default () => <main>${jsx}</main>;\n`,
+    });
+    const [start, fill, First, Count] = ['import "../start.ts";\n', 'import "../fill.ts";\n', 'import { First } from "../first.tsx";\n', 'import { Count } from "../count.tsx";\n'] as const;
+    const pages: Readonly<Record<string, Files>> = {
+      "both share the module of the value, the change first": map("", [fill, Count, First], "<First /><Count />"),
+      "both share the module of the value, the copy first": map("", [start, First, Count], "<First /><Count />"),
+      "the copy brings the change itself": map('import "./fill.ts";\n', [First, Count], '<First load="visible" /><Count load="idle" />'),
+    };
+    const said = await folders("copied-known", Object.values(pages));
+    deepEqual(Object.keys(pages).map((name, at) => [name, said.get(at)]), Object.keys(pages).map((name) => [name, undefined]));
+  });
+
+  it("names both modules and both components, in dev too", async () => {
+    const site = `copied-beside-dev-${process.pid}`;
+    const project = await openDev(writeSite(site, { ...devFiles, "package.json": '{ "type": "module" }', ...files("", ' load="visible"', true, false) }));
+    try {
+      const html = await (await fetch(project.url)).text();
+      for (const text of ["SS2027", "src/start.ts", "src/fill.ts", "&lt;First&gt;", "&lt;Count&gt;"]) equal(`${text} ${html.includes(text)}`, `${text} true`);
+    } finally {
+      await project.close();
+      removeSite(site);
+    }
+  });
+});
+
+describe("a change in a module that only client code needs, which the build does not run", () => {
+  const button = (name: string, imports: string, shown: string, handler = "n += 1"): string => `${imports}export function ${name}() {\n  let n = $state(0);\n  return <button type="button" onClick={() => { ${handler}; }}>{n + ":" + ${shown}}</button>;\n}\n`;
+  const site = (count: string, parts: readonly string[], jsx: string, change = "held.seen += 1;"): Files => ({
+    "src/held.ts": 'export const held = { seen: 1, word: "a", list: [1] };\n',
+    "src/start.ts": 'import { held } from "./held.ts";\nexport const start = held.seen;\n',
+    "src/fill.ts": `import { held } from "./held.ts";\n${change}\nexport const two = "done";\n`,
+    "src/first.tsx": button("First", 'import { two } from "./fill.ts";\n', '"x"', "n = two.length"),
+    "src/count.tsx": count,
+    "src/pages/index.tsx": `${parts.map((one) => (one === "fill" ? 'import "../fill.ts";\n' : `import { ${one} } from "../${one.toLowerCase()}.tsx";\n`)).join("")}export default () => <main>${jsx}</main>;\n`,
+  });
+  const [take, own] = ['import { start } from "./start.ts";\n', 'import { held } from "./held.ts";\n'];
+  const [inHandler, shown, live] = [button("Count", take, '"y"', "n = start"), button("Count", take, "start"), button("Count", own, "held.seen")];
+  const [both, late] = ["<First /><Count />", '<First /><Count load="visible" />'];
+  const open = "SS2027 warning `start` takes `held` as its module loads, and a script of another component changes it, before or after.";
+  const unrun = (text = "held.seen += 1;", line = 2): string => `SS2028 warning The page shows \`held\` without the change of \`${text}\` in line ${line}, which only the browser runs.`;
+  const cells: Readonly<Record<string, readonly [Files, string?]>> = {
+    "a copy in a handler, both at once": [site(inHandler, ["Count", "First"], both)],
+    "a copy in a handler, both at once, the change first": [site(inHandler, ["First", "Count"], both)],
+    "a copy in a handler, later": [site(inHandler, ["Count", "First"], late), open],
+    "a copy in a handler, later, the change first": [site(inHandler, ["First", "Count"], late)],
+    "a copy in a handler, both later": [site(inHandler, ["Count", "First"], '<First load="idle" /><Count load="idle" />'), open],
+    "a copy that the page shows": [site(shown, ["Count", "First"], both)],
+    "a copy that the page shows, the change first": [site(shown, ["First", "Count"], both), unrun()],
+    "a copy that the page shows, the change first, where the page brings it": [site(shown, ["fill", "First", "Count"], both)],
+    "a copy that the page shows, later": [site(shown, ["Count", "First"], late), open],
+    "the value itself": [site(live, ["First", "Count"], both), unrun()],
+    "the value itself, where the page brings the change": [site(live, ["fill", "First", "Count"], both)],
+    "another member": [site(button("Count", own, "held.word"), ["First", "Count"], both)],
+    "a list that a function fills": [site(button("Count", own, "held.list.length"), ["First", "Count"], both, "const add = (to: number[]) => { to.push(2); };\nadd(held.list);"), unrun("add(held.list);", 3)],
+    "a list that a callback fills": [site(button("Count", own, "held.list.length"), ["First", "Count"], both, "[2, 3].forEach((one) => { held.list.push(one); });"), unrun("[2, 3].forEach((one) => { held.list.push(one); });")],
+    "a member that Object.assign sets": [site(live, ["First", "Count"], both, "Object.assign(held, { seen: 2 });"), unrun("Object.assign(held, { seen: 2 });")],
+    "another member than Object.assign sets": [site(button("Count", own, "held.word"), ["First", "Count"], both, "Object.assign(held, { seen: 2 });")],
+    "what a spread may set": [site(button("Count", own, "held.word"), ["First", "Count"], both, 'const more = { word: "b" };\nObject.assign(held, { ...more });'), unrun("Object.assign(held, { ...more });", 3)],
+    "a function that is not called": [site(live, ["First", "Count"], both, "export const add = () => { held.seen += 1; };")],
+    "a change for the browser on purpose": [site(live, ["First", "Count"], both, 'if (typeof window !== "undefined") held.seen += 1;')],
+    "a module without a change": [site(live, ["First", "Count"], both, "console.debug(held.seen);")],
+  };
+
+  it("is a warning where the page and the browser may differ, and nothing where they do not", async () => {
+    const said = await folders("unrun", Object.values(cells).map(([files]) => files));
+    deepEqual(Object.keys(cells).map((name, at) => [name, said.get(at)]), Object.entries(cells).map(([name, [, expected]]) => [name, expected === undefined ? undefined : [expected]]));
+  });
+});

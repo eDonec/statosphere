@@ -3,6 +3,7 @@ import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2022 from "../compiler/diagnostics/ss2022.ts";
 import ss2023 from "../compiler/diagnostics/ss2023.ts";
 import ss2024 from "../compiler/diagnostics/ss2024.ts";
+import ss2027 from "../compiler/diagnostics/ss2027.ts";
 import { removableEnd, removableStart } from "../compiler/emit-server/index.ts";
 import { isFunctionDeclaration, topLevelNames } from "../compiler/ts/nodes.ts";
 import type { Session } from "../compiler/ts/session.ts";
@@ -10,8 +11,11 @@ import { keyOf, type Moved, type Statement, type Traced } from "../render/change
 import { isFinished, isRead, partLeft, type Reading } from "../render/readings.ts";
 import { byCodeUnit } from "../router/routes.ts";
 import type { ClientBuild } from "./client-graph.ts";
+import { isBare, mayChange } from "./load-changes.ts";
 import { readScript, type Script } from "./script-reads.ts";
 import type { ServerBuild } from "./server-graph.ts";
+import { type Loads, turnedIn } from "./start-order.ts";
+import { type UnrunChange, unrunOn, type UnrunPart, type UnrunReading } from "./unrun.ts";
 
 // The modules whose values some script may hold: what the client code of a component asks for, with all that those import.
 export function reachable({ components, modules }: Pick<ServerBuild, "components" | "modules">): string[] {
@@ -29,7 +33,7 @@ export function reachable({ components, modules }: Pick<ServerBuild, "components
 }
 
 // What the text of the modules says, as the session has read it.
-export const readBy = (root: string, session: Session): Pick<MovedInput, "read" | "source"> => ({
+export const readBy = (root: string, session: Session): Pick<MovedInput, "read" | "source"> & Pick<UnrunInput, "statementOf" | "isActive"> => ({
   read(text) {
     const file = resolve(root, "node_modules/.cache/stato-script.js");
     const inside = new Set(session.files().map((one) => resolve(one)));
@@ -47,6 +51,14 @@ export const readBy = (root: string, session: Session): Pick<MovedInput, "read" 
     }
   },
   source: (file) => session.tree(resolve(root, file)).text,
+  isActive: (file) => mayChange(session.tree(resolve(root, file))),
+  statementOf(file, at) {
+    const tree = session.tree(resolve(root, file));
+    const bare = [...tree.statements].filter(isBare);
+    const statement = bare[at] ?? bare[0];
+    const [start, end] = [statement?.getStart() ?? 0, statement?.end ?? 0];
+    return { file, start, end, text: tree.text.slice(start, end), line: tree.text.slice(0, start).split("\n").length };
+  },
 });
 
 type Place = Pick<Diagnostic, "file" | "start" | "end">;
@@ -66,7 +78,8 @@ const atStatement = (name: string, statement: Statement, source: string, part: s
 
 export interface MovedPage {
   files: readonly string[];
-  components: readonly { id: string; load: string }[];
+  components: readonly { id: string; name: string; load: string }[];
+  loads: Loads;
 }
 
 export interface MovedInput {
@@ -81,7 +94,7 @@ export interface MovedInput {
 
 const always = new Map<string, number>();
 
-function placesOf(starts: readonly string[], modules: ServerBuild["modules"]): ReadonlyMap<string, number> {
+export function placesOf(starts: readonly string[], modules: ServerBuild["modules"]): ReadonlyMap<string, number> {
   const places = new Map<string, number>();
   const seen = new Set<string>();
   const run = (file: string): void => {
@@ -134,10 +147,82 @@ export async function changesUnseen({ moved, client, read, source, trace, pages,
     const byPage: Statement = { file: "", start: 0, end: 0, declares: [], isWhole: false, isMeant: false, isUnsure: false, isLater: one.isLate, same: one.isLate ? one.sameSince : one.same, after: one.isLate ? Number.POSITIVE_INFINITY : 0 };
     const isLeft = !isExplained && scripts.some(({ readings }) => isReadIn(readings, byPage, one));
     const isLater = later.some((change) => scripts.some((script) => isReadIn(script.readings, change, one) && !(isSame && runs(change, script))));
-    return [...unseen.map((statement) => (statement.isUnsure ? atLoad(one, statement.declares.length > 0, { name: one.name, part }) : atStatement(one.name, statement, source(statement.file), part))), ...(isLater ? [byTimer(one, part)] : isLeft ? [byRender(one, part)] : [])];
+    const said = [...unseen.map((statement) => (statement.isUnsure ? atLoad(one, statement.declares.length > 0, { name: one.name, part }) : atStatement(one.name, statement, source(statement.file), part))), ...(isLater ? [byTimer(one, part)] : isLeft ? [byRender(one, part)] : [])];
+    return said.map((diagnostic) => ({ of: one, ...diagnostic }));
   });
-  const isError = found.filter(({ severity }) => severity === "error");
-  return [...new Map([...found.filter(({ severity }) => severity !== "error"), ...isError].map((one) => [`${one.file}:${one.start}:${one.severity === "error" ? "" : one.message}`, one])).values()];
+  const loads = [...new Map(pages.map((page, at) => [JSON.stringify([page.files, page.loads]), { ...page, places: places[at] as ReadonlyMap<string, number> }])).values()];
+  const turned = readers.flatMap(({ one, scripts }) => {
+    const readings = [...new Map(scripts.flatMap(({ readings }) => readings.flatMap(({ at, isHanded: _isHanded, ...reading }) => (at === undefined ? [] : [[`${at} ${reading.path.join("\0")}`, { at, reading }] as const])))).values()];
+    if (found.some(({ of, severity }) => of === one && severity === "error")) return [];
+    return (traced.get(keyOf(one)) ?? []).filter(({ isWhole, isMeant, isUnsure, isLater }) => isWhole && !isMeant && !isUnsure && isLater !== true).flatMap((change) => readings.flatMap(({ at, reading }) => {
+      const [file, name] = [at.slice(0, at.lastIndexOf("#")), at.slice(at.lastIndexOf("#") + 1)];
+      if (file === change.file || !isRead([reading], change, always, one.plain)) return [];
+      return loads.flatMap(({ loads, places }) => {
+        const then = times.get(at);
+        const [read, changedAt] = [places.get(file), places.get(change.file)];
+        const isChangedFirst = then === undefined ? (read === undefined || changedAt === undefined ? undefined : changedAt < read) : change.after <= then;
+        const beside = isChangedFirst === undefined ? undefined : turnedIn(loads, change.file, file, isChangedFirst);
+        if (beside === undefined || isChangedFirst === undefined) return [];
+        const said = { name: one.name, reader: { name, file, component: beside.reader }, change: { file: change.file, line: source(change.file).slice(0, change.start).split("\n").length, component: beside.change }, isBefore: !isChangedFirst };
+        return [{ ...placed(change), code: ss2027.code, severity: ss2027.severity, message: ss2027.message(said), fix: ss2027.fix(said) }];
+      });
+    }));
+  });
+  const all: Diagnostic[] = found.map(({ of: _of, ...diagnostic }) => diagnostic);
+  const isError = all.filter(({ severity }) => severity === "error");
+  return [...new Map([...all.filter(({ severity }) => severity !== "error"), ...turned, ...isError].map((one) => [`${one.file}:${one.start}:${one.severity === "error" ? "" : one.message}`, one])).values()];
+}
+
+export interface UnrunInput {
+  client: Pick<ClientBuild, "sources">;
+  read: MovedInput["read"];
+  statementOf(file: string, at: number): Place & { text: string; line: number };
+  isActive(file: string): boolean;
+  pages: readonly MovedPage[];
+  modules: ServerBuild["modules"];
+  ranOn: ServerBuild["placesOf"];
+}
+
+export function hasUnrun({ files, loads }: MovedPage, { ranOn, isActive }: Pick<UnrunInput, "ranOn" | "isActive">): boolean {
+  const ran = ranOn(files);
+  return [...new Set([...loads.first, ...loads.later].flatMap(({ runs }) => runs))].some((file) => !ran.has(file) && isActive(file));
+}
+
+export function unrunParts({ client, read, statementOf, modules }: Omit<UnrunInput, "pages" | "ranOn" | "isActive">): (components: readonly { id: string; name: string }[], places: ReadonlyMap<string, number>, ran: Pick<ReadonlySet<string>, "has">) => UnrunPart[] {
+  const scripts = new Map<string, Script | undefined>();
+  const scriptOf = (id: string): Script | undefined => {
+    const text = client.sources.get(id);
+    if (!scripts.has(id)) scripts.set(id, text === undefined ? undefined : read(text));
+    return scripts.get(id);
+  };
+  const imports = (file: string, value: string): boolean => modules.get(file)?.imports.some((one) => one.kind === "module" && one.file === value) === true;
+  const cut = (key: string): { file: string; name: string } => ({ file: key.slice(0, key.lastIndexOf("#")), name: key.slice(key.lastIndexOf("#") + 1) });
+  return (components, places, ran) => {
+    const held = components.map(({ id, name }) => ({ name, script: scriptOf(id) }));
+    const found = held.map(({ script }) => (script?.changes() ?? []).filter(({ file }) => !ran.has(file) && places.has(file)).map(({ file, at, key, path }): UnrunChange => {
+      const { text, ...statement } = statementOf(file, at);
+      return { ...statement, key, path, text: (text.split("\n")[0] ?? "").trim(), place: places.get(file) ?? 0 };
+    }));
+    const keys = new Set(found.flat().map(({ key }) => key));
+    return held.map(({ name, script }, index) => ({
+      name,
+      changes: found[index] ?? [],
+      reads: [...keys].flatMap((key) => (script?.reads(key) ?? []).flatMap(({ file, path, at, writes }): UnrunReading[] => {
+        if (writes !== undefined) return [];
+        const value = cut(key).file;
+        if (at === undefined) return ran.has(value) && imports(file, value) ? [{ key, path, file, isShown: true }] : [];
+        const copy = cut(at);
+        const place = places.get(copy.file);
+        return place === undefined ? [] : [{ key, path, file, isShown: ran.has(copy.file), copy: { ...copy, place } }];
+      })),
+    }));
+  };
+}
+
+export function changesUnrun({ pages, ranOn, ...input }: UnrunInput): Diagnostic[] {
+  const partsOn = unrunParts(input);
+  const found = pages.flatMap(({ files, components, loads }) => unrunOn(partsOn(components, placesOf(files, input.modules), ranOn(files)), loads));
+  return [...new Map(found.map((one) => [`${one.file}:${one.start}:${one.code}`, one])).values()];
 }
 
 const inText = (text: string): string => text.replace(/[/*]/g, "\\$&");

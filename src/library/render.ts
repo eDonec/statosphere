@@ -34,7 +34,7 @@ export function checkLibrary(library: LibraryManifest, caller: Caller): void {
 
 export function printed(library: LibraryManifest, diagnostic: Diagnostic): string {
   const module = Object.hasOwn(library.modules, diagnostic.file) ? library.modules[diagnostic.file] : undefined;
-  const lines = module?.lines ?? library.kept?.lines[diagnostic.file];
+  const lines = module?.lines ?? library.kept?.lines[diagnostic.file] ?? library.unrun?.lines[diagnostic.file];
   const { line, column } = lines === undefined ? { line: 1, column: 1 } : placeOf({ lines }, diagnostic.start);
   return print(diagnostic, line, column);
 }

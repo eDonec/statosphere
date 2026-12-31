@@ -17,4 +17,6 @@ One entry is one line. A page is its address as the check prints it. A file that
 - https://statosphere.dev/diagnostics/ss2024
 - https://statosphere.dev/diagnostics/ss2025
 - https://statosphere.dev/diagnostics/ss2026
+- https://statosphere.dev/diagnostics/ss2027
+- https://statosphere.dev/diagnostics/ss2028
 - https://statosphere.dev/diagnostics/ss2080

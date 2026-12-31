@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { renderPage } from "../dist/library/index.js";
+import { build } from "../src/build/index.ts";
 import type { LibraryManifest } from "../src/library/index.ts";
 import { buildOk, libraryFiles, loadLibrary } from "./helpers/library.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
@@ -107,6 +108,79 @@ describe("a value of a library that the server has changed", () => {
     it(`says nothing of ${name}`, async () => {
       const { library, module } = await built(files);
       deepEqual((await renderPage(library, module.Page, {}, assets)).warnings, []);
+    });
+  }
+
+  const copied = (first: string, count: string, isBefore = true): Files => {
+    const button = (name: string, imports: string, read: string): string => `${imports}export function ${name}() {\n  let n = $state(0);\n  return <button type="button" onClick={() => { n = ${read}; }}>{n}</button>;\n}\n`;
+    const modules = ['import "./start";\n', 'import "./fill";\n'];
+    return {
+      ...readFirst("held.seen"),
+      "src/fill.ts": 'import { held } from "./held";\nheld.seen += 1;\nexport const two = (): number => held.seen;\n',
+      "src/first.tsx": button("First", 'import { two } from "./fill";\n', "two()"),
+      "src/count.tsx": button("Count", 'import { start } from "./start";\n', "start"),
+      "src/page.tsx": `${(isBefore ? modules : modules.reverse()).join("")}${isBefore ? 'import { First } from "./first";\nimport { Count } from "./count";\n' : 'import { Count } from "./count";\nimport { First } from "./first";\n'}export const Page = () => <html lang="en"><head><title>a</title></head><body><First${first} /><Count${count} /></body></html>;\n`,
+    };
+  };
+  const visible = ' load="visible"';
+
+  for (const [name, files, code] of [
+    ["starts later than the one that changes it", copied("", visible), "SS2027"],
+    ["starts later, as the one that changes it", copied(visible, visible), "SS2027"],
+    ["starts with the page, and the change comes later", copied(visible, "", false), "SS2022"],
+  ] as const) {
+    it(`stops a page where a module copies the value and its script ${name}`, async () => {
+      const { library, module } = await built(files);
+      await rejects(renderPage(library, module.Page, {}, assets), (error: Error & { code?: string }) => {
+        equal(error.code, code);
+        if (code === "SS2027") for (const text of ["src/start.ts", "line 2 of src/fill.ts", "<Count>", "<First>"]) equal(`${text} ${error.message.includes(text)}`, `${text} true`);
+        return true;
+      });
+    });
+  }
+
+  const unrun = (count: string, jsx: string, order: readonly string[]): Files => ({
+    "src/held.ts": held,
+    "src/start.ts": 'import { held } from "./held";\nexport const start = held.seen;\n',
+    "src/fill.ts": 'import { held } from "./held";\nheld.seen += 1;\nexport const two = "done";\n',
+    "src/first.tsx": 'import { two } from "./fill";\nexport function First() {\n  let n = $state(0);\n  return <button type="button" onClick={() => { n = two.length; }}>{n}</button>;\n}\n',
+    "src/count.tsx": count,
+    "src/page.tsx": `${order.join("")}export const Page = () => <html lang="en"><head><title>a</title></head><body>${jsx}</body></html>;\n`,
+  });
+  const shows = (imports: string, shown: string, handler = "n += 1"): string => `${imports}export function Count() {\n  let n = $state(0);\n  return <button type="button" onClick={() => { ${handler}; }}>{n + ":" + ${shown}}</button>;\n}\n`;
+  const [take, own] = ['import { start } from "./start";\n', 'import { held } from "./held";\n'];
+  const [first, count, fills] = ['import { First } from "./first";\n', 'import { Count } from "./count";\n', 'import "./fill";\n'];
+  for (const [name, files, code] of [
+    ["the value itself is shown", unrun(shows(own, "held.seen"), "<First /><Count />", [first, count]), "SS2028"],
+    ["a copy made after it is shown", unrun(shows(take, "start"), "<First /><Count />", [first, count]), "SS2028"],
+    ["a copy made before it is shown", unrun(shows(take, "start"), "<First /><Count />", [count, first]), undefined],
+    ["a copy is read in a handler, and its script comes later", unrun(shows(take, '"y"', "n = start"), '<First /><Count load="visible" />', [count, first]), "SS2027"],
+    ["the page brings the change", unrun(shows(own, "held.seen"), "<First /><Count />", [fills, first, count]), undefined],
+    ["the one that changes it is not on the page", unrun(shows(own, "held.seen"), "<Count />", [first, count]), undefined],
+  ] as const) {
+    it(`${code === undefined ? "says nothing" : `warns with ${code}`} where only client code needs the change and ${name}`, async () => {
+      const { library, module } = await built(files);
+      const { warnings } = await renderPage(library, module.Page, {}, assets);
+      deepEqual(warnings.map((one) => one.code), code === undefined ? [] : [code]);
+      if (code !== undefined) match(warnings[0]?.message ?? "", /src\/fill\.ts:2:1/);
+    });
+  }
+
+  it("warns as the library is built where a mount may hold both", async () => {
+    const folder = `${site}-unrun-mount`;
+    const { "stato.config.ts": config = "", ...files } = libraryFiles({ "src/index.ts": 'export { Page } from "./page";\n', ...unrun(shows(own, "held.seen"), "<First /><Count />", [first, count]) });
+    after(() => removeSite(folder));
+    const { diagnostics } = await build({ root: writeSite(folder, { ...files, "stato.config.ts": config.replace("library: {", "library: { mount: true,") }) });
+    deepEqual(diagnostics.map(({ code, severity, file, message }) => [code, severity, file, message.split("\n")[0]]), [["SS2028", "warning", "src/fill.ts", "The page shows `held` without the change of `held.seen += 1;` in line 2, which only the browser runs."]]);
+  });
+
+  for (const isBefore of [true, false]) {
+    it(`starts the scripts of a page in the order of the modules where one copies the value ${isBefore ? "before" : "after"} the change`, async () => {
+      const { library, module } = await built(copied("", "", isBefore));
+      const { html, warnings } = await renderPage(library, module.Page, {}, assets);
+      deepEqual(warnings, []);
+      const order = [...html.matchAll(/from"\/a\/(?:[^"]*\/)?(first|count)-/g)].map(([, one]) => one);
+      deepEqual(order, isBefore ? ["count", "first"] : ["first", "count"]);
     });
   }
 

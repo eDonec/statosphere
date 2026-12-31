@@ -3,9 +3,9 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { BuildFailure, Message } from "esbuild";
-import { arrangedOn } from "../build/index.ts";
+import { arrangedOn, loadsOn } from "../build/index.ts";
 import { fileOf, routesAlone } from "../build/route-modules.ts";
-import { changesUnseen, reachable, readBy } from "../build/moved-values.ts";
+import { changesUnrun, changesUnseen, hasUnrun, reachable, readBy } from "../build/moved-values.ts";
 import { buildClient, type ClientBuild, type ClientGraph, createClientGraph } from "../build/client-graph.ts";
 import { type CssBuild, type CssGraph, createCssGraph } from "../build/css-graph.ts";
 import { finalisePage } from "../build/finalise.ts";
@@ -392,15 +392,17 @@ export function createDevSite(options: DevSiteOptions): DevSite {
   const unseenIn = async (build: GoodBuild, route: Route, usage: Usage, alone: Alone | undefined): Promise<Diagnostic[]> => {
     if (opened === undefined || usage.components.length === 0) return [];
     const moved = await renderer.moved(reachable(build.server), alone);
-    if (moved.length === 0) return [];
-    return changesUnseen({
+    const page = { files: routeFiles([route]), components: usage.components.map(({ id, load }) => ({ id: buildId(id), name: build.server.components.find((one) => one.id === id)?.name ?? id, load })), loads: loadsOn(route, build.server, build.client, usage.components) };
+    const by = readBy(root, opened.session);
+    const isUnrun = hasUnrun(page, { ranOn: build.server.placesOf, isActive: by.isActive });
+    if (moved.length === 0 && !isUnrun) return [];
+    const input = { client: await comparedClient(build, opened.session), ...by, modules: build.server.modules, pages: [page] };
+    const unrun = isUnrun ? changesUnrun({ ...input, ranOn: build.server.placesOf }) : [];
+    return [...unrun, ...await changesUnseen({
+      ...input,
       moved,
-      client: await comparedClient(build, opened.session),
-      ...readBy(root, opened.session),
-      modules: build.server.modules,
-      pages: [{ files: routeFiles([route]), components: usage.components.map(({ id, load }) => ({ id: buildId(id), load })) }],
       trace: (keys, declarations) => trace(build.server.entryUrl, reachable(build.server), keys, declarations, alone),
-    });
+    })];
   };
 
   const componentBytes = async (build: GoodBuild, component: string): Promise<{ bytes: number; gzip: number }> => {

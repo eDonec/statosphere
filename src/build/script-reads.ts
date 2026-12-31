@@ -36,15 +36,19 @@ import {
   type Node,
   SyntaxKind,
   type SourceFile,
+  type Statement,
   topLevelNames,
 } from "../compiler/ts/nodes.ts";
 import { variantSuffix } from "../compiler/plugin.ts";
 import { keyOf } from "../render/changed.ts";
 import type { Reading } from "../render/readings.ts";
+import { isBare, type LoadChange, loadChanges } from "./load-changes.ts";
 
 export interface Script {
+  changes(): readonly LoadChange[];
   declares(key: string): boolean;
   readings(key: string): readonly Reading[];
+  reads(key: string): readonly (Reading & { file: string })[];
 }
 
 const givesPlain = /^(?:String|Number|Boolean|BigInt|parseInt|parseFloat|isNaN|isFinite|encodeURI|encodeURIComponent|decodeURI|decodeURIComponent|JSON\.stringify|Object\.keys|(?:Math|Number)\.\w+|Array\.isArray)$/;
@@ -74,9 +78,11 @@ interface Local {
 export function readScript(tree: SourceFile, declared: (file: string) => readonly string[]): Script {
   const locals = new Map<string, Local>();
   const keys = new Map<string, string>();
+  const files = new Map<Node, string>();
   let file = "";
   for (const statement of tree.statements) {
     for (const [, path] of tree.text.slice(statement.pos, statement.getStart()).matchAll(/^\/\/ (.+)$/gm)) file = (path as string).replace(variantSuffix, "");
+    files.set(statement, file);
     const names = isFunctionDeclaration(statement) || isClassDeclaration(statement) ? [statement.name?.text ?? ""] : isVariableStatement(statement) ? topLevelNames(statement) : [];
     const own = names.length === 0 || file === "" ? [] : declared(file);
     for (const local of names) {
@@ -248,15 +254,26 @@ export function readScript(tree: SourceFile, declared: (file: string) => readonl
   };
 
   const known = new Map<string, readonly Reading[]>();
-  const readingsOf = (local: string): readonly Reading[] =>
-    (uses.get(local) ?? []).flatMap((use): Reading[] => {
+  const topOf = (use: Node): Node => {
+    let node = use;
+    while (node.parent !== undefined && node.parent !== tree) node = node.parent;
+    return node;
+  };
+  const readingsAt = (use: Node): readonly Reading[] => {
       if (isExportSpecifier(use.parent)) return [{ path: [] }];
       const written = writesOnly(use);
       if (written !== undefined) return pathsOf(use).map((path) => ({ path: written === "value" ? path : path.slice(0, -1), writes: written }));
       const when = whenOf(use);
       return pathsOf(use).flatMap((path): Reading[] => (when === undefined ? [{ path }] : when.at.map((at) => ({ path, at, ...(when.isHanded ? { isHanded: true } : {}), ...(when.isCopied ? { copied: isMethodOf(use, path) ? path.slice(0, -1) : path } : {}), ...(when.isDone ? { isDone: true } : {}) }))));
-    });
+  };
+  const readingsOf = (local: string): readonly Reading[] => (uses.get(local) ?? []).flatMap(readingsAt);
+  let changes: readonly LoadChange[] | undefined;
   return {
+    changes: () => (changes ??= loadChanges(tree, { fileAt: (statement) => files.get(statement) ?? "", keyOf: (name) => locals.get(name)?.key || undefined, bodyOf: (name) => locals.get(name)?.body })),
+    reads: (key) => (uses.get(keys.get(key) ?? "") ?? []).flatMap((use) => {
+      const top = topOf(use);
+      return isBare(top as Statement) ? [] : readingsAt(use).map((one) => ({ ...one, file: files.get(top) ?? "" }));
+    }),
     declares: (key) => keys.has(key),
     readings(key) {
       const local = keys.get(key);

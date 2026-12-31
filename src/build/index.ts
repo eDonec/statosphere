@@ -15,7 +15,7 @@ import { byCodeUnit, matchRoute, outputFile, type Route, withBase } from "../rou
 import { budgetReport, checkBudgets, gzipBytes, type Measured } from "./budgets.ts";
 import { buildClient, type ClientBuild } from "./client-graph.ts";
 import { routesAlone } from "./route-modules.ts";
-import { changesUnseen, type MovedPage, reachable, readBy } from "./moved-values.ts";
+import { changesUnrun, changesUnseen, hasUnrun, type MovedPage, placesOf, reachable, readBy } from "./moved-values.ts";
 import { buildCss } from "./css-graph.ts";
 import { pageEntry } from "./entry.ts";
 import { pagePolicy, styleAttributeWarning } from "./csp.ts";
@@ -30,7 +30,7 @@ import { createRenderPool, type RenderPool, trace } from "./render-pool.ts";
 import { capturesOf, measuredComponents, type PageReport, pageScript, type Report } from "./report.ts";
 import { cacheDir, createServerGraph, graphRoutes, rootLayoutOf, type ServerBuild, type ServerGraph } from "./server-graph.ts";
 import type { StackMap } from "./stack-map.ts";
-import { type Arranged, arranged } from "./start-order.ts";
+import { type Arranged, arranged, type Loads, loadsIn } from "./start-order.ts";
 import { listFiles, type OutputFile, publicClashes, removeLeftovers, writeOutput } from "./write.ts";
 
 export interface BuildOptions {
@@ -66,11 +66,20 @@ const failed = (diagnostics: readonly Diagnostic[]): BuildResult => ({ ok: false
 
 type Starts = Pick<ClientBuild, "chunks" | "names" | "imports">;
 
-export function arrangedOn(route: Route, server: Pick<ServerBuild, "components" | "placesOf">, client: Pick<ClientBuild, "chunks" | "startOf">, components: Usage["components"]): Arranged {
+export function arrangedOn(route: Route, server: Pick<ServerBuild, "components" | "modules" | "placesOf">, client: Pick<ClientBuild, "chunks" | "startOf">, components: Usage["components"]): Arranged {
   return arranged(components, (id) => client.chunks.get(id), client.startOf, () => {
-    const places = server.placesOf([...new Set([route.file, ...route.layouts])].sort(byCodeUnit));
-    return (id) => places.get(server.components.find((component) => component.id === id || component.id === id.slice(id.lastIndexOf("_") + 1))?.file ?? "");
+    const files = [...new Set([route.file, ...route.layouts])].sort(byCodeUnit);
+    const places = server.placesOf(files);
+    const modules = placesOf(files, server.modules);
+    return { component: (id) => places.get(componentOf(server, id)?.file ?? ""), module: (file) => modules.get(file) };
   });
+}
+
+const componentOf = ({ components }: Pick<ServerBuild, "components">, id: string): LiveComponent | undefined => components.find((component) => component.id === id || component.id === id.slice(id.lastIndexOf("_") + 1));
+
+export function loadsOn(route: Route, server: Pick<ServerBuild, "components" | "modules" | "placesOf">, client: Pick<ClientBuild, "chunks" | "startOf">, components: Usage["components"], isWhole = false): Loads {
+  const { first } = arrangedOn(route, server, client, components);
+  return loadsIn(components, first, (id) => client.chunks.get(id), client.startOf, (id) => componentOf(server, id)?.name ?? id, isWhole);
 }
 
 // The chunks of one page, by the ids that its roots have.
@@ -186,7 +195,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     };
     const loadsOf = (components: Usage["components"]): MovedPage["components"] => {
       const atOnce = new Set(components.flatMap(({ id, load }) => (load === "eager" ? [id] : [])));
-      return shownOn(components).map((component) => ({ id: componentKey(component), load: atOnce.has(component.id) ? "eager" : "later" }));
+      return shownOn(components).map((component) => ({ id: componentKey(component), name: component.name, load: atOnce.has(component.id) ? "eager" : "later" }));
     };
     const shown = new Map(rendered.flatMap((page) => shownOn(page.usage.components)).map((component) => [componentKey(component), component]));
     const started = [...shown].sort(([a], [b]) => byCodeUnit(a, b)).map(([, component]) => component);
@@ -196,19 +205,30 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
         : await buildClient({ config, root, session, components: started, models, split, direct: true, sourceMaps: options.sourceMaps === true && !inline });
     if (client !== undefined && hasError(client.diagnostics)) return failed(client.diagnostics);
     const groups = [{ pages: rendered.filter(({ route }) => !alone.has(route)), moved, only: undefined }, ...[...alone].map(([own, only]) => ({ pages: rendered.filter(({ route }) => route === own), moved: movedOn(own), only }))].filter(({ pages, moved }) => pages.length > 0 && moved.length > 0);
-    const compared = client === undefined || groups.length === 0 ? undefined : await buildClient({ config, root, session, components: started, models, split, named: true });
+    const seenOn = new Map<string, MovedPage>();
+    const movedPage = ({ route, usage }: (typeof rendered)[number], starts: ClientBuild): MovedPage => {
+      const files = routeFiles([route]);
+      const key = JSON.stringify([files, usage.components]);
+      const page = seenOn.get(key) ?? { files, components: loadsOf(usage.components), loads: loadsOn(route, server, { chunks: startsOf(starts, shownOn(usage.components)).chunks, startOf: starts.startOf }, [...usage.components].sort((a, b) => byCodeUnit(a.id, b.id)), inline) };
+      seenOn.set(key, page);
+      return page;
+    };
+    const by = readBy(root, session);
+    const unrun = client === undefined ? [] : [...new Set(rendered.map((page) => movedPage(page, client)))].filter((page) => hasUnrun(page, { ranOn: server.placesOf, isActive: by.isActive }));
+    const compared = client === undefined || groups.length + unrun.length === 0 ? undefined : await buildClient({ config, root, session, components: started, models, split, named: true });
     const found = new Map<string, Diagnostic>();
-    if (compared !== undefined) {
+    if (compared !== undefined && client !== undefined) {
       for (const { pages, moved, only } of groups) {
         for (const one of await changesUnseen({
           moved,
           client: compared,
-          ...readBy(root, session),
+          ...by,
           modules: server.modules,
-          pages: pages.map(({ route, usage }) => ({ files: routeFiles([route]), components: loadsOf(usage.components) })),
+          pages: pages.map((page) => movedPage(page, client)),
           trace: (keys, declarations) => trace(server.entryUrl, noted, keys, declarations, only),
         })) found.set(JSON.stringify(one), one);
       }
+      for (const one of changesUnrun({ client: compared, ...by, pages: unrun, modules: server.modules, ranOn: server.placesOf })) found.set(JSON.stringify(one), one);
     }
     const unseen = [...found.values()];
     const prefix = publicPath(config.base);
