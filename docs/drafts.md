@@ -8,3 +8,13 @@ One entry is one line. A page is its address as the check prints it. A file that
 - https://www.statosphere.dev/docs/getting-started examples/guides/getting-started/report.txt
 - https://www.statosphere.dev/docs/tutorial examples/guides/tutorial/report.txt
 - https://www.statosphere.dev/docs/tutorial examples/guides/tutorial/files.txt
+- https://statosphere.dev/diagnostics/ss1330
+- https://statosphere.dev/diagnostics/ss1331
+- https://statosphere.dev/diagnostics/ss1332
+- https://statosphere.dev/diagnostics/ss2021
+- https://statosphere.dev/diagnostics/ss2022
+- https://statosphere.dev/diagnostics/ss2023
+- https://statosphere.dev/diagnostics/ss2024
+- https://statosphere.dev/diagnostics/ss2025
+- https://statosphere.dev/diagnostics/ss2026
+- https://statosphere.dev/diagnostics/ss2080

@@ -1,4 +1,4 @@
-import ss2020 from "../compiler/diagnostics/ss2020.ts";
+import ss2025 from "../compiler/diagnostics/ss2025.ts";
 import { RenderProblem } from "./context.ts";
 import { Refusal } from "./refusal.ts";
 
@@ -7,8 +7,7 @@ export const $given = (): never => {
 };
 
 export function refuseFunction(prop: string, file: string, start: number, component?: string): never {
-  const args = ["a function", "", undefined, undefined, undefined, undefined, undefined, undefined, { prop, component }] as const;
-  throw new RenderProblem({ file, start, end: start, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
+  throw new RenderProblem({ file, start, end: start, code: ss2025.code, severity: ss2025.severity, message: ss2025.message(prop, component), fix: ss2025.fix(prop, component) });
 }
 
 const declared = new WeakMap<object, object>();

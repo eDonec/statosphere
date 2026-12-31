@@ -31,7 +31,7 @@ describe("a function that the browser calls, in every form it is given in", () =
   for (const [index, { name, page, message }] of handlers.entries()) {
     it(`a handler, ${name}, ${message === undefined ? "builds" : "is refused"}`, async () => {
       const found = await codesOf(`handler-${index}`, handlerFiles(page));
-      deepEqual(found.map(({ code, file }) => `${code} ${file}`), message === undefined ? [] : ["SS2020 src/pages/index.tsx"]);
+      deepEqual(found.map(({ code, file }) => `${code} ${file}`), message === undefined ? [] : ["SS2022 src/pages/index.tsx"]);
       if (message !== undefined) equal(found[0]?.message.split("\n")[0], message);
     });
   }
@@ -39,7 +39,7 @@ describe("a function that the browser calls, in every form it is given in", () =
     it(`${name} ${refused === undefined ? "builds" : "is refused at the use that gives it"}`, async () => {
       const files = optionalFiles(page);
       const found = await codesOf(`optional-${index}`, files);
-      deepEqual(found.map(({ code, file, start }) => `${code} ${file} ${(files[file] ?? "").slice(start).split(/\s/)[0]}`), refused === undefined ? [] : [`SS2020 src/pages/index.tsx ${refused}`]);
+      deepEqual(found.map(({ code, file, start }) => `${code} ${file} ${(files[file] ?? "").slice(start).split(/\s/)[0]}`), refused === undefined ? [] : [`SS2026 src/pages/index.tsx ${refused}`]);
       if (fix !== undefined) match(found[0]?.fix ?? "", fix);
     });
   }

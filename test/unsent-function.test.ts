@@ -23,7 +23,7 @@ describe("an imported function between the tags, which the browser would call", 
         const { diagnostics } = await build({ root: writeSite(site, { ...devFiles, "src/word.ts": 'export const word = (x: number): string => "w" + x;\n', "src/pages/index.tsx": source }) });
         deepEqual(
           diagnostics.map(({ code, file, start, message, fix }) => [code, file, start, message, fix]),
-          [["SS2020", "src/pages/index.tsx", source.indexOf("{ children }"), "The function between the tags of this use of `<Leaf>` cannot be sent to the browser from here.\nIt is imported, or handed on by another component, and the script of `Leaf` calls it.", "Give it under a name of its own, such as `textOf={…}`, and call that."]],
+          [["SS2025", "src/pages/index.tsx", source.indexOf("{ children }"), "The function between the tags of this use of `<Leaf>` cannot be sent to the browser from here.\nIt is imported, or handed on by another component, and the script of `Leaf` calls it.", "Give it under a name of its own, such as `textOf={…}`, and call that."]],
         );
       } finally {
         removeSite(site);
@@ -43,5 +43,5 @@ describe("an error in a hidden side", () => {
     }
   };
   it("of the compiler has no advice about values", failing("<p {...extra}>a</p>", /`<p>` in this branch could not be rendered: src\/pages\/index\.tsx:\d+:\d+: The spread on this `<p>` holds the attribute `className`\. The name in HTML is `class`\.(?!.*must have a value)/));
-  it("of the author has it", failing("<p>{user.name}</p>", /could not be rendered: Cannot read properties of null.* must have a value while it is hidden too/));
+  it("of the author has it", failing("<p>{user.name}</p>", /SS2080 {2}src\/pages\/index\.tsx:\d+:\d+\n`<p>` in this branch could not be rendered: Cannot read properties of null.* must have a value while it is hidden too/));
 });

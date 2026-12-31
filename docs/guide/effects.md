@@ -83,7 +83,7 @@ export function Player({ src }: { src: string }) {
 - **A press before the script has come is lost**, a click or a key. Write none on what may be pressed at once, `"visible"` on what is scrolled to. `"interact"` loses the first click, unless HTML does the work (`popovertarget`).
 - What a component with `load` writes in its own markup waits for it. An inner one's own `load` counts from then on. With `load="eager"` it does not wait, and has no handler of the outer one until that has started.
 - What you give it as children, or as a prop with JSX, does not wait. A component that reads a live context waits for the one that provides it.
-- `load` on a component with no script is `SS1210`. In a new row or side with state it is `SS1900`: put it around it all.
+- `load` on a component with no script is `SS1210`. In a new row or side with state it is `SS1330`: put it around it all.
 
 ## Behaviours
 

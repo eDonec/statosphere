@@ -1,5 +1,7 @@
 import { attributeValue, elementTags, findJsxAttribute, isJsxElement, type JsxTagged, jsxOpenings, jsxTagName, type Node, significant, unwrapAll } from "../ts/nodes.ts";
-import { liveComponents, reportForm, type Work } from "./index.ts";
+import ss1331 from "../diagnostics/ss1331.ts";
+import ss1332 from "../diagnostics/ss1332.ts";
+import { liveComponents, reportAt, type Work } from "./index.ts";
 import type { Range } from "./model.ts";
 import type { Lost } from "./passes.ts";
 import { listsIn } from "./rows.ts";
@@ -16,13 +18,8 @@ export function refuseLost(work: Work): void {
     const own = findJsxAttribute(opening, prop);
     const tag = jsxTagName(opening);
     const name = component.includes("$") ? undefined : component;
-    reportForm(
-      work,
-      own ?? (given === undefined ? undefined : findJsxAttribute(opening, given)) ?? opening,
-      own === undefined && given !== undefined ? `${name === undefined ? "The function" : `\`<${name}>\``} in \`${given}\` of \`<${tag}>\`, to which \`<Slot>\` in \`${by}\` adds \`${prop}\`,` : `\`${prop}\` on \`<${tag}>\`, which is given a component that does not take it,`,
-      kind === "handler" ? "The handler is put on the element by the component that writes it." : `It follows state, and the component that writes the element has to put it there. ${name === undefined ? "The function" : `\`${name}\``} neither names \`${prop}\` nor takes the rest of its props, so it would be lost.`,
-      `Let ${name === undefined ? "the function" : `\`${name}\``} take the rest of its props and put them on its element: \`({ children, ...rest }) => <button type="button" {...rest}>{children}</button>\`.`,
-    );
+    const use = { prop, tag, given: own === undefined ? given : undefined, by, component: name, isHandler: kind === "handler" };
+    reportAt(work, ss1331, own ?? (given === undefined ? undefined : findJsxAttribute(opening, given)) ?? opening, use);
   }
 }
 
@@ -84,14 +81,6 @@ export function refuseLostChildren(work: Work): void {
 }
 
 function report(work: Work, opening: JsxTagged, node: Node | undefined, { given, component, by }: Lost): void {
-  const name = component.includes("$") ? "the function" : `\`${component}\``;
-  const tag = `\`<${jsxTagName(opening)}>\``;
-  const what = node !== undefined ? `State between the tags of ${tag}, which ${by === undefined ? "does" : "is given a component that does"} not write them,` : `A component given to ${tag}, for which \`<Slot>\` in \`${by}\` has state between its tags,`;
-  reportForm(
-    work,
-    node ?? (given === undefined ? undefined : findJsxAttribute(opening, given)) ?? opening,
-    what,
-    `${name.replace(/^the/, "The")} writes no \`children\`, so what stands there would be lost.`,
-    `Let ${name} write its \`children\`: \`({ children, ...rest }) => <span {...rest}>{children}</span>\`.`,
-  );
+  const use = { tag: jsxTagName(opening), by, component: component.includes("$") ? undefined : component, isBetween: node !== undefined };
+  reportAt(work, ss1332, node ?? (given === undefined ? undefined : findJsxAttribute(opening, given)) ?? opening, use);
 }

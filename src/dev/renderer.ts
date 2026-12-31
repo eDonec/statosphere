@@ -25,7 +25,6 @@ export interface Renderer {
   close(): Promise<void>;
 }
 
-// A build of the server: the file that each module is in, which runs again once it has another name.
 export type Loading = Pick<ServerBuild, "entryUrl" | "chunks">;
 
 interface Target {
@@ -44,7 +43,6 @@ export function createRenderer(log: (line: string) => void): Renderer {
   let loads = 0;
   let heap = 0;
   let before: Loading["chunks"] = new Map();
-  // The modules whose statements changed a value of another one as they loaded, by the file of that value.
   let changers: Promise<ReadonlyMap<string, readonly string[]>> | undefined;
   let tracing: Promise<unknown> = Promise.resolve();
 
@@ -83,7 +81,6 @@ export function createRenderer(log: (line: string) => void): Renderer {
     return new Map(changes.map(([key, statements]) => [key.slice(0, key.lastIndexOf("#")), statements.map(({ file }) => file)]));
   };
 
-  // Whether a module runs again that had changed a value of one that does not.
   const isLeft = async ({ chunks }: Loading): Promise<boolean> => {
     const isKept = (file: string): boolean => chunks.get(file) === before.get(file);
     return [...((await changers) ?? [])].some(([file, by]) => isKept(file) && by.some((one) => !isKept(one)));

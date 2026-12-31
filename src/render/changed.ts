@@ -13,7 +13,6 @@ export interface Statement {
   isUnsure: boolean;
   after: number;
   same?: readonly string[] | undefined;
-  // Whether a timer or a promise that it started made the change.
   isLater?: boolean;
 }
 
@@ -267,14 +266,12 @@ function leadsTo(start: unknown, among: ReadonlySet<unknown>): boolean {
   return isFound;
 }
 
-// The values that the modules changed as they loaded, by their keys.
 export function loaded(): string[] {
   const found = movedNow();
   early = new Map([...found.keys()].map((own) => [own, contentsOf(own)]));
   return [...found].flatMap(([own, one]) => (wanted.has(one.file) && !(own.isCache && isGrown(own, isHeld(own.value) ? noted.get(own.value)?.held : undefined)) ? [keyOf(one)] : []));
 }
 
-// Tells later whether a value of a module that has run already is another one since.
 export function keptNow(): () => boolean {
   const kept = [...owned].flatMap(([file, names]) => [...names].flatMap(([name, own]) => (own.isCache ? [] : [{ file, name, own, before: contentsOf(own) }])));
   return () => kept.some(({ file, name, own, before }) => owned.get(file)?.get(name) === own && !isAlike(before, own));
@@ -300,7 +297,6 @@ export function watch(keys: readonly string[], declarations: readonly string[], 
 export interface Traced {
   changes: readonly (readonly [key: string, statements: readonly Statement[]])[];
   times: readonly (readonly [key: string, count: number])[];
-  // The modules that ran, and what each value was at the end.
   ran: readonly string[];
   digests: readonly (readonly [key: string, digest: string])[];
 }

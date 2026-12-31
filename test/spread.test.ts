@@ -65,7 +65,7 @@ test("a handler in a spread is a diagnostic with the place of the element", () =
   assert.throws(() => spread("div", { onClick: () => {} }), (error) => {
     assert.ok(error instanceof RenderProblem);
     const { code, file, message, fix } = error.diagnostic;
-    assert.deepEqual([code, file, message.split("\n")[0], fix], ["SS2020", "a.tsx", "The prop `onClick` holds a function the build cannot send to the browser.", "Write the handler in the component that passes it, such as `onClick={() => …}`."]);
+    assert.deepEqual([code, file, message.split("\n")[0], fix], ["SS2025", "a.tsx", "The prop `onClick` holds a function the build cannot send to the browser.", "Write the handler in the component that passes it, such as `onClick={() => …}`."]);
     return true;
   });
 });

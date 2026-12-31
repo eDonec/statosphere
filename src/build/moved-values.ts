@@ -1,6 +1,8 @@
 import { resolve } from "node:path";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
-import ss2020 from "../compiler/diagnostics/ss2020.ts";
+import ss2022 from "../compiler/diagnostics/ss2022.ts";
+import ss2023 from "../compiler/diagnostics/ss2023.ts";
+import ss2024 from "../compiler/diagnostics/ss2024.ts";
 import { removableEnd, removableStart } from "../compiler/emit-server/index.ts";
 import { isFunctionDeclaration, topLevelNames } from "../compiler/ts/nodes.ts";
 import type { Session } from "../compiler/ts/session.ts";
@@ -47,7 +49,11 @@ export const readBy = (root: string, session: Session): Pick<MovedInput, "read" 
   source: (file) => session.tree(resolve(root, file)).text,
 });
 
-const said = (one: { file: string; start: number; end: number }, severity: Diagnostic["severity"], ...args: Parameters<typeof ss2020.message>): Diagnostic => ({ file: one.file, start: one.start, end: one.end, code: ss2020.code, severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
+type Place = Pick<Diagnostic, "file" | "start" | "end">;
+const placed = ({ file, start, end }: Place): Place => ({ file, start, end });
+const atLoad = (one: Place, isDeclaration: boolean, ...args: Parameters<typeof ss2022.message>): Diagnostic => ({ ...placed(one), code: ss2022.code, severity: isDeclaration ? "warning" : ss2022.severity, message: ss2022.message(...args), fix: ss2022.fix(...args) });
+const byRender = (one: Moved, part: string | undefined): Diagnostic => ({ ...placed(one), code: ss2023.code, severity: ss2023.severity, message: ss2023.message({ name: one.name, part }), fix: ss2023.fix({ name: one.name, part }) });
+const byTimer = (one: Moved, part: string | undefined): Diagnostic => ({ ...placed(one), code: ss2024.code, severity: ss2024.severity, message: ss2024.message(one.name, part), fix: ss2024.fix(one.name, part) });
 
 const atStatement = (name: string, statement: Statement, source: string, part: string | undefined): Diagnostic => {
   const whole = source.slice(statement.start, statement.end);
@@ -55,9 +61,8 @@ const atStatement = (name: string, statement: Statement, source: string, part: s
   const text = whole.includes("\n") || first.endsWith("}") ? first : `${first};`;
   const line = source.slice(0, statement.start).split("\n").length;
   const isDeclaration = statement.declares.length > 0;
-  return said(statement, isDeclaration ? "warning" : ss2020.severity, "", "", undefined, undefined, undefined, undefined, undefined, { name, text, line, isDeclaration, part });
+  return atLoad(statement, isDeclaration, { name, part, by: { text, line, isDeclaration } });
 };
-const without = (one: Moved, severity: Diagnostic["severity"], isLoading: boolean, part: string | undefined): Diagnostic => said(one, severity, "", "", undefined, undefined, undefined, undefined, undefined, { name: one.name, isLoading, part });
 
 export interface MovedInput {
   moved: readonly Moved[];
@@ -122,7 +127,7 @@ export async function changesUnseen({ moved, components, client, read, source, t
     const byPage: Statement = { file: "", start: 0, end: 0, declares: [], isWhole: false, isMeant: false, isUnsure: false, isLater: one.isLate, same: one.isLate ? one.sameSince : one.same, after: one.isLate ? Number.POSITIVE_INFINITY : 0 };
     const isLeft = !isExplained && scripts.some(({ readings }) => isReadIn(readings, byPage, one));
     const isLater = later.some((change) => scripts.some((script) => isReadIn(script.readings, change, one) && !(isSame && runs(change, script))));
-    return [...unseen.map((statement) => (statement.isUnsure ? without(one, statement.declares.length > 0 ? "warning" : ss2020.severity, true, part) : atStatement(one.name, statement, source(statement.file), part))), ...(isLeft || isLater ? [without(one, isLater ? "warning" : ss2020.severity, false, part)] : [])];
+    return [...unseen.map((statement) => (statement.isUnsure ? atLoad(one, statement.declares.length > 0, { name: one.name, part }) : atStatement(one.name, statement, source(statement.file), part))), ...(isLater ? [byTimer(one, part)] : isLeft ? [byRender(one, part)] : [])];
   });
   const isError = found.filter(({ severity }) => severity === "error");
   return [...new Map([...found.filter(({ severity }) => severity !== "error"), ...isError].map((one) => [`${one.file}:${one.start}:${one.severity === "error" ? "" : one.message}`, one])).values()];

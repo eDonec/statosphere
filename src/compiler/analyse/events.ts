@@ -62,7 +62,8 @@ import ss1131 from "../diagnostics/ss1131.ts";
 import { identifiersBound, type Names } from "./captures.ts";
 import { assignmentOf, changesState, pushedName, readMask } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
-import { attempt, type ComponentWork, contains, type HandlerOrigin, type HostElement, isWithin, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
+import ss1331 from "../diagnostics/ss1331.ts";
+import { attempt, type ComponentWork, contains, type HandlerOrigin, type HostElement, isWithin, leave, liveComponents, rangeOf, refuse, reportAt, reportForm, type TakenWork, type Work } from "./index.ts";
 import { readsFailed } from "./failed.ts";
 import { checkBefore, givenIn, givenTo, heldBy, isGeneric, isGiven, isGotIn, isWrittenIn, ownOf, refuseUnknownTag } from "./live-props.ts";
 import { factOf } from "./load.ts";
@@ -436,13 +437,8 @@ export function findGiven(work: Work, names: Names): void {
         if (fact?.picks?.includes(prop) === false) return;
         const slot = slotUses.get(opening);
         if (slot !== undefined) {
-          refuse(
-            work,
-            attribute,
-            `\`${prop}\` on \`<${tag}>\`, which is given a component that does not take it,`,
-            "The handler is put on the element by the component that writes it.",
-            `Let the component that is given as \`${slot.prop ?? "of"}\` take the rest of its props and put them on its element: \`({ children, ...rest }) => <button type="button" {...rest}>{children}</button>\`.`,
-          );
+          reportAt(work, ss1331, attribute, { prop, tag, as: slot.prop ?? "of", isHandler: true });
+          leave();
         }
         refuse(
           work,

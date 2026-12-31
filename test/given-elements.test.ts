@@ -116,20 +116,20 @@ export function Demo() { let n = $state(0); return <p onClick={() => (n += 1)}><
   let items = $state(["a"]);
   return <ul onClick={() => (items = [...items, "b"])}>{items.map((item) => <li key={item}><Slot of={render ?? <b />} {...rest} title={item}>{item}</Slot></li>)}</ul>;
 }`, page(`<Part render={<a href="#x" />} />`), /^`<Slot>` in a client-list row, with an attribute that follows the item/, /<Item render=/],
-    ["a component that drops what it is given", `${live}\nexport const Icon = () => <i />;`, page("<Part render={<parts.Icon />}>a</Part>"), /^`onClick` on `<Slot of=\{render\}>`, which is given a component that does not take it/, /given as `render` take the rest of its props/],
+    ["a component that drops what it is given", `${live}\nexport const Icon = () => <i />;`, page("<Part render={<parts.Icon />}>a</Part>"), /^`onClick` on `<Slot of=\{render\}>` is given to a component that does not take it/, /given as `render` take the rest of its props/],
     ["state on a `<Slot>` for a component that takes no props", `const Icon = () => <i />;
-export function Part({ children }: Props) { let on = $state(false); return <p onClick={() => (on = !on)}><Slot of={<Icon />} title={on ? "on" : "off"}>{children}</Slot></p>; }`, page("<Part />"), /^`title` on `<Slot>`, which is given a component that does not take it/, /^Let `Icon` take the rest of its props/],
+export function Part({ children }: Props) { let on = $state(false); return <p onClick={() => (on = !on)}><Slot of={<Icon />} title={on ? "on" : "off"}>{children}</Slot></p>; }`, page("<Part />"), /^`title` on `<Slot>` is given to a component that does not take it/, /^Let `Icon` take the rest of its props/],
     ["state through a part and the part it is in", `${plain}
 export const Outer = ({ render, ...rest }: Props) => <Part render={render} {...rest} />;
 export const Icon = ({ lang }: { lang?: string }) => <i lang={lang} />;
-export function Demo() { let n = $state(0); return <p onClick={() => (n += 1)}><Outer render={<Icon />} lang="de" title={"n" + n} /></p>; }`, page("<parts.Demo />"), /^`title` on `<Outer>`, which is given a component that does not take it/, /^Let `Icon` take the rest of its props/],
+export function Demo() { let n = $state(0); return <p onClick={() => (n += 1)}><Outer render={<Icon />} lang="de" title={"n" + n} /></p>; }`, page("<parts.Demo />"), /^`title` on `<Outer>` is given to a component that does not take it/, /^Let `Icon` take the rest of its props/],
     ["a handler through a part", `${plain}
 export const Icon = () => <i />;
-export function Demo() { let n = $state(0); return <p title={"n" + n}><Part render={<Icon />} onClick={() => (n += 1)} /></p>; }`, page("<parts.Demo />"), /^`onClick` on `<Part>`, which is given a component that does not take it/, /^Let `Icon` take the rest of its props/],
-    ["a function that drops what the part changes", `export function Part({ render, ...rest }: { render: () => JSX.Element }) { let on = $state(false); return <Slot of={render} {...rest} aria-pressed={on} />; }`, page("<Part render={() => <i />} />"), /^The function in `render` of `<Part>`, to which `<Slot>` in `Part` adds `aria-pressed`/, /^Let the function take the rest of its props/],
+export function Demo() { let n = $state(0); return <p title={"n" + n}><Part render={<Icon />} onClick={() => (n += 1)} /></p>; }`, page("<parts.Demo />"), /^`onClick` on `<Part>` is given to a component that does not take it/, /^Let `Icon` take the rest of its props/],
+    ["a function that drops what the part changes", `export function Part({ render, ...rest }: { render: () => JSX.Element }) { let on = $state(false); return <Slot of={render} {...rest} aria-pressed={on} />; }`, page("<Part render={() => <i />} />"), /^The function in `render` of `<Part>` does not take `aria-pressed`, which `<Slot>` in `Part` adds/, /^Let the function take the rest of its props/],
     ["an element after `??` that drops what a use gives", `const Icon = () => <i />;
 export const Part = ({ render, ...rest }: Props) => <Slot of={render ?? <Icon />} {...rest} />;
-export function Demo() { let n = $state(0); return <p onClick={() => (n += 1)}><Part title={"n" + n} /></p>; }`, page("<parts.Demo />"), /^`title` on `<Slot of=\{render\}>`, which is given a component that does not take it/, /^Let `Icon` take the rest of its props/],
+export function Demo() { let n = $state(0); return <p onClick={() => (n += 1)}><Part title={"n" + n} /></p>; }`, page("<parts.Demo />"), /^`title` on `<Slot of=\{render\}>` is given to a component that does not take it/, /^Let `Icon` take the rest of its props/],
     ["`Slot` as a member of a namespace", `import * as stato from "statosphere";\n${plain.replace("<Slot ", "<stato.Slot ").replace("</Slot>", "</stato.Slot>")}`, page("<Part>a</Part>"), /^`stato\.Slot` is not supported/, /import \{ Slot \} from "statosphere"/],
     ["`Slot` exported again", `${plain}\nexport { Slot };`, page("<Part>a</Part>"), /^`Slot`, exported by a module of the site/, /import \{ Slot \} from "statosphere"/],
     ["`Slot` as a value", `${plain}\nexport const Mine = Slot;`, page("<Part>a</Part>"), /^`Slot` used as a value/, /import \{ Slot \} from "statosphere"/],
@@ -152,7 +152,7 @@ export function Part({ render, children, ...rest }: Props) {
   for (const [name, parts, text, message, fix] of refused) {
     it(`refuses ${name}, and says what to write`, async () => {
       const [found, ...more] = await built(siteOf(parts, text), (_, diagnostics) => diagnostics);
-      equal(found?.code, "SS1900", JSON.stringify(found));
+      equal(found?.code, /does not take (?:it|`)/.test(message.source) ? "SS1331" : "SS1900", JSON.stringify(found));
       match(found?.message ?? "", message);
       match(found?.fix ?? "", fix);
       deepEqual(more, []);
@@ -162,19 +162,19 @@ export function Part({ render, children, ...rest }: Props) {
   const named = "const Named = ({ title }: { title?: string | undefined }) => <i title={title}>named</i>;";
   const demo = (use: string): string => `export function Demo() { let n = $state(0); let rows = $state([1]); return <div onClick={() => { n += 1; rows = [...rows, n]; }}>${use}</div>; }`;
   const untaken: readonly [name: string, parts: string, use: string, message: RegExp, fix: RegExp][] = [
-    ["an attribute that a component with its props whole does not hand on", `${named}\nexport const Icon = (props: Props) => <Named title={props.title} />;`, '<Part render={<Icon />} class={"n" + n} />', /^`class` on `<Part>`, which is given a component that does not take it/, /^Let `Icon` take the rest of its props/],
-    ["a handler that a component with its props whole does not hand on", `${named}\nexport const Icon = (props: Props) => <Named title={props.title} />;`, '<Part render={<Icon />} onClick={() => (n += 2)} />', /^`onClick` on `<Part>`, which is given a component that does not take it/, /^Let `Icon` take the rest of its props/],
-    ["an attribute in a rest that is not used", "export const Icon = ({ title, ...rest }: Props) => <i title={title} />;", '<Part render={<Icon />} class={"n" + n} />', /^`class` on `<Part>`, which is given a component that does not take it/, /^Let `Icon` take the rest of its props/],
-    ["state between the tags of a part whose given component writes no children", "export const Icon = ({ children, ...rest }: Props) => <i {...rest}>icon</i>;", "<Part render={<Icon />}>{n}</Part>", /^State between the tags of `<Part>`, which is given a component that does not write them/, /^Let `Icon` write its `children`/],
-    ["the item of a row between the tags of a component that names its children alone", "export function Lost(_: { children?: Children }) { return <b>x</b>; }", "<ul>{rows.map((one) => <li key={one}><Lost>{one}</Lost></li>)}</ul>", /^State between the tags of `<Lost>`, which does not write them/, /^Let `Lost` write its `children`/],
-    ["an element with state between the tags", "export const Icon = () => <i>icon</i>;", '<Part render={<Icon />}><b title={"n" + n}>a</b></Part>', /^State between the tags of `<Part>`, which is given a component that does not write them/, /^Let `Icon` write its `children`/],
-    ["state between the tags alone, beside a function in place that writes no children", "export function Inside({ render, children, ...rest }: Props) { return <span><Slot of={render ?? <button type=\"button\" />} {...rest}>{children}</Slot></span>; }", "<Inside render={() => <i>icon</i>}>{n}</Inside>", /^State between the tags of `<Inside>`, which is given a component that does not write them/, /^Let the function write its `children`/],
-    ["a row between the tags", "export const Icon = () => <i>icon</i>;", '<ul>{rows.map((one) => <li key={one}><Part render={<Icon />}>{one}</Part></li>)}</ul>', /^State between the tags of `<Part>`, which is given a component that does not write them/, /^Let `Icon` write its `children`/],
+    ["an attribute that a component with its props whole does not hand on", `${named}\nexport const Icon = (props: Props) => <Named title={props.title} />;`, '<Part render={<Icon />} class={"n" + n} />', /^`class` on `<Part>` is given to a component that does not take it/, /^Let `Icon` take the rest of its props/],
+    ["a handler that a component with its props whole does not hand on", `${named}\nexport const Icon = (props: Props) => <Named title={props.title} />;`, '<Part render={<Icon />} onClick={() => (n += 2)} />', /^`onClick` on `<Part>` is given to a component that does not take it/, /^Let `Icon` take the rest of its props/],
+    ["an attribute in a rest that is not used", "export const Icon = ({ title, ...rest }: Props) => <i title={title} />;", '<Part render={<Icon />} class={"n" + n} />', /^`class` on `<Part>` is given to a component that does not take it/, /^Let `Icon` take the rest of its props/],
+    ["state between the tags of a part whose given component writes no children", "export const Icon = ({ children, ...rest }: Props) => <i {...rest}>icon</i>;", "<Part render={<Icon />}>{n}</Part>", /^State stands between the tags of `<Part>`, which is given a component that does not write them/, /^Let `Icon` write its `children`/],
+    ["the item of a row between the tags of a component that names its children alone", "export function Lost(_: { children?: Children }) { return <b>x</b>; }", "<ul>{rows.map((one) => <li key={one}><Lost>{one}</Lost></li>)}</ul>", /^State stands between the tags of `<Lost>`, which does not write them/, /^Let `Lost` write its `children`/],
+    ["an element with state between the tags", "export const Icon = () => <i>icon</i>;", '<Part render={<Icon />}><b title={"n" + n}>a</b></Part>', /^State stands between the tags of `<Part>`, which is given a component that does not write them/, /^Let `Icon` write its `children`/],
+    ["state between the tags alone, beside a function in place that writes no children", "export function Inside({ render, children, ...rest }: Props) { return <span><Slot of={render ?? <button type=\"button\" />} {...rest}>{children}</Slot></span>; }", "<Inside render={() => <i>icon</i>}>{n}</Inside>", /^State stands between the tags of `<Inside>`, which is given a component that does not write them/, /^Let the function write its `children`/],
+    ["a row between the tags", "export const Icon = () => <i>icon</i>;", '<ul>{rows.map((one) => <li key={one}><Part render={<Icon />}>{one}</Part></li>)}</ul>', /^State stands between the tags of `<Part>`, which is given a component that does not write them/, /^Let `Icon` write its `children`/],
   ];
   for (const [name, parts, use, message, fix] of untaken) {
     it(`refuses ${name}`, async () => {
       const found = await built(siteOf(`${plain}\n${parts}\n${demo(use)}`, page("<parts.Demo />")), (_, diagnostics) => diagnostics);
-      deepEqual(found.map(({ code }) => code), ["SS1900"]);
+      deepEqual(found.map(({ code }) => code), [name.includes("attribute") || name.includes("handler") ? "SS1331" : "SS1332"]);
       match(found[0]?.message ?? "", message);
       match(found[0]?.fix ?? "", fix);
     });

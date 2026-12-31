@@ -22,7 +22,7 @@ async function found(source: string, more: Readonly<Record<string, string>> = {}
   }
 }
 
-const said = (name: string, text: string, line: number, severity = "error", file = "src/pages/index.tsx"): string[] => [`SS2020 ${severity} ${file} Client code reads \`${name}\`, which \`${text}\` in line ${line} changed as the module loaded.`];
+const said = (name: string, text: string, line: number, severity = "error", file = "src/pages/index.tsx"): string[] => [`SS2022 ${severity} ${file} Client code reads \`${name}\`, which \`${text}\` in line ${line} changed as the module loaded.`];
 
 const refused: Readonly<Record<string, readonly [source: string, name: string, text: string, line: number]>> = {
   "an object that holds it": [page(`${list}const box = { list };\nbox.list.push(2);`), "list", "box.list.push(2);", 3],
@@ -93,7 +93,7 @@ export const twice = (x: number) => { if (!cache.has(x)) cache.set(x, x * 2); re
 
   it("builds with a call that only reads what a module keeps for itself", async () => deepEqual(await found(page('import { one } from "../fill.ts";\nimport { size } from "../all.ts";', "size() + one"), { ...own, "src/fill.ts": 'import { size } from "./all.ts";\nexport const one = size();\n' }), []));
 
-  const byTimer = "SS2020 warning src/all.ts Client code reads `list`, which changed in the build after its module had loaded.";
+  const byTimer = "SS2024 warning src/all.ts Client code reads `list`, which a timer or a promise changed in the build after its module had loaded.";
 
   it("is a warning for a change by a promise of the module", async () =>
     deepEqual(await found(page('import { size } from "../all.ts";\nimport "../fill.ts";', "size()"), { ...own, "src/fill.ts": 'import { add } from "./all.ts";\nvoid Promise.resolve().then(() => add(2));\n' }), [byTimer]));
@@ -147,7 +147,7 @@ export const twice = (x: number) => { if (!cache.has(x)) cache.set(x, x * 2); re
       const project = await openDev(writeSite(site, { ...devFiles, ...early[name] }));
       try {
         const page = await fetch(project.url);
-        deepEqual([name, page.status, (await page.text()).includes("SS2020")], [name, 200, false]);
+        deepEqual([name, page.status, (await page.text()).includes("SS202")], [name, 200, false]);
       } finally {
         await project.close();
         removeSite(site);
@@ -159,7 +159,7 @@ export const twice = (x: number) => { if (!cache.has(x)) cache.set(x, x * 2); re
     const site = `changed-by-build-${process.pid}-late`;
     const files = filesOf(what.inside as (typeof what)[string], who.render as (typeof who)[string], where.handler as (typeof where)[string]);
     const project = await openDev(writeSite(site, { ...devFiles, ...files }));
-    const isRefused = async (): Promise<boolean> => (await (await fetch(project.url)).text()).includes("which changed in the build after its module had loaded");
+    const isRefused = async (): Promise<boolean> => (await (await fetch(project.url)).text()).includes("which changed in the build as a page was rendered");
     try {
       equal(await isRefused(), true);
       equal(await isRefused(), true);
@@ -219,7 +219,7 @@ describe("a value that another place changes, wherever client code reads it", ()
   const cells = Object.entries(what).flatMap(([value, one]) => Object.entries(who).flatMap(([actor, by]) => Object.entries(where).map(([place, at]) => ({ name: `${value} ${actor} ${place}`, value, actor, place, files: filesOf(one, by, at) }))));
 
   const kept: Readonly<Record<string, string>> = { replaced: "size", inside: "list", member: "formats", private: "kept", returned: "kept" };
-  const later = (name: string): string => `SS2020 error Client code reads \`${name}\`, which changed in the build after its module had loaded.`;
+  const later = (name: string): string => `SS2023 error Client code reads \`${name}\`, which changed in the build as a page was rendered.`;
 
   it("stops the build with the change, unless the browser runs that too or the page holds the value", async () => {
     const said = await folders("grid", cells.map(({ files }) => files));
@@ -227,7 +227,7 @@ describe("a value that another place changes, wherever client code reads it", ()
       const text = `${actor === "called" ? "start()" : what[value]?.call};`;
       const line = actor === "called" || what[value]?.pre === undefined ? 2 : 3;
       const first = actor === "page" ? 1 : 0;
-      const message = actor === "render" ? later(kept[value] ?? "") : `SS2020 error Client code reads \`${kept[value]}\`, which \`${text}\` in line ${line + first} changed as the module loaded.`;
+      const message = actor === "render" ? later(kept[value] ?? "") : `SS2022 error Client code reads \`${kept[value]}\`, which \`${text}\` in line ${line + first} changed as the module loaded.`;
       deepEqual(said.get(at), actor === "itself" || place === "hidden" ? undefined : [message], name);
     }
   });
@@ -245,7 +245,7 @@ describe("a value that another place changes, wherever client code reads it", ()
 
   it("stops where a read comes after the change, or reads what changes", async () => {
     const said = await folders("wrong", Object.values(wrong).map(([, files]) => files));
-    deepEqual(Object.entries(wrong).map(([name, [value]], at) => [name, said.has(at) && said.get(at)?.every((one) => new RegExp(`^SS2020 error Client code reads \`(${value})\`, which `).test(one))]), Object.keys(wrong).map((name) => [name, true]));
+    deepEqual(Object.entries(wrong).map(([name, [value]], at) => [name, said.has(at) && said.get(at)?.every((one) => new RegExp(`^SS202[23] error Client code reads \`(${value})\`, which `).test(one))]), Object.keys(wrong).map((name) => [name, true]));
   });
 
   it("builds right code", async () => deepEqual([...(await folders("right", Object.values(right)))].map(([at, said]) => [Object.keys(right)[at], said]), []));
@@ -290,7 +290,7 @@ describe("a value that is read as the modules load", () => {
       const { "src/pages/index.tsx": _page, ...modules } = own;
       const text = (order: string): string => `${order === "change" ? 'import "../other.ts";\n' : ""}import { Part } from "../part.tsx";\n${order === "read" ? 'import "../other.ts";\n' : ""}export default () => <main><Part /></main>;\n`;
       try {
-        return (await build({ root: writeSite(folder, { ...base, ...modules, "src/pages/a.tsx": text(first), "src/pages/b.tsx": text(second) }) })).diagnostics.filter(({ code, severity }) => code === "SS2020" && severity === "error").length;
+        return (await build({ root: writeSite(folder, { ...base, ...modules, "src/pages/a.tsx": text(first), "src/pages/b.tsx": text(second) }) })).diagnostics.filter(({ code, severity }) => code === "SS2022" && severity === "error").length;
       } finally {
         removeSite(folder);
       }
@@ -303,7 +303,7 @@ describe("a value that is read as the modules load", () => {
     const kept: Readonly<Record<string, string>> = { whole: "held", list: "held.list", object: "{ ...held }", inside: "[held.list]", closure: "((to: typeof held) => ({ toJSON: () => to.seen }))(held)", sorted: "held.list.sort()" };
     const files = [...Object.values(reads).map((read) => site(read, change, handler, true)), ...Object.values(kept).map((read) => site(read, change, handler))];
     const said = await folders("late-read", files);
-    deepEqual([...Object.keys(reads), ...Object.keys(kept)].map((name, at) => [name, said.get(at)?.every((one) => one.startsWith("SS2020 error Client code reads `held`, which "))]), [...Object.keys(reads), ...Object.keys(kept)].map((name) => [name, true]));
+    deepEqual([...Object.keys(reads), ...Object.keys(kept)].map((name, at) => [name, said.get(at)?.every((one) => one.startsWith("SS2022 error Client code reads `held`, which "))]), [...Object.keys(reads), ...Object.keys(kept)].map((name) => [name, true]));
   });
 });
 
@@ -320,7 +320,7 @@ describe("a change by a timer or a promise", () => {
   };
   const page = (first = "", jsx = ""): string => `import { Part } from "../part.tsx";\n${first}export default () => <main>${jsx}<Part /></main>;\n`;
   const cells = Object.entries(starts).flatMap(([start, text]) => Object.entries(places).map(([place, body]) => ({ name: `${start} ${place}`, text, body })));
-  const late = (severity: string): string => `SS2020 ${severity} Client code reads \`list\`, which changed in the build after its module had loaded.`;
+  const late = (severity: string): string => (severity === "error" ? "SS2023 error Client code reads `list`, which changed in the build as a page was rendered." : "SS2024 warning Client code reads `list`, which a timer or a promise changed in the build after its module had loaded.");
 
   it("is right where the browser starts it too", async () => {
     const said = await folders("own-timer", cells.map(({ text, body }) => ({ "src/value.ts": `${value}${text}\n`, "src/part.tsx": body, "src/pages/index.tsx": page() })));

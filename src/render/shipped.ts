@@ -1,7 +1,8 @@
 import { type LibraryManifest, placeOf } from "../build/library-manifest.ts";
 import type { Usage } from "../build/protocol.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
-import ss2020 from "../compiler/diagnostics/ss2020.ts";
+import ss2022 from "../compiler/diagnostics/ss2022.ts";
+import ss2023 from "../compiler/diagnostics/ss2023.ts";
 import { type Contents, contentsOf, current, isAlike, isGrown, isHeld, keyOf, type Look, lookedAt, type Moved, nextLook, type Own, type Statement, whenOf } from "./changed.ts";
 import { comparison, readFrom } from "./comparison.ts";
 import { isPlain, isRead, partLeft, plainIn, type Reading, sameIn, whole } from "./readings.ts";
@@ -73,10 +74,11 @@ function changedIn({ package: name, kept }: LibraryManifest, { components, diagn
   const found = [...new Set(components.flatMap(({ id, inner = [] }) => [id, ...inner]))].flatMap((id) => (Object.hasOwn(kept.names, id) ? movedIn(name, kept.names[id] ?? [], kept.reads[id], kept.runs[id], isAsLoaded) : []));
   const said = found.map(({ name, statement, part, ...own }): Diagnostic => {
     const { file, start, end } = statement === undefined || statement.isUnsure ? own : statement;
-    const isDeclaration = statement !== undefined && statement.declares.length > 0;
-    const loaded = statement === undefined || statement.isUnsure ? { name, inProgram: true, isLoading: statement !== undefined, part } : { name, text: "", line: placeOf({ lines: kept.lines[file] ?? "" }, start).line, isDeclaration, inProgram: true, part };
-    const args = ["", "", undefined, undefined, undefined, undefined, undefined, loaded] as const;
-    return { file, start, end, code: ss2020.code, severity: statement === undefined || isDeclaration ? "warning" : ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) };
+    const value = { name, inProgram: true, part };
+    if (statement === undefined) return { file, start, end, code: ss2023.code, severity: "warning", message: ss2023.message(value), fix: ss2023.fix(value) };
+    const isDeclaration = statement.declares.length > 0;
+    const known = statement.isUnsure ? value : { ...value, by: { text: "", line: placeOf({ lines: kept.lines[file] ?? "" }, start).line, isDeclaration } };
+    return { file, start, end, code: ss2022.code, severity: isDeclaration ? "warning" : ss2022.severity, message: ss2022.message(known), fix: ss2022.fix(known) };
   });
   const later = new Set(found.flatMap((one) => {
     const { own, statements } = shipped.get(name)?.get(keyOf(one)) ?? {};

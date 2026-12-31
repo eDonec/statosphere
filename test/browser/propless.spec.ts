@@ -78,8 +78,8 @@ test("a component that takes no props is refused where `<Slot>` gives it an attr
   const root = writeSite(site, { ...devFiles, "src/pages/index.tsx": source.replace(place, `${place}<Place render={<Own />} title={"n " + month}>b</Place><Place render={Own} title={"n " + month}>c</Place>`) });
   try {
     const { diagnostics } = await build({ root });
-    const message = "`title` on `<Place>`, which is given a component that does not take it, is not supported.";
-    expect(diagnostics.map((one) => [one.code, one.message.split("\n")[0]])).toEqual([["SS1900", message], ["SS1900", message]]);
+    const message = "`title` on `<Place>` is given to a component that does not take it.";
+    expect(diagnostics.map((one) => [one.code, one.message.split("\n")[0]])).toEqual([["SS1331", message], ["SS1331", message]]);
   } finally {
     removeSite(site);
   }

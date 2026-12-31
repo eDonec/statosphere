@@ -154,7 +154,7 @@ describe("client code that imports what a component module re-exports", () => {
       ["given, * as all", "{ all, given }", "all.list.push(1)"],
     ] as const) {
       assert.deepEqual(await beside(imports, from, changed, "[size]"), [], imports);
-      assert.deepEqual(await beside(imports, from, changed, "list"), ["SS2020 src/other.tsx"], `${imports}, the same list`);
+      assert.deepEqual(await beside(imports, from, changed, "list"), ["SS2022 src/other.tsx"], `${imports}, the same list`);
     }
     const taken = { "src/other.tsx": other("export let { a, given } = { a: 1, given: 'size of ' };\na = 2;") };
     assert.deepEqual((await built("reexport-beside", { ...taken, "src/pages/index.tsx": page('import { Other as Box, given } from "../other.tsx";', "given") })).codes, []);

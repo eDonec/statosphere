@@ -75,7 +75,7 @@ export function $b(ctx: RenderContext, file: string, at: string, active: number,
     sides.map((side, index) => {
       const on = index === active;
       const fail = (error: unknown): never => {
-        throw on ? error : hiddenError(error, `${file}:${at}: \`<${side.name}>\` in this branch`, "A side is rendered by the build whether or not it is shown, so everything it reads must have a value while it is hidden too, as in `user?.name`.");
+        throw on ? error : hiddenError(error, `${file}:${at}`, `\`<${side.name}>\` in this branch`);
       };
       return map(guarded(() => (on ? $t(side.html(on)) : hidden($t(side.html(on)))), fail), (html) => writeSide(ctx, file, at, side, on, standing, holds, html));
     }),

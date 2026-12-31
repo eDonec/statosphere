@@ -236,7 +236,7 @@ test.describe("an update", () => {
 
   test("a value that the modules of the library change as they load rejects where a script keeps it, a later change does not", async ({ page }) => {
     const [code, message, text] = await run<string[]>(page, 'const said = await show("Filled", {}).then(() => ({}), (error) => error); await show("Changed", {}); return [said.code, said.message, at.textContent]');
-    expect(code).toBe("SS2020");
+    expect(code).toBe("SS2022");
     expect(message).toContain("Client code reads `kept`");
     expect(text).toBe("5");
   });

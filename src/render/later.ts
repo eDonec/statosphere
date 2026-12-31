@@ -11,7 +11,6 @@ const longest = 20;
 const most = 500;
 const ports = new Set(["MessagePort", "TickObject", "Microtask"]);
 
-// What a statement still waits for belongs to that statement, which looks for itself.
 export function follow<Owner>(look: (owner: Owner) => void): Later<Owner> {
   const owners = new Map<number, Owner>();
   let open: number[] = [];

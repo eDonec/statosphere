@@ -173,7 +173,8 @@ async function buildSite(root: string): Promise<Found[]> {
     const { diagnostics } = await build({ root, workers: 1 });
     return diagnostics.map((d) => ({ code: d.code, file: d.file, text: format(d, existsSync(join(root, d.file)) ? readFileSync(join(root, d.file), "utf8") : "") }));
   } catch (error) {
-    return [{ code: undefined, file: undefined, text: String(error) }];
+    const [, code, file] = /\b(SS\d{4}) {2}(.+?):\d+:\d+\n/.exec(String(error)) ?? [];
+    return [{ code, file, text: String(error) }];
   }
 }
 

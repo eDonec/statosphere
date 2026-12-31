@@ -70,7 +70,7 @@ type Given = readonly [marker: string, where: string, outdone?: boolean];
 function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[], once: readonly Given[], ids: boolean, position: string, marker: string): Part {
   const place = `${file}:${start}`;
   const unmade = (error: unknown): never => {
-    throw hiddenError(error, `${position === "" ? "" : `${file}:${position}: `}A row without an item`, "The build renders one such row for each list, which the browser copies for a new item, so what a component or a context in it reads must allow `null`, as in `items ?? []` or `user?.name`.");
+    throw hiddenError(error, position === "" ? file : `${file}:${position}`, "A row without an item", true);
   };
   const part = guarded(() => join(skeleton.map(({ html }) => html)), unmade);
   const fail = (what: string, fix: string): never => {

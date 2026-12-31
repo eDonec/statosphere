@@ -280,7 +280,7 @@ test("the build refuses a function that no component of the browser holds", () =
     assert.throws(() => $takes({ [prop]: () => {} }, "a.tsx", 12, "Leaf"), (error) => {
       assert.ok(error instanceof RenderProblem);
       const { code, file, start } = error.diagnostic;
-      assert.deepEqual([code, file, start], ["SS2020", "a.tsx", 12]);
+      assert.deepEqual([code, file, start], ["SS2025", "a.tsx", 12]);
       assert.match(error.diagnostic.message, message);
       assert.match(error.diagnostic.fix ?? "", fix);
       return true;

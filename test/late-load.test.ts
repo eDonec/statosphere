@@ -82,10 +82,10 @@ describe("a `load` where the browser makes the component", () => {
   Object.entries(refused).forEach(([name, markup], at) => {
     it(`is refused ${name}`, async () => {
       const found = await diagnosticsOf(page(markup), at);
-      deepEqual(found.map(({ code }) => code), ["SS1900"]);
+      deepEqual(found.map(({ code }) => code), ["SS1330"]);
       const [one] = found;
-      match(one?.message ?? "", /^A `load` on `<\w+>` in a row or a side that the browser makes, where it shows what follows state, is not supported\./);
-      match(one?.fix ?? "", /^Remove the `load`, or write it on a component that holds the whole row or side/);
+      match(one?.message ?? "", /^A `load` on `<\w+>` stands in a row or a side that the browser makes, where the component shows what follows state\./);
+      match(one?.fix ?? "", /^Remove the `load` from `<\w+>`, or write it on a component that holds the whole row or side/);
       equal(one?.file, "src/pages/index.tsx");
       match(page(markup).slice(one?.start, one?.end), /^<\w+ [\s\S]*load=[\s\S]*\/>$/);
     });

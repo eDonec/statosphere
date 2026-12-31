@@ -70,8 +70,8 @@ describe("a value of a library that the server has changed", () => {
       const { library, module } = await built(files);
       for (let at = 0; at < 2; at += 1) {
         await rejects(renderPage(library, module.Page, {}, assets), (error: Error & { code?: string }) => {
-          equal(error.code, "SS2020");
-          match(error.message, new RegExp(`^SS2020 {2}${place.replaceAll(".", "\\.")}$`, "m"));
+          equal(error.code, "SS2022");
+          match(error.message, new RegExp(`^SS2022 {2}${place.replaceAll(".", "\\.")}$`, "m"));
           match(error.message, new RegExp(`Client code reads \`${value}\`, which the statement in line \\d+ changed as the module loaded`));
           return true;
         });
@@ -113,8 +113,8 @@ describe("a value of a library that the server has changed", () => {
     deepEqual(first.warnings, []);
     module.add?.();
     const { warnings, ...page } = await renderPage(library, module.Page, {}, assets);
-    deepEqual(warnings.map(({ code }) => code), ["SS2020"]);
-    match(warnings[0]?.message ?? "", /^SS2020 {2}src\/list\.ts:1:1$/m);
+    deepEqual(warnings.map(({ code }) => code), ["SS2023"]);
+    match(warnings[0]?.message ?? "", /^SS2023 {2}src\/list\.ts:1:1$/m);
     match(warnings[0]?.message ?? "", /Client code reads `list`, which this program changed after its module had loaded/);
     const { warnings: _none, ...same } = first;
     deepEqual(page, same);

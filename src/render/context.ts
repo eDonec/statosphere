@@ -1,7 +1,10 @@
 import type { Link, SiteInfo, Usage } from "../build/protocol.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
+import ss1330 from "../compiler/diagnostics/ss1330.ts";
 import ss1900 from "../compiler/diagnostics/ss1900.ts";
-import ss2020, { type Held } from "../compiler/diagnostics/ss2020.ts";
+import ss2020 from "../compiler/diagnostics/ss2020.ts";
+import ss2022 from "../compiler/diagnostics/ss2022.ts";
+import ss2026, { type Held } from "../compiler/diagnostics/ss2026.ts";
 import ss2030 from "../compiler/diagnostics/ss2030.ts";
 import ss2050 from "../compiler/diagnostics/ss2050.ts";
 import ss2070 from "../compiler/diagnostics/ss2070.ts";
@@ -566,12 +569,7 @@ function moves(ctx: RenderContext, context: Context, reads: string): boolean {
 }
 
 function refuseWait(name: string, [file, start, end]: TagPlace): never {
-  const args = [
-    `A \`load\` on \`<${name}>\` in a row or a side that the browser makes, where it shows what follows state,`,
-    "The browser has its first values when it makes the row or the side, and the component would show them only once its script has come.",
-    `Remove the \`load\`, or write it on a component that holds the whole row or side, or the list.`,
-  ] as const;
-  throw new RenderProblem({ file, start, end, code: ss1900.code, severity: ss1900.severity, message: ss1900.message(...args), fix: ss1900.fix(...args) });
+  throw new RenderProblem({ file, start, end, code: ss1330.code, severity: ss1330.severity, message: ss1330.message(name), fix: ss1330.fix(name) });
 }
 
 export const $fills = (ctx: RenderContext, context: Context): boolean => providerOf(ctx, context)?.fed !== false;
@@ -592,7 +590,7 @@ function report(ctx: RenderContext | undefined, diagnostic: Diagnostic): void {
 // A member of a module object that the browser calls as well, given by one of these names.
 export function $member<Value>(ctx: RenderContext | undefined, value: Value, names: readonly (readonly [unknown, ...string[]])[], file: string, start: number, end: number, text: string, tag: string, prop: string, isCalled = false): Value {
   if (typeof value !== "function" || names.some((name) => isDeclared(value, name))) return value;
-  const args = ["a function", "", undefined, undefined, undefined, { text, tag, prop, isCalled }] as const;
+  const again = { text, tag, prop, isCalled };
   if (ctx !== undefined) {
     for (const [base, ...keys] of names) {
       let at: unknown = base;
@@ -602,7 +600,7 @@ export function $member<Value>(ctx: RenderContext | undefined, value: Value, nam
       }
     }
   }
-  const found: Diagnostic = { file, start, end, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) };
+  const found: Diagnostic = { file, start, end, code: ss2022.code, severity: ss2022.severity, message: ss2022.message(again), fix: ss2022.fix(again) };
   readFrom.set(found, names.map(([base]) => base));
   report(ctx, found);
   return value;
@@ -615,8 +613,8 @@ export function $loose<Value>(ctx: RenderContext | undefined, value: Value, base
   const found = props.filter((prop) => typeof at?.[prop] === "function" && at[prop] !== $given);
   if (found.length === 0) return value;
   const place = givenAt(spread ? value : base);
-  const args = ["a function", "", ctx === undefined ? "" : nameIn(ctx), undefined, undefined, undefined, { ...held, prop: found[0] as string }] as const;
-  report(ctx, { file: place?.[0] ?? file, start: place?.[1] ?? start, end: place?.[1] ?? end, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
+  const args = [ctx === undefined ? "" : nameIn(ctx), { ...held, prop: found[0] as string }] as const;
+  report(ctx, { file: place?.[0] ?? file, start: place?.[1] ?? start, end: place?.[1] ?? end, code: ss2026.code, severity: ss2026.severity, message: ss2026.message(...args), fix: ss2026.fix(...args) });
   return (spread ? { ...at, ...Object.fromEntries(found.map((prop) => [prop, undefined])) } : undefined) as Value;
 }
 
