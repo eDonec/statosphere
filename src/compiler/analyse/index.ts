@@ -340,6 +340,7 @@ export interface ComponentWork {
   variant: string;
   forms: number;
   picks: TagPick[];
+  rowless?: true;
   facts: ReadonlyMap<string, ComponentFact>;
   split: SplitRoot | undefined;
   chosen: boolean;
@@ -377,6 +378,8 @@ export interface Work {
   hidden: Set<Node>;
   // The props that a use gives where it gets the form of a component that this pass compiles.
   needs: Map<Node, readonly string[]>;
+  // The functions that a form is made for, by the prop that gives each.
+  makers: Map<ComponentFunction, Map<string, string>>;
   // Where the plain constants start that follow a live prop, and so are compiled as `$derived`. A pass that finds one more is run again.
   derive: Set<number>;
   // The places of values whose type says that they are functions, for the next pass.
@@ -724,6 +727,7 @@ function startWork(input: AnalyseInput, form: number, hidden: Set<Node>): Work {
     form,
     hidden,
     needs: new Map(),
+    makers: new Map(),
     tags: [],
     fetched: undefined,
     always: undefined,

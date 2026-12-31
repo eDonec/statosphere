@@ -72,11 +72,23 @@ import { accessOf } from "./state.ts";
 
 export const givenByAny = (work: Work, fn: ComponentFunction): ReadonlyMap<string, Follow> | undefined => work.input.followed?.get(functionNameOf(fn) ?? "default");
 
+const isMadeWith = (follow: Follow, makers: ReadonlyMap<string, string>): boolean => [...makers].every(([prop, maker]) => follow.tags?.get(prop)?.has(maker) !== false);
+
+// Whether some prop follows state only in uses that give other functions than the ones this form is made for.
+export const isPartlyFixed = (work: Work, fn: ComponentFunction): boolean => {
+  const makers = work.makers.get(fn);
+  return makers !== undefined && [...(givenByAny(work, fn)?.values() ?? [])].some((follow) => !isMadeWith(follow, makers));
+};
+
 // A form that only a use with some prop reaches is given what those uses give.
 export function givenTo(work: Work, fn: ComponentFunction): ReadonlyMap<string, Follow> | undefined {
   const given = givenByAny(work, fn);
+  if (given === undefined) return undefined;
   const needs = work.needs.get(fn) ?? [];
-  return given === undefined || needs.length === 0 ? given : new Map([...given].filter(([, follow]) => isReached(follow, needs)));
+  const makers = work.makers.get(fn) ?? new Map<string, string>();
+  if (needs.length === 0 && makers.size === 0) return given;
+  const reached = [...given].filter(([, follow]) => isReached(follow, needs) && isMadeWith(follow, makers));
+  return new Map(makers.size === 0 || reached.some(([, follow]) => follow.echo !== true) ? reached : []);
 }
 
 // The places back to the state stand in a clause of their own, which ends where the sentence goes on.

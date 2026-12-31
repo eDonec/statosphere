@@ -838,7 +838,13 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
       const found = isWithin(component.fn, { start: use.opening, end: use.opening }) && use.inner !== true ? component.picks.find(({ tag }) => use.tag === tag) : undefined;
       return found === undefined ? use : { ...use, names: element.get(found.tag) };
     });
+    const isRowless = component.rowless === true && !awaits(node);
+    if (isRowless) {
+      e.helpers.add("$rowless");
+      out.insert("$rowless(() => ");
+    }
     emitNode(node);
+    if (isRowless) out.insert(")");
     live = before.live;
     shown = before.shown;
     e.live = live;

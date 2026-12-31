@@ -156,6 +156,8 @@ export interface ComponentModel {
   // What that is, in words that no other use of the component changes. It is empty for the component as it would be alone.
   variant: string;
   picks: readonly TagPick[];
+  // No use gives it state together with these picks, so no list gets a new row of this form.
+  rowless?: true;
   split: SplitRoot | undefined;
   // The build chooses between more than one, or the value of a tag.
   chosen: boolean;

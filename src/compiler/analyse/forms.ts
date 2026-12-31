@@ -76,6 +76,8 @@ export interface Held {
   props: readonly string[];
   // Every value it can have is one of those above, so it is never `undefined` unless a prop is.
   sure: boolean;
+  // It may be a component that the text does not show. Whether it may be nothing at all is what `sure` says.
+  open?: true;
   // The components and elements stand for a prop that is not given, as a default or behind `??`.
   spare: boolean;
   // It is what an element is given as, which is an object where the component asks for its type.
@@ -113,6 +115,11 @@ export function heldBy(tree: SourceFile, given: Node, called = false): Held {
   const props = new Set<string>();
   const seen = new Set<Node>();
   let sure = true;
+  let open = false as boolean;
+  const lose = (): void => {
+    sure = false;
+    open = true;
+  };
   const add = (found: Named): void => {
     components.set(JSON.stringify(found), found);
   };
@@ -120,7 +127,7 @@ export function heldBy(tree: SourceFile, given: Node, called = false): Held {
     const object = unwrapAll(node);
     const value = isIdentifier(object) ? initialOf(object) : object;
     const literal = value && unwrapAll(value);
-    sure = false;
+    lose();
     if (literal === undefined || !isObjectLiteralExpression(literal)) return;
     for (const entry of literal.properties) {
       const found = entryOf(entry);
@@ -136,6 +143,10 @@ export function heldBy(tree: SourceFile, given: Node, called = false): Held {
     const node = unwrapAll(from);
     if (seen.has(node)) return;
     seen.add(node);
+    if ([SyntaxKind.NullKeyword, SyntaxKind.FalseKeyword, SyntaxKind.TrueKeyword].includes(node.kind) || (isIdentifier(node) && node.text === "undefined")) {
+      sure = false;
+      return;
+    }
     if (called && elementTags.has(node)) return;
     const given = elementTags.has(node) ? node.getText() : undefined;
     if (given !== undefined && elementName.test(given)) {
@@ -151,6 +162,7 @@ export function heldBy(tree: SourceFile, given: Node, called = false): Held {
     else if (isBinaryExpression(node)) {
       const kind = node.operatorToken.kind;
       sure = false;
+      if (![SyntaxKind.BarBarToken, SyntaxKind.QuestionQuestionToken, SyntaxKind.AmpersandAmpersandToken].includes(kind)) open = true;
       if (kind === SyntaxKind.BarBarToken || kind === SyntaxKind.QuestionQuestionToken) visit(node.left);
       if ([SyntaxKind.BarBarToken, SyntaxKind.QuestionQuestionToken, SyntaxKind.AmpersandAmpersandToken].includes(kind)) visit(node.right);
     } else if (isIdentifier(node)) {
@@ -161,7 +173,7 @@ export function heldBy(tree: SourceFile, given: Node, called = false): Held {
         const pattern = declaration.name;
         const element = isObjectBindingPattern(pattern) ? pattern.elements.find(({ name }) => name !== undefined && isIdentifier(name) && name.text === node.text) : undefined;
         if (element !== undefined && isBindingElement(element) && element.initializer !== undefined) visit(element.initializer);
-        else if (prop === undefined) sure = false;
+        else if (prop === undefined) lose();
         return;
       }
       const imported = declaration === undefined ? importedAs(tree, node.text) : undefined;
@@ -172,7 +184,7 @@ export function heldBy(tree: SourceFile, given: Node, called = false): Held {
         const value = initialOf(node);
         const own = value ?? (declaration === undefined ? tree.statements.find((statement) => isFunctionDeclaration(statement) && statement.name?.text === node.text) : undefined);
         if (own !== undefined) visit(own);
-          else sure = false;
+        else lose();
       }
     } else if (isPropertyAccessExpression(node)) {
       const prop = propAt(node);
@@ -182,12 +194,12 @@ export function heldBy(tree: SourceFile, given: Node, called = false): Held {
       else if (space !== undefined) add({ specifier: space.specifier, name: node.name.text });
       else values(expression, node.name.text);
     } else {
-      sure = false;
+      lose();
       if (isElementAccessExpression(node)) values(node.expression);
     }
   };
   visit(given);
-  return { components: [...components.values()], elements: [...elements], props: [...props], sure, spare: props.size === 1 && isSpare(given, initialOf), ...(elementTags.has(unwrapAll(given)) && { element: true as const }), ...(called && { called: true as const }) };
+  return { components: [...components.values()], elements: [...elements], props: [...props], sure, ...(open && { open: true as const }), spare: props.size === 1 && isSpare(given, initialOf), ...(elementTags.has(unwrapAll(given)) && { element: true as const }), ...(called && { called: true as const }) };
 }
 
 // Whether the text of a tag is a prop with a default: `as: Tag = Button`, or `as ?? Button`.

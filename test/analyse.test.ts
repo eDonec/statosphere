@@ -899,7 +899,7 @@ function workOf(file: string, pageModule = false): Work {
     fetched: undefined,
     always: undefined,
     derive: new Set(),
-    callable: new Set(), needs: new Map(),
+    callable: new Set(), needs: new Map(), makers: new Map(),
     crowded: new Set(),
     components: [],
     shared: new Map(),

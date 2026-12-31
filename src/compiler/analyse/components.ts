@@ -54,7 +54,7 @@ import { holdsJsx } from "./classify.ts";
 import { type ComponentSyntax, type ComponentWork, contains, type HostElement, liveComponents, rangeOf, reportAt, reportForm, type Work } from "./index.ts";
 import { isFailedTag, isInFailedCall } from "./failed.ts";
 import { factOf, mayGive } from "./load.ts";
-import { givenTo } from "./live-props.ts";
+import { givenTo, isPartlyFixed } from "./live-props.ts";
 import { type Form, formsOf, heldBy, isInnerName, isUnseen, literalText, rootedLeaves, propsNeeded, splitAt } from "./forms.ts";
 import { calledProps, type ComponentFact } from "./facts.ts";
 import type { Place } from "./places.ts";
@@ -179,6 +179,9 @@ function chooseForm(work: Work, component: ComponentWork): void {
       continue;
     }
     if ("fact" in value) facts.set(tag, value.fact);
+    const maker = "fact" in value ? openingsOf(tag).find((opening) => calledTags.has(opening)) : undefined;
+    const [prop, ...others] = maker === undefined ? [] : heldBy(work.input.tree, maker.tagName, true).props;
+    if ("fact" in value && prop !== undefined && others.length === 0) work.makers.set(fn, (work.makers.get(fn) ?? new Map<string, string>()).set(prop, `${value.fact.file}\n${value.fact.name}`));
     component.picks.push({ tag, key: "fact" in value ? `${siteFile(work, value.fact)}#${value.fact.name}` : value.element });
     const names = "fact" in value ? undefined : [value.element];
     const at = new Set(openingsOf(tag).map((opening) => opening.getStart()));
@@ -187,6 +190,7 @@ function chooseForm(work: Work, component: ComponentWork): void {
   component.facts = facts;
   component.variant = variantOf(work, component, form);
   nameElements(work, component, form.leaf.node);
+  if (isPartlyFixed(work, fn)) component.rowless = true;
 }
 
 // Whether the text of the component itself gives the tag this value, or none.

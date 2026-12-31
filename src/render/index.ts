@@ -6,6 +6,7 @@ export { $anchor, $both, $f, $fills, $get, $inner, $late, $lend, $loose, $marks,
 export { $select, $textarea } from "./controls.ts";
 export { $given, $gives, $keep, $kept, $takes } from "./handlers.ts";
 export { $head } from "./head.ts";
+export { $rowless } from "./hidden.ts";
 export { $apart, $at, $bare, $e, $h, $held, $j, $k, $lost, $m, $n, $named, $nl, $passes, $r, $t, $which, $y, Html, type Part, write } from "./html.ts";
 export { $list, $row, $rows } from "./list.ts";
 export { $noted, $passed } from "./shipped.ts";

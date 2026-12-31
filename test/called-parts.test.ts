@@ -26,9 +26,9 @@ export default function Live() {
 const plain = "({ index }) => <u>{index}</u>";
 
 let count = 0;
-async function run(pages: Readonly<Record<string, string>>) {
+async function run(pages: Readonly<Record<string, string>>, parts = list) {
   const site = `called-parts-${count++}-${process.pid}`;
-  const root = writeSite(site, { ...devFiles, "src/list.tsx": list, ...Object.fromEntries(Object.entries(pages).map(([name, source]) => [`src/pages/${name}.tsx`, source])) });
+  const root = writeSite(site, { ...devFiles, "src/list.tsx": parts, ...Object.fromEntries(Object.entries(pages).map(([name, source]) => [`src/pages/${name}.tsx`, source])) });
   after(() => removeSite(site));
   const { diagnostics } = await build({ root, workers: 1 });
   const textOf = (page: string): string => readFileSync(`${root}/dist/${page}`, "utf8");
@@ -69,4 +69,50 @@ describe("a function that a list calls for an element", () => {
       equal(diagnostics[0]?.code, "SS1900");
     });
   }
+});
+
+const optional = `type Draw = (props: { index: number }) => JSX.Element;
+export const List = ({ rows, draw }: { rows: readonly string[]; draw?: Draw }) => <ul>{rows.map((row, index) => <Item key={row} index={index} draw={draw} />)}</ul>;
+const Item = ({ index, draw }: { key?: string; index: number; draw?: Draw }) => <li>{draw ? draw({ index }) : <i>{index}</i>}</li>;
+export const Tagged = ({ rows, Draw }: { rows: readonly string[]; Draw?: Draw }) => <ul>{rows.map((row, index) => <Tag key={row} index={index} Draw={Draw} />)}</ul>;
+const Tag = ({ index, Draw }: { key?: string; index: number; Draw?: Draw }) => <li>{Draw ? <Draw index={index} /> : <i>{index}</i>}</li>;
+export const Picked = ({ active, draw }: { active: number; draw?: Draw }) => <ul>{[0, 1].map((index) => <Pick key={index} index={index} on={active === index} draw={draw} />)}</ul>;
+const Pick = ({ index, on, draw }: { key?: number; index: number; on: boolean; draw?: Draw }) => <li hidden={!on}>{draw ? draw({ index }) : <i>{index}</i>}</li>;
+`;
+
+describe("a function that a use may leave out", () => {
+  const bold = "({ index }) => <b>{index}</b>";
+  const fixedOf = (tag: string, prop: string): string => `import { ${tag} } from "../list.tsx";\nexport default () => <main><${tag} rows={["a", "b"]} ${prop}={${bold}} /></main>;\n`;
+  const liveOf = (tag: string, more = ""): string => `import { ${tag} } from "../list.tsx";
+export default function Live() {
+  let rows = $state(["a"]);
+  return <main><button onClick={() => (rows = ["a", "b"])}>Add</button><${tag} rows={rows} ${more} /></main>;
+}
+`;
+  for (const [tag, prop] of [["List", "draw"], ["Tagged", "Draw"]] as const) {
+    it(`is called by the build in a fixed ${tag} beside a live one without it`, async () => {
+      const { diagnostics, html, scripts } = await run({ index: fixedOf(tag, prop), live: liveOf(tag) }, optional);
+      deepEqual(diagnostics, []);
+      equal(html("index.html"), "<main><ul><li><b>0</b></li><li><b>1</b></li></ul></main>");
+      equal(scripts("index.html"), 0);
+      match(html("live/index.html"), /<i[^>]*>0<\/i>/);
+    });
+
+    it(`may be given to a live ${tag} too`, async () => {
+      const { diagnostics, html } = await run({ index: liveOf(tag, `${prop}={${bold}}`), live: liveOf(tag) }, optional);
+      deepEqual(diagnostics, []);
+      match(html("index.html"), /<b[^>]*>0<\/b>/);
+    });
+  }
+
+  it("is found in a live row that gives it nothing that follows state", async () => {
+    const { diagnostics, html } = await run({ index: `import { Picked } from "../list.tsx";
+export default function Page() {
+  let active = $state(0);
+  return <main><button onClick={() => (active = 1)}>Next</button><Picked active={active} draw={${bold}} /></main>;
+}
+` }, optional);
+    deepEqual(diagnostics, []);
+    match(html("index.html"), /<b>0<\/b>.*<b>1<\/b>/);
+  });
 });

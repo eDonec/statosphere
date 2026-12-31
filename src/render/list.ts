@@ -1,5 +1,5 @@
 import { $marks, inTemplate, nameIn, noteMade, type RenderContext, stateOf, templateOf } from "./context.ts";
-import { guarded, hiddenError } from "./hidden.ts";
+import { guarded, hiddenError, isRowless } from "./hidden.ts";
 import { add, escapeAttribute, type Html, join, later, map, type Part } from "./html.ts";
 import { checkCount, checkKeys, type ListPlace } from "./keys.ts";
 import { type Scan, scan } from "./scan.ts";
@@ -69,7 +69,12 @@ type Given = readonly [marker: string, where: string, outdone?: boolean];
 
 function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[], once: readonly Given[], ids: boolean, position: string, marker: string): Part {
   const place = `${file}:${start}`;
-  const unmade = (error: unknown): never => {
+  let isLeftOut = false;
+  const unmade = (error: unknown): string => {
+    if (isRowless(error)) {
+      isLeftOut = true;
+      return "";
+    }
     throw hiddenError(error, position === "" ? file : `${file}:${position}`, "A row without an item", true);
   };
   const part = guarded(() => join(skeleton.map(({ html }) => html)), unmade);
@@ -82,10 +87,11 @@ function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[
     }
   };
   if (typeof part === "string") {
-    checkRow(scan(part));
+    if (!isLeftOut) checkRow(scan(part));
     return part;
   }
   const checked = map(part, (html) => {
+    if (isLeftOut) return html;
     const found = scan(html);
     checkRow(found);
     const { tags } = found;
