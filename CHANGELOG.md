@@ -2,6 +2,16 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## 0.12.0 (2026-12-31)
+
+Sites build faster, and the build shows how far it is.
+
+- **A large site builds in a fifth of the time.** The website of StatoSphere UI, with 273 pages and 1161 modules, took 135 seconds and takes 27. What is written is the same byte for byte. A small site whose scripts share modules builds in under a third of the time, and dev starts and follows an edit sooner.
+- **`stato build` says what it is doing.** Each step shows as it runs, with the modules and pages that are done, and the build ends with a summary. The lines for each page are printed with `--verbose`, and more than three warnings are shortened to a line each without it. `--report json` is as it was.
+- **On Windows the build reads what a module does as it loads.** It took each one for a module that does something and missed a top-level `await`, so `SS2021` was never given and a build with modules that a plugin wrote could go on for ever.
+- **`stato preview` serves the site below `base`.** It served it at `/`, where its styles and scripts were missing. `/` now leads to the base, and the printed address holds it.
+- **`yarn create stato-site` works with Yarn 4 in its default mode.** It stopped at `_gitignore`, since Yarn runs the package from inside a zip file. With Yarn 1, leave out `@latest`, which that Yarn takes for a part of the program's name.
+
 ## 0.11.0 (2026-12-31)
 
 Most of this version is about code that built and then did something else in the browser. It works now, or the build stops and says what to write.
