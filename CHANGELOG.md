@@ -2,6 +2,18 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## 0.12.1 (unreleased)
+
+Faults that the charts of StatoSphere UI found.
+
+- **A function beside a context works in the browser.** Where a module holds `$context<…>(…)` and a script uses another export of it, the script had the call as it is written, `$context is not defined`, and nothing on the page started. This was so for a plain `.ts` module and for one with JSX and no live component.
+- **A part that only holds a function for others ships no script where nothing on the page calls it.** This was so for a component with an element of its own. It is now also where the component returns another one, `<Card><Chart>…</Chart></Card>`, where the part that takes the function reads a context, and where that part returns an empty fragment. Such a page loses about 1.3 kB of script.
+- **A component in the pattern of a row may stand behind a condition.** `rows.map(({ key, Icon }) => <li>{Icon ? <Icon /> : key}</li>)` stopped the build with `Icon is not defined`, where the list is in a component with state. The same holds for a name in the callback, `const Icon = row.Icon;`. Where such a tag is given state, the message names the tag and its place.
+- **A list over a `$derived` that follows nothing builds beside a prop that follows state.** `sizes.map((size, i) => <Item on={active === i} />)` was refused as a text where `sizes` came from fixed rows.
+- **A use without state is not refused for a use with state elsewhere.** `<List rows={fixed} shape={({ index }) => (index === 1 ? <b /> : <i />)} />` stopped with `SS1900` as soon as another page gave `List` rows in state and a function of its own. A function that is given rows in state still returns one element in every case.
+- **A component without JSX that calls `$use`, `$id`, `$ref` or `$derived` is told what it lacks.** With `return null` the message said that the call was no `const` at the top level. It says now that the compiler tells a component by its JSX, and to write `return <></>`.
+- **`--emit redirects` leads from both forms of an old path.** `_redirects` had a line for `/movies/` and none for `/movies`, which was a 404 on hosts that compare the path as it is written. The redirect pages lead from both.
+
 ## 0.12.0 (2026-12-31)
 
 Sites build faster, and the build shows how far it is.

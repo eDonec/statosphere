@@ -236,7 +236,7 @@ describe("level 2 of the preview", () => {
 
 test("--emit writes the two host files and no stub", async () => {
   const { root, read } = await built("hosting-emit", 'redirects: { "/old/": "/about/" }', { emit: ["headers", "redirects"] });
-  assert.equal(read("_redirects"), "/old/ /about/ 301\n");
+  assert.equal(read("_redirects"), "/old/ /about/ 301\n/old /about/ 301\n");
   assert.equal(existsSync(join(root, "dist", "old")), false);
   const headers = read("_headers");
   for (const script of inlineScripts(read("index.html"))) assert.ok(headers.includes(hashOf(script)), script);
@@ -245,6 +245,11 @@ test("--emit writes the two host files and no stub", async () => {
   assert.match(headers, /\n\/robots\.txt\n {2}Cache-Control: public, max-age=3600\n/);
   const manifest = JSON.parse(read("stato-manifest.json")) as Manifest;
   assert.equal(Object.keys(manifest.files).some((file) => file.startsWith("_headers") || file.startsWith("_redirects")), false);
+});
+
+test("--emit redirects leads from both forms of a path, and from one that ends in .html alone", async () => {
+  const { read } = await built("hosting-emit-forms", 'base: "/docs/", redirects: { "/plain": "/about/", "/page.html": "/about/" }', { emit: ["redirects"] });
+  assert.equal(read("_redirects"), "/docs/plain /docs/about/ 301\n/docs/plain/ /docs/about/ 301\n/docs/page.html /docs/about/ 301\n");
 });
 
 test('urls: "file" writes a stub beside its target and links to the files', async () => {

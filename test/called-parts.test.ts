@@ -1,0 +1,72 @@
+import { deepEqual, equal, match } from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { after, describe, it } from "node:test";
+import { build } from "../src/build/index.ts";
+import { devFiles } from "./helpers/dev-site.ts";
+import { removeSite, writeSite } from "./helpers/site.ts";
+
+const list = `type Shape = (props: { index: number }) => JSX.Element;
+type P = { rows: { name: string }[]; shape: Shape };
+export const List = ({ rows, shape }: P) => <ul>{rows.map((row, index) => <Item key={row.name} index={index} shape={shape} />)}</ul>;
+const Item = ({ index, shape }: { key?: string; index: number; shape: Shape }) => <li>{shape({ index })}</li>;
+export const Around = (props: P) => <div><List {...props} /></div>;
+export const pick = (shape: Shape): Shape => shape;
+export const choose: Shape = ({ index }) => (index === 1 ? <b>second</b> : <i>other</i>);
+export const held = { shape: choose };
+`;
+const chooser = "({ index }) => (index === 1 ? <b>second</b> : <i>other</i>)";
+const rows = '[{ name: "a" }, { name: "b" }]';
+const fixed = (shape: string, tag = "List"): string => `import { Around, choose, held, List, pick } from "../list.tsx";\nexport default () => <main><${tag} rows={${rows}} shape={${shape}} /></main>;\n`;
+const live = (shape: string, more = "", tag = "List"): string => `import { Around, choose, held, List, pick } from "../list.tsx";
+export default function Live() {
+  let rows = $state([{ name: "a" }]);
+  return <main><button onClick={() => (rows = [...rows, { name: "b" }])}>Add</button><${tag} rows={rows} shape={${shape}} />${more}</main>;
+}
+`;
+const plain = "({ index }) => <u>{index}</u>";
+
+let count = 0;
+async function run(pages: Readonly<Record<string, string>>) {
+  const site = `called-parts-${count++}-${process.pid}`;
+  const root = writeSite(site, { ...devFiles, "src/list.tsx": list, ...Object.fromEntries(Object.entries(pages).map(([name, source]) => [`src/pages/${name}.tsx`, source])) });
+  after(() => removeSite(site));
+  const { diagnostics } = await build({ root, workers: 1 });
+  const textOf = (page: string): string => readFileSync(`${root}/dist/${page}`, "utf8");
+  return { diagnostics, html: (page: string): string => /<main.*<\/main>/s.exec(textOf(page))?.[0] ?? "", scripts: (page: string): number => textOf(page).split("<script").length - 1 };
+}
+
+const written = "<main><ul><li><i>other</i></li><li><b>second</b></li></ul></main>";
+
+describe("a function that a list calls for an element", () => {
+  const statement = "({ index }) => { if (index === 1) return <b>second</b>; return <i>other</i>; }";
+  for (const [name, shape, tag, html] of [
+    ["in a condition", chooser, "List", written],
+    ["by a statement", statement, "List", written],
+    ["through a component around the list", chooser, "Around", written.replace("<main>", "<main><div>").replace("</main>", "</div></main>")],
+  ] as const) {
+    it(`may choose its element ${name} in a use without state, beside a use with state`, async () => {
+      const { diagnostics, html: of, scripts } = await run({ index: fixed(shape, tag), live: live(plain, "", tag) });
+      deepEqual(diagnostics, []);
+      equal(of("index.html"), html);
+      equal(scripts("index.html"), 0);
+    });
+  }
+
+  it("may do so on the page of the live list", async () => {
+    const { diagnostics, html } = await run({ index: live(plain, `<List rows={${rows}} shape={${chooser}} />`) });
+    deepEqual(diagnostics, []);
+    match(html("index.html"), /<i>other<\/i><\/li><li[^>]*><b>second<\/b>/);
+  });
+
+  for (const [name, pages] of [
+    ["one use gives it state", { index: fixed(plain), live: live(chooser) }],
+    ["one use may give it state", { index: fixed(plain), live: live(`globalThis.name === "x" ? ${plain} : ${chooser}`) }],
+    ["a use with state gives the result of a call", { index: fixed("choose"), live: live("pick(choose)") }],
+    ["a use with state gives a member of an object", { index: fixed("choose"), live: live("held.shape") }],
+  ] as const) {
+    it(`is refused where ${name}`, async () => {
+      const { diagnostics } = await run(pages);
+      equal(diagnostics[0]?.code, "SS1900");
+    });
+  }
+});

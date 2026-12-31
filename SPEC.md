@@ -2461,7 +2461,7 @@ JavaScript must be served as `text/javascript`, or module scripts will not run.
 
 The manifest must not be served publicly, and `stato preview` never serves it. At level 2 it sends the types, cache policies, policies and redirects the manifest lists.
 
-Hosts that read `_headers` and `_redirects` files are covered by `stato build --emit headers,redirects`, or one of the two. With `redirects` the stub files are not written, because some of these hosts serve a file that exists and skip its redirect. The two files hold paths of the host, with `base`, so they are for a site that is uploaded at the root of the host.
+Hosts that read `_headers` and `_redirects` files are covered by `stato build --emit headers,redirects`, or one of the two. With `redirects` the stub files are not written, because some of these hosts serve a file that exists and skip its redirect. `_redirects` has a line for the old path with its slash and one without, as these hosts compare the path as it is written, unless the path ends in `.html` or `urls` is `"file"`. The two files hold paths of the host, with `base`, so they are for a site that is uploaded at the root of the host.
 
 ### 19.4 Upload order
 

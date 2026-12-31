@@ -885,8 +885,11 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
       partForm(work, component, names);
     }
     const expressions = new Set<JsxExpression>();
-    // Whether a handler prop is given is fixed for each use, so a test of one binds nothing.
-    const isFixed = (id: Node, expression: JsxExpression): boolean => names.get(id)?.own?.kind === "given" && jsxPlace(work, expression) !== "component-attribute";
+    // Whether a handler prop is given is fixed for each use, so a test of one binds nothing, and neither does a derived constant that follows no state.
+    const isFixed = (id: Node, expression: JsxExpression): boolean => {
+      const own = names.get(id)?.own;
+      return (own?.kind === "derived" && own.derived.mask === 0) || (own?.kind === "given" && jsxPlace(work, expression) !== "component-attribute");
+    };
     for (const { id, region } of work.input.part === undefined ? reads : []) if (region.kind === "jsx" && !isFixed(id, region.expression)) expressions.add(region.expression);
     const rows: ClientListForm[] = [];
     const passes = new Set<JsxTagged>();
