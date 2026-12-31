@@ -14,7 +14,7 @@ import type { ClientBuild } from "./client-graph.ts";
 import { isBare, mayChange } from "./load-changes.ts";
 import { readScript, type Script } from "./script-reads.ts";
 import type { ServerBuild } from "./server-graph.ts";
-import { type Loads, turnedIn } from "./start-order.ts";
+import { type Loads, bringsChange, turnedIn } from "./start-order.ts";
 import { type UnrunChange, unrunOn, type UnrunPart, type UnrunReading } from "./unrun.ts";
 
 // The modules whose values some script may hold: what the client code of a component asks for, with all that those import.
@@ -175,7 +175,7 @@ export async function changesUnseen({ moved, client, read, source, trace, pages,
       return loads.flatMap(({ files, loads, places }) => {
         const then = times.get(at);
         const [read, changedAt] = [places.get(file), places.get(change.file)];
-        const isChangedFirst = then === undefined ? (read === undefined || changedAt === undefined ? undefined : changedAt < read) : change.after <= then;
+        const isChangedFirst = then === undefined ? (read === undefined || changedAt === undefined ? undefined : changedAt < read || bringsChange(loads, change.file, file)) : change.after <= then;
         const beside = isChangedFirst === undefined ? undefined : turnedIn(loads, change.file, file, isChangedFirst);
         if (beside === undefined || isChangedFirst === undefined) return [];
         const own = ranOn(files);

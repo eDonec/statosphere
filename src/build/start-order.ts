@@ -104,6 +104,11 @@ export interface Beside {
   isSure: boolean;
 }
 
+export function bringsChange({ first, later }: Loads, change: string, reader: string): boolean {
+  const reading = [...first, ...later].filter(({ runs }) => runs.includes(reader));
+  return reading.length > 0 && reading.every(({ runs }) => runs.includes(change) && runs.indexOf(change) < runs.indexOf(reader));
+}
+
 export function turnedIn({ first, later }: Loads, change: string, reader: string, isChangedFirst: boolean): Beside | undefined {
   const holds = (file: string) => ({ runs }: Loaded): boolean => runs.includes(file);
   const all = [...first, ...later];

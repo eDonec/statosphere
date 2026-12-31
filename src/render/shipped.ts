@@ -1,6 +1,6 @@
 import { type LibraryManifest, placeOf } from "../build/library-manifest.ts";
 import type { Usage } from "../build/protocol.ts";
-import { type Loads, loadsFor, turnedIn } from "../build/start-order.ts";
+import { bringsChange, type Loads, loadsFor, turnedIn } from "../build/start-order.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2022 from "../compiler/diagnostics/ss2022.ts";
 import ss2023 from "../compiler/diagnostics/ss2023.ts";
@@ -71,7 +71,7 @@ function movedIn(library: string, keys: readonly string[], reads: Readonly<Recor
       if (at === undefined || !isRead([plainly], statement, new Map(), plain)) return [];
       const cut = at.lastIndexOf("#");
       const [reader, then] = [at.slice(0, cut), times.get(at)];
-      const isChangedFirst = then === undefined ? reading.before?.includes(statement.file) !== true : statement.after <= then;
+      const isChangedFirst = then === undefined ? reading.before?.includes(statement.file) !== true || bringsChange(beside.loads, statement.file, reader) : statement.after <= then;
       const found = reader === statement.file ? undefined : turnedIn(beside.loads, statement.file, reader, isChangedFirst);
       return found === undefined ? [] : [{ ...moved, isLate: false, statement, turned: { reader: { name: at.slice(cut + 1), file: reader, component: found.reader }, component: found.change, isBefore: !isChangedFirst, isSure: found.isSure, by: then === undefined ? "imports" as const : "program" as const } }];
     }));

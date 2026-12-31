@@ -155,6 +155,7 @@ describe("a value of a library that the server has changed", () => {
     ["a copy made after it is shown", unrun(shows(take, "start"), "<First /><Count />", [first, count]), "SS2028"],
     ["a copy made before it is shown", unrun(shows(take, "start"), "<First /><Count />", [count, first]), undefined],
     ["a copy is read in a handler, and its script comes later", unrun(shows(take, '"y"', "n = start"), '<First /><Count load="visible" />', [count, first]), "SS2027"],
+    ["the copy that a handler reads imports the change itself", { ...unrun(shows(take, '"y"', "n = start"), "<First /><Count />", [count, first]), "src/start.ts": 'import "./fill";\nimport { held } from "./held";\nexport const start = held.seen;\n' }, undefined],
     ["the page brings the change", unrun(shows(own, "held.seen"), "<First /><Count />", [fills, first, count]), undefined],
     ["the one that changes it is not on the page", unrun(shows(own, "held.seen"), "<Count />", [first, count]), undefined],
   ] as const) {

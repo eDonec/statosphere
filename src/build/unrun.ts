@@ -1,7 +1,7 @@
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2027 from "../compiler/diagnostics/ss2027.ts";
 import ss2028 from "../compiler/diagnostics/ss2028.ts";
-import { type Loads, turnedIn } from "./start-order.ts";
+import { bringsChange, type Loads, turnedIn } from "./start-order.ts";
 
 export interface UnrunChange {
   key: string;
@@ -45,7 +45,7 @@ export function unrunOn(parts: readonly UnrunPart[], loads: Loads): Diagnostic[]
     };
     if (copy === undefined) return unrun();
     if (copy.file === file) return [];
-    const isBefore = copy.place < place;
+    const isBefore = copy.place < place && !bringsChange(loads, file, copy.file);
     const beside = turnedIn(loads, file, copy.file, !isBefore);
     if (beside === undefined) return isBefore ? [] : unrun();
     const said = { name, reader: { name: copy.name, file: copy.file, component: beside.reader }, change: { file, line, component: beside.change }, isBefore, isSure: beside.isSure, by: "imports" as const };

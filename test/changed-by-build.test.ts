@@ -523,6 +523,18 @@ describe("a change in a module that only client code needs, which the build does
     "a module without a change": [site(live, ["First", "Count"], both, "console.debug(held.seen);")],
   };
 
+  it("is no question where the module of a copy that only handlers need imports the change itself", async () => {
+    const brings = (parts: readonly string[], jsx: string): Files => ({ ...site(inHandler, parts, jsx), "src/start.ts": 'import "./fill.ts";\nimport { held } from "./held.ts";\nexport const start = held.seen;\n' });
+    const pages: Readonly<Record<string, Files>> = {
+      "the page brings the change": brings(["Count", "First", "fill"], both),
+      "the page brings the change, and one starts later": brings(["Count", "First", "fill"], late),
+      "only handlers need the change": brings(["Count", "First"], both),
+      "only handlers need the change, and one starts later": brings(["Count", "First"], late),
+    };
+    const said = await folders("copy-with-change", Object.values(pages));
+    deepEqual(Object.keys(pages).map((name, at) => [name, said.get(at)]), Object.keys(pages).map((name) => [name, undefined]));
+  });
+
   it("is a warning where the page and the browser may differ, and nothing where they do not", async () => {
     const said = await folders("unrun", Object.values(cells).map(([files]) => files));
     deepEqual(Object.keys(cells).map((name, at) => [name, said.get(at)]), Object.entries(cells).map(([name, [, expected]]) => [name, expected === undefined ? undefined : [expected]]));
