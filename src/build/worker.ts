@@ -73,12 +73,12 @@ function serve(port: MessagePort): void {
   let folder: string | undefined;
   let isTouched = false;
 
-  const importEntry = async (url: string): Promise<unknown> => {
+  const importEntry = async (url: string, near?: readonly string[]): Promise<unknown> => {
     if (folder === undefined) {
       folder = new URL(".", url).href;
       registerHooks({ resolve: serverModuleResolver(folder) });
     }
-    const isOther = keptNow();
+    const isOther = keptNow(near);
     try {
       return await import(url);
     } finally {
@@ -179,19 +179,19 @@ function serve(port: MessagePort): void {
     switch (request.kind) {
       case "import":
         note(request.noted);
-        await importEntry(request.url);
+        await importEntry(request.url, request.near);
         return { id, ok: true, kind: "import" };
       case "load": {
         note(request.noted);
-        const imported = (await importEntry(request.url)) as { routes?: RenderEntry };
+        const imported = (await importEntry(request.url, request.near)) as { routes?: RenderEntry };
         if (imported.routes === undefined) throw new Error(`\`${request.url}\` exports no \`routes\`.`);
         loaded = { entry: imported.routes, site: request.site };
         const touched = isTouched;
         isTouched = false;
-        return { id, ok: true, kind: "load", heap: getHeapStatistics().used_heap_size, changed: settle(), isTouched: touched };
+        return { id, ok: true, kind: "load", heap: getHeapStatistics().used_heap_size, changed: settle(request.near), isTouched: touched };
       }
       case "moved":
-        return { id, ok: true, kind: "moved", moved: moved(digestOf) };
+        return { id, ok: true, kind: "moved", moved: moved(digestOf, request.among) };
       case "trace":
         note(request.noted);
         {

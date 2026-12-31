@@ -372,8 +372,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
 
   const unseenIn = async (build: GoodBuild, route: Route, usage: Usage): Promise<Diagnostic[]> => {
     if (opened === undefined || usage.components.length === 0) return [];
-    const seen = new Set(reachable(build.server));
-    const moved = (await renderer.moved()).filter(({ file }) => seen.has(file));
+    const moved = await renderer.moved(reachable(build.server));
     if (moved.length === 0) return [];
     return changesUnseen({
       moved,

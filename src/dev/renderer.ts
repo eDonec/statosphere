@@ -19,13 +19,13 @@ export interface Renderer {
   page(route: Route, params: Readonly<Record<string, string>>): Promise<{ html: string; usage: Usage } | undefined>;
   file(route: Route, params: Readonly<Record<string, string>>): Promise<string | Uint8Array | undefined>;
   recycle(): Promise<void>;
-  moved(): Promise<readonly Moved[]>;
+  moved(among?: readonly string[]): Promise<readonly Moved[]>;
   // Ends a worker that has loaded more than one build, whose modules may hold what an older one left in them.
   renew(): Promise<boolean>;
   close(): Promise<void>;
 }
 
-export type Loading = Pick<ServerBuild, "entryUrl" | "chunks">;
+export type Loading = Pick<ServerBuild, "entryUrl" | "chunks"> & Partial<Pick<ServerBuild, "modules" | "isSeen">>;
 
 interface Target {
   build: Loading;
@@ -52,6 +52,7 @@ export function createRenderer(log: (line: string) => void): Renderer {
     loads = 0;
     heap = 0;
     changers = undefined;
+    before = new Map();
     await old?.terminate();
   };
 
@@ -86,6 +87,13 @@ export function createRenderer(log: (line: string) => void): Renderer {
     return by;
   };
 
+  const nearOf = ({ chunks, modules, isSeen }: Loading): string[] | undefined => {
+    if (before.size === 0 || modules === undefined || isSeen === undefined) return undefined;
+    const near = new Set([...chunks].flatMap(([file, chunk]) => (before.get(file) !== chunk && isSeen(file) ? [file] : [])));
+    for (const file of near) for (const one of modules.get(file)?.imports ?? []) if (one.kind === "module") near.add(one.file);
+    return [...near];
+  };
+
   const isLeft = async ({ chunks }: Loading): Promise<boolean> => {
     const isKept = (file: string): boolean => chunks.get(file) === before.get(file);
     return [...((await changers) ?? [])].some(([file, by]) => isKept(file) && by.some((one) => !isKept(one)));
@@ -96,8 +104,9 @@ export function createRenderer(log: (line: string) => void): Renderer {
   const start = async (target: Target): Promise<Lane> => {
     const fresh = loads === 0;
     const open = opened();
+    const near = nearOf(target.build);
     try {
-      const answer = await answered(open, { kind: "load", url: target.build.entryUrl, site: target.site, noted: notedIn(target.build) }, "Loading the render entry");
+      const answer = await answered(open, { kind: "load", url: target.build.entryUrl, site: target.site, noted: notedIn(target.build), near }, "Loading the render entry");
       if (answer.kind !== "load") throw new Error(`The render worker answered ${answer.kind} for a load.`);
       if (answer.isTouched) {
         await recycle();
@@ -105,7 +114,7 @@ export function createRenderer(log: (line: string) => void): Renderer {
       }
       heap = answer.heap;
       before = target.build.chunks;
-      changers = answer.changed.length === 0 ? undefined : learn(target.build, answer.changed).catch(() => new Map());
+      if (near?.length !== 0) changers = answer.changed.length === 0 ? undefined : learn(target.build, answer.changed).catch(() => new Map());
       tracing = Promise.all([tracing, changers]);
     } catch (error) {
       if (!fresh && lane === undefined) return start(target);
@@ -139,7 +148,7 @@ export function createRenderer(log: (line: string) => void): Renderer {
 
   return {
     prepare(build) {
-      const send = (): void => void opened().send({ kind: "import", url: build.entryUrl, noted: notedIn(build) }, "Loading the render entry").catch(() => undefined);
+      const send = (): void => void opened().send({ kind: "import", url: build.entryUrl, noted: notedIn(build), near: nearOf(build) }, "Loading the render entry").catch(() => undefined);
       if (worn()) return;
       if (changers === undefined) send();
       else void isLeft(build).then((left) => left || send());
@@ -180,9 +189,9 @@ export function createRenderer(log: (line: string) => void): Renderer {
       return answer.body;
     },
 
-    async moved() {
+    async moved(among) {
       const { open } = await ready();
-      const answer = await answered(open, { kind: "moved" }, "Comparing the values of the modules");
+      const answer = await answered(open, { kind: "moved", among }, "Comparing the values of the modules");
       return answer.kind === "moved" ? answer.moved : [];
     },
 

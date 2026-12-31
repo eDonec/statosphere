@@ -44,7 +44,7 @@ export interface Own {
 const owned = new Map<string, Map<string, Own>>();
 const noted = new Map<object, { file: string; held: readonly unknown[] }>();
 // What had moved when all had loaded, with what it held by then.
-let early = new Map<Own, Contents>();
+let early = new Map<Own, { file: string; name: string; contents: Contents }>();
 let wanted: ReadonlySet<string> = new Set();
 const told = new Set<unknown>();
 let watched: Map<string, { last: Contents | undefined; statements: Statement[]; since: Look }> | undefined;
@@ -239,11 +239,17 @@ export const tell = (value: unknown): void => void told.add(value);
 
 type Found = Omit<Moved, "digest" | "shape">;
 
-function movedNow(): Map<Own, Found> {
+const isAmong = (files: readonly string[] | undefined): ((file: string) => boolean) => {
+  const all = files === undefined ? undefined : new Set(files);
+  return (file) => all?.has(file) !== false;
+};
+
+function movedNow(isNear: (file: string) => boolean): Map<Own, Found> {
   const changed = new Set<object>();
-  for (const [value, { held }] of noted) if (!isSame(held, heldIn(value))) changed.add(value);
+  for (const [value, { file, held }] of noted) if (isNear(file) && !isSame(held, heldIn(value))) changed.add(value);
   const found = new Map<Own, Found>();
   for (const [file, names] of owned) {
+    if (!isNear(file)) continue;
     for (const [name, own] of names) {
       if (Object.is(current(own), own.value) && !leadsTo(own.value, changed)) continue;
       found.set(own, { file, name, start: own.start, end: own.end, isLate: false, plain: [] });
@@ -266,20 +272,22 @@ function leadsTo(start: unknown, among: ReadonlySet<unknown>): boolean {
   return isFound;
 }
 
-export function loaded(): string[] {
-  const found = movedNow();
-  early = new Map([...found.keys()].map((own) => [own, contentsOf(own)]));
-  return [...found].flatMap(([own, one]) => (wanted.has(one.file) && !(own.isCache && isGrown(own, isHeld(own.value) ? noted.get(own.value)?.held : undefined)) ? [keyOf(one)] : []));
+export function loaded(near?: readonly string[]): string[] {
+  const isNear = isAmong(near);
+  const kept = [...early].filter(([own, { file, name }]) => !isNear(file) && owned.get(file)?.get(name) === own);
+  early = new Map([...kept, ...[...movedNow(isNear)].map(([own, { file, name }]) => [own, { file, name, contents: contentsOf(own) }] as const)]);
+  return [...early].flatMap(([own, one]) => (wanted.has(one.file) && !(own.isCache && isGrown(own, isHeld(own.value) ? noted.get(own.value)?.held : undefined)) ? [keyOf(one)] : []));
 }
 
-export function keptNow(): () => boolean {
-  const kept = [...owned].flatMap(([file, names]) => [...names].flatMap(([name, own]) => (own.isCache ? [] : [{ file, name, own, before: contentsOf(own) }])));
+export function keptNow(near?: readonly string[]): () => boolean {
+  const isNear = isAmong(near);
+  const kept = [...owned].flatMap(([file, names]) => (isNear(file) ? [...names] : []).flatMap(([name, own]) => (own.isCache ? [] : [{ file, name, own, before: contentsOf(own) }])));
   return () => kept.some(({ file, name, own, before }) => owned.get(file)?.get(name) === own && !isAlike(before, own));
 }
 
-export function moved(digestOf: (contents: Contents) => string): readonly Moved[] {
-  return [...movedNow()].flatMap(([own, one]) => {
-    const then = early.get(own);
+export function moved(digestOf: (contents: Contents) => string, among?: readonly string[]): readonly Moved[] {
+  return [...movedNow(isAmong(among))].flatMap(([own, one]) => {
+    const then = early.get(own)?.contents;
     const isLate = then === undefined || !isAlike(then, own);
     if ((own.isCache && (then === undefined || isGrown(own, isHeld(own.value) ? noted.get(own.value)?.held : undefined))) || leadsTo(own.value, told)) return [];
     const declared = notedAt(own.value);

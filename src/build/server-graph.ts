@@ -51,6 +51,7 @@ export interface ServerBuild {
   mapStack: StackMap;
   placesOf: (files: readonly string[]) => ReadonlyMap<string, number>;
   chunks: ReadonlyMap<string, string>;
+  isSeen: (module: string) => boolean;
 }
 
 export interface RegisteredComponent extends LiveComponent {
@@ -325,7 +326,7 @@ export function createServerGraph(
         const errors = (error as Partial<BuildFailure>).errors ?? [];
         // What a refused module emits is not worth an error of its own.
         if (errors.length === 0 || !errors.every(({ pluginName, location }) => pluginName === "" && location !== null && refused.has(location.file))) throw error;
-        return { entryUrl: "", written: [], inputs: new Set(), watched: watched(), modules: new Map(), assets: [], diagnostics: [...record.diagnostics].sort(compareDiagnostics), components: [], models: new Map(), codes: new Map(), mapStack: async (stack) => stack, placesOf: () => new Map(), chunks: new Map() };
+        return { entryUrl: "", written: [], inputs: new Set(), watched: watched(), modules: new Map(), assets: [], diagnostics: [...record.diagnostics].sort(compareDiagnostics), components: [], models: new Map(), codes: new Map(), mapStack: async (stack) => stack, placesOf: () => new Map(), chunks: new Map(), isSeen: () => true };
       }
       const { result, swaps } = made;
       const outputs = Object.entries(result.metafile.outputs);
@@ -352,6 +353,7 @@ export function createServerGraph(
         codes: new Map(record.codes),
         placesOf: placesIn(result.metafile),
         chunks: chunksOf(result.metafile),
+        isSeen,
         mapStack: createStackMap({ root: absRoot, metafile: result.metafile, files: result.outputFiles, lines: result.lines, mapped: mapped() }),
       };
     },

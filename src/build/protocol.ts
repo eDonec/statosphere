@@ -3,9 +3,9 @@ import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import type { Route } from "../router/routes.ts";
 
 export type Request =
-  | { id: number; kind: "import"; url: string; noted: readonly string[] }
-  | { id: number; kind: "load"; url: string; site: SiteInfo; noted: readonly string[] }
-  | { id: number; kind: "moved" }
+  | { id: number; kind: "import"; url: string; noted: readonly string[]; near?: readonly string[] | undefined }
+  | { id: number; kind: "load"; url: string; site: SiteInfo; noted: readonly string[]; near?: readonly string[] | undefined }
+  | { id: number; kind: "moved"; among?: readonly string[] | undefined }
   | { id: number; kind: "trace"; url: string; noted: readonly string[]; keys: readonly string[]; declarations: readonly string[] }
   | { id: number; kind: "paths"; route: string }
   | { id: number; kind: "render"; route: string; index: number }
