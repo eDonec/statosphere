@@ -36,7 +36,7 @@ export async function buildKept<Case extends { n: number }>(repo: string, name: 
     try {
       for (const { severity, code, file, message } of (await build({ root })).diagnostics) {
         if (severity === "error") add(`${file} ${message}`, `${code} ${message}`);
-        else if (/k(\d+)\.tsx/.test(`${file} ${message}`)) warned.set(Number(/k(\d+)\.tsx/.exec(`${file} ${message}`)![1]), `${code} ${message}`.slice(0, 160));
+        else if (/k(\d+)\.tsx?/.test(`${file} ${message}`)) warned.set(Number(/k(\d+)\.tsx?/.exec(`${file} ${message}`)![1]), `${code} ${message}`.slice(0, 160));
       }
     } catch (error) {
       const { message, stack } = error as Error;
