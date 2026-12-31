@@ -64,15 +64,18 @@ const atStatement = (name: string, statement: Statement, source: string, part: s
   return atLoad(statement, isDeclaration, { name, part, by: { text, line, isDeclaration } });
 };
 
+export interface MovedPage {
+  files: readonly string[];
+  components: readonly { id: string; load: string }[];
+}
+
 export interface MovedInput {
   moved: readonly Moved[];
-  // The components that some page starts.
-  components: readonly string[];
   client: Pick<ClientBuild, "sources" | "holds">;
   read(script: string): Script;
   source(file: string): string;
   trace(keys: readonly string[], declarations: readonly string[]): Promise<Traced>;
-  pages: readonly (readonly string[])[];
+  pages: readonly MovedPage[];
   modules: ServerBuild["modules"];
 }
 
@@ -93,11 +96,15 @@ function placesOf(starts: readonly string[], modules: ServerBuild["modules"]): R
   return places;
 }
 
-export async function changesUnseen({ moved, components, client, read, source, trace, pages, modules }: MovedInput): Promise<Diagnostic[]> {
+export async function changesUnseen({ moved, client, read, source, trace, pages, modules }: MovedInput): Promise<Diagnostic[]> {
   if (moved.length === 0) return [];
-  const scripts = [...new Set(components)].flatMap((id) => {
+  const startedOn = ({ components }: MovedPage): ReadonlySet<string> => new Set(components.filter(({ load }) => load === "eager").flatMap(({ id }) => [...(client.holds.get(id) ?? [])]));
+  const started = new Map(pages.map((page) => [page, startedOn(page)]));
+  const scripts = [...new Set(pages.flatMap(({ components }) => components.map(({ id }) => id)))].flatMap((id) => {
     const text = client.sources.get(id);
-    return text === undefined ? [] : [{ script: read(text), holds: client.holds.get(id) }];
+    const beside = pages.filter(({ components }) => components.some((one) => one.id === id)).map((page) => started.get(page));
+    const holds = (file: string): boolean => client.holds.get(id)?.has(file) === true || beside.every((files) => files?.has(file) === true);
+    return text === undefined ? [] : [{ script: read(text), holds }];
   });
   const readers = moved.map((one) => ({ one, scripts: scripts.flatMap((at) => {
     const readings = at.script.readings(keyOf(one));
@@ -106,7 +113,7 @@ export async function changesUnseen({ moved, components, client, read, source, t
   if (readers.length === 0) return [];
   const declarations = readers.flatMap(({ scripts }) => scripts.flatMap(({ readings }) => readings.flatMap(({ at }) => at ?? [])));
   const { changes, times: seen, ran, digests } = await trace(readers.map(({ one }) => keyOf(one)), [...new Set(declarations)]);
-  const [traced, times, ends, known, places] = [new Map(changes), new Map(seen), new Map(digests), new Set(ran), pages.map((files) => placesOf(files, modules))];
+  const [traced, times, ends, known, places] = [new Map(changes), new Map(seen), new Map(digests), new Set(ran), pages.map(({ files }) => placesOf(files, modules))];
   const isBefore = (at: string | undefined, { file, isWhole, isUnsure, isLater }: Statement): boolean => {
     const reader = at?.slice(0, at.lastIndexOf("#")) ?? "";
     if (at === undefined || known.has(reader)) return false;
@@ -119,7 +126,7 @@ export async function changesUnseen({ moved, components, client, read, source, t
     const all = traced.get(keyOf(one)) ?? [];
     const statements = all.filter(({ isLater }) => isLater !== true);
     const later = all.filter(({ isLater }) => isLater === true);
-    const runs = ({ file, isWhole, isMeant, declares }: Statement, { script, holds }: (typeof scripts)[number]): boolean => isMeant || (isWhole ? holds?.has(file) === true : declares.some((name) => script.declares(keyOf({ file, name }))));
+    const runs = ({ file, isWhole, isMeant, declares }: Statement, { script, holds }: (typeof scripts)[number]): boolean => isMeant || (isWhole ? holds(file) : declares.some((name) => script.declares(keyOf({ file, name }))));
     const unseen = statements.filter((statement) => scripts.some((script) => isReadIn(script.readings, statement, one) && !runs(statement, script)));
     const part = partLeft(one.name, scripts.flatMap(({ readings }) => readings), one.same, one.plain);
     const isSame = ends.get(keyOf(one)) === one.digest;

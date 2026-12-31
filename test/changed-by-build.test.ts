@@ -281,6 +281,20 @@ describe("a value that is read as the modules load", () => {
     deepEqual([...(await folders("early-read", cells.map(({ files }) => files)))].map(([at, said]) => [cells[at]?.name, said]), []);
   });
 
+  it("is right where another script of the page makes the change, which starts at once", async () => {
+    const parts = {
+      "src/list.ts": "export const list: string[] = [];\n",
+      "src/first.ts": 'import { list } from "./list.ts";\nlist.push("first");\nexport const first = list.join(" ");\n',
+      "src/last.ts": 'import { list } from "./list.ts";\nlist.push("last");\nexport const last = list.join(" ");\n',
+      "src/one.tsx": 'import { first } from "./first.ts";\nexport function One() {\n  let n = $state(0);\n  return <button type="button" onClick={() => (n += 1)}>{n + first}</button>;\n}\n',
+      "src/two.tsx": 'import { last } from "./last.ts";\nexport function Two() {\n  let n = $state(0);\n  return <button type="button" onClick={() => (n += 1)}>{n + last}</button>;\n}\n',
+    };
+    const at = (jsx: string): Files => ({ ...parts, "src/pages/index.tsx": `import "../first.ts";\nimport { One } from "../one.tsx";\nimport { Two } from "../two.tsx";\nexport default () => <main>${jsx}</main>;\n` });
+    const cells = ["<One /><Two />", '<One /><Two load="visible" />', '<One load="visible" /><Two />', "<Two />", '<Two /><One load="visible" />'];
+    const said = await folders("beside", cells.map(at));
+    deepEqual(cells.map((_, cell) => said.get(cell)?.map((one) => one.slice(0, 12))), [undefined, undefined, ["SS2022 error"], ["SS2022 error"], ["SS2022 error"]]);
+  });
+
   it("goes by the order of each page, and not by that of another one", async () => {
     const [change, handler] = [changes.module as readonly [string], places.handler as readonly [string]];
     const own = site(reads.member ?? "", change, handler, true);

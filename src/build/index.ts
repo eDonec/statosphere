@@ -14,7 +14,7 @@ import { asciiUrl, redirectClash, redirectLinks, redirectStub, redirectsOf, redi
 import { byCodeUnit, matchRoute, outputFile, type Route, withBase } from "../router/routes.ts";
 import { budgetReport, checkBudgets, gzipBytes, type Measured } from "./budgets.ts";
 import { buildClient, type ClientBuild } from "./client-graph.ts";
-import { changesUnseen, reachable, readBy } from "./moved-values.ts";
+import { changesUnseen, type MovedPage, reachable, readBy } from "./moved-values.ts";
 import { buildCss } from "./css-graph.ts";
 import { pageEntry } from "./entry.ts";
 import { pagePolicy, styleAttributeWarning } from "./csp.ts";
@@ -176,6 +176,10 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
         return shown === undefined ? component : { ...component, shown };
       });
     };
+    const loadsOf = (components: Usage["components"]): MovedPage["components"] => {
+      const atOnce = new Set(components.flatMap(({ id, load }) => (load === "eager" ? [id] : [])));
+      return shownOn(components).map((component) => ({ id: componentKey(component), load: atOnce.has(component.id) ? "eager" : "later" }));
+    };
     const shown = new Map(rendered.flatMap((page) => shownOn(page.usage.components)).map((component) => [componentKey(component), component]));
     const started = [...shown].sort(([a], [b]) => byCodeUnit(a, b)).map(([, component]) => component);
     const client =
@@ -188,11 +192,10 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
         ? []
         : await changesUnseen({
             moved,
-            components: [...client.holds.keys()],
             client: await buildClient({ config, root, session, components: started, models, split, named: true }),
             ...readBy(root, session),
             modules: server.modules,
-            pages: routes.map((route) => routeFiles([route])),
+            pages: rendered.map(({ route, usage }) => ({ files: routeFiles([route]), components: loadsOf(usage.components) })),
             trace: (keys, declarations) => trace(server.entryUrl, noted, keys, declarations),
           });
     const prefix = publicPath(config.base);

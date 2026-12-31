@@ -370,18 +370,17 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     return made;
   };
 
-  const unseenIn = async (build: GoodBuild, usage: Usage): Promise<Diagnostic[]> => {
+  const unseenIn = async (build: GoodBuild, route: Route, usage: Usage): Promise<Diagnostic[]> => {
     if (opened === undefined || usage.components.length === 0) return [];
     const seen = new Set(reachable(build.server));
     const moved = (await renderer.moved()).filter(({ file }) => seen.has(file));
     if (moved.length === 0) return [];
     return changesUnseen({
       moved,
-      components: usage.components.map(({ id }) => buildId(id)),
       client: await comparedClient(build, opened.session),
       ...readBy(root, opened.session),
       modules: build.server.modules,
-      pages: build.routes.map((route) => routeFiles([route])),
+      pages: [{ files: routeFiles([route]), components: usage.components.map(({ id, load }) => ({ id: buildId(id), load })) }],
       trace: (keys, declarations) => trace(build.server.entryUrl, reachable(build.server), keys, declarations),
     });
   };
@@ -439,11 +438,11 @@ export function createDevSite(options: DevSiteOptions): DevSite {
         try {
           let rendered = await renderer.page(route, params);
           if (rendered === undefined) return undefined;
-          let unseen = await unseenIn(build, rendered.usage);
+          let unseen = await unseenIn(build, route, rendered.usage);
           if (unseen.length > 0 && (await renderer.renew())) {
             rendered = await renderer.page(route, params);
             if (rendered === undefined) return undefined;
-            unseen = await unseenIn(build, rendered.usage);
+            unseen = await unseenIn(build, route, rendered.usage);
           }
           const { usage, html: written } = rendered;
           report(markWritten([...usage.diagnostics, ...unseen], build.server.models));
