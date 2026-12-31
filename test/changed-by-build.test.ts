@@ -333,6 +333,8 @@ describe("a change by a timer or a promise", () => {
     handler: 'import { tell } from "./value.ts";\nexport function Part() {\n  let n = $state(1);\n  return <button type="button" onClick={() => { n = tell(); }}>{n}</button>;\n}\n',
   };
   const page = (first = "", jsx = ""): string => `import { Part } from "../part.tsx";\n${first}export default () => <main>${jsx}<Part /></main>;\n`;
+  const held = (text: string, hold: string): string => `${text}export const paths = async () => {\n  ${hold};\n  return [{ params: { at: "x" } }];\n};\n`;
+  const told = `${value.replace('list.push("b"); }', 'list.push("b"); done(); }')}let done = (): void => undefined;\nexport const ticked = new Promise<void>((resolve) => { done = resolve; });\n`;
   const cells = Object.entries(starts).flatMap(([start, text]) => Object.entries(places).map(([place, body]) => ({ name: `${start} ${place}`, text, body })));
   const late = (severity: string): string => (severity === "error" ? "SS2023 error Client code reads `list`, which changed in the build as a page was rendered." : "SS2024 warning Client code reads `list`, which a timer or a promise changed in the build after its module had loaded.");
 
@@ -342,15 +344,16 @@ describe("a change by a timer or a promise", () => {
   });
 
   it("is a warning where only the build starts it", async () => {
-    const said = await folders("other-timer", cells.map(({ text, body }) => ({ "src/value.ts": value, "src/other.ts": `import { go } from "./value.ts";\n${text}\nexport {};\n`, "src/part.tsx": body, "src/pages/index.tsx": page('import "../other.ts";\n') })));
+    const said = await folders("other-timer", cells.map(({ text, body }) => ({ "src/value.ts": told, "src/other.ts": `import { go } from "./value.ts";\n${text}\nexport {};\n`, "src/part.tsx": body, "src/pages/[at].tsx": held(page('import "../other.ts";\nimport { ticked } from "../value.ts";\n'), "await ticked") })));
     deepEqual(cells.map(({ name }, at) => [name, said.get(at)]), cells.map(({ name }) => [name, [late("warning")]]));
   });
 
   it("does not hide a change of the page beside it, which alone is refused", async () => {
     const change = 'import { go } from "../value.ts";\nfunction Change() {\n  go();\n  return <i>x</i>;\n}\n';
-    const own = (more: string): Files => ({ "src/value.ts": `${value}${more}`, "src/part.tsx": places.text ?? "", "src/pages/index.tsx": page(change, "<Change />") });
-    const said = await folders("page-and-timer", [own(""), own("setTimeout(() => { go(); }, 0);\n")]);
-    deepEqual([said.get(0), said.get(1)], [[late("error")], [late("warning")]]);
+    const own = (value: string, hold: string): Files => ({ "src/value.ts": value, "src/part.tsx": places.text ?? "", "src/pages/[at].tsx": held(page(`import { ticked } from "../value.ts";\n${change}`, "<Change />"), hold) });
+    const timer = (ms: number): string => `${value}export const ticked = new Promise<void>((done) => {\n  setTimeout(() => { go(); done(); }, ${ms});\n});\n`;
+    const said = await folders("page-and-timer", [own(`${value}export const ticked = 0;\n`, "void ticked"), own(timer(0), "await ticked"), own(timer(60_000), "void ticked")]);
+    deepEqual([0, 1, 2].map((at) => said.get(at)), [[late("error")], [late("warning")], undefined]);
   });
 
   it("does not hide a change of the page of another member than the timer changes, whether it comes before the page or after it", async () => {
@@ -359,7 +362,7 @@ describe("a change by a timer or a promise", () => {
     const reading = (read: string): string => part("<b>{n + read}</b>").replace("{ tell }", "{ stats }").replace("n + read", `n + ":" + ${read}`);
     const cells = [["stats.word", "<Change />"], ["stats.seen", "<Change />"], ["stats.word", ""]] as const;
     const saidWhen = async (name: string, ms: number, hold: string): Promise<(string[] | undefined)[]> => {
-      const said = await folders(name, cells.map(([read, jsx]): Files => ({ "src/value.ts": stats(ms), "src/part.tsx": reading(read), "src/pages/[at].tsx": `${page(change, jsx)}export const paths = async () => {\n  ${hold};\n  return [{ params: { at: "x" } }];\n};\n` })));
+      const said = await folders(name, cells.map(([read, jsx]): Files => ({ "src/value.ts": stats(ms), "src/part.tsx": reading(read), "src/pages/[at].tsx": held(page(change, jsx), hold) })));
       return cells.map((_, at) => said.get(at));
     };
     const word = [late("error").replace("`list`", "`stats`")];
