@@ -75,6 +75,21 @@ interface Sorted {
   lines: readonly number[];
 }
 
+const keyOf = ({ entryPoint = "", inputs }: Output): string => [entryPoint, ...Object.keys(inputs).sort()].join("\n");
+
+export function asWritten<Result extends Bundled>(result: Result, root: string, spaced: Bundled = result): Result {
+  const texts = new Map(spaced.outputFiles.map((file) => [toRootPath(root, file.path), file]));
+  const found = new Map(Object.entries(spaced.metafile.outputs).map(([output, meta]) => [keyOf(meta), texts.get(output)]));
+  const inputsOf = (output: string, meta: Output): Output["inputs"] => {
+    if (!script.test(output) || Object.keys(meta.inputs).length < 2) return meta.inputs;
+    const rows = (found.get(keyOf(meta))?.text ?? "").split("\n").filter((row) => row.startsWith("// "));
+    const places = new Map<string, number>();
+    for (const row of rows) if (!places.has(row.slice(3))) places.set(row.slice(3), places.size);
+    return Object.fromEntries(Object.entries(meta.inputs).sort(([a], [b]) => (places.get(a) ?? Infinity) - (places.get(b) ?? Infinity) || 0));
+  };
+  return { ...result, metafile: { ...result.metafile, outputs: Object.fromEntries(Object.entries(result.metafile.outputs).map(([output, meta]) => [output, { ...meta, inputs: inputsOf(output, meta) }])) } };
+}
+
 function sorted(text: string, modules: readonly string[], order: ReadonlyMap<string, number>): Sorted | undefined {
   const known = new Map(modules.map((module) => [`// ${module}`, order.get(module) ?? 0]));
   const rows = text.split("\n");
@@ -142,7 +157,8 @@ function changed<Result extends Bundled>(result: Result, root: string, changes: 
   return { ...result, metafile: { ...metafile, outputs }, outputFiles: files, nameOf };
 }
 
-export function inSourceOrder<Result extends Bundled>(result: Result, root: string, start?: string): Result & { lines: ReadonlyMap<string, readonly number[]> } {
+export function inSourceOrder<Result extends Bundled>(bundled: Result, root: string, start?: string): Result & { lines: ReadonlyMap<string, readonly number[]> } {
+  const result = asWritten(bundled, root);
   const { metafile, outputFiles } = result;
   const { order, imports } = walkFrom(metafile, startsOf(metafile, start), true);
   const texts = new Map(outputFiles.map((file) => [toRootPath(root, file.path), file]));

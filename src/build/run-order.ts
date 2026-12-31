@@ -1,7 +1,7 @@
 import type { Metafile } from "esbuild";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import ss2021 from "../compiler/diagnostics/ss2021.ts";
-import { variantSuffix } from "../compiler/plugin.ts";
+import { startPrefix, variantSuffix } from "../compiler/plugin.ts";
 
 const script = /\.m?js$/;
 const isStatic = ({ kind }: { kind: string }): boolean => kind === "import-statement";
@@ -163,48 +163,72 @@ export interface Swap {
   second: string;
 }
 
-function swapOf(wanted: readonly string[], actual: readonly string[], isSeen: (module: string) => boolean): Pick<Swap, "first" | "second"> | undefined {
+type Pair = Pick<Swap, "first" | "second">;
+
+function pairsOf(wanted: readonly string[], actual: readonly string[], isSeen: (module: string) => boolean): Pair[] {
   const place = placesOf(actual, new Map());
-  const isAfter = (one: string, other: string): boolean => (place.get(other) as number) < (place.get(one) as number);
   const out = outOf(wanted, actual, new Map()).filter(isSeen);
-  const first = out.find((one, at) => out.slice(at + 1).some((other) => isAfter(one, other)));
-  const second = first === undefined ? undefined : out.slice(out.indexOf(first) + 1).find((one) => isAfter(first, one));
-  return first === undefined || second === undefined ? undefined : { first, second };
+  return out.flatMap((first, at) => out.slice(at + 1).flatMap((second) => ((place.get(second) as number) < (place.get(first) as number) ? [{ first, second }] : [])));
+}
+
+function named(pairs: readonly Pair[], cycles: ReadonlyMap<string, string>): Pair[] {
+  const unitsOf = ({ first, second }: Pair): string[] => [first, second].map((one) => cycles.get(one) ?? one);
+  const isWithin = (pair: Pair): boolean => new Set(unitsOf(pair)).size === 1;
+  const told = new Set<string>();
+  return [...pairs.filter(isWithin), ...pairs.filter((pair) => !isWithin(pair))].filter((pair) => {
+    const units = unitsOf(pair);
+    if (units.some((unit) => told.has(unit))) return false;
+    for (const unit of units) told.add(unit);
+    return true;
+  });
 }
 
 export function swapsIn(metafile: Metafile, isSeen: (module: string) => boolean, isStart: (entry: string) => boolean = () => true): Swap[] {
   const runs = runsIn(metafile);
-  return Object.entries(metafile.outputs).flatMap(([output, { entryPoint }]) => {
-    if (entryPoint === undefined || !script.test(output) || !isStart(entryPoint)) return [];
-    const swap = swapOf(wantedFrom(metafile, entryPoint), runs(output), isSeen);
-    return swap === undefined ? [] : [{ entry: entryPoint, ...swap }];
-  });
+  const cycles = cyclesOf(metafile);
+  return Object.entries(metafile.outputs).flatMap(([output, { entryPoint }]) =>
+    entryPoint === undefined || !script.test(output) || !isStart(entryPoint) ? [] : named(pairsOf(wantedFrom(metafile, entryPoint), runs(output), isSeen), cycles).map((pair) => ({ entry: entryPoint, ...pair })));
 }
 
 export function wrapFor(metafile: Metafile, swaps: readonly Swap[], isSeen: (module: string) => boolean, waits: (module: string) => boolean): string[] {
   const outputOf = new Map(Object.entries(metafile.outputs).flatMap(([output, { entryPoint }]) => (entryPoint === undefined ? [] : [[entryPoint, output] as const])));
   const cycles = cyclesOf(metafile);
-  const canWrap = (module: string): boolean => !wantedFrom(metafile, module).some(waits);
-  const all = new Set<string>();
-  for (const { entry } of swaps) {
+  const canWrap = (module: string): boolean => !module.startsWith(startPrefix) && !wantedFrom(metafile, module).some(waits);
+  const unitOf = (module: string): string => cycles.get(module) ?? module;
+  const keyOf = ({ first, second }: Pair): string => (unitOf(first) === unitOf(second) ? `${first}\n${second}` : `${unitOf(first)}\n${unitOf(second)}`);
+  let own: ReadonlySet<string> = new Set();
+  for (const entry of new Set(swaps.map((swap) => swap.entry))) {
     const wanted = wantedFrom(metafile, entry);
-    const own = new Set(all);
-    for (;;) {
-      const swap = swapOf(wanted, runsIn(metafile, [...own])(outputOf.get(entry) as string), isSeen);
-      if (swap === undefined) {
-        for (const module of own) all.add(module);
-        break;
+    const pairsWith = (functions: ReadonlySet<string>): Pair[] => pairsOf(wanted, runsIn(metafile, [...functions])(outputOf.get(entry) as string), isSeen);
+    const around = ({ first, second }: Pair, functions: ReadonlySet<string>): string[] => {
+      const wrapped = wrappedIn(metafile, [...functions]);
+      const units = [unitOf(first), unitOf(second)];
+      const next = wanted.filter((one) => units.includes(unitOf(one)) && !wrapped.has(one));
+      const above = wanted.filter((one) => !wrapped.has(one) && one !== entry && staticOf(metafile.inputs[one]?.imports ?? []).some((path) => path === first || path === second || functions.has(path)));
+      return (next.length > 0 ? next : above).filter(canWrap);
+    };
+    const solved = (pair: Pair, before: ReadonlySet<string>): ReadonlySet<string> | undefined => {
+      const trial = new Set(own);
+      for (;;) {
+        const now = pairsWith(trial);
+        const next = now.find((one) => keyOf(one) === keyOf(pair)) ?? now.find((one) => !before.has(`${one.first}\n${one.second}`));
+        if (next === undefined) return trial;
+        const more = around(next, trial);
+        if (more.length === 0) return undefined;
+        for (const module of more) trial.add(module);
       }
-      const wrapped = wrappedIn(metafile, [...own]);
-      const units = [swap.first, swap.second].map((one) => cycles.get(one) ?? one);
-      const next = [swap.first, swap.second, ...wanted.filter((one) => units.includes(cycles.get(one) ?? one))].filter((one) => !wrapped.has(one));
-      const above = wanted.filter((one) => !wrapped.has(one) && one !== entry && staticOf(metafile.inputs[one]?.imports ?? []).some((path) => path === swap.first || path === swap.second || own.has(path)));
-      const more = (next.length > 0 ? next : above).filter(canWrap);
-      if (more.length === 0) break;
-      for (const module of more) own.add(module);
+    };
+    const left = new Set<string>();
+    for (;;) {
+      const now = pairsWith(own);
+      const pair = now.find((one) => !left.has(keyOf(one)));
+      if (pair === undefined) break;
+      const trial = solved(pair, new Set(now.map(({ first, second }) => `${first}\n${second}`)));
+      if (trial === undefined) left.add(keyOf(pair));
+      else own = trial;
     }
   }
-  return [...all].sort();
+  return [...own].sort();
 }
 
 export function namedSwaps(swaps: readonly Swap[]): Diagnostic[] {

@@ -96,6 +96,7 @@ export interface ServerPluginOptions {
   // The code of a test, which may set a function again before it renders.
   testing?: boolean;
   routes: readonly Route[];
+  startsApart?(): boolean;
   others?: readonly string[];
   pages?: readonly string[];
   rootLayout: string | undefined;
@@ -300,10 +301,17 @@ function idsFor(ids: ReadonlyMap<string, string>, srcDir: SourceRoot, path: stri
 
 export const routeFiles = (routes: readonly Route[]): string[] => [...new Set(routes.flatMap((route) => [route.file, ...route.layouts]))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
-function renderEntrySource(routes: readonly Route[]): string {
+export const isData = (module: string): boolean => {
+  const file = module.replace(variantSuffix, "");
+  return !file.includes(":") && (assetFilter.test(file) || /\.(?:css|json)$/i.test(file));
+};
+
+export const startPrefix = "stato:start/";
+
+function renderEntrySource(routes: readonly Route[], startsApart: boolean): string {
   const files = routeFiles(routes);
   const names = new Map(files.map((file, index) => [file, `m${index}`]));
-  const lines = files.map((file) => `import * as ${names.get(file)} from ${JSON.stringify(`./${file}`)};`);
+  const lines = files.map((file) => (startsApart ? `import { m as ${names.get(file)} } from ${JSON.stringify(`${startPrefix}${file}`)};` : `import * as ${names.get(file)} from ${JSON.stringify(`./${file}`)};`));
   const entries = routes.map(
     (route) =>
       `  ${JSON.stringify(route.pattern)}: { module: ${names.get(route.file)}, layouts: [${route.layouts.map((l) => names.get(l)).join(", ")}] },`,
@@ -671,10 +679,12 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
   setupApart(build, root, (file, suffix) => ({ path: resolve(root, file), suffix }));
   build.onResolve({ filter: /^stato:render-entry$/ }, () => ({ path: "render-entry", namespace: "stato" }));
   build.onLoad({ filter: /^render-entry$/, namespace: "stato" }, () => ({
-    contents: renderEntrySource(options.routes),
+    contents: renderEntrySource(options.routes, options.startsApart?.() === true),
     resolveDir: root,
     loader: "js",
   }));
+  build.onResolve({ filter: /^stato:start\// }, (args) => ({ path: args.path.slice("stato:".length), namespace: "stato" }));
+  build.onLoad({ filter: /^start\//, namespace: "stato" }, (args) => ({ contents: `import * as m from ${JSON.stringify(args.path.replace("start", "."))};\nexport { m };\n`, resolveDir: root, loader: "js" }));
 
   build.onResolve({ filter: cssFilter }, (args) => {
     const importer = importerPath(args);

@@ -8,10 +8,13 @@ import type { Analysis } from "../compiler/analyse/index.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import {
   type Compiled,
+  isData,
   type LiveComponent,
   type ModuleRecord,
   type OutputAsset,
   renderEntryPath,
+  routeFiles,
+  startPrefix,
   type ServerRecord,
   statoPlugin,
   toRootPath,
@@ -153,7 +156,9 @@ export function createServerGraph(
     ids,
     ...(config.library === undefined ? { runsIn: store.dir } : {}),
     ...(dev === undefined ? {} : { dev: true, cache: dev.cache, siblings: dev.siblings }),
+    startsApart: () => startsApart,
   };
+  let startsApart = false;
   const plugin = statoPlugin(pluginOptions);
 
   const registry = (): RegisteredComponent[] => liveRegistry({ models, behaviours: record.behaviours, root: absRoot, srcDir, ids, dev: dev !== undefined });
@@ -164,7 +169,7 @@ export function createServerGraph(
 
   let once: readonly string[] = [];
 
-  const entryPointsOf = (files: readonly string[]) => [{ in: renderEntryPath, out: "render-entry" }, ...files.map((file) => join(absRoot, file)), ...once.map((module, index) => ({ in: `${oncePrefix}${module}`, out: `once-${index}` }))];
+  const entryPointsOf = (files: readonly string[]) => [{ in: renderEntryPath, out: "render-entry" }, ...files.map((file) => join(absRoot, file)), ...once.map((module, index) => ({ in: `${oncePrefix}${module}`, out: `once-${index}` })), ...(startsApart ? routeFiles(routes).map((file, index) => ({ in: `${startPrefix}${file}`, out: `start-${index}` })) : [])];
 
   const optionsOf = (compiler: ReturnType<typeof statoPlugin>, site: SiteResolve) =>
     ({
@@ -262,6 +267,7 @@ export function createServerGraph(
     return !session.provides(file) && !session.files().includes(file) ? undefined : session.tree(file);
   };
   const isSeen = (module: string): boolean => {
+    if (module.startsWith(startPrefix) || isData(module)) return false;
     const tree = treeOf(module);
     return tree === undefined || isSeenAtLoad(tree);
   };
@@ -280,6 +286,12 @@ export function createServerGraph(
         return build();
       }), absRoot, renderEntryPath);
       const swaps = swapsIn(result.metafile, isSeen, (entry) => entry === renderEntryPath);
+      if (swaps.length > 0 && !startsApart) {
+        startsApart = true;
+        await current?.dispose();
+        current = undefined;
+        continue;
+      }
       const more = wrapFor(result.metafile, swaps, isSeen, waits).filter((module) => !once.includes(module));
       if (more.length === 0) return { result, swaps };
       once = [...once, ...more].sort(byCodeUnit);

@@ -49,7 +49,7 @@ describe("the modules of dev after an edit", () => {
 
   it("start from the values that they declare, where two of them change two values of one module", () =>
     opened(async (project, shown) => {
-      const edited = async (path: string, from: string, to: string): Promise<void> => project.after(() => project.edit(path, from, to));
+      const edited = async (path: string, from: string, to: string): Promise<unknown> => project.after(() => project.edit(path, from, to));
       equal(await shown("/both/"), "a,b|a,b");
       await edited("src/one.ts", 'one.push("b")', 'one.push("c")');
       equal(await shown("/both/"), "a,c|a,b");

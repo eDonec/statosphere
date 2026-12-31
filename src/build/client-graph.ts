@@ -8,6 +8,7 @@ import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import {
   componentEntryPath,
   frameEntryPath,
+  isData,
   type LiveComponent,
   type OutputAsset,
   publicPath,
@@ -22,7 +23,7 @@ import type { Session } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
 import { sourceRootOf } from "../config/library.ts";
 import { byCodeUnit } from "../router/routes.ts";
-import { apartPrefix, oncePrefix, walkFrom, withImports, withoutApart } from "./module-order.ts";
+import { apartPrefix, asWritten, oncePrefix, walkFrom, withImports, withoutApart } from "./module-order.ts";
 import { namedSwaps, orderOf, startedBy, swapsIn, withoutWaits, wrapFor } from "./run-order.ts";
 import type { Start } from "./start-order.ts";
 
@@ -221,14 +222,15 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
   const known = new Map<string, { isSeen: boolean; waits: boolean }>();
   const atLoad = (module: string): { isSeen: boolean; waits: boolean } => {
     const { text, loader } = loaded.get(module) ?? fromDisk(resolve(root, module.replace(variantSuffix, ""))) ?? {};
-    if (text === undefined || loader === undefined) return { isSeen: true, waits: false };
+    if (text === undefined || loader === undefined) return { isSeen: !isData(module), waits: false };
     const found = known.get(loader + text) ?? ((tree) => ({ isSeen: isSeenAtLoad(tree), waits: waitsAtLoad(tree) }))(treeOf(options.session, root, text, loader));
     known.set(loader + text, found);
     return found;
   };
   const isSeen = (module: string): boolean => atLoad(module).isSeen;
+  const passesOn = (module: string): boolean => /\bexport\b[^;"'`]*\bfrom\b/.test((loaded.get(module) ?? fromDisk(resolve(root, module.replace(variantSuffix, ""))))?.text ?? "");
 
-  const open = (components: readonly LiveComponent[], siteResolve: SiteResolve): Promise<ClientContext> =>
+  const open = (components: readonly LiveComponent[], siteResolve: SiteResolve, isSpaced = false): Promise<ClientContext> =>
     context({
       absWorkingDir: root,
       entryPoints: [
@@ -243,8 +245,10 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
       bundle: true,
       format: "esm",
       splitting: options.named !== true,
-      minify: !named,
-      ...(options.sourceMaps === true ? { sourcemap: "linked" as const } : {}),
+      minifySyntax: !named,
+      minifyIdentifiers: !named,
+      minifyWhitespace: !named && !isSpaced,
+      ...(options.sourceMaps === true && !isSpaced ? { sourcemap: "linked" as const } : {}),
       platform: "browser",
       target: config.target,
       define: { $dev: String(dev) },
@@ -297,15 +301,31 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
     return { result: await current.context.rebuild(), siteResolve: current.siteResolve };
   };
 
+  const written = async (components: readonly LiveComponent[], result: Awaited<ReturnType<typeof bundled>>["result"]) => {
+    if (named) return asWritten(result, root);
+    const isUnsure = Object.values(result.metafile.outputs).some(({ inputs }) => {
+      const modules = Object.keys(inputs);
+      return modules.length > 1 && modules.some(passesOn) && modules.filter(isSeen).length > 1;
+    });
+    if (!isUnsure) return result;
+    const spaced = await open(components, createSiteResolve(config.esbuildPlugins), true);
+    try {
+      return asWritten(result, root, await spaced.rebuild());
+    } finally {
+      await spaced.dispose();
+    }
+  };
+
   const inOrder = async (components: readonly LiveComponent[]) => {
     if (!dev) [apart, once] = [[], []];
     for (;;) {
-      const { result, siteResolve } = await bundled(components).catch((error: unknown) => {
+      const { result: made, siteResolve } = await bundled(components).catch((error: unknown) => {
         if (apart.length + once.length === 0) throw error;
         [apart, once] = [[], []];
         return bundled(components);
       });
-      if (options.named === true) return { result, siteResolve };
+      if (options.named === true) return { result: made, siteResolve };
+      const result = await written(components, made);
       const order = orderOf(result.metafile, chunksWanted(result.metafile), isSeen);
       const more = order.apart.filter((module) => !apart.includes(module));
       if (more.length === 0) {

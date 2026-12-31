@@ -161,6 +161,43 @@ describe("the order in which the modules of the build run", () => {
     deepEqual((await build({ root: writeSite(site, quiet) })).diagnostics, []);
   });
 
+  it("is that of ES modules beside a circle that waits, and each circle that waits is named", async () => {
+    const circle = (name: string, last: string): Record<string, string> => {
+      const says = (what: string): string => `((globalThis as unknown as { circles?: Record<string, string[]> }).circles ??= {}).${name} = [...((globalThis as unknown as { circles?: Record<string, string[]> }).circles?.${name} ?? []), "${what}"];\n`;
+      return {
+        [`src/${name}/a.ts`]: `import { back } from "./b.ts";\n${says("a")}export const early = (): unknown => back;\n`,
+        [`src/${name}/b.ts`]: `import { early } from "./a.ts";\nimport "./c.ts";\n${says("b")}export const back = (): unknown => early;\n`,
+        [`src/${name}/c.ts`]: `${last}${says("c")}export {};\n`,
+        [`src/pages/${name}.tsx`]: `import "../${name}/b.ts";\nconst seen = (globalThis as unknown as { circles?: Record<string, string[]> }).circles?.${name}?.join();\nexport default () => <main id="seen">{seen}</main>;\n`,
+      };
+    };
+    const root = writeSite(site, { ...devFiles, "package.json": '{ "type": "module" }', "src/pages/index.tsx": "export default () => <main>a</main>;\n", ...circle("alpha", "await null;\n"), ...circle("beta", ""), ...circle("gamma", "await null;\n"), ...circle("omega", "") });
+    const { ok, diagnostics } = await build({ root });
+    deepEqual([ok, diagnostics.map(({ code, file }) => `${code} ${file}`)], [true, ["SS2021 src/alpha/a.ts", "SS2021 src/gamma/a.ts"]]);
+    deepEqual(["beta", "omega"].map((name) => text(readFileSync(join(root, "dist", name, "index.html"), "utf8"))), ["a,c,b", "a,c,b"]);
+  });
+
+  it("takes no further pass for a picture or data before a module, which do nothing as they load", async () => {
+    const counted = globalThis as { passes?: number };
+    const passes = async (imports: string): Promise<number | undefined> => {
+      const page = `${imports}import "../b.ts";\nexport default () => <main><img src={String(pic)} alt="" />{data.length}</main>;\n`;
+      delete counted.passes;
+      const root = writeSite(site, {
+        ...devFiles,
+        "src/pic.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        "src/data.json": "[1, 2]\n",
+        "src/b.ts": says("data", "b"),
+        "src/pages/index.tsx": 'import "../b.ts";\nexport default () => <main>a</main>;\n',
+        "src/pages/about.tsx": page,
+        "stato.config.ts": 'export default { site: "https://example.com", esbuildPlugins: [{ name: "count", setup: (build: { onStart(run: () => void): void }) => build.onStart(() => void ((globalThis as { passes?: number }).passes = ((globalThis as { passes?: number }).passes ?? 0) + 1)) }] };\n',
+      });
+      const { ok, diagnostics } = await build({ root });
+      deepEqual([ok, diagnostics], [true, []]);
+      return counted.passes;
+    };
+    equal(await passes('import pic from "../pic.svg";\nimport data from "../data.json";\n'), await passes("const pic = 1;\nconst data = [1];\n"));
+  });
+
   it("leaves out an import that nothing uses, as TypeScript does", async () => {
     const root = writeSite(site, { ...devFiles, "src/a.ts": "export const a = 1;\nthrow new Error(\"loaded\");\n", "src/part.tsx": 'import { a } from "./a.ts";\nexport function Part() {\n  let a = $state(0);\n  return <button type="button" onClick={() => (a += 1)}>{a}</button>;\n}\n', "src/pages/index.tsx": 'import { Part } from "../part.tsx";\nexport default () => <main><Part /></main>;\n' });
     equal((await build({ root })).ok, true);
