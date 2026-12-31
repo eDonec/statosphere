@@ -30,7 +30,7 @@ async function run(root: string, ...argv: string[]): Promise<{ code: number; tex
 describe("the commands on a library", () => {
   test("stato build writes it and prints its report", async () => {
     const root = site("library-cli-build", libraryFiles(blocks));
-    const { code, text } = await run(root, "build");
+    const { code, text } = await run(root, "build", "--verbose");
     assert.equal(code, 0, text);
     assert.match(text, /^Counter .*\n.*\nbudgets/);
   });

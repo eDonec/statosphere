@@ -26,6 +26,7 @@ import { buildLibrary } from "./library.ts";
 import { checkLinks } from "./links.ts";
 import { createManifest, type Listed, manifestName } from "./manifest.ts";
 import type { Alone, Link, SiteInfo, Usage } from "./protocol.ts";
+import type { Progress } from "./progress.ts";
 import { createRenderPool, type RenderPool, trace } from "./render-pool.ts";
 import { capturesOf, measuredComponents, type PageReport, pageScript, type Report } from "./report.ts";
 import { cacheDir, createServerGraph, graphRoutes, rootLayoutOf, type ServerBuild, type ServerGraph } from "./server-graph.ts";
@@ -40,6 +41,7 @@ export interface BuildOptions {
   renderTimeoutMs?: number;
   sourceMaps?: boolean;
   emit?: readonly HostFile[];
+  progress?: Progress;
 }
 
 export interface BuildResult {
@@ -47,6 +49,7 @@ export interface BuildResult {
   diagnostics: readonly Diagnostic[];
   report: Report;
   packages?: readonly string[];
+  outDir?: string;
 }
 
 function packagesOf(root: string, inputs: ReadonlySet<string>): string[] {
@@ -126,11 +129,13 @@ const heldForm = (models: ServerBuild["models"], held: ReadonlySet<string>): Ser
 
 export async function build(options: BuildOptions): Promise<BuildResult> {
   const root = resolve(options.root);
+  const { progress } = options;
   let session: Session | undefined;
   let graph: ServerGraph | undefined;
   let pool: RenderPool | undefined;
   let mapStack: StackMap = async (stack) => stack;
   try {
+    progress?.("config");
     const config = await loadConfig(root, options.configPath);
     const outDir = resolve(root, config.outDir);
     await removeLeftovers(outDir);
@@ -142,28 +147,33 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     if (hasError(discovered.diagnostics)) return failed(discovered.diagnostics);
     const { routes } = discovered;
 
+    progress?.("read");
     const opened = openSession(join(root, "tsconfig.json"));
     session = opened;
-    graph = createServerGraph(config, routes, session, root);
+    graph = createServerGraph(config, routes, session, root, undefined, [], progress);
     const server = await graph.rebuild();
     mapStack = server.mapStack;
     if (hasError(server.diagnostics)) return { ...failed(server.diagnostics), packages: packagesOf(root, new Set(server.diagnostics.map(({ file }) => file))) };
-    if (library !== undefined) return { ...(await buildLibrary({ config, library, root, routes, session, graph, server, sourceMaps: options.sourceMaps === true })), packages: packagesOf(root, server.inputs) };
-    const css = await buildCss(config, root, routes, server.modules);
-
+    if (library !== undefined) return { ...(await buildLibrary({ config, library, root, routes, session, graph, server, sourceMaps: options.sourceMaps === true, progress })), packages: packagesOf(root, server.inputs) };
     const emit = [...new Set(options.emit)];
     const hasStubs = !emit.includes("redirects");
     const site: SiteInfo = { site: config.site, base: config.base, urls: config.urls, assetsDir: config.assetsDir, routes, redirects: redirectLinks(config.redirects, config.urls, hasStubs) };
+    progress?.("styles");
     const noted = reachable(server);
     pool = createRenderPool({
       entryUrl: server.entryUrl,
       noted,
       site,
+      progress,
       ...(options.workers === undefined ? {} : { workers: options.workers }),
       ...(config.workers === "auto" ? {} : { maxWorkers: config.workers }),
       ...(options.renderTimeoutMs === undefined ? {} : { renderTimeoutMs: options.renderTimeoutMs }),
     });
-    const changed = await pool.changed();
+    const reading = pool.changed();
+    reading.catch(() => undefined);
+    const css = await buildCss(config, root, routes, server.modules);
+    progress?.("load");
+    const changed = await reading;
     const { alone, diagnostics: turned } = changed.length === 0
       ? { alone: new Map<Route, Alone>(), diagnostics: [] }
       : await routesAlone(routes, routes, server, (await trace(server.entryUrl, noted, changed, [])).changes, readBy(root, session).read, () => buildClient({ config, root, session: opened, components: server.components, models: server.models, named: true }), server.components);
@@ -175,6 +185,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const { movedOn } = pool;
     const files = await pool.renderFiles();
 
+    progress?.("scripts");
     const inline = config.scripts === "inline";
     const used = new Set(rendered.flatMap((page) => page.usage.components.map((component) => component.id)));
     const live = server.components.filter((component) => used.has(component.id));
@@ -213,6 +224,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       seenOn.set(key, page);
       return page;
     };
+    progress?.("compare");
     const by = readBy(root, session);
     const unrun = client === undefined ? [] : [...new Set(rendered.map((page) => movedPage(page, client)))].filter((page) => hasUnrun(page, { ranOn: server.placesOf, isActive: by.isActive }));
     const compared = client === undefined || groups.length + unrun.length === 0 ? undefined : await buildClient({ config, root, session, components: started, models, split, named: true });
@@ -256,7 +268,8 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const pages: { url: string; file: string; source: string; html: string; policy: string | undefined; links: readonly Link[]; report: PageReport }[] = [];
     const finaliseDiagnostics: Diagnostic[] = [];
     const renderDiagnostics = markWritten(rendered.flatMap((page) => page.usage.diagnostics).concat(unseen), server.models);
-    for (const page of rendered) {
+    for (const [index, page] of rendered.entries()) {
+      progress?.("finish", index, rendered.length);
       if (page.html === "" && hasError(page.usage.diagnostics)) continue;
       const linkedHere = css.stylesheets(page.route, page.usage.stylesheets);
       for (const url of linkedHere) linked.add(url);
@@ -360,9 +373,11 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       ...emit.map((name) => ({ path: hostFiles[name].path, contents: hostFiles[name].write(manifest, config) })),
     );
     const byPath = new Map(output.map((file) => [file.path, file]));
+    progress?.("write");
     await writeOutput(outDir, publicDir, [...byPath.values()]);
     return {
       ok: true,
+      outDir: config.outDir,
       diagnostics,
       report: {
         pages: pages.map(({ report }) => report),

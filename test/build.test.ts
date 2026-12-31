@@ -1191,7 +1191,7 @@ describe("stato build", () => {
   test("node dist/cli/main.js build and statosphere build exit 0 and write the same bytes", async () => {
     const one = siteOf("cli-node");
     const two = siteOf("cli-main");
-    const child = await run(process.execPath, [join(repoRoot, "dist", "cli", "main.js"), "build"], { cwd: one });
+    const child = await run(process.execPath, [join(repoRoot, "dist", "cli", "main.js"), "build", "--verbose"], { cwd: one });
     assert.match(child.stderr, /index\.html\s+\d+ B HTML\s+0 B script/);
     assert.equal(child.stdout, "");
     const out: string[] = [];

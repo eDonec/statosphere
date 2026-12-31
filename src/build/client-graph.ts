@@ -15,6 +15,7 @@ import {
   statoPlugin,
   toRootPath,
   variantSuffix,
+  type PlainFile,
 } from "../compiler/plugin.ts";
 import { markWritten } from "../compiler/plugin-modules.ts";
 import { createSiteResolve, type SiteResolve } from "../compiler/site-resolve.ts";
@@ -209,6 +210,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
   const diagnostics: Diagnostic[] = [];
   const assets = new Map<string, Uint8Array>();
   const assetsBySource = new Map<string, string>();
+  const beside = new Map<string, PlainFile | undefined>();
   let models: ReadonlyMap<string, Analysis> = new Map();
   let split: ReadonlySet<string> = new Set();
   let current: { key: string; context: ClientContext; siteResolve: SiteResolve } | undefined;
@@ -281,6 +283,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
           diagnostics,
           assets,
           assetsBySource,
+          beside,
         }),
         ...siteResolve.plugins,
       ].map((plugin) => noting(plugin, root, loaded)),
@@ -364,6 +367,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
     diagnostics.length = 0;
     assets.clear();
     assetsBySource.clear();
+    beside.clear();
     const made = await inOrder(input.components);
     const { siteResolve } = made;
     const { result } = made;

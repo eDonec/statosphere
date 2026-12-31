@@ -259,28 +259,84 @@ export function hiding<T>(nodes: ReadonlySet<Node>, run: () => T): T {
   }
 }
 
-// Keeps what is found below a node, which never changes: only the nodes hidden from the walk do.
+const edits = new WeakMap<SourceFile, number>();
+
+export const edited = (node: Node): void => {
+  const tree = node.getSourceFile();
+  edits.set(tree, (edits.get(tree) ?? 0) + 1);
+};
+
+// Keeps what is found below a node, until the tree is edited or other nodes are hidden from the walk.
 export function keeping<From extends Node, T>(find: (root: From) => T): (root: From) => T {
-  const kept = new WeakMap<From, { nodes: ReadonlySet<Node>; size: number; found: T }>();
+  const kept = new WeakMap<From, { nodes: ReadonlySet<Node>; size: number; edit: number | undefined; found: T }>();
   return (root) => {
     const known = kept.get(root);
-    if (known?.nodes === hidden && known.size === hidden.size) return known.found;
+    const edit = edits.get(root.getSourceFile());
+    if (known?.nodes === hidden && known.size === hidden.size && known.edit === edit) return known.found;
     const found = find(root);
-    kept.set(root, { nodes: hidden, size: hidden.size, found });
+    kept.set(root, { nodes: hidden, size: hidden.size, edit, found });
     return found;
   };
+}
+
+function read(node: Node): Node {
+  if (Object.hasOwn(node, "kind")) return node;
+  const { kind } = node;
+  Object.defineProperty(node, "kind", { value: kind, configurable: true });
+  if (kind === SyntaxKind.Identifier) Object.defineProperty(node, "text", { value: (node as Identifier).text, configurable: true });
+  return node;
 }
 
 // A signature of an overloaded function has no body, and is a type like any other.
 export const isSignature = (node: Node): boolean => isFunctionStatement(node) && node.body === undefined;
 
-export function walk(root: Node, visit: (node: Node) => boolean | undefined): void {
-  const step = (node: Node): undefined => {
-    if (hidden.has(node) || isSignature(node)) return undefined;
-    if (visit(node) !== false) node.forEachChild(step);
+const at = Symbol("at");
+type Placed = Node & { [at]?: number };
+
+interface Flat {
+  edit: number | undefined;
+  nodes: readonly Node[];
+  ends: readonly number[];
+}
+
+const flats = new WeakMap<SourceFile, Flat>();
+
+function flatten(root: Node, edit: number | undefined): Flat {
+  const nodes: Placed[] = [];
+  const ends: number[] = [];
+  const add = (node: Placed): undefined => {
+    if (isSignature(read(node))) return undefined;
+    const index = nodes.push(node) - 1;
+    node[at] = index;
+    node.forEachChild(add);
+    ends[index] = nodes.length;
     return undefined;
   };
-  step(root);
+  add(root);
+  return { edit, nodes, ends };
+}
+
+function flatOf(root: Placed): Flat {
+  const tree = root.getSourceFile();
+  const edit = edits.get(tree);
+  let flat = flats.get(tree);
+  if (flat === undefined || flat.edit !== edit) {
+    flat = flatten(tree, edit);
+    flats.set(tree, flat);
+  }
+  const index = root[at];
+  return index !== undefined && flat.nodes[index] === root ? flat : flatten(root, edit);
+}
+
+export function walk(root: Node, visit: (node: Node) => boolean | undefined): void {
+  if (isSignature(root)) return;
+  const { nodes, ends } = flatOf(root);
+  const start = (root as Placed)[at] ?? 0;
+  const end = ends[start] ?? 0;
+  for (let index = start; index < end; ) {
+    const node = nodes[index] as Node;
+    index = (hidden.size > 0 && hidden.has(node)) || visit(node) === false ? (ends[index] as number) : index + 1;
+  }
 }
 
 const endsWithSemicolon: ReadonlySet<SyntaxKind> = new Set([
@@ -397,14 +453,14 @@ export function givesComponents(tree: SourceFile): boolean {
   return found;
 }
 
-export function jsxOpenings(tree: Node): JsxTagged[] {
+export const jsxOpenings = keeping((tree: Node): readonly JsxTagged[] => {
   const found: JsxTagged[] = [];
   walk(tree, (node) => {
     if (isJsxOpeningElement(node) || isJsxSelfClosingElement(node)) found.push(node);
     return undefined;
   });
   return found;
-}
+});
 
 export function runeOf(node: Node): Rune | undefined {
   if (!isCallExpression(node)) return undefined;
@@ -480,6 +536,12 @@ export const ownName = (name: string, prop: string): string => `${name}/${prop}`
 export const isOwnName = (name: string): boolean => name.includes("/");
 
 export const partsOf = (name: string): readonly [string, ...string[]] => name.split("/") as [string, ...string[]];
+
+export function depthOf(name: string): number {
+  let depth = 1;
+  for (let at = name.indexOf("/"); at !== -1; at = name.indexOf("/", at + 1)) depth += 1;
+  return depth;
+}
 
 export function renamed(name: string, by: Renaming | undefined): string | undefined {
   if (by === undefined) return name;
@@ -1053,7 +1115,7 @@ function isDefaultExport(node: ComponentFunction): boolean {
   return isExportAssignment(parent) && !parent.isExportEquals;
 }
 
-function containsJsx(fn: ComponentFunction): boolean {
+const containsJsx = keeping((fn: ComponentFunction): boolean => {
   const body = fn.body;
   if (body === undefined) return false;
   let found = false;
@@ -1063,7 +1125,7 @@ function containsJsx(fn: ComponentFunction): boolean {
     return undefined;
   });
   return found;
-}
+});
 
 export type JsxTagged = JsxOpeningElement | JsxSelfClosingElement;
 
@@ -1409,18 +1471,22 @@ export function exportEdges(tree: SourceFile): ExportEdges {
   return { own, names, stars };
 }
 
-export function importedAs(tree: SourceFile, local: string): { specifier: string; name: string } | undefined {
+const importsByName = keeping((tree: SourceFile): ReadonlyMap<string, { specifier: string; name: string }> => {
+  const found = new Map<string, { specifier: string; name: string }>();
+  const add = (local: string, specifier: string, name: string): void => {
+    if (!found.has(local)) found.set(local, { specifier, name });
+  };
   for (const statement of tree.statements) {
     if (!isImportDeclaration(statement) || !isStringLiteral(statement.moduleSpecifier)) continue;
     const specifier = statement.moduleSpecifier.text;
-    if (statement.importClause?.name?.text === local) return { specifier, name: "default" };
-    const bindings = statement.importClause?.namedBindings;
-    if (bindings === undefined || !isNamedImports(bindings)) continue;
-    const found = bindings.elements.find((element) => element.name.text === local);
-    if (found !== undefined) return { specifier, name: importedName(found) };
+    const { name, namedBindings } = statement.importClause ?? {};
+    if (name !== undefined) add(name.text, specifier, "default");
+    if (namedBindings !== undefined && isNamedImports(namedBindings)) for (const element of namedBindings.elements) add(element.name.text, specifier, importedName(element));
   }
-  return undefined;
-}
+  return found;
+});
+
+export const importedAs = (tree: SourceFile, local: string): { specifier: string; name: string } | undefined => importsByName(tree).get(local);
 
 // Where a module names what it imports from there.
 export function importedAt(tree: SourceFile, specifier: string, name: string): Node | undefined {
@@ -1450,7 +1516,7 @@ export interface NamedImport {
   name: string;
 }
 
-export function valueImports(tree: SourceFile): NamedImport[] {
+export const valueImports = keeping((tree: SourceFile): readonly NamedImport[] => {
   const found: NamedImport[] = [];
   for (const statement of tree.statements) {
     if (!isImportDeclaration(statement) || !isStringLiteral(statement.moduleSpecifier) || statement.importClause === undefined) continue;
@@ -1462,7 +1528,7 @@ export function valueImports(tree: SourceFile): NamedImport[] {
     for (const element of namedBindings.elements) if (!element.isTypeOnly) found.push({ local: element.name.text, specifier, name: importedName(element) });
   }
   return found;
-}
+});
 
 interface ModuleConstant {
   name: string;
@@ -1492,13 +1558,13 @@ export function aliasedName(tree: SourceFile, name: string): string {
   }
 }
 
-export function namespaceImports(tree: SourceFile): { local: string; specifier: string }[] {
-  return tree.statements.flatMap((statement) => {
+export const namespaceImports = keeping((tree: SourceFile): readonly { local: string; specifier: string }[] =>
+  tree.statements.flatMap((statement) => {
     if (!isImportDeclaration(statement) || !isStringLiteral(statement.moduleSpecifier)) return [];
     const bindings = statement.importClause?.namedBindings;
     return bindings !== undefined && isNamespaceImport(bindings) ? [{ local: bindings.name.text, specifier: statement.moduleSpecifier.text }] : [];
-  });
-}
+  }),
+);
 
 export function statosphereImports(tree: SourceFile): ImportSpecifier[] {
   const found: ImportSpecifier[] = [];
@@ -1601,7 +1667,11 @@ function classExtendsExpression(node: Node): Node | undefined {
   return clause.token === SyntaxKind.ExtendsKeyword && isClassLikeDeclaration(clause.parent) ? node.expression : undefined;
 }
 
-export function identifiersIn(root: Node, isLeft?: (node: Node) => boolean): Identifier[] {
+const allIdentifiers = keeping((root: Node) => identifiersBeside(root, undefined));
+
+export const identifiersIn = (root: Node, isLeft?: (node: Node) => boolean): readonly Identifier[] => (isLeft === undefined ? allIdentifiers(root) : identifiersBeside(root, isLeft));
+
+function identifiersBeside(root: Node, isLeft: ((node: Node) => boolean) | undefined): Identifier[] {
   const found: Identifier[] = [];
   walk(root, (node) => {
     if (isLeft?.(node) === true) return false;

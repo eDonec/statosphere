@@ -1,5 +1,6 @@
 import { type Renaming, sourceName } from "../ts/nodes.ts";
 import type { ModulePasses, Target } from "./passes.ts";
+import { readersOf, settle } from "./settle.ts";
 
 // What an attribute, or a spread as `*`, gives: the props of its own component it reads, and "" for anything else.
 export interface Gift {
@@ -64,8 +65,9 @@ export function followHeard(modules: ReadonlyMap<string, ModulePasses>, keyOf: (
     return [...held, ...targets.flatMap((target) => (target === undefined ? (held.length > 0 ? [] : named) : (targetOf(file, target) ?? [])))];
   };
   const feeds = [...modules].flatMap(([file, module]) =>
-    [...module.feeds].flatMap(([name, found]) => found.map(({ targets, ...feed }) => ({ ...feed, from: keyOf(file, name), to: toOf(file, name, targets) }))),
+    [...module.feeds].flatMap(([name, found]) => found.map(({ targets, ...feed }) => ({ ...feed, from: keyOf(file, name), to: [...new Set(toOf(file, name, targets))] }))),
   );
+  const byTarget = readersOf(feeds, ({ to }) => to);
   const needs = new Map<string, Needs>();
   const need = (key: string, values: readonly string[], handlers: readonly string[]): boolean => {
     if (values.length === 0 || handlers.length === 0) return false;
@@ -78,24 +80,18 @@ export function followHeard(modules: ReadonlyMap<string, ModulePasses>, keyOf: (
   };
   for (const { control, from, gifts } of feeds) if (control) need(from, flowOf(gifts, controlValues), flowOf(gifts, controlHandlers));
   if (needs.size === 0) return new Map();
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const { from, to, gifts } of feeds) {
-      for (const { values, handlers } of to.flatMap((key) => needs.get(key) ?? [])) changed = need(from, flowOf(gifts, values), flowOf(gifts, handlers)) || changed;
-    }
-  }
+  settle(feeds, byTarget, ({ from, to, gifts }, mark) => {
+    for (const { values, handlers } of to.flatMap((key) => needs.get(key) ?? [])) if (need(from, flowOf(gifts, values), flowOf(gifts, handlers))) mark(from);
+  });
   const written = new Map([...needs].map(([key, { values }]) => [key, new Set(values)]));
   for (const { control, from, gifts } of feeds) if (control) for (const value of flowOf(gifts, controlValues)) written.get(from)?.add(value);
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const { from, to, gifts } of feeds) {
-      const own = written.get(from);
-      if (own === undefined) continue;
-      const { size } = own;
-      for (const value of flowOf(gifts, to.flatMap((key) => [...(written.get(key) ?? [])]))) own.add(value);
-      changed ||= own.size > size;
-    }
-  }
+  settle(feeds, byTarget, ({ from, to, gifts }, mark) => {
+    const own = written.get(from);
+    if (own === undefined) return;
+    const { size } = own;
+    for (const value of flowOf(gifts, to.flatMap((key) => [...(written.get(key) ?? [])]))) own.add(value);
+    if (own.size > size) mark(from);
+  });
   // Which of the two a use gives: 1 for a value, 2 for a handler.
   const shapes = new Map<string, Set<number>>();
   const add = (key: string, shape: number): boolean => {
@@ -121,19 +117,16 @@ export function followHeard(modules: ReadonlyMap<string, ModulePasses>, keyOf: (
       }
     }
   }
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const { from, to, gifts } of feeds) {
-      for (const key of to) {
-        const { values, handlers } = needs.get(key) ?? {};
-        if (values === undefined || handlers === undefined) continue;
-        for (const shape of needs.has(from) ? (shapes.get(from) ?? []) : [0]) {
-          const given = (names: Iterable<string>, bit: number): number => (flowOf(gifts, names).some((name) => name === "" || (shape & bit) !== 0) ? bit : 0);
-          changed = add(key, given(values, 1) | given(handlers, 2)) || changed;
-        }
+  settle(feeds, readersOf(feeds, ({ from }) => [from]), ({ from, to, gifts }, mark) => {
+    for (const key of to) {
+      const { values, handlers } = needs.get(key) ?? {};
+      if (values === undefined || handlers === undefined) continue;
+      for (const shape of needs.has(from) ? (shapes.get(from) ?? []) : [0]) {
+        const given = (names: Iterable<string>, bit: number): number => (flowOf(gifts, names).some((name) => name === "" || (shape & bit) !== 0) ? bit : 0);
+        if (add(key, given(values, 1) | given(handlers, 2))) mark(key);
       }
     }
-  }
+  });
   type Found = (typeof feeds)[number];
   const spread = (start: (feed: Found) => readonly string[]): ((keys: readonly string[]) => string[]) => {
     const found = new Map<string, Set<string>>();
@@ -146,10 +139,9 @@ export function followHeard(modules: ReadonlyMap<string, ModulePasses>, keyOf: (
     };
     const at = (keys: readonly string[]): string[] => keys.flatMap((key) => [...(found.get(key) ?? [])]);
     for (const feed of feeds) if (feed.control) add(feed.from, start(feed));
-    for (let changed = true; changed; ) {
-      changed = false;
-      for (const { from, to, gifts } of feeds) changed = add(from, flowOf(gifts, at(to))) || changed;
-    }
+    settle(feeds, byTarget, ({ from, to, gifts }, mark) => {
+      if (add(from, flowOf(gifts, at(to)))) mark(from);
+    });
     return at;
   };
   const radios = spread(({ radio, gifts }) => (radio ? flowOf(gifts, ["checked"]) : []));
@@ -158,14 +150,11 @@ export function followHeard(modules: ReadonlyMap<string, ModulePasses>, keyOf: (
   const brings = new Set(own);
   const hard = new Set(own);
   const inRows = new Set([...rowed, ...feeds.filter(({ row }) => row).map(({ from }) => from)]);
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const { from, to } of feeds) {
-      if (inRows.has(from) || !to.some((key) => needs.has(key) && inRows.has(key))) continue;
-      inRows.add(from);
-      changed = true;
-    }
-  }
+  settle(feeds, byTarget, ({ from, to }, mark) => {
+    if (inRows.has(from) || !to.some((key) => needs.has(key) && inRows.has(key))) return;
+    inRows.add(from);
+    mark(from);
+  });
   for (const feed of feeds) {
     const { control, from, to, gifts } = feed;
     const given = (names: readonly string[], own: (at: readonly string[]) => readonly string[]): string[] => flowOf(gifts, control ? names : own(to));
@@ -180,14 +169,11 @@ export function followHeard(modules: ReadonlyMap<string, ModulePasses>, keyOf: (
   }
   // A row that is compiled into its list has no imports, so the component with the list has what the row would bring, and no one between them.
   const carries = new Set([...brings].filter((key) => rowed.has(key)));
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const { from, to } of feeds) {
-      if (!rowed.has(from) || carries.has(from) || !to.some((key) => carries.has(key))) continue;
-      carries.add(from);
-      changed = true;
-    }
-  }
+  settle(feeds, byTarget, ({ from, to }, mark) => {
+    if (!rowed.has(from) || carries.has(from) || !to.some((key) => carries.has(key))) return;
+    carries.add(from);
+    mark(from);
+  });
   for (const { from, to, row } of feeds) {
     if (!row || !to.some((key) => carries.has(key))) continue;
     brings.add(from);
@@ -195,16 +181,13 @@ export function followHeard(modules: ReadonlyMap<string, ModulePasses>, keyOf: (
   }
   // One that only hands a value on waits for its own giver, or the control behind it would wait for ever.
   const waiting = new Map([...written].filter(([key]) => shapes.get(key)?.has(3) === true));
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const { from, to, gifts } of feeds) {
-      const own = waiting.get(from) ?? new Set();
-      const { size } = own;
-      for (const value of flowOf(gifts, to.flatMap((key) => [...(waiting.get(key) ?? [])]))) own.add(value);
-      if (own.size === size) continue;
-      waiting.set(from, own);
-      changed = true;
-    }
-  }
+  settle(feeds, byTarget, ({ from, to, gifts }, mark) => {
+    const own = waiting.get(from) ?? new Set();
+    const { size } = own;
+    for (const value of flowOf(gifts, to.flatMap((key) => [...(waiting.get(key) ?? [])]))) own.add(value);
+    if (own.size === size) return;
+    waiting.set(from, own);
+    mark(from);
+  });
   return new Map([...new Set([...written.keys(), ...waiting.keys()])].map((key) => [key, { met: shapes.get(key)?.has(3) === true, values: [...(waiting.get(key) ?? [])].sort(), brings: brings.has(key), hard: hard.has(key) }]));
 }

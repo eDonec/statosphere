@@ -259,7 +259,7 @@ The config file is bundled with esbuild on its own, before the site's builds, so
 | `stato guide [topic]`  | Prints the documentation that ships with the package: a topic, or a diagnostic code such as `SS1102` |
 | `stato explain <name>` | Prints one component's server module, client module, markers and captures. Answers "what ships?"  |
 
-Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` (machine-readable build report, [section 17.7](#177-report)). `stato build` also takes `--sourcemap` ([section 16.7](#167-source-maps)) and `--emit` ([section 19.3](#193-the-deploy-manifest)). For a library it takes `--watch` too, and refuses `--emit` ([section 17.8](#178-libraries)). A command refuses a flag or a name that does nothing for it. `stato --help` lists the commands with their flags and `stato --version` prints the version.
+Common flags: `--config <path>`, `--port <n>`, `--host <addr>`, `--report json` (machine-readable build report, [section 17.7](#177-report)). `stato build` also takes `--verbose` ([section 17.7](#177-report)), `--sourcemap` ([section 16.7](#167-source-maps)) and `--emit` ([section 19.3](#193-the-deploy-manifest)). For a library it takes `--watch` too, and refuses `--emit` ([section 17.8](#178-libraries)). A command refuses a flag or a name that does nothing for it. `stato --help` lists the commands with their flags and `stato --version` prints the version.
 
 **`stato check`** reads every `.ts` and `.tsx` module under `srcDir`, also a component no page uses yet, because an author who writes the component first must not be told that it is right. Test files (`*.test.ts`, `*.test.tsx`) and declaration files are left to TypeScript. A module that only a test imports is read, because a component is often written with its test before a page uses it. A build compiles only what its pages reach. A module is not left at its first error: every error that does not follow from another is reported in one run. Errors that only the client build can find come after the others are fixed. It renders no page, so what a render or the finished files show is left to the build and to `renderPage`: an error that a page throws, a refusal that needs the values of a use, and every `2xxx` and `3xxx` code but `SS2001`. When the package is not installed in the project, that is the one error printed.
 
@@ -302,7 +302,7 @@ export async function theme({ open }: Visitor) {
 
 `stato dev` defaults to `--port 5173` and `--host localhost`, and checks the `Host` header of every request by the rule below. A `--host` other than `localhost` prints a warning that source is exposed to the network. A port in use is an error.
 
-`stato preview` defaults to `--port 4173`, `--host localhost` and `--level 1`. On `localhost` it listens on both `127.0.0.1` and `::1`. With `--host`, a request whose `Host` header names another host is refused: `--host localhost` accepts `localhost`, `127.0.0.1` and `[::1]`, and `--host 0.0.0.0` or `--host ::` accepts those and the addresses of the machine's own network interfaces, so another device on the network can open the preview by IP address.
+`stato preview` defaults to `--port 4173`, `--host localhost` and `--level 1`. It serves the site below `base`, prints the address with it, and at every level answers `/`, and the base without its last slash, with a `302` to the base. On `localhost` it listens on both `127.0.0.1` and `::1`. With `--host`, a request whose `Host` header names another host is refused: `--host localhost` accepts `localhost`, `127.0.0.1` and `[::1]`, and `--host 0.0.0.0` or `--host ::` accepts those and the addresses of the machine's own network interfaces, so another device on the network can open the preview by IP address.
 
 `stato explain <name>` takes a component's name, or `<file>#<name>` when two components share it. It takes `--config`. A behaviour is not a component and is not explained. A name that is unknown or ambiguous is an error that lists the candidates as `<file>#<name>`. Where one file declares the name twice, the first in source order is explained and a note on standard error says so. The command does not render. It prints these parts in this order, each under a line `== <title> ==`:
 
@@ -318,7 +318,7 @@ The binary is `stato`. An unrelated npm package already owns the name `stato`, s
 
 ### 5.5 Starting a site
 
-`npx create-stato-site [folder]` makes a new site. It is a package of its own, in `create-stato-site/`, with no dependencies, and has the version of `statosphere`. `npm create stato-site`, `pnpm create stato-site`, `yarn create stato-site` and `bun create stato-site` run the same program.
+`npx create-stato-site [folder]` makes a new site. It is a package of its own, in `create-stato-site/`, with no dependencies, and has the version of `statosphere`. `npm create stato-site`, `pnpm create stato-site`, `yarn create stato-site` and `bun create stato-site` run the same program. Yarn 1 cannot take a version there: `yarn create stato-site@latest` looks for a program of that name. `npx create-stato-site@latest --pm yarn` works with every Yarn.
 
 It asks five questions, and a flag answers each: the folder; `--starter`; `--style`, plain CSS files or Tailwind CSS 4; `--tests` or `--no-tests`; and `--pm`, npm, pnpm, yarn or bun, where the first choice is the one that started it. `--yes` takes the first choice of each. It writes nothing before the last answer, and refuses a folder that holds anything but `.git`. Then it installs, unless `--no-install` is given. Without a terminal to ask in, a missing answer is an error.
 
@@ -2195,7 +2195,9 @@ connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'
 
 ### 17.7 Report
 
-`stato build` prints, per page: HTML bytes, script bytes (raw and gzip), the chunks referenced, and the captures written. A last line gives the largest value measured against each budget ([25.2](#252-site-budgets)). The script bytes are what the page loads before any lazy trigger: the entry and the chunks of eager roots. The chunks are listed eager first, then lazy. `--report json` prints one JSON document to standard output in place of the text report: `{ "pages": [{ "url", "file", "htmlBytes", "htmlGzipBytes", "scriptBytes", "scriptGzipBytes", "chunks", "captures", "captureGzipBytes" }], "budgets" }`, with pages in route order. An entry of `captures` is `{ "component", "file", "fields", "bytes" }`, one for each component of the page that captures. `budgets` maps each budget to `{ "limit", "largest", "at" }`, where `at` is the component or the page of the largest value, or `null` where there is none. Everything else the build prints goes to standard error.
+Where standard error is a terminal, `stato build` says there what it is doing. The step that runs is one line that is drawn again as it goes on, with how many modules or pages are done where that is known; a step that ended leaves a line with its time. `NO_COLOR` takes the colour away. Elsewhere, as in a log, the steps are not printed and there is no control character, so an error comes first. Then come the warnings and a summary: the number of pages, or of live components for a library, and the largest value measured against each budget. More than three warnings are printed in a line each with their place, by their code; errors are always printed whole.
+
+`--verbose` prints every warning whole, and in place of the summary, per page: HTML bytes, script bytes (raw and gzip), the chunks referenced, and the captures written. A last line gives the largest value measured against each budget ([25.2](#252-site-budgets)). The script bytes are what the page loads before any lazy trigger: the entry and the chunks of eager roots. The chunks are listed eager first, then lazy. `--report json` prints one JSON document to standard output in place of the text report: `{ "pages": [{ "url", "file", "htmlBytes", "htmlGzipBytes", "scriptBytes", "scriptGzipBytes", "chunks", "captures", "captureGzipBytes" }], "budgets" }`, with pages in route order. An entry of `captures` is `{ "component", "file", "fields", "bytes" }`, one for each component of the page that captures. `budgets` maps each budget to `{ "limit", "largest", "at" }`, where `at` is the component or the page of the largest value, or `null` where there is none. Everything else the build prints goes to standard error.
 
 ### 17.8 Libraries
 
@@ -2990,7 +2992,7 @@ The other questions once listed here are answered in [28.2](#282-decided).
 - **The root layout's document.** `<html>`, `<head>` and `<body>` are written in the root layout file itself, with `<html>` outermost. A `<head>` rendered by a component the layout calls is `SS2004` ([6.3](#63-layouts)).
 - **What an internal link may match.** A page, any other file the build writes, a public file or a redirect. The query string and the fragment are removed before the comparison, and a fragment is not checked ([6.6](#66-links-and-redirects)).
 - **React attribute names.** `SS1010` is any name in the compiler's table of React attribute names, on a host element. A prop passed to a component is never `SS1010`, and an upper-case name not in the table is left alone ([7.2](#72-attribute-names)).
-- **Preview defaults.** `stato preview` defaults to `--port 4173`, `--host localhost` and `--level 1` ([5.4](#54-cli)).
+- **Preview defaults.** `stato preview` defaults to `--port 4173`, `--host localhost` and `--level 1`, below `base`, with `/` sent there ([5.4](#54-cli)).
 - **Preview hosts.** On `localhost` the preview listens on `127.0.0.1` and `::1`. With `--host 0.0.0.0` or `::` it accepts a `Host` header naming a loopback name or an address of the machine's own interfaces, and refuses any other name ([5.4](#54-cli)).
 - **The JSON report.** `--report json` prints one JSON document to standard output in place of the text report, and everything else goes to standard error ([17.7](#177-report)).
 - **`urls: "file"` and the report.** Both are built in M0, because the reference hosts and the gate need them. M7 adds budgets and captures to the report ([26](#26-milestones)).
@@ -3226,6 +3228,7 @@ The answers below were chosen by Milestone 10 with the owner away. Each is a pro
 - **An error of `renderPage`.** File, line and column, and no code frame ([17.9](#179-rendering-a-page-on-demand)).
 - **Components of another library.** An error, static ones too ([17.9](#179-rendering-a-page-on-demand)).
 - **The report of a library.** Its live components with their sizes, and the budget `component` ([17.8](#178-libraries)).
+- **What `stato build` prints.** The steps and a summary, and the report of each page with `--verbose` ([17.7](#177-report)).
 - **What `--watch` does.** The whole build again ([17.8](#178-libraries)).
 - **What `policy` holds.** Two lists of hashes, not the text of a policy ([17.9](#179-rendering-a-page-on-demand)).
 - **Who writes `<head>`.** Any component of the page ([17.9](#179-rendering-a-page-on-demand)).

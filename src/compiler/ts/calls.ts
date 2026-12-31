@@ -29,7 +29,7 @@ import {
   SyntaxKind,
 } from "typescript/ast";
 import { showSlots } from "./elements.ts";
-import { calledTags, declarationAround, declaredAs, hiding, isHostTag, isJsxElementLike, isNamedAsComponent, madeNodes, sidesOf, significant, unwrapAll, walk } from "./nodes.ts";
+import { edited, calledTags, declarationAround, declaredAs, hiding, isHostTag, isJsxElementLike, isNamedAsComponent, madeNodes, sidesOf, significant, unwrapAll, walk } from "./nodes.ts";
 
 const shorthands = new WeakMap<Node, Node>();
 const seen = new WeakSet<SourceFile>();
@@ -124,6 +124,7 @@ export function replace(old: Node, by: Node): void {
     value: (visit: (child: Node) => unknown, list?: (children: readonly Node[]) => unknown) => visitAll(((child: Node) => visit(child === old ? by : child)) as never, list as never),
   });
   setParent(by, parent);
+  edited(parent);
 }
 
 // Whether a value comes from the props of a component, as far as the names in the text tell.

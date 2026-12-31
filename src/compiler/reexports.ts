@@ -17,6 +17,7 @@ export interface ReexportOptions {
   errorSource: string;
   // The module at an address, or nothing for one that is no module of the site.
   moduleAt(address: { path: string; namespace: string }): ClientModule | undefined;
+  besideOf?(specifier: string, importer: { path: string; namespace: string }): Promise<ResolveResult | undefined>;
   // The module scope of a module whose components are modules of their own, which is all that its own address gives.
   scopeOf(address: ResolveResult): Promise<{ path: string; suffix?: string; sideEffects: boolean }> | undefined;
 }
@@ -58,7 +59,7 @@ function placeOf({ file, tree }: ClientModule, specifier: string, name: string):
 
 const keyOf = ({ path, namespace, suffix }: ResolveResult): string => `${namespace}:${path}${suffix}`;
 
-export function setupReexports(build: PluginBuild, { moduleAt, scopeOf, errorSource }: ReexportOptions): void {
+export function setupReexports(build: PluginBuild, { moduleAt, besideOf, scopeOf, errorSource }: ReexportOptions): void {
   // Only what is settled: a plugin that asks esbuild from its own `onResolve` would wait for itself.
   const resolved = new Map<string, string | undefined>();
   const targets = new Map<string, ResolveResult>();
@@ -68,7 +69,8 @@ export function setupReexports(build: PluginBuild, { moduleAt, scopeOf, errorSou
   });
 
   const resolve = async (specifier: string, { path: importer, namespace }: { path: string; namespace: string }, resolveDir: string | undefined, pluginData: unknown): Promise<string | undefined> => {
-    const result = await build.resolve(specifier, { importer, namespace, kind: "import-statement", pluginData: new Following(pluginData), ...(resolveDir === undefined ? {} : { resolveDir }) });
+    const beside = pluginData === undefined ? await besideOf?.(specifier, { path: importer, namespace }) : undefined;
+    const result = beside ?? await build.resolve(specifier, { importer, namespace, kind: "import-statement", pluginData: new Following(pluginData), ...(resolveDir === undefined ? {} : { resolveDir }) });
     if (result.errors.length > 0) return undefined;
     targets.set(keyOf(result), result);
     return keyOf(result);

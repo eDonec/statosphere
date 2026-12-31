@@ -12,6 +12,7 @@ import { bringsCss, buildCss, type CssBuild, moduleCss } from "./css-graph.ts";
 import { libraryFormat, type LibraryComponent, type LibraryManifest, type LibraryModule, type LibraryMount, libraryManifestName, lineLengths } from "./library-manifest.ts";
 import { componentReport, measuredComponents, type Report } from "./report.ts";
 import { type KeptValues, placesOf, readBy, unrunParts, valuesKept } from "./moved-values.ts";
+import type { Progress } from "./progress.ts";
 import type { ServerBuild, ServerGraph } from "./server-graph.ts";
 import { loadsFor } from "./start-order.ts";
 import { unrunOn } from "./unrun.ts";
@@ -26,6 +27,7 @@ export interface LibraryInput {
   graph: ServerGraph;
   server: ServerBuild;
   sourceMaps: boolean;
+  progress?: Progress | undefined;
 }
 
 const sorted = <T>(entries: Iterable<readonly [string, T]>): Record<string, T> => Object.fromEntries([...entries].sort(([a], [b]) => byCodeUnit(a, b)));
@@ -85,14 +87,16 @@ async function unrunIn({ root, session, server }: LibraryInput, client: ClientBu
   return found.some(([, { changes }]) => changes.length > 0) && found.some(([, { reads }]) => reads.length > 0) ? { parts: sorted(found), lines: sorted([...new Set(found.flatMap(([, { changes }]) => changes.map(({ file }) => file)))].map((file) => [file, lineLengths(by.source(file))])) } : undefined;
 }
 
-export async function buildLibrary(input: LibraryInput): Promise<{ ok: boolean; diagnostics: readonly Diagnostic[]; report: Report }> {
+export async function buildLibrary(input: LibraryInput): Promise<{ ok: boolean; outDir?: string; diagnostics: readonly Diagnostic[]; report: Report }> {
   const { config, library, root, routes, session, graph, server, sourceMaps } = input;
+  input.progress?.("styles");
   const css = await buildCss(config, root, routes, server.modules);
   const lost = config.css === "split" ? lostStylesheet(server, css) : undefined;
   if (lost !== undefined) {
     throw new Error(`No component brings the stylesheet \`${lost}\` to a page. With \`css: "split"\` a stylesheet comes with the module of a component that is rendered. Import it in one, such as the component that writes \`<html>\`, or set \`css: "site"\`.`);
   }
   const { components, models } = server;
+  input.progress?.("scripts");
   const client = components.length === 0 ? undefined : await buildClient({ config, root, session, components, models, sourceMaps, library: true });
   const mount = library.mount === true ? await buildClient({ config, root, session, components, models: removableForm(models), sourceMaps, library: true, mount: true }) : undefined;
   const chunkOf = (id: string): OutputFile | undefined => client?.files.find(({ path }) => `/${path}` === client.chunks.get(id));
@@ -108,6 +112,7 @@ export async function buildLibrary(input: LibraryInput): Promise<{ ok: boolean; 
   const unrun = client === undefined ? undefined : await unrunIn(input, client, entries, buildNamed);
   const manifest = manifestOf(input, css, client, server.assets.map(({ path }) => path), mount, kept, unrun);
   if (mount !== undefined && unrun !== undefined) diagnostics.push(...unrunOn(Object.values(unrun.parts), loadsFor(manifest, Object.keys(unrun.parts).map((id) => ({ id, load: "later" })), true)));
+  input.progress?.("write");
   const bundled = await graph.bundle(library.entries, sourceMaps, new Set([...(kept?.names.values() ?? [])].flat()));
   const files: OutputFile[] = [
     ...bundled.files,
@@ -118,5 +123,5 @@ export async function buildLibrary(input: LibraryInput): Promise<{ ok: boolean; 
     { path: libraryManifestName, contents: `${JSON.stringify(manifest, null, 2)}\n` },
   ];
   await writeOutput(resolve(root, config.outDir), undefined, [...new Map(files.map((file) => [file.path, file])).values()]);
-  return { ok: true, diagnostics: unique([...diagnostics, ...bundled.diagnostics]), report };
+  return { ok: true, outDir: config.outDir, diagnostics: unique([...diagnostics, ...bundled.diagnostics]), report };
 }

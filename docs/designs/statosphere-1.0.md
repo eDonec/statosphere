@@ -1976,6 +1976,8 @@ the place where they are written.
 | `src/config/defaults.ts`      | M0 | The default value of every option, in one place                                                        |
 | `src/config/library.ts`       | M10 | The `library` option: its checks, what is refused beside it, the package it is |
 | `src/config/csp.ts`           | M10 | The default policy and the check of directives, for the config and for `renderPage` |
+| `src/cli/build-output.ts`     | after M15 | What `stato build` prints: the steps as they run, the short warnings and the summary (SPEC.md 17.7) |
+| `src/build/progress.ts`       | after M15 | The steps of a build, and how it tells of them |
 | `src/cli/interrupted.ts`      | M10 | Waits for Ctrl+C, for `stato dev` and `--watch` |
 | `src/config/load.ts`          | M0 | Bundles `stato.config.ts` with esbuild into the cache folder and imports it by file URL                |
 | `src/config/validate.ts`      | M0 | Rejects unknown keys and wrong types with a message naming the option. An option whose feature a later milestone builds (`scripts`, `entry`, `csp`, `budgets`, `redirects`, `load`, `speculation`) accepts only a value deeply equal to its default until then; another value is a config error that names the option |
@@ -2049,6 +2051,7 @@ the place where they are written.
 | `src/compiler/analyse/gifts.ts`        | after M15 | What a use of a component gives by its text, spreads included |
 | `src/compiler/analyse/failed.ts` | after M15 | The names of a declaration that has an error, so that no later stage reports a use of them |
 | `src/compiler/analyse/heard.ts` | after M15 | How a component hears what a visitor did to a control in it, at any depth, before its script started |
+| `src/compiler/analyse/settle.ts` | after M15 | Runs steps over the whole site until none has news, each only where what it reads has changed |
 | `src/compiler/analyse/starts.ts` | after M15 | Whether the build renders no row of a list, and what a part that is shown later begins with |
 | `src/compiler/analyse/shared.ts`       | M6 | The fields of stores and live contexts a component reads and assigns, as state variables, and its channels |
 

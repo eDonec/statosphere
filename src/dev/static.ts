@@ -14,6 +14,8 @@ export interface StaticServerOptions {
   port: number;
   host?: string;
   base?: string;
+  // Sends a visitor of `/` to the base.
+  toBase?: boolean;
 }
 
 export interface StaticServer {
@@ -21,6 +23,8 @@ export interface StaticServer {
   port: number;
   close(): Promise<void>;
 }
+
+export const folderOf = (base: string): string => (base.endsWith("/") ? base : `${base}/`);
 
 export function segments(url: string): { parts: string[]; folder: boolean } | undefined {
   const path = url.split(/[?#]/, 1)[0] ?? "";
@@ -167,13 +171,17 @@ async function respond(
     return;
   }
   const asIs = req.url ?? "";
-  const { base = "/" } = options;
+  const base = folderOf(options.base ?? "/");
   const url = asIs.startsWith(base) ? `/${asIs.slice(base.length)}` : "";
   const asked = segments(url);
   const manifest = await manifestOf(root, options.level);
   const path = asIs.split(/[?#]/, 1)[0] ?? "";
   const query = asIs.slice(path.length);
   const moved = (to: string): void => plain(req, res, 301, `Moved to ${to}`, { Location: to });
+  if (options.toBase === true && base !== "/" && (path === "/" || `${path}/` === base)) {
+    plain(req, res, 302, `Moved to ${base}`, { Location: base + query });
+    return;
+  }
   const redirect = manifest === undefined ? undefined : redirectAt(manifest, path);
   if (redirect !== undefined) {
     moved(redirect.includes("?") || redirect.includes("#") ? redirect : redirect + query);

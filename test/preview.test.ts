@@ -3,8 +3,9 @@ import { symlinkSync } from "node:fs";
 import { type IncomingHttpHeaders, request } from "node:http";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import { gunzipSync } from "node:zlib";
+import { build } from "../src/build/index.ts";
 import "../src/cli/commands/preview.ts";
 import { main } from "../src/cli/main.ts";
 import { type StaticServer, startStaticServer } from "../src/dev/static.ts";
@@ -371,5 +372,78 @@ test("stato preview without an output folder exits with code 1", async () => {
   } finally {
     process.chdir(cwd);
     removeSite("preview-empty");
+  }
+});
+
+describe("stato preview of a site with a base", () => {
+  const page = `import "./index.css";
+import { Counter } from "../counter.tsx";
+export default () => <main><p>Home</p><Counter /></main>;
+`;
+  let root = "";
+
+  before(async () => {
+    root = writeSite("preview-base", {
+      "package.json": '{ "type": "module" }',
+      "tsconfig.json": '{ "compilerOptions": { "jsx": "preserve", "jsxImportSource": "statosphere", "types": ["statosphere"], "module": "esnext", "moduleResolution": "bundler", "allowImportingTsExtensions": true, "noEmit": true } }',
+      "stato.config.ts": 'export default { site: "https://example.com", base: "/app/", redirects: { "/old/": "/blog/" } };\n',
+      "src/counter.tsx": 'export function Counter() {\n  let n = $state(0);\n  return <button type="button" onClick={() => (n += 1)}>{n}</button>;\n}\n',
+      "src/pages/_layout.tsx": 'export default ({ children }: { children: unknown }) => <html lang="en"><head><title>Site</title></head><body>{children}</body></html>;\n',
+      "src/pages/index.css": "p { color: red; }\n",
+      "src/pages/index.tsx": page,
+      "src/pages/blog.tsx": "export default () => <p>Blog</p>;\n",
+      "src/pages/404.tsx": "export default () => <p>Missing</p>;\n",
+    });
+    const result = await build({ root });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  });
+  after(() => removeSite("preview-base"));
+
+  test("written without its last slash is the same address", async () => {
+    const server = await startStaticServer({ root: join(root, "dist"), level: 2, port: 0, base: "/app", toBase: true });
+    try {
+      assert.equal((await ask(server, "/")).headers.location, "/app/");
+      assert.equal((await ask(server, "/app/")).status, 200);
+      assert.equal((await ask(server, "/app/blog")).headers.location, "/app/blog/");
+      assert.equal((await ask(server, "/apple/")).status, 404);
+    } finally {
+      await server.close();
+    }
+  });
+
+  for (const level of [0, 1, 2]) {
+    test(`at host level ${level}`, async () => {
+      const { lines, io } = capture();
+      const running = main(["preview", "--config", join(root, "stato.config.ts"), "--port", "0", "--level", String(level)], io);
+      try {
+        await waitFor(() => lines.length > 0);
+        const url = /http:\/\/localhost:\d+\/app\/(?= )/.exec(lines.join("\n"))?.[0];
+        assert.ok(url, lines.join("\n"));
+        const get = (path: string): Promise<Reply> => ask({ url }, path);
+        for (const path of ["/", "/app", "/?a=1"]) {
+          const { status, headers } = await get(path);
+          assert.deepEqual([status, headers.location], [302, path.includes("?") ? "/app/?a=1" : "/app/"], path);
+        }
+        const home = await get("/app/index.html");
+        assert.equal(home.status, 200);
+        assert.equal((await get("/app/")).status, level === 0 ? 404 : 200);
+        const files = [...home.body.toString().matchAll(/"(\/[^"]+\.(?:css|js))"/g)].map(([, path = ""]) => path);
+        for (const type of ["css", "javascript"]) assert.ok(files.some((path) => path.endsWith(type === "css" ? ".css" : ".js")), `${type} in ${home.body}`);
+        for (const path of files) {
+          assert.match(path, /^\/app\//);
+          assert.equal((await get(path)).status, 200, path);
+          assert.equal((await get(path.slice("/app".length))).status, 404, path);
+        }
+        const missing = await get("/app/nope/");
+        assert.deepEqual([missing.status, missing.body.includes("<p>Missing")], [404, level === 2]);
+        const old = await get("/app/old/index.html");
+        const moved = await get("/app/old/");
+        if (level === 2) assert.deepEqual([moved.status, moved.headers.location], [301, "/app/blog/"]);
+        else assert.match(old.body.toString(), /url=[^"]*\/app\/blog\//);
+      } finally {
+        process.emit("SIGINT");
+      }
+      assert.equal(await running, 0);
+    });
   }
 });

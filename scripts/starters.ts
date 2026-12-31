@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Manager, managers, starters, styles } from "../create-stato-site/src/site.ts";
@@ -24,7 +24,19 @@ const pack = (folder: string): string => join(root, (JSON.parse(run(folder, `npm
 try {
   const statosphere = pack(repoRoot);
   writeFileSync(join(root, "package.json"), "{}");
-  run(root, `npm install "${pack(join(repoRoot, "create-stato-site"))}"`);
+  const creator = pack(join(repoRoot, "create-stato-site"));
+  run(root, `npm install "${creator}"`);
+
+  // Yarn 2 and later run the package from inside a zip file.
+  if (asked.includes("yarn") && !run(root, "yarn --version").startsWith("1.")) {
+    const folder = join(root, "dlx");
+    mkdirSync(folder);
+    writeFileSync(join(folder, "package.json"), "{}");
+    writeFileSync(join(folder, "yarn.lock"), "");
+    run(folder, `yarn dlx -p "create-stato-site@file:${creator}" create-stato-site site --starter static --style tailwind --no-tests --yes --no-install`);
+    assert.ok(existsSync(join(folder, "site", ".gitignore")));
+    console.log("yarn dlx makes a site.");
+  }
 
   for (const manager of asked.length === 0 ? (["npm"] as const) : (asked as Manager[])) {
     const sites = manager === "npm" ? starters.flatMap((starter) => chosen.map((style) => ({ starter, style }))) : [{ starter: "store", style: "tailwind" }];

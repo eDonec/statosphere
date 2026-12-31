@@ -7,6 +7,7 @@ import ss2003 from "../compiler/diagnostics/ss2003.ts";
 import { keyOf, type Moved, type Traced } from "../render/changed.ts";
 import { realPath } from "../real-path.ts";
 import { byCodeUnit, outputFile, pageUrl, type Route, withBase } from "../router/routes.ts";
+import type { Progress } from "./progress.ts";
 import type { Alone, BuiltPage, Request, Response, SiteInfo, PageUsage, WorkerError } from "./protocol.ts";
 
 export interface RenderPoolOptions {
@@ -17,6 +18,7 @@ export interface RenderPoolOptions {
   workers?: number;
   maxWorkers?: number;
   renderTimeoutMs?: number;
+  progress?: Progress | undefined;
 }
 
 export interface PlannedPage {
@@ -405,12 +407,18 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
 
     async render() {
       const { pages } = ready();
-      const settled = await settle(pages, (lane, page) => {
+      let done = 0;
+      const { progress } = options;
+      progress?.("render", done, pages.length);
+      const settled = await settle(pages, async (lane, page) => {
         if (page.route.params.length === 0 && home.get(page.route) !== lane) void askPaths(lane, page.route).catch(() => undefined);
-        return lane.send(
+        const answer = await lane.send(
           { kind: "render", route: page.route.pattern, index: page.index },
           `Rendering the page ${page.url} of the route ${named(page.route)}`,
         );
+        done += 1;
+        progress?.("render", done, pages.length);
+        return answer;
       }, ({ route, index }) => made.get(route)?.pages[index]);
       return answersOf(settled, (answer, index) => {
         const page = pages[index] as PlannedPage;

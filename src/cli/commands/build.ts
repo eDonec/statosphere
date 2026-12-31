@@ -11,6 +11,7 @@ import type { ResolvedConfig } from "../../config/define.ts";
 import { configFileName, loadConfig } from "../../config/load.ts";
 import { watchedName, watchFolders } from "../../dev/watch.ts";
 import type { Flags } from "../args.ts";
+import { isColoured, liveOutput, lookOf, shortWarnings, summary } from "../build-output.ts";
 import { interrupted } from "../interrupted.ts";
 import type { Io } from "../main.ts";
 
@@ -69,6 +70,11 @@ export function requireInstall(root: string, configPath = join(root, configFileN
   }
 }
 
+function placeText(file: string, source: string, start: number): string {
+  const before = source.slice(0, start).split("\n");
+  return `${file}:${before.length}:${(before.at(-1) ?? "").length + 1}`;
+}
+
 interface Ran {
   ok: boolean;
   packages: readonly string[] | undefined;
@@ -76,24 +82,34 @@ interface Ran {
 
 async function runOnce(root: string, configPath: string | undefined, flags: Flags, io: Io): Promise<Ran> {
   let result: Awaited<ReturnType<typeof runBuild>>;
+  const start = performance.now();
+  const look = lookOf(io.terminal !== undefined && isColoured(io.terminal));
+  const output = io.terminal !== undefined ? liveOutput(io.terminal, look) : undefined;
   try {
     result = await runBuild({
       root,
       ...(configPath === undefined ? {} : { configPath }),
       ...(flags.sourcemap === undefined ? {} : { sourceMaps: flags.sourcemap }),
       ...(flags.emit === undefined ? {} : { emit: flags.emit }),
+      ...(output === undefined ? {} : { progress: output.progress }),
     });
+    output?.end(result.ok);
   } catch (error) {
+    output?.end(false);
     io.err(describeError(error));
     return { ok: false, packages: undefined };
   }
   const { ok, diagnostics, report, packages } = result;
-  for (const diagnostic of diagnostics) io.err(format(diagnostic, sourceOf(root, diagnostic.file)));
+  const warnings = diagnostics.filter(({ severity }) => severity !== "error");
+  const short = flags.verbose === true || flags.report === "json" ? undefined : shortWarnings(warnings, ({ file, start, written }) => placeText(file, written?.source ?? sourceOf(root, file), start), look);
+  if (short !== undefined) io.err(short);
+  for (const diagnostic of short === undefined ? diagnostics : diagnostics.filter(({ severity }) => severity === "error")) io.err(format(diagnostic, sourceOf(root, diagnostic.file)));
   if (!ok) {
     const errors = diagnostics.filter((d) => d.severity === "error").length;
     io.err(`The build failed with ${errors} ${errors === 1 ? "error" : "errors"}; nothing was written.`);
   } else if (flags.report === "json") io.out(jsonReport(report));
-  else io.err(textReport(report));
+  else if (flags.verbose === true) io.err(textReport(report));
+  else io.err(summary(report, { ms: performance.now() - start, outDir: result.outDir ?? "", warnings: warnings.length }, look));
   return { ok, packages };
 }
 

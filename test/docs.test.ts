@@ -13,7 +13,7 @@ const read = (path: string): string => readFileSync(path, "utf8").replaceAll("\r
 // The gzip sizes and the budgets, which count them, depend on the zlib of the Node that runs.
 const comparable = (report: string): string => report.replace(/^budgets.*$/m, "").replace(/\(\d+ B gzip\)/g, "").trim();
 
-const stato = (root: string, command: string) => spawnSync(process.execPath, [join(repoRoot, "dist", "cli", "main.js"), command], { cwd: root, encoding: "utf8" });
+const stato = (root: string, ...command: readonly string[]) => spawnSync(process.execPath, [join(repoRoot, "dist", "cli", "main.js"), ...command], { cwd: root, encoding: "utf8" });
 
 const written = (root: string): string[] => listFiles(join(root, "dist")).map((path) => `dist/${path.replaceAll("\\", "/")}`);
 
@@ -22,7 +22,7 @@ function buildGuide(name: string): { root: string; report: string } {
   const checked = stato(root, "check");
   assert.equal(checked.status, 0, checked.stderr);
   assert.equal(checked.stderr + checked.stdout, "");
-  const built = stato(root, "build");
+  const built = stato(root, "build", "--verbose");
   assert.equal(built.status, 0, built.stderr);
   return { root, report: built.stderr };
 }

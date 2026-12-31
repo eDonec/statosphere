@@ -11,6 +11,7 @@ export interface Flags {
   sourcemap?: boolean;
   emit?: readonly HostFile[];
   watch?: boolean;
+  verbose?: boolean;
   width?: number;
 }
 
@@ -59,7 +60,7 @@ export function parseCommandLine(argv: readonly string[]): CommandLine {
   } catch (error) {
     if (hasCode(error, "ERR_PARSE_ARGS_UNKNOWN_OPTION")) {
       const flag = error instanceof Error ? /'([^']+)'/.exec(error.message)?.[1] : undefined;
-      throw new Error(`Unknown flag "${flag ?? "?"}". Flags: --config, --port, --host, --report json, --level, --sourcemap, --emit, --watch, --width.`);
+      throw new Error(`Unknown flag "${flag ?? "?"}". Flags: --config, --port, --host, --report json, --level, --sourcemap, --emit, --watch, --verbose, --width.`);
     }
     if (hasCode(error, "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") && error instanceof Error) {
       const flag = /--[a-z]+/.exec(error.message)?.[0] ?? "A flag";
@@ -79,6 +80,7 @@ export function parseCommandLine(argv: readonly string[]): CommandLine {
   if (values.level !== undefined) flags.level = level(values.level);
   if (values.sourcemap !== undefined) flags.sourcemap = values.sourcemap;
   if (values.watch !== undefined) flags.watch = values.watch;
+  if (values.verbose !== undefined) flags.verbose = values.verbose;
   if (values.width !== undefined) flags.width = width(values.width);
   if (values.emit !== undefined) flags.emit = emitted(values.emit);
   const [command, ...rest] = positionals;
@@ -99,6 +101,7 @@ function parse(argv: readonly string[]) {
       sourcemap: { type: "boolean" },
       emit: { type: "string" },
       watch: { type: "boolean" },
+      verbose: { type: "boolean" },
       width: { type: "string" },
     },
   });

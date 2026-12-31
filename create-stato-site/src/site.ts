@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { toTailwind } from "./utilities.ts";
@@ -22,7 +22,7 @@ export interface Choices {
 const templates = fileURLToPath(new URL("../templates/", import.meta.url));
 
 const versions = {
-  statosphere: "^0.11.0",
+  statosphere: "^0.12.0",
   tailwindcss: "^4.3.5",
   "@tailwindcss/postcss": "^4.3.5",
   postcss: "^8.5.35",
@@ -124,13 +124,9 @@ const settings: Readonly<Record<Manager, Record<string, string>>> = {
 
 function layer(folder: string): [string, string][] {
   const root = join(templates, folder);
-  return readdirSync(root, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => {
-      const path = join(entry.parentPath, entry.name);
-      const target = path.slice(root.length + 1).replaceAll("\\", "/");
-      return [target.replace(/^_gitignore$/, ".gitignore"), readFileSync(path, "utf8").replaceAll("\r\n", "\n")];
-    });
+  return readdirSync(root, { recursive: true, encoding: "utf8" })
+    .filter((name) => statSync(join(root, name)).isFile())
+    .map((name) => [name.replaceAll("\\", "/").replace(/^_gitignore$/, ".gitignore"), readFileSync(join(root, name), "utf8").replaceAll("\r\n", "\n")]);
 }
 
 const isTest = (path: string): boolean => /\.test\.tsx$|^src\/test\//.test(path);
