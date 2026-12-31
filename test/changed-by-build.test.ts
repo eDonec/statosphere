@@ -197,7 +197,7 @@ export const twice = (x: number) => { if (!cache.has(x)) cache.set(x, x * 2); re
 });
 
 const inFolder = (files: Files, folder: string): Files =>
-  Object.fromEntries(Object.entries(files).map(([file, text]) => (file === "src/pages/index.tsx" ? [`src/pages/${folder}.tsx`, text.replaceAll('"../', `"../${folder}/`)] : file.startsWith("node_modules/") ? [file, text] : [file.replace("src/", `src/${folder}/`), text])));
+  Object.fromEntries(Object.entries(files).map(([file, text]) => (file === "src/pages/index.tsx" ? [`src/pages/${folder}.tsx`, text.replaceAll('"../', `"../${folder}/`)] : file.startsWith("src/pages/") ? [file.replace("src/pages/", `src/pages/${folder}/`), text.replaceAll('"../', `"../../${folder}/`)] : file.startsWith("node_modules/") ? [file, text] : [file.replace("src/", `src/${folder}/`), text])));
 
 async function folders(name: string, sites: readonly Files[], workers?: number): Promise<Map<number, string[]>> {
   const site = `changed-by-build-${process.pid}-${name}`;
@@ -353,11 +353,17 @@ describe("a change by a timer or a promise", () => {
     deepEqual([said.get(0), said.get(1)], [[late("error")], [late("warning")]]);
   });
 
-  it("does not hide a change of the page of another member than the timer changes", async () => {
-    const stats = 'export const stats = { seen: 0, word: "a" };\nexport const go = (): void => { stats.word = "b"; };\nsetTimeout(() => { stats.seen += 1; }, 0);\n';
-    const change = 'import { go } from "../value.ts";\nfunction Change() {\n  go();\n  return <i>x</i>;\n}\n';
+  it("does not hide a change of the page of another member than the timer changes, whether it comes before the page or after it", async () => {
+    const stats = (ms: number): string => `export const stats = { seen: 0, word: "a" };\nexport const go = (): void => { stats.word = "b"; };\nexport const ticked = new Promise<void>((done) => {\n  setTimeout(() => { stats.seen += 1; done(); }, ${ms});\n});\n`;
+    const change = 'import { go, ticked } from "../value.ts";\nfunction Change() {\n  go();\n  return <i>x</i>;\n}\n';
     const reading = (read: string): string => part("<b>{n + read}</b>").replace("{ tell }", "{ stats }").replace("n + read", `n + ":" + ${read}`);
-    const said = await folders("page-beside-timer", [["stats.word", "<Change />"], ["stats.seen", "<Change />"], ["stats.word", ""]].map(([read = "", jsx]): Files => ({ "src/value.ts": stats, "src/part.tsx": reading(read), "src/pages/index.tsx": page(change, jsx) })));
-    deepEqual([0, 1, 2].map((at) => said.get(at)), [[late("error").replace("`list`", "`stats`")], [late("warning").replace("`list`", "`stats`")], undefined]);
+    const cells = [["stats.word", "<Change />"], ["stats.seen", "<Change />"], ["stats.word", ""]] as const;
+    const saidWhen = async (name: string, ms: number, hold: string): Promise<(string[] | undefined)[]> => {
+      const said = await folders(name, cells.map(([read, jsx]): Files => ({ "src/value.ts": stats(ms), "src/part.tsx": reading(read), "src/pages/[at].tsx": `${page(change, jsx)}export const paths = async () => {\n  ${hold};\n  return [{ params: { at: "x" } }];\n};\n` })));
+      return cells.map((_, at) => said.get(at));
+    };
+    const word = [late("error").replace("`list`", "`stats`")];
+    deepEqual(await saidWhen("page-beside-timer", 0, "await ticked"), [word, [late("warning").replace("`list`", "`stats`")], undefined]);
+    deepEqual(await saidWhen("page-before-timer", 60_000, "void ticked"), [word, undefined, undefined]);
   });
 });
