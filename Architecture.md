@@ -105,7 +105,7 @@ A site's tests: Node asks the hook for a test file; the hook blocks on its worke
 
 ## Public surface
 
-- Binaries: `stato` and `statosphere`, both `dist/cli/main.js`, with the commands `dev` (`--config`, `--port`, `--host`), `build` (`--config`, `--report json`, `--sourcemap`, `--emit`, `--watch`), `check` (`--config`), `explain <name>` or `explain <file>#<name>` (`--config`) and `preview` (`--config`, `--port`, `--host`, `--level`).
+- Binaries: `stato` and `statosphere`, both `dist/cli/main.js`, with the commands `dev` (`--config`, `--port`, `--host`), `build` (`--config`, `--report json`, `--sourcemap`, `--emit`, `--watch`, `--verbose`), `check` (`--config`), `explain <name>` or `explain <file>#<name>` (`--config`) and `preview` (`--config`, `--port`, `--host`, `--level`).
 - `statosphere`: `defineConfig`, `Head`, `Slot`, `raw`, and the types `Config`, `SiteConfig`, `LibraryConfig`, `PageProps`, `LayoutProps` and `Children`. Its types also declare the runes and the JSX types as globals, and a `with` method on functions, which types `carousel.with(props)`.
 - The config options in `stato.config.ts`, `load` (`visibleMargin` and `idleTimeout`) among them.
 - `statosphere/test`: `render` and `attach`. `statosphere/register`: the hook, for `node --import`.

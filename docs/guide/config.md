@@ -101,6 +101,7 @@ export default defineConfig({
 ```sh
 npx statosphere dev --port 5173 --host localhost
 npx statosphere check --report json
+npx statosphere build --verbose
 npx statosphere build --report json --sourcemap --emit headers,redirects
 npx statosphere preview --level 1
 npx statosphere look / /films/ --width 390

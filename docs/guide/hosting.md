@@ -12,7 +12,7 @@ What a host must do, files for hosts, uploading, redirects, the security policy,
 | 1 | Also `index.html` for a folder | Nothing |
 | 2 | Also sends headers, real redirects and the 404 page | Nothing |
 
-`npx statosphere preview --level 0`, `1` or `2` serves `dist/` as such a host would. Level 2 is the one that shows your 404 page, and it sends the headers and redirects of your config itself, with or without `_headers` and `_redirects`.
+`npx statosphere preview --level 0`, `1` or `2` serves `dist/` as such a host would. Level 2 is the one that shows your 404 page, and it sends the headers and redirects of your config itself, with or without `_headers` and `_redirects`. With a `base`, the site is below it, as in `http://localhost:4173/app/`, and `/` leads there.
 
 `.js` files must be sent as `text/javascript`. Where that cannot be changed, set `scripts: "inline"`.
 
@@ -61,7 +61,7 @@ export default defineConfig({
 
 ## Size
 
-`build` prints for each page its HTML, its script, the files and the data it holds. `--report json` prints the same as one JSON document on standard output:
+`build` shows each step as it runs and ends with a summary: the number of pages and the largest value for each budget. More than three warnings are shortened to a line each. `--verbose` prints them whole, and for each page its HTML, its script, the files and the data it holds. `--report json` prints that as one JSON document on standard output:
 
 ```sh
 npx statosphere build --report json > report.json

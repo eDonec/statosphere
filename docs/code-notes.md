@@ -17,6 +17,10 @@ Terms are defined in `SPEC.md` section 3.
 
 ## Config and CLI
 
+- `liveOutput` in `build-output.ts` draws one line over itself with `\r` and an erase, never with cursor moves, so a wrapped or scrolled terminal stays right.
+  While it runs it takes over `process.stdout.write` and `process.stderr.write` where they are terminals: what a plugin or a page of the site prints goes above the line. `end` gives them back.
+- The compiler keeps the thread for long stretches, so no timer fires. The line moves only because `progress` is called for each module and page, and between the parts of an analysis of the whole site.
+- `follower` drops a step that comes before the one that runs: the server graph reads modules again while it follows them, and that is a part of the later step.
 - `src/config/load.ts` bundles the config file on its own with `packages: "external"` into `node_modules/.cache/statosphere/` under the project root.
   `statosphere` and every other package then resolve from the project's own `node_modules`, and relative imports are bundled in.
 - Each bundled config file is named by the code's hash, the process id, the thread id and a load counter, and is removed in a `finally` after the import.
@@ -61,7 +65,7 @@ Terms are defined in `SPEC.md` section 3.
 - `look` waits until no request is open for 100 ms, or for a second while a component that should start has not. A `Media` or `EventSource` request may never end and is not waited for.
 - The page holds ids, not names. `componentNames` in `look.ts` makes the id of every name declared in the modules of the site and its source packages, and picks the one that is equal. It reads the files only when a page has a component to name, and starts no compiler.
 - The component of a client-list row is analysed again as the only live one of its module. What the other components of the file then report, such as a ref read in an effect of a component that now counts as static, is never recorded (`isInOtherComponent` in `analyse/index.ts`): the module's own analysis reports it. Dropping it afterwards is not enough, since an error ends the analysis before the text helpers, controls and ids are found, and the row then gets an empty script with no message.
-- `startStaticServer` takes a `base` for `look`. `stato preview` does not pass one and serves the folder at the root.
+- `startStaticServer` serves the folder below `base`. Only `stato preview` sets `toBase`, which sends `/` there: `stato look` has to find a link to `/` missing, as a visitor would.
 - `load` is the one option whose object is merged key by key with its default, because SPEC 10.3 gives each of the two keys a default of its own.
   A margin takes `px` and `%` only, and a bare `0` is refused, because Chromium 159 and Firefox 159 both throw on `0` and Firefox throws on `cm`, and a throw would stop the page entry.
 
@@ -87,6 +91,9 @@ Terms are defined in `SPEC.md` section 3.
 
 ## TypeScript session
 
+- `walk` in `nodes.ts` goes over a row of all nodes of a tree, kept in `flats`, since the tree decodes its nodes from a buffer on every visit. `read` puts `kind` and the text of an identifier on the node for the same reason.
+  Whoever replaces a node or the attributes of one calls `edited`, or `walk` and everything made with `keeping` answer from before. A node that was taken out of its tree gets a row of its own.
+- `tree` in `session.ts` gives the same tree as long as the snapshot, the text, the names and the places it was made from are the same. `named`, `shown` and the facts in `plugin.ts` compare trees by identity.
 - `session.types` sends every node it is given in one `checker.getTypeAtLocation(nodes)` call, which the API sends as one `getTypeAtLocations` request.
   Every call of the API is a message to the compiler's child process, so analyse collects all the nodes of a module it needs types for and asks once; a loop of one-node calls is the cost the session exists to avoid.
   The nodes of one call come from one file, and the error after a second failure names that file.
@@ -131,6 +138,9 @@ Terms are defined in `SPEC.md` section 3.
 
 ## Analyse
 
+- `settle` in `settle.ts` runs the steps in their order and again only those that read a key `mark` named, until none is left. It must visit in the order of a plain loop over all of them: which place or cause is found first ends up in the output.
+  `readersOf` has to name every key a step reads. One left out gives a result that depends on the order of the modules.
+- `lost` of `followPasses` is worked out when it is read. The rounds before the last only read `tags`, and it was two fifths of the work.
 - A form that is not compiled and has no code of its own is `SS1900`. `reportForm(work, node, what, why, fix)` in `analyse/index.ts` reports it; `refuse` does so and then leaves, by throwing the private `Refusal`.
   Only `attempt` catches a `Refusal`, and it catches nothing else. A stage calls it for each component, node or list it handles, `guarded` wraps the visitor of a walk, and `stage` is the last net, so one refusal hides nothing beside it.
   The fix names the form that compiles, with the author's own names where they are at hand. A state that cannot be reached is a plain `Error`.
@@ -781,6 +791,14 @@ Terms are defined in `SPEC.md` section 3.
 
 ## Build
 
+- `resolve` of an esbuild plugin makes a resolver of its own for each call, which reads the folders again: 7 to 15 ms each on Windows. Nothing may call it once for each import of a site.
+  `resolveTogether` in `source-packages.ts` asks for many at once through the imports of one build, which share a resolver, and reads the metafile. It writes `import().catch()`, since esbuild lets a build go on only where such an import finds nothing. What has no plain answer goes to `resolveAlone`, which also gives the errors.
+  `findFile` in `plugin.ts` and `besideOf` answer without esbuild only where no plugin of the site claims the import and none has changed how esbuild resolves.
+- `sideEffectsOf` reads `sideEffects` of the nearest `package.json`, with a `name` or without one, as esbuild does, and only where no pattern could fit the file by its ending; esbuild answers the rest.
+- The scripts are bundled again until their modules run in order, nine times for some sites. `beside` of the client graph keeps where the relative imports lead for all rounds of one `rebuild` and is emptied as the next one starts.
+- `session.files()` gives paths with `/` also on Windows, so whoever looks a file up in it goes through `resolve` first. `listed` of the server graph is such a set for one round.
+- `again` of the server graph is set between the rounds of one `rebuild`, in which nothing on the disk is read anew. `isAsBefore` then asks the site's plugins for their modules again, as their `setup` ran again, and keeps what was followed if every answer is the same.
+- The render workers load the modules of the site while the main thread builds the stylesheets. Neither reads what the other makes.
 - `createServerGraph` takes `others`, modules to compile that no page reaches. Only `stato check` gives any; the render entry does not import them, so they are not in `written`.
   They are in the registry of ids, so one may take a five-letter id in `stato check` that a build does not give, and nothing of `check` prints an id. Two components that are equal at five letters are refused there though one is unused, because the build would refuse them once it is used.
   They are also read by `findFollowed`, so a prop follows state in `check` when an unused component passes state to it.
@@ -1299,6 +1317,7 @@ Terms are defined in `SPEC.md` section 3.
 - A template never carries the names `.gitignore` or `package.json`: npm leaves the first out of a package, and `site.ts` writes the second. `_gitignore` is renamed on the way out.
 - `utilities.ts` knows every class name of the templates, and an unknown one is an error, so a class added to a template needs its utilities there. The templates write one class name in each `class`.
 - `pnpm-workspace.yaml` names the permission to run the install script of esbuild twice: `allowBuilds` for pnpm 11 and later, `onlyBuiltDependencies` for pnpm 10. pnpm 9 refuses the file without `packages`.
+- `layer` in `site.ts` joins the names of `readdirSync` with the folder. Yarn 4 runs the package from inside a zip file, where the `parentPath` of an entry is a relative path.
 - The empty `yarn.lock` keeps Yarn 2 and later from taking the site for a part of a project in a folder above it.
 - The palette is that of www.statosphere.dev, dark for every visitor, and stands twice: in `templates/css/plain/src/styles.css` and in the theme of `templates/css/tailwind/src/styles.css`. A test holds the two equal. Yellow is only for a value a live component changes and for the focus ring.
 - Every animation of the starters is CSS and runs only under `prefers-reduced-motion: no-preference`. The one tied to scrolling moves a card and never fades it, because a page can come to rest with a card half in view, and its text must stay readable there.
