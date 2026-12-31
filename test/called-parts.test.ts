@@ -116,3 +116,29 @@ export default function Page() {
     match(html("index.html"), /<b>0<\/b>.*<b>1<\/b>/);
   });
 });
+
+const readers = `type Draw = (props: { index: number; value: string }) => JSX.Element;
+const Rows = $context<{ rows: readonly string[] }>();
+export const Data = ({ rows, children }: { rows: readonly string[]; children: JSX.Element }) => <Rows.Provider value={{ rows }}><div>{children}</div></Rows.Provider>;
+export function Around({ draw }: { draw?: Draw }) {
+  const { rows } = $use(Rows);
+  const ticks = $derived(rows.map((row) => ({ text: draw ? row : \`\${row}!\` })));
+  return <ul>{ticks.map((tick, index) => <Tick key={index} index={index} text={tick.text} draw={draw} />)}</ul>;
+}
+const Tick = ({ index, text, draw }: { key?: number; index: number; text: string; draw?: Draw }) => <li>{draw ? draw({ index, value: text }) : <i>{text}</i>}</li>;
+`;
+
+describe("a function given to a reader of a context", () => {
+  const reads = (rows: string, inside: string, state = "", button = ""): string => `import { Around, Data } from "../list.tsx";\nexport default function Page() {\n  ${state}return <main>${button}<Data rows={${rows}}>${inside}</Data></main>;\n}\n`;
+
+  it("may be tested by a constant of it that follows state, where nothing there can change", async () => {
+    const { diagnostics, html, scripts } = await run({
+      index: reads('["a", "b"]', "<Around draw={({ value }) => <b>{value}</b>} />"),
+      live: reads("rows", "<Around />", 'let rows = $state(["a"]);\n  ', '<button onClick={() => (rows = ["a", "b"])}>Add</button>'),
+    }, readers);
+    deepEqual(diagnostics, []);
+    equal(html("index.html"), "<main><div><ul><li><b>a</b></li><li><b>b</b></li></ul></div></main>");
+    equal(scripts("index.html"), 0);
+    match(html("live/index.html"), /<i[^>]*>a!<\/i>/);
+  });
+});

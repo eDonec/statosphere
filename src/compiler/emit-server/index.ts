@@ -542,10 +542,13 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     const { reflects = [] } = formsAt.get(fn.getStart())?.[0] ?? {};
     const taken = takenOf(fn);
     const loose = new Set((formsAt.get(fn.getStart()) ?? []).flatMap(({ unforced }) => unforced));
+    // Where nothing that it follows can change there is no script that takes a function to write with. A handler has to reach the browser all the same.
+    const isStill = stillParameter(formsAt.get(fn.getStart()) ?? []) !== "";
+    const testOf = (prop: string): string => (loose.has(prop) ? "$own === undefined || " : isStill && !isHandlerProp(prop) ? "$still || " : "");
     const at = isFunctionLikeDeclaration(fn) ? fn.parameters[0] : undefined;
     const called = [...new Set(handlerMembers.filter(({ range }) => componentAround(range) === fn).map((member) => `, $member($ctx, ${member.text}${memberText(member, member)}`))];
     const shows = (input.model?.components ?? []).some((component) => component.fn.start === fn.getStart() && showsLate(component));
-    return `$ctx.used($file${shippedIn === undefined ? "" : `, ${literal(shippedIn)}`})${shows ? ", $shows($ctx, $got)" : ""}${called.join("")}${at === undefined ? "" : check(taken.filter(([prop]) => !loose.has(prop)), at)}${at === undefined ? "" : check(taken.filter(([prop]) => loose.has(prop)), at, "$own === undefined || ")}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
+    return `$ctx.used($file${shippedIn === undefined ? "" : `, ${literal(shippedIn)}`})${shows ? ", $shows($ctx, $got)" : ""}${called.join("")}${at === undefined ? "" : ["", "$own === undefined || ", "$still || "].map((test) => check(taken.filter(([prop]) => testOf(prop) === test), at, test)).join("")}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
   };
   // A function written in a component may be called by the build too, which gives it no render context.
   const isInside = (fn: Node): boolean => !isFunctionDeclaration(fn) && components.some(({ body }) => body !== undefined && body !== (fn as ComponentFunction).body && body.getStart() <= fn.getStart() && fn.end <= body.end);
