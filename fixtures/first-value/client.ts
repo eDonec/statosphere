@@ -14,7 +14,7 @@ export function $Entry($root) {
       $root.setAttribute("data-now", label);
     }
     if ($mask & 2) {
-      ($e0.childNodes[1] || !$e0.textContent ? $e0 : $e0.lastChild).textContent = `${first} ${count}`;
+      ($e0.childNodes[1] || $e0.querySelector("br") ? $e0 : $e0.lastChild || $e0).textContent = `${first} ${count}`;
     }
   };
   $receive($root, ([$n0]) => {

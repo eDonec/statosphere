@@ -210,6 +210,20 @@ export const holdsFunction = (work: Work, node: Node): boolean => {
   return found;
 };
 
+const callbacks: ReadonlySet<string> = new Set(["every", "filter", "find", "findIndex", "flatMap", "map", "reduce", "some", "toSorted"]);
+
+const isCallback = ({ parent }: Node): boolean => isCallExpression(parent) && isPropertyAccessExpression(parent.expression) && callbacks.has(parent.expression.name.text);
+
+// `list.map((one) => one.name)` calls its function and keeps none, unless that makes a function itself.
+export const keepsFunction = (work: Work, node: Node): boolean => {
+  let found = functionIn(node, work.functions).written;
+  walk(node, (inner) => {
+    found ||= isFunctionLike(inner) && !isCallback(inner);
+    return found ? false : undefined;
+  });
+  return found;
+};
+
 export const isFunctionValue = (names: Names, value: Node): boolean => {
   const inner = unwrap(value);
   return isFunctionLike(inner) || names.get(inner)?.own?.kind === "function";
@@ -343,17 +357,6 @@ export function checkBuiltProvider(work: Work, component: ComponentWork, names: 
   const isUnread = (id: Node): boolean => isObjectLiteralExpression(literal) && literal.properties.some((entry) => entry.getStart() <= id.getStart() && id.end <= entry.end && unread.has(nameIn(entry)));
   const read = identifiersIn(value).find((id) => !isInJsx(id, value) && !isUnread(id) && (readMask(component, names, id) & ~firstMask(component)) !== 0);
   if (read === undefined) return;
-  const own = names.get(read)?.own;
-  if (own?.kind === "state" && component.syntax.waiting.has(own.state)) {
-    refuse(
-      work,
-      read,
-      `The first value of \`${own.state.name}\` in the value of \`<${name}.Provider>\`, in a component that the build may render in a branch that is hidden,`,
-      "It comes from a prop that follows state and has no value there yet, and what the build provides is not worked out again.",
-      `Give the prop itself, which the readers follow, in the place of \`${own.state.name}\`.`,
-    );
-    return;
-  }
   refuse(
     work,
     read,

@@ -1,9 +1,11 @@
-import { inTemplate, nameIn, type RenderContext, stateOf, templateOf } from "./context.ts";
+import { $marks, inTemplate, nameIn, noteMade, type RenderContext, stateOf, templateOf } from "./context.ts";
 import { guarded, hiddenError } from "./hidden.ts";
 import { add, escapeAttribute, type Html, join, later, map, type Part } from "./html.ts";
 import { checkCount, checkKeys, type ListPlace } from "./keys.ts";
 import { type Scan, scan } from "./scan.ts";
+import { rowId } from "./tokens.ts";
 import type { Island } from "./serialize.ts";
+import { Refusal } from "./refusal.ts";
 
 export interface Row {
   key: unknown;
@@ -62,17 +64,17 @@ export function $list<T>(
   );
 }
 
-// An element of the row that a component is given: its marker, and its position and the props it goes through, on two lines.
-type Given = readonly [marker: string, where: string];
+// An element of the row that a component is given: its marker, its position and the props it goes through, on two lines, and whether an element that is given has children in its place.
+type Given = readonly [marker: string, where: string, outdone?: boolean];
 
-function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[], once: readonly Given[], ids: boolean, position: string): Part {
+function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[], once: readonly Given[], ids: boolean, position: string, marker: string): Part {
   const place = `${file}:${start}`;
   const unmade = (error: unknown): never => {
-    throw hiddenError(error, `${position === "" ? "" : `${file}:${position}: `}A row without an item`, "The build renders one such row for each list, which the browser copies for a new item, so what a component or a context in it reads must allow `null`, as in `items ?? []` or `user?.name`.");
+    throw hiddenError(error, position === "" ? file : `${file}:${position}`, "A row without an item", true);
   };
   const part = guarded(() => join(skeleton.map(({ html }) => html)), unmade);
   const fail = (what: string, fix: string): never => {
-    throw new Error(`${file}:${position}: The list of \`<${nameIn(ctx)}>\` ${what} ${fix}`);
+    throw new Refusal(`${file}:${position}: The list of \`<${nameIn(ctx)}>\` ${what} ${fix}`);
   };
   const checkRow = ({ top, loose }: Scan): void => {
     if (position !== "" && skeleton.length === 1 && (top.length !== 1 || loose)) {
@@ -87,20 +89,22 @@ function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[
     const found = scan(html);
     checkRow(found);
     const { tags } = found;
+    if (ids) stateOf(ctx).numbered.set(marker, stateOf(ctx).numbered.get(marker) === true || html.includes(rowId));
+    noteMade(ctx, tags);
     if (tags.some(({ attributes }) => attributes.has("data-c"))) stateOf(ctx).branches = true;
-    for (const [marker, where] of once) {
+    for (const [marker, where, outdone] of once) {
       const written = (...names: readonly string[]): number => tags.filter(({ attributes }) => names.some((name) => attributes.get(name) === marker)).length;
       const count = written("data-t") || written("data-r", "data-o");
-      if (count !== 1) {
+      if (count !== 1 && !(count === 0 && outdone === true)) {
         const [at, takers] = where.split("\n");
-        throw new Error(`${file}:${at}: The list of \`<${nameIn(ctx)}>\` changes this part of its row. It is in ${takers}, which writes it ${count === 0 ? "nowhere" : `${count} times`}. It has one place in the row: write \`{children}\`, or the prop that holds it, once.`);
+        throw new Refusal(`${file}:${at}: The list of \`<${nameIn(ctx)}>\` changes this part of its row. It is in ${takers}, which writes it ${count === 0 ? "nowhere" : `${count} times`}. It has one place in the row: write \`{children}\`, or the prop that holds it, once.`);
       }
     }
     return html;
   });
   return (at, out) => {
     const lists = templateOf(at)?.lists ?? [];
-    if (lists.includes(place)) throw new Error(`${file}:${position}: The rows of this list hold \`<${nameIn(ctx)}>\` itself, so its row template would have no end. Write the inner level as a list in the row, or give each level a component of its own.`);
+    if (lists.includes(place)) throw new Refusal(`${file}:${position}: The rows of this list hold \`<${nameIn(ctx)}>\` itself, so its row template would have no end. Write the inner level as a list in the row, or give each level a component of its own.`);
     add(checked, inTemplate(at, { lists: [...lists, place], ids }), out);
   };
 }
@@ -121,13 +125,13 @@ export function $rows<T>(
   const place: ListPlace = { ctx, file, start, end };
   const made = (): (Row | Promise<Row>)[] => (items ?? []).map((item, index) => row(item, index));
   if (skeleton === undefined) return whenReady(made(), (rows) => plainRows(place, rows));
-  const template = writeTemplate(place, [skeleton].flat(), once, ids, position);
+  const template = writeTemplate(place, [skeleton].flat(), once, ids, position, marker);
   return whenReady(
     made(),
     (rows) => {
       checkKeys(place, undefined, rows.map(({ key }) => key));
       const written = rows.map(({ key, html }) => withAttribute(html, `data-k="${escapeAttribute(String(key))}"`));
-      return join([...written, `<template data-t="${marker}">`, template, "</template>"]);
+      return join([...written, $marks(ctx, join([`<template data-t="${marker}">`, template, "</template>"]))]);
     },
   );
 }

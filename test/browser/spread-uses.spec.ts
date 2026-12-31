@@ -84,3 +84,74 @@ test("a use whose spread cannot hold `render` keeps its state and its handlers, 
   await expect(page).toHaveTitle("key");
   expect(errors).toEqual([]);
 });
+
+const second = `import { Slot } from "statosphere";
+import type { Children, JSX } from "statosphere";
+type P = JSX.IntrinsicElements["button"];
+const Held = $context<{ value: string }>();
+export function Item({ value, children }: { value: string; children?: Children }) {
+  return <li><Held.Provider value={{ value }}>{children}</Held.Provider></li>;
+}
+export function Trigger({ render, children, ...props }: P & { render?: JSX.Element }) {
+  const { value } = $use(Held);
+  return <Slot of={render ?? <button />} type="button" data-value={value} {...props}>{children}</Slot>;
+}
+export function Stand({ own, children, ...props }: P & { own?: Record<string, string> }) {
+  return <button {...props} {...own}>{children}</button>;
+}
+export function Listed() {
+  let some = $state<string[]>([]);
+  return <div><button id="fill" type="button" onClick={() => (some = ["a"])}>Fill</button>{some.map((one) => <Item key={one} value={one}><Trigger>{one}</Trigger></Item>)}</div>;
+}
+export function Live({ own }: { own: Record<string, string> }) {
+  let n = $state(0);
+  return <p><button id="more" type="button" onClick={() => (n += 1)}>{n}</button><Stand own={own} data-value={"n" + n}>live</Stand></p>;
+}
+`;
+
+const secondSite = async (name: string, own: string): Promise<{ root: string; close: () => Promise<void>; url: string }> => {
+  const root = writeSite(name, {
+    ...devFiles,
+    "src/components/second.tsx": second,
+    "src/pages/index.tsx": `import { Item, Listed, Live, Stand, Trigger } from "../components/second.tsx";
+export default () => <main><Item value="b"><Trigger render={<Stand own={{ title: "mine" }} />}>fixed</Trigger></Item><Listed /><Live own={${own}} /></main>;
+`,
+  });
+  const { diagnostics } = await build({ root });
+  expect(diagnostics.filter(({ severity }) => severity === "error")).toEqual([]);
+  const server = await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
+  return { root, url: server.url, close: () => server.close() };
+};
+
+test("a spread of the build after one that holds a live prop: both stand, and the live one follows", async ({ page }) => {
+  const name = "browser-second-spread";
+  try {
+    const site = await secondSite(name, '{ title: "own" }');
+    try {
+      await page.goto(site.url);
+      const live = page.getByRole("button", { name: "live" });
+      await expect(live).toHaveAttribute("data-value", "n0");
+      await page.locator("#more").click();
+      await expect(live).toHaveAttribute("data-value", "n1");
+      await expect(live).toHaveAttribute("title", "own");
+      const fixed = page.getByRole("button", { name: "fixed" });
+      await expect(fixed).toHaveAttribute("data-value", "b");
+      await expect(fixed).toHaveAttribute("title", "mine");
+      await page.locator("#fill").click();
+      await expect(page.locator('li button[data-value="a"]')).toHaveText("a");
+    } finally {
+      await site.close();
+    }
+  } finally {
+    removeSite(name);
+  }
+});
+
+test("a spread of the build that holds the live prop of the one before it stops the build", async () => {
+  const name = "browser-second-spread-same";
+  try {
+    await expect(secondSite(name, '{ "data-value": "own" }')).rejects.toThrow(/`data-value`/);
+  } finally {
+    removeSite(name);
+  }
+});

@@ -164,6 +164,7 @@ describe("the dev server", () => {
           };
           const wrapped = {
             batch: api.batch.bind(api),
+            createSourceFile: api.createSourceFile.bind(api),
             parseConfigFile: api.parseConfigFile.bind(api),
             readConfigFile: api.readConfigFile.bind(api),
             close: () => api.close(),
@@ -393,34 +394,47 @@ describe("the dev server", () => {
     }
   });
 
-  test("a page does not wait for the looks that requests for nothing start", async () => {
+  test("a page does not wait for the looks that requests for nothing start", async (t) => {
     const many = Array.from({ length: 2000 }, (_, at) => [`content/d${at % 40}/e${at % 7}/f${at}.md`, `# ${at}\n`]);
     const large = await openDev(writeSite("dev-large", { ...files, ...Object.fromEntries(many) }));
-    const wait = async (path: string, status: number): Promise<number> => {
-      const waits: number[] = [];
-      let on = true;
-      const others = Array.from({ length: 4 }, async (_, client) => {
-        for (let at = 0; on; at += 1) {
-          assert.equal((await text(large, `${path}?${client}-${at}`)).status, status);
-          await delay(5);
-        }
-      });
-      for (let at = 0; at < 40; at += 1) {
-        const from = performance.now();
-        assert.equal((await text(large, "/")).status, 200);
-        waits.push(performance.now() - from);
-        await delay(10);
+    const isMany = (path: unknown): boolean => /f\d+\.md$/.test(String(path));
+    const { stat } = fs.promises;
+    const held: (() => void)[] = [];
+    let isHeld = (): void => undefined;
+    t.mock.method(fs.promises, "stat", async (path: string) => {
+      if (isMany(path)) {
+        await new Promise<void>((go) => {
+          held.push(go);
+          isHeld();
+        });
       }
-      on = false;
-      await Promise.all(others);
-      return waits.sort((a, b) => a - b)[36] ?? 0;
-    };
+      return stat(path);
+    });
+    const atOnce = t.mock.method(fs, "statSync");
+    syncBuiltinESMExports();
     try {
-      await wait("/", 200);
-      const found = await wait("/", 200);
-      const missed = await wait("/nothing/", 404);
-      assert.ok(missed < found * 4, `${missed} ms beside misses, ${found} ms beside pages`);
+      let isMissed = false;
+      const missed = text(large, "/nothing/").finally(() => {
+        isMissed = true;
+        isHeld();
+      });
+      const steps: number[] = [];
+      while (!isMissed) {
+        if (held.length === 0) await new Promise<void>((go) => (isHeld = go));
+        if (isMissed) break;
+        assert.equal((await fetch(new URL("/", large.url), { signal: AbortSignal.timeout(10_000) })).status, 200);
+        assert.equal(isMissed, false);
+        steps.push(held.length);
+        for (const go of held.splice(0)) go();
+      }
+      assert.equal((await missed).status, 404);
+      assert.equal(steps.reduce((sum, one) => sum + one, 0), many.length);
+      assert.ok(Math.max(...steps) <= 32, `${Math.max(...steps)} files in one step`);
+      assert.equal(atOnce.mock.calls.filter(({ arguments: [path] }) => isMany(path)).length, 0);
     } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+      for (const go of held) go();
       await large.close();
       removeSite("dev-large");
     }
@@ -813,9 +827,10 @@ test("the render worker is restarted after 50 loads", async () => {
   const renderer = createRenderer((line) => log.push(line));
   try {
     const site = { site: "https://x.test", base: "/", urls: "directory", assetsDir: "_stato", routes: [] } as const;
-    for (let load = 0; load < 50; load += 1) await renderer.load(pathToFileURL(join(root, "entry.mjs")).href, site);
+    const entry = { entryUrl: pathToFileURL(join(root, "entry.mjs")).href, chunks: new Map<string, string>() };
+    for (let load = 0; load < 50; load += 1) await renderer.load(entry, site);
     assert.deepEqual(log, []);
-    await renderer.load(pathToFileURL(join(root, "entry.mjs")).href, site);
+    await renderer.load(entry, site);
     assert.match(log.join(), /Restarting the render worker after 50 rebuilds/);
   } finally {
     await renderer.recycle();

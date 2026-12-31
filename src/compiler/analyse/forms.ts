@@ -407,6 +407,7 @@ export type NoValue = { none: TagTest | undefined };
 
 export interface Form<Leaf, Value> {
   leaf: Leaf;
+  place: number;
   picks: readonly { tag: string; value: Value | NoValue }[];
   // For a leaf that shares the element of the component it returns in some uses only: whether this is for the others.
   apart?: boolean;
@@ -483,21 +484,21 @@ export function formsOf<Leaf, Value extends object>(leaves: readonly TaggedLeaf<
   });
 }
 
-function pickedForms<Leaf, Value extends object>({ leaf, tags, tested }: TaggedLeaf<Leaf>, values: HeldValues<Value> | undefined): Form<Leaf, Value>[] {
+function pickedForms<Leaf, Value extends object>({ leaf, tags, tested, place }: TaggedLeaf<Leaf>, values: HeldValues<Value> | undefined): Form<Leaf, Value>[] {
   // Without a test of its own, one that no use gives a value stands behind a test somewhere else, or the build stops at it.
   const isEmptyTag = (tag: string): boolean => (tested[tag] === undefined ? values?.tags.get(tag)?.length === 0 : (values?.tags.get(tag) ?? []).length === 0);
   const chosen = tags.filter((tag) => values?.tags.get(tag)?.some((value) => !("element" in value)) === true || isEmptyTag(tag));
   const valuesOf = (tag: string): readonly (Value | NoValue)[] => [...(values?.tags.get(tag) ?? []), ...(tested[tag] === undefined && !isEmptyTag(tag) ? [] : [{ none: tested[tag] }])];
   const [only] = chosen;
-  if (only === undefined) return [{ leaf, picks: [] }];
-  if (chosen.length === 1) return valuesOf(only).map((value) => ({ leaf, picks: [{ tag: only, value }] }));
+  if (only === undefined) return [{ leaf, place, picks: [] }];
+  if (chosen.length === 1) return valuesOf(only).map((value) => ({ leaf, place, picks: [{ tag: only, value }] }));
   const places = new Map((values?.together ?? []).flatMap((together) => {
     const found = chosen.map((tag) => together.get(tag) ?? (tested[tag] === undefined ? undefined : valuesOf(tag).length - 1));
     return found.includes(undefined) ? [] : [[found.join(), found as number[]] as const];
   }));
   const sorted = [...places.values()].sort((one, other) => one.reduce((order, place, index) => order || place - (other[index] ?? 0), 0));
   if (sorted.length === 0) sorted.push(chosen.map((tag) => Math.max(0, valuesOf(tag).length - 1)));
-  return sorted.map((found) => ({ leaf, picks: chosen.map((tag, index) => ({ tag, value: valuesOf(tag)[found[index] ?? 0] as Value | NoValue })) }));
+  return sorted.map((found) => ({ leaf, place, picks: chosen.map((tag, index) => ({ tag, value: valuesOf(tag)[found[index] ?? 0] as Value | NoValue })) }));
 }
 
 export function rootedLeaves(tree: SourceFile, leaves: readonly RootLeaf[]): TaggedLeaf<RootLeaf>[] {

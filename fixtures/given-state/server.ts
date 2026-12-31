@@ -1,4 +1,4 @@
-import { $a, $c, $e, $get, $given, $h, $held, $k, $late, $n, $named, $o, $p, $t, $takes, $which, $x, type RenderContext } from "statosphere/render";
+import { $a, $c, $e, $get, $given, $h, $held, $k, $late, $n, $named, $o, $p, $shows, $t, $takes, $which, $x, type RenderContext } from "statosphere/render";
 import type { Children } from "statosphere";
 const $file = "input.tsx";
 
@@ -13,14 +13,14 @@ function Popup({ children }: { children?: Children | ((given: Given) => Children
   $ctx.used($file);
   let payload = null;
   return (
-    ($which(typeof children === "function" ? children : "", ["input.tsx#Page$children", ""], $file, "13:5", ["Popup", "children", 443, 497]) === 0 ? $h("<div", $c($ctx, "yvon", $file, [], [], $load), "><button type=\"button\" data-r=\"yvon0\">One</button><section>", $t(typeof children === "function" ? $h($k($held(children, $file, 443, "15:50"), { payload: payload, onReset: $given }, undefined, " data-o=\"yvon1\"")) : children), "</section></div>") : $h("<div", $own === "" ? "" : $c($ctx, "vlhm", $file, [], [], $load), "><button type=\"button\"", $own === "" ? "" : " data-r=\"vlhm0\"", ">One</button><section>", $t(typeof children === "function" ? $h($e($n(children, [""], $file, "15:50"), $a("payload", payload), ">")) : children), "</section></div>"))
+    ($which(typeof children === "function" ? children : "", ["input.tsx#Page$children", ""], $file, "13:5", ["Popup", "children", 443, 497]) === 0 ? $h("<div", $c($ctx, "jcgf", $file, [], [], $load), "><button type=\"button\" data-r=\"jcgf0\">One</button><section>", $t(typeof children === "function" ? $h($k($held(children, $file, 443, "15:50"), { payload: payload, onReset: $given }, undefined, " data-o=\"jcgf1\"")) : children), "</section></div>") : $h("<div", $own === "" ? "" : $c($ctx, "scaf", $file, [], [], $load), "><button type=\"button\"", $own === "" ? "" : " data-r=\"scaf0\"", ">One</button><section>", $t(typeof children === "function" ? $h($e($n(children, [""], $file, "15:50"), $a("payload", payload), ">")) : children), "</section></div>"))
   );
 }
 
 function Late({ render }: { render: (given: { step: number }) => JSX.Element }, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
   let step = 1;
-  return ($which(render, ["input.tsx#renderStep"], $file, "22:10", ["Late", "render", 686, 702]), $h("<p", $c($ctx, "nigj", $file, [], [], $load), ">", $t($h($k($held(render, $file, 686, "22:42"), { step: step }, undefined, " data-o=\"nigj0\""))), "</p>"));
+  return ($which(render, ["input.tsx#renderStep"], $file, "22:10", ["Late", "render", 686, 702]), $h("<p", $c($ctx, "hlin", $file, [], [], $load), ">", $t($h($k($held(render, $file, 686, "22:42"), { step: step }, undefined, " data-o=\"hlin0\""))), "</p>"));
 }
 
 function Sizes({ children }: { children: Children }, $ctx: RenderContext, $load?: string) {
@@ -37,7 +37,7 @@ export default function Page({ label = "Chosen" }: { label?: string }, $ctx: Ren
   $ctx.used($file);
   return (
     $h("<main", $own === undefined ? $late($ctx, "ynor", $load, $own) : $c($ctx, "ynor", $file, [], [], $load), $own ?? "", ">", $k(Sizes, { children: $h($k(Popup, { children: (($outer: RenderContext) => $named(({ payload, onReset }, $ctx: RenderContext = $outer, $load?: string, $own?: string, $got = true) => {
-            $ctx.used($file), $takes({ onReset: onReset }, $file, "41:13");
+            $ctx.used($file), $shows($ctx, $got), $takes({ onReset: onReset }, $file, 1132);
             const context = $get($ctx, Size, $file, 1187, 1197, "42:29");
             const id = $ctx.id();
             return (

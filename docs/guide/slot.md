@@ -32,7 +32,7 @@ export const Bold = () => <Toggle render={<a href="#bold" class="link" />}>Bold<
 
 What you write after `{...rest}` takes its place, with no message, as in any JSX. So a part that sets `class`, `style` or a handler of its own puts the one of `rest` into it, as above. This matters most where two parts share one element, such as a tooltip on a menu button. A `class` or a `style` that the user changes with state cannot go into an array or an object here: the build says so, and one string can take both, ``class={`toggle ${rest.class ?? ""}`}``.
 
-`render` may be a component too, `render={<Button size="sm" />}`. What `<Slot>` adds then comes to it as props, so it has to put `{...rest}` on its element.
+`render` may be a component too, `render={<Button size="sm" />}`. What `<Slot>` adds then comes to it as props, so it has to put `{...rest}` on its element and to write `{children}`. A component that drops state, a handler or children that change is refused (`SS1331`, `SS1332`).
 
 ## Take an element or a function
 

@@ -26,7 +26,7 @@ export function $Badge($root) {
   const $e0 = $root.querySelectorAll("[data-r=wgdd0]");
   $receive($root, ([text]) => {
     $e0.forEach(($el) => {
-      ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = text;
+      ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = text;
     });
   });
   $Bubble($root, $core);

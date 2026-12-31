@@ -2,7 +2,7 @@ import { safeUrl as $safeUrl } from "stato:helper/safe-url";
 export function $Bindings($root) {
   let n = 0;
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $one = ($n) => $root.querySelector("[data-r=faht" + $n + "]");
   const $e0 = $one(0);

@@ -7,7 +7,7 @@ import { libraryFiles, buildOk } from "./library.ts";
 import { removeSite, writeSite } from "./site.ts";
 
 export const mountFiles: Readonly<Record<string, string>> = {
-  "src/index.ts": `export * from "./live";\nexport * from "./plain";\nexport * from "./shared";\nexport * from "./rows";\nexport * from "./given";\n`,
+  "src/index.ts": `export * from "./live";\nexport * from "./plain";\nexport * from "./shared";\nexport * from "./rows";\nexport * from "./given";\nexport * from "./filled";\n`,
   "src/plain.tsx": `
 import logo from "./logo.svg";
 import { Counter } from "./live";
@@ -139,6 +139,21 @@ export function Lines({ start }: { start: string[] }) {
       ))}
     </div>
   );
+}
+`,
+  "src/kept.ts": "export const kept: number[] = [];\nexport const later: number[] = [];\nexport const add = (): void => { later.push(1); };\n",
+  "src/filled.tsx": `
+import { add, kept, later } from "./kept";
+const fill = (to: number[]): void => { to.push(1); };
+fill(kept);
+export function Filled() {
+  let n = $state(0);
+  return <button class="filled" onClick={() => { n = kept.length; }}>{n}</button>;
+}
+export function Changed() {
+  let n = $state(5);
+  add();
+  return <button class="changed" onClick={() => { n = later.length; }}>{n}</button>;
 }
 `,
   "src/given.tsx": `

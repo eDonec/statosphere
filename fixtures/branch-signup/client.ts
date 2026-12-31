@@ -11,7 +11,7 @@ export function $Signup($root) {
   const $flush = () => {
     if (!!(error) !== $on1) ($on1 = !$on1) ? $t1.replaceWith($e1) : $e1.replaceWith($t1);
     if ($on1) {
-      ($e1.childNodes[1] || !$e1.textContent ? $e1 : $e1.lastChild).textContent = error.message;
+      ($e1.childNodes[1] || $e1.querySelector("br") ? $e1 : $e1.lastChild || $e1).textContent = error.message;
     }
   };
   $root.addEventListener("submit", ($ev) => {

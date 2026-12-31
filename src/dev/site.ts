@@ -3,13 +3,17 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { BuildFailure, Message } from "esbuild";
+import { arrangedOn, loadsOn } from "../build/index.ts";
+import { fileOf, routesAlone } from "../build/route-modules.ts";
+import { changesUnrun, changesUnseen, hasUnrun, reachable, readBy } from "../build/moved-values.ts";
 import { buildClient, type ClientBuild, type ClientGraph, createClientGraph } from "../build/client-graph.ts";
 import { type CssBuild, type CssGraph, createCssGraph } from "../build/css-graph.ts";
 import { finalisePage } from "../build/finalise.ts";
 import { createModuleStore } from "../build/module-store.ts";
 import { gzipBytes } from "../build/budgets.ts";
 import { capturedFields, findComponent } from "../build/report.ts";
-import type { SiteInfo } from "../build/protocol.ts";
+import type { Alone, SiteInfo, Usage } from "../build/protocol.ts";
+import { trace } from "../build/render-pool.ts";
 import { createServerGraph, rootLayoutOf, type ServerBuild, type ServerGraph } from "../build/server-graph.ts";
 import type { StackMap } from "../build/stack-map.ts";
 import { createModelCache, type ModelCache } from "../compiler/analyse/cache.ts";
@@ -23,7 +27,7 @@ import ss4005 from "../compiler/diagnostics/ss4005.ts";
 import ss4006 from "../compiler/diagnostics/ss4006.ts";
 import { layoutShell } from "../compiler/emit-server/head.ts";
 import { configAbove } from "../compiler/aliases.ts";
-import { type Compiled, configErrorSource, createSiblingCache, isSiteModule, isTyped, locatedText, publicPath, type SiblingCache, syntaxErrorSource, toRootPath } from "../compiler/plugin.ts";
+import { type Compiled, configErrorSource, createSiblingCache, isSiteModule, isTyped, locatedText, publicPath, routeFiles, type SiblingCache, syntaxErrorSource, toRootPath } from "../compiler/plugin.ts";
 import { markWritten } from "../compiler/plugin-modules.ts";
 import { sourcePackageOf } from "../compiler/source-packages.ts";
 import { openSession, type Session, type SessionOptions } from "../compiler/ts/session.ts";
@@ -34,7 +38,7 @@ import { redirectLinks, redirectOverRoute } from "../router/redirects.ts";
 import type { Route } from "../router/routes.ts";
 import { classify } from "./classify.ts";
 import type { DevChange, ShownError } from "./events.ts";
-import { buildForm, type Explained, type PageInfo, pageComponents } from "./page.ts";
+import { buildForm, buildId, type Explained, type PageInfo, pageComponents } from "./page.ts";
 import { createRenderer, PageProblem } from "./renderer.ts";
 import { createSurfaces, type Surfaces } from "./surfaces.ts";
 import { type FileChanges, ignored } from "./watch.ts";
@@ -226,7 +230,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
   };
 
   const restyle = async (current: Opened, build: GoodBuild): Promise<GoodBuild> => {
-    renderer.prepare(build.server.entryUrl);
+    renderer.prepare(build.server);
     if (current.config.esbuildPlugins.length === 0) return build;
     const css = await current.css.rebuild(build.routes, build.server.modules);
     known = new Set([...known, ...css.inputs]);
@@ -245,7 +249,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     known = new Set([...known, ...server.inputs]);
     report(server.diagnostics);
     const stale = server.entryUrl !== good?.server.entryUrl || good.routes !== routes;
-    renderer.prepare(server.entryUrl);
+    renderer.prepare(server);
     const settled = await Promise.allSettled([
       current.client.rebuild({ components: server.components, models: server.models }),
       early !== undefined && !learned && isDeepStrictEqual(before, server.modules) ? early : current.css.rebuild(routes, server.modules),
@@ -256,7 +260,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     known = new Set([...server.inputs, ...client.value.inputs, ...css.value.inputs]);
     watched = { files: new Set([...server.watched.files, ...client.value.watched.files]), folders: new Set([...server.watched.folders, ...client.value.watched.folders]) };
     report(client.value.diagnostics);
-    if (stale) await renderer.load(server.entryUrl, siteInfo(current));
+    if (stale) await renderer.load(server, siteInfo(current));
     return withFiles({ config, routes, shell: shellOf(current, server.models), server, client: client.value, css: css.value });
   };
 
@@ -360,6 +364,47 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     }
   };
 
+  const compared = new WeakMap<GoodBuild, Promise<ClientBuild>>();
+  const comparedClient = (build: GoodBuild, session: Session): Promise<ClientBuild> => {
+    const made = compared.get(build) ?? buildClient({ config: build.config, root, session, ...buildForm(build.server.components, build.server.models), named: true });
+    compared.set(build, made);
+    return made;
+  };
+
+  const partedBy = new WeakMap<readonly string[], Map<Route, Alone | undefined>>();
+  const aloneOf = async (build: GoodBuild, route: Route): Promise<Alone | undefined> => {
+    const { server, routes } = build;
+    const changed = await renderer.changed();
+    if (opened === undefined || changed.length === 0) return undefined;
+    const known = partedBy.get(changed) ?? new Map<Route, Alone | undefined>();
+    partedBy.set(changed, known);
+    if (known.has(route)) return known.get(route);
+    const { session } = opened;
+    const own = server.placesOf(routeFiles([route]));
+    const found = changed.some((key) => own.has(fileOf(key)))
+      ? await routesAlone(routes, [route], server, await renderer.changes(), readBy(root, session).read, () => comparedClient(build, session), server.components.map(({ id, file }) => ({ id: buildId(id), file })))
+      : undefined;
+    if (found !== undefined) report(found.diagnostics);
+    known.set(route, found?.alone.get(route));
+    return known.get(route);
+  };
+
+  const unseenIn = async (build: GoodBuild, route: Route, usage: Usage, alone: Alone | undefined): Promise<Diagnostic[]> => {
+    if (opened === undefined || usage.components.length === 0) return [];
+    const moved = await renderer.moved(reachable(build.server), alone);
+    const page = { files: routeFiles([route]), components: usage.components.map(({ id, load }) => ({ id: buildId(id), name: build.server.components.find((one) => one.id === id)?.name ?? id, load })), loads: loadsOn(route, build.server, build.client, usage.components) };
+    const by = readBy(root, opened.session);
+    const isUnrun = hasUnrun(page, { ranOn: build.server.placesOf, isActive: by.isActive });
+    if (moved.length === 0 && !isUnrun) return [];
+    const input = { client: await comparedClient(build, opened.session), ...by, modules: build.server.modules, ranOn: build.server.placesOf, pages: [page] };
+    const unrun = isUnrun ? changesUnrun(input) : [];
+    return [...unrun, ...await changesUnseen({
+      ...input,
+      moved,
+      trace: (keys, declarations) => trace(build.server.entryUrl, reachable(build.server), keys, declarations, alone),
+    })];
+  };
+
   const componentBytes = async (build: GoodBuild, component: string): Promise<{ bytes: number; gzip: number }> => {
     if (opened === undefined) return { bytes: 0, gzip: 0 };
     const live = build.server.components.filter((candidate) => candidate.id === component);
@@ -411,13 +456,20 @@ export function createDevSite(options: DevSiteOptions): DevSite {
         const build = good;
         if (build === undefined) return { ok: false, errors };
         try {
-          const rendered = await renderer.page(route, params);
+          const own = await aloneOf(build, route);
+          let rendered = await renderer.page(route, params, own);
           if (rendered === undefined) return undefined;
-          const { usage } = rendered;
-          report(markWritten(usage.diagnostics, build.server.models));
+          let unseen = await unseenIn(build, route, rendered.usage, own);
+          if (unseen.length > 0 && own === undefined && (await renderer.renew())) {
+            rendered = await renderer.page(route, params);
+            if (rendered === undefined) return undefined;
+            unseen = await unseenIn(build, route, rendered.usage, own);
+          }
+          const { usage, html: written } = rendered;
+          report(markWritten([...usage.diagnostics, ...unseen], build.server.models));
           const layout = rootLayoutOf(build.config, root, build.routes);
           const finalise = (src?: string): string => {
-            const result = finalisePage(rendered.html, usage, {
+            const result = finalisePage(written, usage, {
               stylesheets: build.css.stylesheets(route, usage.stylesheets),
               layout: route.layouts[0] === layout ? layout : undefined,
               file: route.file,
@@ -433,7 +485,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
             server: id,
             version,
             html,
-            components: pageComponents(usage, build.client),
+            components: pageComponents(usage, build.client, arrangedOn(route, build.server, build.client, usage.components).first),
             errors,
             load: build.config.load,
             ...(wanted === true ? { explain: await explain(build, new Set(usage.captures.map(({ component }) => component))) } : {}),
@@ -447,7 +499,8 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     file: (route, params) =>
       serial(async () => {
         try {
-          const body = await renderer.file(route, params);
+          const build = good;
+          const body = await renderer.file(route, params, async (other) => (build === undefined ? undefined : aloneOf(build, other)));
           return body === undefined ? undefined : { ok: true, body };
         } catch (error) {
           return { ok: false, errors: shownOf(await mapped(error)) };
@@ -505,7 +558,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
 
     close: () =>
       serial(async () => {
-        await renderer.recycle();
+        await renderer.close();
         await closeOpened();
         await store.remove();
       }),

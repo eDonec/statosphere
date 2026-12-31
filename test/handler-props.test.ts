@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
+import { RenderProblem } from "../src/render/context.ts";
 import { $given, $takes } from "../src/render/index.ts";
 import { openEmitter } from "./helpers/emit.ts";
 
@@ -30,7 +31,8 @@ const refused: readonly (readonly [string, string, RegExp])[] = [
   ["an assignment", child("{ onPick }: { onPick?: () => void }", "<p onClick={() => { onPick = undefined; onPick?.(); }}>x</p>", "onPick={() => {}}"), /An assignment to the handler `onPick`/],
   ["the same attribute before the spread", child(rest, '<p title="own" {...rest} />', "title={text}"), /`title`, written before a spread that could replace it, to which `<Child title={…}>` in .* passes state,/],
   ["the same handler before the spread", child(rest, "<p onClick={() => {}} {...rest} />", "onClick={() => {}}"), /`onClick`, written before a spread that could replace it, to which .* passes a handler,/],
-  ["a second spread after it", child(rest, "<p {...rest} {...{ id: \"a\" }} />", "title={text}"), /A spread after one that holds a live prop, which it could replace,/],
+  ["a second spread after a live URL", child(rest, "<a {...rest} {...{ id: \"a\" }}>x</a>", "href={text}"), /A spread after one that holds a live prop, which it could replace,/],
+  ["a second spread that holds the same name", child(rest, "<p {...rest} {...{ title: \"a\" }} />", "title={text}"), /A spread that holds `title`, which `\{\.\.\.rest\}` before it holds as a live prop, to which/],
   ["the source of a script in a spread", child("{ ...rest }: { src?: string }", "<p><script {...rest} /></p>", "src={text}"), /A spread that gives a `<script>` element the live prop `src`/],
   ["the value of a file input in a spread", child(rest, '<input type="file" {...rest} />', "value={text}"), /`value` bound to state on a file input/],
   ["`srcdoc` in a spread", child(rest, "<iframe {...rest} />", "srcdoc={text}"), /A spread that holds the live prop `srcdoc`/],
@@ -273,9 +275,19 @@ test("the build stops where it calls a handler that a component is given", () =>
 });
 
 test("the build refuses a function that no component of the browser holds", () => {
-  assert.doesNotThrow(() => $takes({ onPick: $given, onClose: undefined }, "a.tsx", "1:2"));
-  assert.throws(() => $takes({ onPick: () => {} }, "a.tsx", "1:2"), /^Error: a\.tsx:1:2: The prop `onPick` holds a function the build cannot send to the browser\./);
-  assert.throws(() => $takes({ children: () => {} }, "a.tsx", "1:2"), /^Error: a\.tsx:1:2: The function between the tags cannot be sent .* such as `textOf=\{…\}`/);
+  assert.doesNotThrow(() => $takes({ onPick: $given, onClose: undefined }, "a.tsx", 12, "Leaf"));
+  const refused = (prop: string, message: RegExp, fix: RegExp): void =>
+    assert.throws(() => $takes({ [prop]: () => {} }, "a.tsx", 12, "Leaf"), (error) => {
+      assert.ok(error instanceof RenderProblem);
+      const { code, file, start } = error.diagnostic;
+      assert.deepEqual([code, file, start], ["SS2025", "a.tsx", 12]);
+      assert.match(error.diagnostic.message, message);
+      assert.match(error.diagnostic.fix ?? "", fix);
+      return true;
+    });
+  refused("onPick", /^The prop `onPick` of this use of `<Leaf>` holds a function the build cannot send to the browser\./, /^Write the handler in .* such as `onPick=\{\(\) => …\}`\.$/);
+  refused("textOf", /^The prop `textOf` of this use of `<Leaf>` holds a function/, /such as `textOf=\{\(…\) => …\}`\.$/);
+  refused("children", /^The function between the tags of this use of `<Leaf>` cannot be sent/, /such as `textOf=\{…\}`/);
 });
 
 const given = 'export function List({ items, onPick, tone }: { items: string[]; onPick?: (item: string) => void; tone: string }) {\n  return <ul>{items.map((item) => <li key={item} title={tone}>{onPick !== undefined ? <b>{item}</b> : <i>{item}</i>}</li>)}</ul>;\n}\n';

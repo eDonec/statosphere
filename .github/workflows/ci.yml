@@ -32,7 +32,27 @@ jobs:
         working-directory: examples/site
       - run: npm run check
       - run: npm run lint
-      - run: npm test
+      # A process that a signal ends says nothing itself, so its core file is kept.
+      - run: mkdir /tmp/cores && sudo sysctl -q -w kernel.core_pattern=/tmp/cores/core.%p
+      - run: ulimit -c unlimited && npm test
+      - if: failure()
+        id: cores
+        run: |
+          cores=$(ls /tmp/cores)
+          if [ -z "$cores" ]; then exit 0; fi
+          echo "found=true" >> "$GITHUB_OUTPUT"
+          (sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends gdb) > /dev/null || true
+          for core in $cores; do
+            echo "== $core"
+            gdb -batch -ex 'info threads' -ex 'thread apply all bt 40' "$(which node)" "/tmp/cores/$core" 2> /dev/null | cut -c1-300 || true
+          done
+          gzip /tmp/cores/*
+      - if: failure() && steps.cores.outputs.found == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cores-node-${{ matrix.node }}
+          path: /tmp/cores
+          retention-days: 30
 
   browser:
     runs-on: ubuntu-latest

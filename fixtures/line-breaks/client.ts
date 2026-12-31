@@ -7,7 +7,7 @@ export function $Pair($root) {
     ($dirty |= 2, b = 2)
   };
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $one = ($n) => $root.querySelector("[data-r=oogn" + $n + "]");
   const $e0 = $one(0);
@@ -55,7 +55,7 @@ export function $Steps($root) {
         const $mask = $dirty;
         $dirty = 0;
         if ($mask & 7) {
-          ($e1.childNodes[1] || !$e1.textContent ? $e1 : $e1.lastChild).textContent = `${count} ${last} ${$d_twice()} ${runs}`;
+          ($e1.childNodes[1] || $e1.querySelector("br") ? $e1 : $e1.lastChild || $e1).textContent = `${count} ${last} ${$d_twice()} ${runs}`;
         }
         if ($mask & 9) {
           $d_twice();

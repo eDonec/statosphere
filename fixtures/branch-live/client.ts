@@ -6,7 +6,7 @@ export function $Card($root) {
   let visits = $p0;
   let $dirty = 2;
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $e0 = $root.querySelector("[data-r=sljv0]");
   const $e1 = $root.querySelector("[data-r=sljv1]");

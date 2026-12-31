@@ -5,7 +5,7 @@ export function $Picker($root) {
   let last = undefined;
   let $dirty = 0;
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $one = ($n) => $root.querySelector("[data-r=ktcu" + $n + "]");
   const $e0 = $one(0);

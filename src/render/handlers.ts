@@ -1,11 +1,13 @@
+import ss2025 from "../compiler/diagnostics/ss2025.ts";
+import { RenderProblem } from "./context.ts";
+import { Refusal } from "./refusal.ts";
+
 export const $given = (): never => {
-  throw new Error("The build called a handler that a component is given. A function under a name such as `onPick` runs in the browser only: call it in a handler, or give one that the build needs a name that does not start with `on`.");
+  throw new Refusal("The build called a handler that a component is given. A function under a name such as `onPick` runs in the browser only: call it in a handler, or give one that the build needs a name that does not start with `on`.");
 };
 
-export function refuseFunction(prop: string, file: string, position: string): never {
-  if (prop === "children") throw new Error(`${file}:${position}: The function between the tags cannot be sent to the browser from here: it is imported, or handed on by another component. Give it under a name of its own, such as \`textOf={…}\`, and call that.`);
-  const [what, form] = prop.startsWith("on") ? ["the handler", "() => …"] : ["it", "(…) => …"];
-  throw new Error(`${file}:${position}: The prop \`${prop}\` holds a function the build cannot send to the browser. Write ${what} in the component that passes it, such as \`${prop}={${form}}\`.`);
+export function refuseFunction(prop: string, file: string, start: number, component?: string): never {
+  throw new RenderProblem({ file, start, end: start, code: ss2025.code, severity: ss2025.severity, message: ss2025.message(prop, component), fix: ss2025.fix(prop, component) });
 }
 
 const declared = new WeakMap<object, object>();
@@ -41,6 +43,6 @@ export function $gives<Value>(value: Value): Value {
   return value;
 }
 
-export function $takes(given: Readonly<Record<string, unknown>>, file: string, position: string): void {
-  for (const [prop, value] of Object.entries(given)) if (typeof value === "function" && value !== $given && !sent.has(value)) refuseFunction(prop, file, position);
+export function $takes(given: Readonly<Record<string, unknown>>, file: string, start: number, component?: string): void {
+  for (const [prop, value] of Object.entries(given)) if (typeof value === "function" && value !== $given && !sent.has(value)) refuseFunction(prop, file, start, component);
 }

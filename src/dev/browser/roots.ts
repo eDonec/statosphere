@@ -15,6 +15,8 @@ export interface RootsOptions<Instance extends Running> {
   fetch(id: string): Promise<void>;
   // `old` is the instance whose place this one takes after an edit. A root may start a behaviour beside its component.
   start(root: Element, id: string, old?: Instance): Instance | undefined;
+  // Runs `attach` for the roots that the page got after its start.
+  batch?(attach: () => void): void;
   // Where a branch can show a root later, and whether a root is there now.
   within(): Element | Document;
   holds(root: Element): boolean;
@@ -100,7 +102,7 @@ function besideComponent<Result>(root: Element, start: () => Result): Result {
   }
 }
 
-export function createRoots<Instance extends Running>({ view, strategies, isReady, fetch, start, within: container, holds }: RootsOptions<Instance>): Roots<Instance> {
+export function createRoots<Instance extends Running>({ view, strategies, isReady, fetch, start, batch, within: container, holds }: RootsOptions<Instance>): Roots<Instance> {
   const component: Part<Instance> = { idOf, loadOf: (root) => root.getAttribute("data-l"), run: (_, start) => start(), running: new Map(), waiting: new Map() };
   const behaviour: Part<Instance> = {
     idOf: besideOf,
@@ -277,7 +279,9 @@ export function createRoots<Instance extends Running>({ view, strategies, isRead
     if (observer !== undefined) return;
     observer = new (view().MutationObserver)(() => {
       const shown = [...container().querySelectorAll("[data-c]")].filter((root) => !seen.has(root) && holds(root));
-      if (shown.length > 0) attach(shown);
+      if (shown.length === 0) return;
+      if (batch === undefined) attach(shown);
+      else batch(() => attach(shown));
     });
     observer.observe(container(), { childList: true, subtree: true });
   };

@@ -104,6 +104,7 @@ for (const file of files) await copyFile(`dist/_stato/${file}`, `out/blocks/${fi
 
 - `assets` is the address where you serve the files of `dist/_stato/`: a path from the root of the host, such as `/blocks/`, or a whole `https://` address. A relative one, `./blocks/`, is refused. The scripts, stylesheets and imported images of the page point there, and `files` lists those it needs.
 - `csp: {}` writes the default policy, no `csp` none.
+- `SS2022` rejects where a script keeps a value that a module of the library changes as it loads. Where your program or a page changes it later, `SS2023` is a warning.
 - An error rejects, with a `code`, and stops only this page. Check your data first: props are trusted. Links are not checked.
 - Inside the package itself, `my-blocks` is imported by its own name, through `exports`.
 

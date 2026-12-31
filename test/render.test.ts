@@ -793,7 +793,7 @@ describe("$b", () => {
       throw thrown;
     };
     const message =
-      "box.tsx:3:7: `<Card>` in this branch could not be rendered: Cannot read properties of null (reading 'name'). A side is rendered by the build whether or not it is shown, so everything it reads must have a value while it is hidden too, as in `user?.name`.";
+      "SS2080  box.tsx:3:7\n`<Card>` in this branch could not be rendered: Cannot read properties of null (reading 'name'). A side is rendered by the build whether or not it is shown, so everything it reads must have a value while it is hidden too, as in `user?.name`. See `npx statosphere guide SS2080`.";
     const check = (error: unknown): boolean => {
       assert.ok(error instanceof Error);
       assert.equal(error.message, message);
@@ -973,7 +973,7 @@ describe("$rows", () => {
     });
     const ctx = createContext(site);
     const message =
-      "src/a.tsx:4:9: A row without an item could not be rendered: Cannot read properties of null (reading 'slice'). The build renders one such row for each list, which the browser copies for a new item, so what a component or a context in it reads must allow `null`, as in `items ?? []` or `user?.name`.";
+      "SS2080  src/a.tsx:4:9\nA row without an item could not be rendered: Cannot read properties of null (reading 'slice'). The build renders one such row for each list, which the browser copies for a new item, so what a component or a context in it reads must allow `null`, as in `items ?? []` or `user?.name`. See `npx statosphere guide SS2080`.";
     await assert.rejects(async () => part($rows(ctx, "src/a.tsx", 1, 2, "x0", [], () => $row(1, new Html("<li></li>")), broken, [], false, "4:9")), { message, cause: thrown });
   });
 

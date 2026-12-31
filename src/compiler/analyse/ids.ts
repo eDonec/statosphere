@@ -1,17 +1,18 @@
 import { createHash } from "node:crypto";
 import { basename, resolve } from "node:path";
 import { modulePath } from "../source-packages.ts";
-import { formName } from "./forms.ts";
 import type { AnalyseInput, Work } from "./index.ts";
-import type { ComponentModel } from "./model.ts";
+import type { BindingTarget, ComponentModel } from "./model.ts";
 import { listsIn } from "./rows.ts";
+
+const plainName = (name: string): string => name.replace(/\$\$\d+$/, "");
 
 export function idKey(
   input: Pick<AnalyseInput, "file" | "root" | "srcDir">,
-  component: { name: string; exportName: string | undefined },
+  component: { name: string; exportName: string | undefined; variant?: string },
 ): string {
   const path = modulePath(input.srcDir, resolve(input.root, input.file));
-  return `${path}#${component.exportName ?? component.name}`;
+  return `${path}#${plainName(component.exportName ?? component.name)}${component.variant ? `\n${component.variant}` : ""}`;
 }
 
 export function idOf(key: string, letters: number): string {
@@ -21,7 +22,7 @@ export function idOf(key: string, letters: number): string {
 
 export function componentId(key: string, name: string, letters: number, dev: boolean): string {
   const id = idOf(key, letters);
-  return dev ? `${name.replaceAll("$", "_")}_${id}` : id;
+  return dev ? `${plainName(name).replaceAll("$", "_")}_${id}` : id;
 }
 
 export function contextId(input: Pick<AnalyseInput, "root" | "srcDir" | "dev">, context: { file: string; name: string }): string {
@@ -35,9 +36,8 @@ export function markerOf(component: { id: string; dev: boolean }, marker: number
 export function setIds(work: Work): void {
   for (const component of work.components) {
     if (!component.live) continue;
-    const name = formName(component.name, component.form);
-    const key = idKey(work.input, { name, exportName: component.exportName && formName(component.exportName, component.form) });
-    component.id = work.input.ids?.get(key) ?? componentId(key, name, 4, component.dev);
+    const key = idKey(work.input, component);
+    component.id = work.input.ids?.get(key) ?? componentId(key, component.name, 4, component.dev);
   }
 }
 
@@ -70,7 +70,7 @@ export function longerIds(components: readonly Registered[], dev = false): Map<s
   for (const letters of lengths) {
     for (const { key, name } of groups.flat()) ids.set(key, componentId(key, name, letters, dev));
     groups = groupsOf(groups.flat(), ({ key, id }) => ids.get(key) ?? id);
-    const [named] = groups.map((group) => group.filter(({ key }) => !/\$\$\d+$/.test(key))).filter((group) => group.length > 1);
+    const [named] = groups.map((group) => group.filter(({ key }) => !key.includes("\n"))).filter((group) => group.length > 1);
     if (named === undefined) continue;
     const names = named.map((component) => `${component.name} in ${component.file}`).join(" and ");
     throw new Error(`The components ${names} have the same id, ${ids.get(named[0]?.key ?? "")}, even at five letters. Rename one of them.`);
@@ -82,5 +82,12 @@ export function longerIds(components: readonly Registered[], dev = false): Map<s
 export const isSideComponent = (component: ComponentModel, marker: number): boolean =>
   component.conditionals.some(({ sides }) => sides.some((side) => side.marker === marker && side.component !== undefined));
 
+const targetsAt = (component: ComponentModel, marker: number): readonly BindingTarget[] =>
+  [component, ...listsIn(component)].flatMap(({ bindings }) => bindings).flatMap(({ element, target }) => (element === marker ? [target] : []));
+
+export const isHanded = (component: ComponentModel, marker: number): boolean =>
+  component.gives.some(({ element }) => element === marker) || targetsAt(component, marker).some(({ kind }) => kind === "pass");
+
+// Whether a component writes the element.
 export const isPassed = (component: ComponentModel, marker: number): boolean =>
-  component.gives.some(({ element }) => element === marker) || [component, ...listsIn(component)].flatMap(({ bindings }) => bindings).some(({ element, target }) => element === marker && target.kind === "pass");
+  isHanded(component, marker) || targetsAt(component, marker).some((target) => target.kind === "behaviour" && target.given);

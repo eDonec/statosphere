@@ -6,8 +6,9 @@ import { type RenderContext, reportOnce } from "./context.ts";
 import { $select, $textarea } from "./controls.ts";
 import { $given, refuseFunction } from "./handlers.ts";
 import { $nl, $t, type HeldName, join, type Part, write } from "./html.ts";
-import { followsState, placeOfLink } from "./slot.ts";
+import { adderOf, followsState, placeOfLink } from "./slot.ts";
 import { $d, type Island } from "./serialize.ts";
+import { Refusal } from "./refusal.ts";
 
 type Given = Readonly<Record<string, unknown>>;
 
@@ -15,7 +16,7 @@ type Given = Readonly<Record<string, unknown>>;
 const isOfGiven = (name: string): boolean => /^[^/]+\/[\w$/-]+$/.test(name);
 
 function refuse(tag: string, name: string, reason: string, file: string, position: string, held = false): never {
-  throw new Error(`${file}:${position}: ${held ? `This tag is written as \`<${tag}>\` and is given` : `The spread on this \`<${tag}>\` holds`} ${name === "children" ? "" : "the attribute "}\`${name}\`. ${reason}.`);
+  throw new Refusal(`${file}:${position}: ${held ? `This tag is written as \`<${tag}>\` and is given` : `The spread on this \`<${tag}>\` holds`} ${name === "children" ? "" : "the attribute "}\`${name}\`. ${reason}.`);
 }
 
 // The object of a spread, which must not hold an attribute that the browser writes from the state before it.
@@ -23,7 +24,8 @@ export function $without(given: Given | null | undefined, tag: string, names: re
   const lower = names.map((name) => name.toLowerCase());
   const found = Object.keys(given ?? {}).find((name) => lower.includes(name.toLowerCase()));
   if (found !== undefined && part !== undefined) {
-    throw new Error(`${file}:${position}: \`${part}\` is given the attribute \`${found}\`. Its \`<${tag}>\` takes that attribute from state, written before the spread, and the browser would write the state over the given value. Leave \`${found}\` out where \`<${part}>\` is used, or write it after the spread in \`${part}\`.`);
+    const from = adderOf(given ?? {}, found);
+    throw new Refusal(`${file}:${position}: \`${part}\` is given the attribute \`${found}\`${from === undefined ? "" : ` by the \`<Slot>\` in ${from}`}. Its \`<${tag}>\` takes that attribute from state, written before the spread, and the browser would write the state over the given value. Leave \`${found}\` out ${from === undefined ? `where \`<${part}>\` is used` : `on that \`<Slot>\``}, or write it after the spread in \`${part}\`.`);
   }
   if (found !== undefined) refuse(tag, found, "The element binds that attribute to state before the spread, and the browser would write it over this value. Write the attribute after the spread, or leave it out of the object", file, position);
   return given;
@@ -42,7 +44,7 @@ export function $s(tag: string, given: Given, ctx: RenderContext, file: string, 
       behaviour = $use(ctx, value, file, start, position, own?.load, own?.root);
       continue;
     }
-    if (/^on/i.test(name) && typeof value === "function") refuseFunction(name, file, position);
+    if (/^on/i.test(name) && typeof value === "function") refuseFunction(name, file, start);
     const reason = spreadProblem(name);
     if (reason !== undefined) refuse(tag, name, reason, file, position, own?.held);
     const lower = name.toLowerCase();

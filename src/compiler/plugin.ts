@@ -2,7 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire, isBuiltin } from "node:module";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type BuildFailure, build as esbuild, type Loader, type Message, type OnLoadResult, type OnResolveArgs, type PartialMessage, type Plugin, type PluginBuild } from "esbuild";
+import { type BuildFailure, build as esbuild, type Loader, type Message, type OnLoadResult, type OnResolveArgs, type OnResolveResult, type PartialMessage, type Plugin, type PluginBuild } from "esbuild";
 import { urlOfFile } from "../render/tokens.ts";
 import { assetToken } from "./asset-token.ts";
 import type { Route } from "../router/routes.ts";
@@ -14,7 +14,7 @@ import { type Analysis, analyse, refusalOf } from "./analyse/index.ts";
 import { readsFacts } from "./analyse/load.ts";
 import { givenPlaces, type Followed, followPasses, heldIn, type ModulePasses, modulePasses, type SitePasses } from "./analyse/passes.ts";
 import type { GivenPlace } from "./ts/elements.ts";
-import { followPlaces, type Places } from "./analyse/places.ts";
+import { followSite, type Places } from "./analyse/places.ts";
 import type { Diagnostic } from "./diagnostics/index.ts";
 import { composed, isOpen } from "./emit-client/compose.ts";
 import { corePrefix, devModule, emitClient, emitWhole, ownPrefix } from "./emit-client/index.ts";
@@ -69,6 +69,8 @@ export interface ModuleRecord {
   // A plugin of the site writes it.
   written?: true;
   imports: readonly ModuleImport[];
+  // The files that its client code asks for, with what the build itself does not load.
+  reads?: readonly string[];
 }
 
 export interface OutputAsset {
@@ -90,7 +92,11 @@ export interface ServerPluginOptions {
   root: string;
   srcDir: SourceRoot;
   library?: boolean;
+  package?: string | undefined;
+  // The code of a test, which may set a function again before it renders.
+  testing?: boolean;
   routes: readonly Route[];
+  startsApart?(): boolean;
   others?: readonly string[];
   pages?: readonly string[];
   rootLayout: string | undefined;
@@ -131,6 +137,7 @@ export interface ClientPluginOptions {
   queries: Queries;
   srcDir: SourceRoot;
   library?: boolean;
+  once?(): ReadonlySet<string>;
   plainUrls: boolean;
   diagnostics: Diagnostic[];
   assets: Map<string, Uint8Array>;
@@ -227,7 +234,7 @@ export interface Compiled {
   typed: boolean;
   imports: readonly string[];
   trees: readonly string[];
-  records: readonly ModuleImport[];
+  records: Pick<ModuleRecord, "imports" | "reads">;
   code: string;
   ranges: readonly CopiedRange[];
   component: boolean;
@@ -292,17 +299,35 @@ function idsFor(ids: ReadonlyMap<string, string>, srcDir: SourceRoot, path: stri
   return JSON.stringify([...ids].filter(([key]) => key.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
-function renderEntrySource(routes: readonly Route[]): string {
-  const files = [...new Set(routes.flatMap((route) => [route.file, ...route.layouts]))].sort((a, b) =>
-    a < b ? -1 : a > b ? 1 : 0,
-  );
+export const routeFiles = (routes: readonly Route[]): string[] => [...new Set(routes.flatMap((route) => [route.file, ...route.layouts]))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+export const isData = (module: string): boolean => {
+  const file = module.replace(variantSuffix, "");
+  return !file.includes(":") && (assetFilter.test(file) || /\.(?:css|json)$/i.test(file));
+};
+
+export const startPrefix = "stato:start/";
+
+function renderEntrySource(routes: readonly Route[], startsApart: boolean): string {
+  const files = routeFiles(routes);
   const names = new Map(files.map((file, index) => [file, `m${index}`]));
-  const lines = files.map((file) => `import * as ${names.get(file)} from ${JSON.stringify(`./${file}`)};`);
+  const lines = files.map((file) => (startsApart ? `import { m as ${names.get(file)} } from ${JSON.stringify(`${startPrefix}${file}`)};` : `import * as ${names.get(file)} from ${JSON.stringify(`./${file}`)};`));
   const entries = routes.map(
     (route) =>
       `  ${JSON.stringify(route.pattern)}: { module: ${names.get(route.file)}, layouts: [${route.layouts.map((l) => names.get(l)).join(", ")}] },`,
   );
   return `${lines.join("\n")}\nexport const routes = {\n${entries.join("\n")}\n};\n`;
+}
+
+function setupApart(build: PluginBuild, root: string, fileAt: (file: string, suffix: string) => OnResolveResult | Promise<OnResolveResult>): void {
+  build.onResolve({ filter: /^stato:apart\// }, (args) => ({ path: args.path.slice("stato:".length), namespace: "stato" }));
+  build.onLoad({ filter: /^apart\//, namespace: "stato" }, (args) => ({ contents: `import ${JSON.stringify(args.path)};\n`, resolveDir: root, loader: "js" }));
+  build.onResolve({ filter: /^stato:once\// }, (args) => ({ path: args.path.slice("stato:".length), namespace: "stato" }));
+  build.onLoad({ filter: /^once\//, namespace: "stato" }, (args) => ({ contents: `export const once = () => require(${JSON.stringify(args.path.replace("once", "apart"))});\n`, resolveDir: root, loader: "js" }));
+  build.onResolve({ filter: /^apart\// }, (args) => {
+    const [, file = "", suffix = ""] = /^apart\/(.*?)(\?.*)?$/.exec(args.path) ?? [];
+    return file.startsWith("stato:") ? { path: file.slice("stato:".length), namespace: "stato", suffix } : fileAt(file, suffix);
+  });
 }
 
 function cssPath(specifier: string, importer: string, root: string, aliases: Aliases): string {
@@ -371,6 +396,7 @@ interface Site {
   tags: SitePasses["tags"];
   together: SitePasses["together"];
   doubted: SitePasses["doubted"];
+  lost: SitePasses["lost"];
 }
 
 // What the builds of one server plugin share: the build of a site finds its modules in the first and has them all as entries in the second.
@@ -482,9 +508,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
     if (asked.size > 0) session.include(new Map([...asked.keys()].map((path) => [path, written.typedName(path)])));
     for (const path of own) {
       if (!modules.has(path) || written.get(path)?.compiled === true) continue;
-      record.modules.set(toRootPath(root, path), { component: false, written: true, imports: await recordsOf(path, runtimeImports(session.tree(path)), new Set()) });
+      record.modules.set(toRootPath(root, path), { component: false, written: true, ...(await recordsOf(path, runtimeImports(session.tree(path)), new Set(), new Set())) });
     }
-    const links = linksTo({ live: new Map(), places: new Map(), contexts: new Map(), tags: new Map(), together: new Map(), doubted: new Set() });
+    const links = linksTo({ live: new Map(), places: new Map(), contexts: new Map(), tags: new Map(), together: new Map(), doubted: new Set(), lost: new Map() });
     const find = (specifier: string, name: string, importer: string): Fact | undefined => {
       const file = fileOf(specifier, importer);
       return file === undefined ? undefined : findFact(file, name, links);
@@ -517,7 +543,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       }
       if (changed) found = followPasses(modules, find);
     }
-    return { ...found, places: followPlaces(modules, find, found) };
+    return followSite(modules, find, found);
   };
 
   const importedFacts = async (path: string, specifiers: readonly string[], site: Site): Promise<Map<string, Facts>> => {
@@ -546,6 +572,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
     followed ??= findFollowed();
     const site = await followed;
     const { live, places, contexts, tags, doubted } = site;
+    const lost = site.lost.get(path);
     const values = tagValues(path, site, linksTo(site));
     const handed = handedIn(path, tags);
     const given = values === undefined && handed.length === 0 ? "" : JSON.stringify([handed, [...(values ?? [])].map(([component, held]) => [component, [...held.tags], held.together.map((given) => [...given])])]);
@@ -563,9 +590,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       });
       const moving = [...contexts].flatMap(([other, named]) => {
         const name = toRootPath(root, other);
-        return reached.has(name) ? [JSON.stringify([name, ...[...named].map(([context, { fields, fixed, unread, written, functions, asked }]) => [context, [...asked].sort(), [...fields.keys()].sort(), [...unread].sort(), [...written].sort(), [...functions].map(([field, { readers }]) => [field, ...[...readers].map((reader) => toRootPath(root, reader)).sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)), ...[...fixed.keys()].sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1))])] : [];
+        return reached.has(name) ? [JSON.stringify([name, ...[...named].map(([context, { fields, fixed, first, unread, written, functions, asked }]) => [context, [...asked].sort(), [...fields.keys()].sort(), [...first].sort(), [...unread].sort(), [...written].sort(), [...functions].map(([field, { readers }]) => [field, ...[...readers].map((reader) => toRootPath(root, reader)).sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)), ...[...fixed.keys()].sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1))])] : [];
       });
-      return [...found.sort(), "", ...placed.sort(), "", ...moving.sort(), String(doubted.has(path)), given].join("\n");
+      return [...found.sort(), "", ...placed.sort(), "", ...moving.sort(), String(doubted.has(path)), JSON.stringify(lost ?? []), given].join("\n");
     };
     const previous = cache.get(file);
     const fresh = previous?.ids === ids && previous.followed === followedBy(previous.imports) && ((own === undefined && contexts.size === 0) || previous.diagnostics.length === 0) && (options.cache !== undefined || previous.analysis.source === session.tree(path).text);
@@ -586,7 +613,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       },
     };
     const module = written.get(path);
-    const analysed = reading(file, () => analyse({ file, path, root, srcDir, tree, session: noting, queries, pageModule, ids: options.ids, dev: options.dev ?? false, rootLayout, facts, followed: own, contexts: contexts.get(path), tags: values, ...(used === undefined ? {} : { places: used }) }));
+    const analysed = reading(file, () => analyse({ file, path, root, srcDir, tree, session: noting, queries, pageModule, ids: options.ids, dev: options.dev ?? false, rootLayout, facts, followed: own, contexts: contexts.get(path), tags: values, lost, ...(used === undefined ? {} : { places: used }) }));
     const analysis: Analysis = module === undefined ? analysed : { ...analysed, written: { plugin: module.plugin, address: module.address, resolveDir: module.resolveDir, pluginData: module.pluginData } };
     const emitted = reading(file, () => emitServer({
       file,
@@ -596,10 +623,18 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       pageModule,
       rootLayout,
       library: options.library === true,
+      isSite: (specifier) => {
+        const target = fileOf(specifier, path);
+        return target !== undefined && isSiteModule(target);
+      },
+      comparesHandlers: options.library !== true && options.testing !== true,
+      comparesValues: options.testing !== true,
+      package: options.package,
       named: handed,
       treeOf: (other) => noting.tree(resolve(root, other)),
     }));
-    const clientOnly = new Set(analysis.model.clientOnlyImports.flatMap((range) => importSpecifierAt(tree, range.start) ?? []));
+    const specifiersOf = (ranges: Analysis["model"]["clientImports"]): Set<string> => new Set(ranges.flatMap((range) => importSpecifierAt(tree, range.start) ?? []));
+    const clientOnly = specifiersOf(analysis.model.clientOnlyImports);
     const typed = usesFacts || analysis.model.tags.length > 0 || analysis.model.stores.length > 0 || analysis.model.components.some((component) => component.live);
     const imports = await importedFiles(path, typed);
     const compiled: Compiled = {
@@ -608,7 +643,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       typed,
       imports,
       trees: [...trees],
-      records: await recordsOf(path, runtimeImports(tree), clientOnly),
+      records: await recordsOf(path, runtimeImports(tree), clientOnly, specifiersOf(analysis.model.clientImports)),
       code: emitted.code,
       ranges: emitted.ranges,
       component: analysis.model.components.length > 0,
@@ -641,12 +676,15 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
 
   build.onEnd(({ errors }) => placeInSource(root, errors, written));
 
+  setupApart(build, root, (file, suffix) => ({ path: resolve(root, file), suffix }));
   build.onResolve({ filter: /^stato:render-entry$/ }, () => ({ path: "render-entry", namespace: "stato" }));
   build.onLoad({ filter: /^render-entry$/, namespace: "stato" }, () => ({
-    contents: renderEntrySource(options.routes),
+    contents: renderEntrySource(options.routes, options.startsApart?.() === true),
     resolveDir: root,
     loader: "js",
   }));
+  build.onResolve({ filter: /^stato:start\// }, (args) => ({ path: args.path.slice("stato:".length), namespace: "stato" }));
+  build.onLoad({ filter: /^start\//, namespace: "stato" }, (args) => ({ contents: `import * as m from ${JSON.stringify(args.path.replace("start", "."))};\nexport { m };\n`, resolveDir: root, loader: "js" }));
 
   build.onResolve({ filter: cssFilter }, (args) => {
     const importer = importerPath(args);
@@ -793,7 +831,13 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
     return [...seen].map((file) => toRootPath(root, file));
   };
 
-  const recordsOf = async (path: string, specifiers: readonly string[], clientOnly: ReadonlySet<string>): Promise<ModuleImport[]> => {
+  const readsOf = (paths: Iterable<string>, own: string): Pick<ModuleRecord, "reads"> => {
+    const reads = [...new Set(paths)].filter((path) => path !== own).map((path) => toRootPath(root, path));
+    return reads.length === 0 ? {} : { reads };
+  };
+
+  const recordsOf = async (path: string, specifiers: readonly string[], clientOnly: ReadonlySet<string>, client: ReadonlySet<string>): Promise<Pick<ModuleRecord, "imports" | "reads">> => {
+    const reads = new Set<string>();
     const records: ModuleImport[] = [];
     const seen = new Set<string>([path]);
     for (const specifier of specifiers) {
@@ -805,9 +849,10 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       const resolved = await resolveSite(specifier, path);
       if (resolved === undefined) continue;
       records.push({ kind: "module", file: toRootPath(root, resolved) });
+      if (client.has(specifier)) reads.add(resolved);
       if (clientOnly.has(specifier)) records.push(...(await clientCss(resolved, seen)));
     }
-    return records;
+    return { imports: records, ...readsOf([...reads, ...seen], path) };
   };
 
   build.onLoad({ filter: siteModuleFilter }, async (args) => {
@@ -819,7 +864,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       followed ??= findFollowed();
       await followed;
       record.behaviours.add(file);
-      record.modules.set(file, { component: true, imports: await clientCss(args.path, new Set()) });
+      const seen = new Set<string>();
+      const imports = await clientCss(args.path, seen);
+      record.modules.set(file, { component: true, imports, ...readsOf(seen, args.path) });
       const { id } = behaviourOf({ file, root, srcDir, ids: options.ids, dev: options.dev ?? false });
       return { contents: behaviourStub(id, file), loader: "js", resolveDir: dirname(args.path) };
     }
@@ -836,7 +883,7 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
     options.models.set(file, compiled.analysis);
     record.codes.set(file, compiled.code);
     record.ranges.set(file, compiled.ranges);
-    record.modules.set(file, { component: compiled.component, ...(compiled.notes ? { notes: true } : {}), ...(written.get(path) === undefined ? {} : { written: true }), imports: compiled.records });
+    record.modules.set(file, { component: compiled.component, ...(compiled.notes ? { notes: true } : {}), ...(written.get(path) === undefined ? {} : { written: true }), ...compiled.records });
     const isKnown = (found: Diagnostic): boolean => record.diagnostics.some(({ code, file, start }) => code === found.code && file === found.file && start === found.start);
     record.diagnostics.push(...compiled.diagnostics.filter((found) => !isKnown(found)));
     return { contents: compiled.code, loader: "ts", resolveDir };
@@ -854,6 +901,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
     return written.get(path)?.compiled === true ? { ...result, ...(await load(path, resolveDir)) } : undefined;
   });
 }
+
+// An entry whose modules run in functions, in the order of their imports: a `require` that is never called makes esbuild write them so, and is dropped.
+const inFunctions = (contents: string): string => contents + [...contents.matchAll(/^(?:import|export)\b[^"]*("[^"\n]*");/gm)].map(([, specifier], at) => `const once${at} = () => require(${specifier});\n`).join("");
 
 export const frameEntryPath = "stato:own/frame";
 
@@ -878,6 +928,7 @@ function helperFile(name: string): string {
 
 export const partSuffix = "?part=";
 const ownSuffix = "?own=";
+const formNumber = /\$\$\d+$/;
 export const variantSuffix = /\?(?:part|own)=.*$/;
 
 const stub = (part: string) => ({ contents: `export const $${part} = () => {};\nexport const $on_${part} = () => {};`, loader: "js" as const });
@@ -945,18 +996,22 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     return kept.some(isAssignable) ? undefined : [...new Set(kept.flatMap(topLevelNames))];
   };
 
+  setupApart(build, root, (file, suffix) => fileAt(file, suffix));
   build.onResolve({ filter: /^stato:component\// }, (args) => ({ path: args.path.slice("stato:".length), namespace: "stato" }));
   build.onLoad({ filter: /^component\//, namespace: "stato" }, (args) => {
     const component = byId.get(args.path.slice("component/".length));
     if (component === undefined) throw new Error(`No live component has the id in ${args.path}.`);
     const whole = component.behaviour === true ? undefined : composed(options.models(), component.file, component.name, component.shown && new Set(component.shown));
-    if (whole !== undefined) return { contents: whole, resolveDir: root, loader: "js" };
+    const written = options.once?.().has(`stato:${args.path}`) === true ? inFunctions : (contents: string): string => contents;
+    if (whole !== undefined) return { contents: written(whole), resolveDir: root, loader: "js" };
     const module = writtenAt(component.file) === undefined ? resolve(root, component.file).split(sep).join("/") : `stato:written/${component.file}`;
     return {
       contents:
-        component.behaviour === true
-          ? `import attach from ${JSON.stringify(module)};\nexport default (root) => attach(root, root.dataset.p && JSON.parse(root.dataset.p));\n`
-          : `export { $${component.name} as default } from ${JSON.stringify(splitNames(component.file) === undefined ? module : `${ownPrefix}${component.file}#${component.name}`)};\n`,
+        written(component.behaviour === true
+          ? options.devUrl !== undefined
+            ? `import attach from ${JSON.stringify(module)};\nexport default (root) => { const p = root.dataset.p && JSON.parse(root.dataset.p), go = () => { end = attach(root, p); }; let end; root.$h ? root.$h(go) : go(); return () => end?.(); };\n`
+            : `import attach from ${JSON.stringify(module)};\nexport default (root) => attach(root, root.dataset.p && JSON.parse(root.dataset.p));\n`
+          : `export { $${component.name} as default } from ${JSON.stringify(splitNames(component.file) === undefined ? module : `${ownPrefix}${component.file}#${component.name}`)};\n`),
       resolveDir: root,
       loader: "js",
     };
@@ -990,7 +1045,13 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     effects.set(path, asked);
     return { path, sideEffects: await asked, ...(suffix === undefined ? {} : { suffix }) };
   };
-  const ownAt = (file: string, name: string) => fileAt(file, `${ownSuffix}${name}`);
+  // The address is part of the hash in the name of a chunk, so it holds no number of a form, which another page can change.
+  const addressOf = ({ name, variant, id }: { name: string; variant: string; id: string }): string => `${name.replace(formNumber, "")}${variant === "" ? "" : `$$${id}`}`;
+  const formAt = (file: string, address: string): string => options.models().get(file)?.model.components.find((component) => addressOf(component) === address)?.name ?? address;
+  const ownAt = (file: string, name: string) => {
+    const component = options.models().get(file)?.model.components.find((one) => one.name === name);
+    return fileAt(file, `${ownSuffix}${component === undefined ? name : addressOf(component)}`);
+  };
   build.onResolve({ filter: /^stato:own\/.*#/ }, ({ path }) => {
     const [file = "", name = ""] = path.slice(ownPrefix.length).split("#");
     return ownAt(file, name);
@@ -1089,7 +1150,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   build.onLoad({ filter: siteModuleFilter }, ({ path, namespace, suffix }) => {
     if (namespace !== "file" || !isSiteModule(path)) return undefined;
     return reading(toRootPath(root, path), () => {
-      if (suffix.startsWith(ownSuffix)) return wholeOf(path, dirname(path), suffix.slice(ownSuffix.length));
+      if (suffix.startsWith(ownSuffix)) return wholeOf(path, dirname(path), formAt(toRootPath(root, path), suffix.slice(ownSuffix.length)));
       return suffix.startsWith(partSuffix) ? partOf(path, suffix.slice(partSuffix.length), dirname(path)) : wholeOf(path, dirname(path));
     });
   });

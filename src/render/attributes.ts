@@ -4,6 +4,7 @@ import { fileForm, isInternal } from "../router/routes.ts";
 import { type RenderContext, stateOf } from "./context.ts";
 import { isPropertyName, isWholeValue } from "./css.ts";
 import { escapeAttribute } from "./html.ts";
+import { Refusal } from "./refusal.ts";
 
 function write(name: string, value: string): string {
   return ` ${name}="${escapeAttribute(value)}"`;
@@ -40,7 +41,7 @@ export function styleText(value: unknown): string {
 export const $words = (value: unknown, style: boolean): unknown => (typeof value !== "object" || value === null ? value : style ? styleText(value) : classList(value));
 
 function refuseFunction(name: string): never {
-  throw new Error(`The attribute \`${name}\` is given a function. An attribute is a text, so call the function and give what it returns, \`${name}={${name}(…)}\`.`);
+  throw new Refusal(`The attribute \`${name}\` is given a function. An attribute is a text, so call the function and give what it returns, \`${name}={${name}(…)}\`.`);
 }
 
 export function $a(name: string, value: unknown): string {

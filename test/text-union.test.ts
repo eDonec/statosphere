@@ -26,8 +26,8 @@ test("a text of a union is written by the statement of a string, and that of a n
   const code = (file: string): string => /[^\n]*textContent = v;/.exec(emitter.emit(file).client?.code ?? "")?.[0] ?? "none";
   const [plain = "none", ...unions] = taken.map((_, at) => code(`taken${at}.tsx`));
   for (const union of unions) equal(union ?? "", plain);
-  match(plain, /!\$e1\.textContent/);
-  match(code("number.tsx") ?? "", /lastChild \|\| \$e1\)/);
+  match(plain, /\$e1\.querySelector\("br"\)/);
+  match(code("number.tsx") ?? "", /childNodes\[1\] \? \$e1 : \$e1\.lastChild \|\| \$e1\)/);
   match(emitter.emit("attribute.tsx").client?.code ?? "", /removeAttribute\("title"\)/);
 });
 

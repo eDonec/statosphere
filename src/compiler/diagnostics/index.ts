@@ -34,6 +34,9 @@ import ss1400 from "./ss1400.ts";
 import ss1300 from "./ss1300.ts";
 import ss1301 from "./ss1301.ts";
 import ss1310 from "./ss1310.ts";
+import ss1330 from "./ss1330.ts";
+import ss1331 from "./ss1331.ts";
+import ss1332 from "./ss1332.ts";
 import ss1420 from "./ss1420.ts";
 import ss1900 from "./ss1900.ts";
 import ss2001 from "./ss2001.ts";
@@ -44,11 +47,20 @@ import ss2005 from "./ss2005.ts";
 import ss2006 from "./ss2006.ts";
 import ss2010 from "./ss2010.ts";
 import ss2020 from "./ss2020.ts";
+import ss2021 from "./ss2021.ts";
+import ss2022 from "./ss2022.ts";
+import ss2023 from "./ss2023.ts";
+import ss2024 from "./ss2024.ts";
+import ss2025 from "./ss2025.ts";
+import ss2026 from "./ss2026.ts";
+import ss2027 from "./ss2027.ts";
+import ss2028 from "./ss2028.ts";
 import ss2030 from "./ss2030.ts";
 import ss2040 from "./ss2040.ts";
 import ss2050 from "./ss2050.ts";
 import ss2060 from "./ss2060.ts";
 import ss2070 from "./ss2070.ts";
+import ss2080 from "./ss2080.ts";
 import ss3010 from "./ss3010.ts";
 import ss3020 from "./ss3020.ts";
 import ss3030 from "./ss3030.ts";
@@ -116,6 +128,9 @@ const all: readonly DiagnosticDefinition[] = [
   ss1300,
   ss1301,
   ss1310,
+  ss1330,
+  ss1331,
+  ss1332,
   ss1420,
   ss1900,
   ss2001,
@@ -126,11 +141,20 @@ const all: readonly DiagnosticDefinition[] = [
   ss2006,
   ss2010,
   ss2020,
+  ss2021,
+  ss2022,
+  ss2023,
+  ss2024,
+  ss2025,
+  ss2026,
+  ss2027,
+  ss2028,
   ss2030,
   ss2040,
   ss2050,
   ss2060,
   ss2070,
+  ss2080,
   ss3010,
   ss3020,
   ss3030,
@@ -179,4 +203,14 @@ export function format(diagnostic: Diagnostic, fileText: string): string {
   const lead = text.slice(0, column - 1).replace(/[^\t]/g, " ");
   const width = Math.max(1, Math.min(diagnostic.end, line.end) - start);
   return print(diagnostic, line.number, column, [`  ${gutter} | ${text}`, `  ${" ".repeat(gutter.length)} | ${lead}${"^".repeat(width)}`]);
+}
+
+export function unique(diagnostics: readonly Diagnostic[]): Diagnostic[] {
+  const seen = new Set<string>();
+  return diagnostics.filter((d) => {
+    const key = JSON.stringify([d.code, d.file, d.start, d.end, d.message]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }

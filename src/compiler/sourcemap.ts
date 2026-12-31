@@ -2,7 +2,7 @@ import type { CopiedRange } from "./splice.ts";
 
 const digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-function vlq(value: number): string {
+export function writeVlq(value: number): string {
   let rest = value < 0 ? (-value << 1) | 1 : value << 1;
   let out = "";
   do {
@@ -11,6 +11,16 @@ function vlq(value: number): string {
     out += digits[rest > 0 ? digit | 32 : digit];
   } while (rest > 0);
   return out;
+}
+
+export function readVlq(text: string): { value: number; length: number } {
+  let value = 0;
+  let length = 0;
+  for (let digit = 32; (digit & 32) !== 0 && length < text.length; length++) {
+    digit = digits.indexOf(text[length] as string);
+    value |= (digit & 31) << (5 * length);
+  }
+  return { value: (value & 1) === 1 ? -(value >>> 1) : value >>> 1, length };
 }
 
 function positions(text: string): (offset: number) => { line: number; column: number } {
@@ -42,7 +52,7 @@ export function sourceMap(name: string, source: string, code: string, ranges: re
       lines.push([]);
       column = 0;
     }
-    lines.at(-1)?.push(vlq(to.column - column) + vlq(0) + vlq(from.line - sourceLine) + vlq(from.column - sourceColumn));
+    lines.at(-1)?.push(writeVlq(to.column - column) + writeVlq(0) + writeVlq(from.line - sourceLine) + writeVlq(from.column - sourceColumn));
     column = to.column;
     sourceLine = from.line;
     sourceColumn = from.column;

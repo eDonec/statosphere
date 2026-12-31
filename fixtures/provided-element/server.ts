@@ -15,7 +15,7 @@ export function TabGroup({ first, children }: { first: string; children: Childre
 
 export function Tab({ name }: { name: string }, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $data = $island("auto")) {
   $ctx.used($file);
-  const tabs = $get($ctx, Tabs, $file, 596, 606, "21:16");
+  const tabs = $get($ctx, Tabs, $file, 596, 606, "21:16", "tab");
   return $h("<button type=\"button\"", $a("aria-selected", tabs.tab === name), $own === "" ? "" : $c($ctx, "olbh", $file, [name], [667], $load, $data), ">", $d($data, $t(name)), "</button>");
 }
 

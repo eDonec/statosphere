@@ -27,7 +27,7 @@ export function Line({ id }: { id: string }, $ctx: RenderContext, $load?: string
 
 export function Sized({ name }: { name: string }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
-  const config = $get($ctx, Size, $file, 994, 1004, "30:18");
+  const config = $get($ctx, Size, $file, 994, 1004, "30:18", "size");
   return $h("<button type=\"button\"", $own === "" ? "" : $c($ctx, "ouxm", $file, [name], [1067], $load), ">", $t(`${name} ${config.size}`), "</button>");
 }
 

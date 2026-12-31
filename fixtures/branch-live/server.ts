@@ -1,4 +1,4 @@
-import { $a, $b, $c, $h, $k, $t, type RenderContext } from "statosphere/render";
+import { $a, $b, $c, $h, $k, $shows, $t, type RenderContext } from "statosphere/render";
 import type { Children } from "statosphere";
 const $file = "input.tsx";
 
@@ -7,7 +7,7 @@ interface User {
 }
 
 function Card({ name, visits }: { name: string; visits: number }, $ctx: RenderContext, $load?: string, $own?: string, $got = true) {
-  $ctx.used($file);
+  $ctx.used($file), $shows($ctx, $got);
   let open = false;
   const label = $got ? name.toUpperCase() : null;
   return (

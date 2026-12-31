@@ -48,7 +48,7 @@ import { candidates, classify, setInlined } from "./classify.ts";
 import { checkReturned, findComponents, findHeadless, renderedNodes, setNested } from "./components.ts";
 import { readContexts } from "./context.ts";
 import { type Facts, functionPaths, type SharedFact, isFollowed, type ComponentFact } from "./facts.ts";
-import { delegateLoops, findGiven, findHandlers, refuseUnfollowed, givenInRows, keptByBuild, membersGiven, noteUntold, objectsGiven, toldBy, unfollowedIn } from "./events.ts";
+import { delegateLoops, findGiven, findHandlers, refuseUnfollowed, givenInRows, keptByBuild, membersGiven, membersInHandlers, noteUntold, objectsGiven, toldBy, unfollowedIn } from "./events.ts";
 import { checkControls, findControls } from "./controls.ts";
 import { isInFailedCall, spreadFailure } from "./failed.ts";
 import type { Heard } from "./heard.ts";
@@ -97,7 +97,8 @@ import type {
   Taken,
 } from "./model.ts";
 import { formName, type HeldValues } from "./forms.ts";
-import type { ContextMoves, Followed } from "./passes.ts";
+import { markOutdone, refuseLost, refuseLostChildren } from "./lost.ts";
+import type { ContextMoves, Followed, Lost } from "./passes.ts";
 import type { Place, Places } from "./places.ts";
 import { failReact, findReact } from "./react.ts";
 import { placeRefs, placeStaticRefs, readRefs } from "./refs.ts";
@@ -133,6 +134,7 @@ export interface AnalyseInput {
   heard?: Heard;
   // The values of the tags of each component that the build chooses, as the whole site gives them.
   tags?: ReadonlyMap<string, TagValues> | undefined;
+  lost?: readonly Lost[] | undefined;
 }
 
 export type TagValues = HeldValues<{ element: string } | { fact: ComponentFact }>;
@@ -320,6 +322,7 @@ export interface ComponentWork {
   built: BuiltCall[];
   gives: Given[];
   passive: boolean;
+  holding: boolean;
   core: Core | undefined;
   rootless: boolean;
   again: boolean;
@@ -334,6 +337,7 @@ export interface ComponentWork {
   filled: boolean;
   heard: Heard;
   form: number;
+  variant: string;
   forms: number;
   picks: TagPick[];
   facts: ReadonlyMap<string, ComponentFact>;
@@ -747,7 +751,7 @@ function analyseWork(work: Work): Analysis {
   const { input } = work;
   const finish = (): Analysis => ({
     source: input.tree.text,
-    model: { file: input.file, tags: work.tags, components: work.components.map(strip), functions: [...work.functions], rowGives: givenInRows(work), kept: keptByBuild(work), members: membersGiven(work), untold: [...work.untold, ...objectsGiven(work)], loose: work.loose, follows: [...work.shared].filter(([, fact]) => isFollowed(fact)).map(([name]) => name).sort(), ...work.module },
+    model: { file: input.file, tags: work.tags, components: work.components.map(strip), functions: [...work.functions], rowGives: givenInRows(work), kept: keptByBuild(work), members: membersGiven(work), handlerMembers: membersInHandlers(work), untold: [...work.untold, ...objectsGiven(work)], loose: work.loose, follows: [...work.shared].filter(([, fact]) => isFollowed(fact)).map(([name]) => name).sort(), ...work.module },
     diagnostics: explainFollowed(work),
     facts: input.facts,
   });
@@ -755,7 +759,7 @@ function analyseWork(work: Work): Analysis {
     for (const step of steps) stage(work, () => step(work));
   };
   work.shared = sharedNames(work);
-  run(reportGiven, findReact, findTags, refuseHeadSpreads, readStores, findComponents, findHeadless, checkReturned, failReact, readContexts, checkLiveTags, refuseOutsideHandlers, refuseLiveShapes, checkLoad);
+  run(reportGiven, findReact, findTags, refuseHeadSpreads, readStores, findComponents, findHeadless, checkReturned, failReact, readContexts, checkLiveTags, refuseOutsideHandlers, refuseLiveShapes, checkLoad, refuseLost);
   run(readLiveProps, readState, readConsumers, refuseLateFirsts, readLifecycle, readRefs, checkReserved, checkStyleNames);
   if (liveComponents(work).length === 0) {
     run(() => unfollowedStep(work));
@@ -797,7 +801,7 @@ function analyseWork(work: Work): Analysis {
     if (parameter !== undefined) props.set(component, parameter);
   }
   run(() => typesStep(work, captureNodes, bindingNodes, props, names));
-  run(numberMarkers, () => setConditionals(work, names), setProjections, setPassive, setIslands);
+  run(numberMarkers, () => setConditionals(work, names), setProjections, () => refuseLostChildren(work), () => markOutdone(work), setPassive, setIslands);
   if (hasErrors(work)) return finish();
   findControls(work, names);
   setInlined(work, names);

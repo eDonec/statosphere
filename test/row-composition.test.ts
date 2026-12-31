@@ -57,7 +57,7 @@ describe("a component of a row, in the HTML", () => {
   });
 
   for (const [name, code, message] of [
-    ["writes its children nowhere", list("<Lost>{item.text}</Lost>", "function Lost(_: { children?: Children }) {\n  return <b>x</b>;\n}\n"), /failed: src\/components\/app\.tsx:\d+:\d+: The list of `<App>` changes this part of its row\. It is in `children` of `<Lost>`, which writes it nowhere\. It has one place in the row/],
+    ["writes its children nowhere", list("<Lost>{item.text}</Lost>", "function Lost({ word = \"\", children }: { word?: string; children?: Children }) {\n  return <b>{word === \"x\" ? children : \"y\"}</b>;\n}\n"), /failed: src\/components\/app\.tsx:\d+:\d+: The list of `<App>` changes this part of its row\. It is in `children` of `<Lost>`, which writes it nowhere\. It has one place in the row/],
     ["writes its children twice", list("<Twice>{item.text}</Twice>", "function Twice({ children }: { children?: Children }) {\n  return <b>{children}<i>{children}</i></b>;\n}\n"), /app\.tsx:\d+:\d+: .+ It is in `children` of `<Twice>`, which writes it 2 times\. It has one place in the row/],
     ["holds itself in its rows", "export function Tree({ start }: { start: string[] }) {\n  let nodes = $state(start);\n  return <ul onClick={() => (nodes = [])}>{nodes.map((node) => <li key={node}><Hold><Tree start={[]} /></Hold></li>)}</ul>;\n}\nfunction Hold({ children }: { children?: Children }) {\n  return <p>{children}</p>;\n}\nexport const App = () => <Tree start={[]} />;\n", /app\.tsx:4:44: The rows of this list hold `<Tree>` itself, so its row template would have no end/],
   ] as const) {

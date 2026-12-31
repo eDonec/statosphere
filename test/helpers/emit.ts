@@ -5,7 +5,7 @@ import { transformSync } from "esbuild";
 import { type Facts, findFact, type Links, linkFacts, moduleFacts, handedIn, tagValues } from "../../src/compiler/analyse/facts.ts";
 import { analyse } from "../../src/compiler/analyse/index.ts";
 import { type Followed, followPasses, givenPlaces, heldIn, modulePasses, type SitePasses } from "../../src/compiler/analyse/passes.ts";
-import { followPlaces, type Places } from "../../src/compiler/analyse/places.ts";
+import { followSite, type Places } from "../../src/compiler/analyse/places.ts";
 import type { ModuleModel } from "../../src/compiler/analyse/model.ts";
 import type { Diagnostic } from "../../src/compiler/diagnostics/index.ts";
 import { type EmitClientResult, emitClient } from "../../src/compiler/emit-client/index.ts";
@@ -97,7 +97,7 @@ export function siteIn(session: Session, root: string, files: readonly string[])
     }
     if (changed) found = followPasses(modules, find);
   }
-  return { ...found, places: followPlaces(modules, find, found) };
+  return followSite(modules, find, found);
 }
 
 // The modules that esbuild cannot read as TypeScript without JSX, as the build gives them to it.
@@ -145,7 +145,7 @@ export function openEmitter(name: string, files: Readonly<Record<string, string>
       const pageModule = options?.pageModule ?? true;
       const values = tagValues(join(root, path), site, linksTo(followed, places, contexts, site));
       const own = new Map([...(values ?? [])].map(([component, held]) => [component, { ...held, tags: new Map([...held.tags].map(([tag, found]) => [tag, found.map((value) => ("fact" in value && value.fact.file === join(root, path) ? { fact: { ...value.fact, file: join(root, file) } } : value))])) }]));
-      const analysis = analyse({ file, path: join(root, path), root, srcDir: dirname(join(root, file)), tree, session, queries, pageModule, dev: options?.dev ?? false, rootLayout: options?.rootLayout ?? false, facts: factsOf(join(root, path)), followed: followed.get(join(root, path)), places: places.get(join(root, path)), contexts: contexts.get(join(root, path)), tags: own });
+      const analysis = analyse({ file, path: join(root, path), root, srcDir: dirname(join(root, file)), tree, session, queries, pageModule, dev: options?.dev ?? false, rootLayout: options?.rootLayout ?? false, facts: factsOf(join(root, path)), followed: followed.get(join(root, path)), places: places.get(join(root, path)), contexts: contexts.get(join(root, path)), tags: own, lost: site.lost.get(join(root, path)) });
       const failed = analysis.diagnostics.some((d) => d.severity === "error");
       const model = failed ? undefined : analysis.model;
       const server = emitServer({

@@ -17,6 +17,12 @@ export interface GivenMember {
   names: readonly { base: string; keys: readonly string[] }[];
 }
 
+// A member that only a handler takes. `text` is what the handler has for it, `isGiven` that it is the handler.
+export interface HandlerMember extends GivenMember {
+  text: string;
+  isGiven: boolean;
+}
+
 // A value whose type may hold a function, which each use answers for in the render.
 export interface LooseGiven {
   range: Range;
@@ -50,6 +56,7 @@ export interface ModuleModel {
   kept: readonly number[];
   // The functions given by the name of a member, which code that no text shows may have set again.
   members: readonly GivenMember[];
+  handlerMembers: readonly HandlerMember[];
   loose: readonly LooseGiven[];
   // Where the values start that a use gives a prop declared `unknown`, and that JSON may not hold.
   untold: readonly number[];
@@ -96,6 +103,8 @@ export interface ComponentModel {
   island: Island;
   dev: boolean;
   removable: boolean;
+  // It hands its start to a page entry that asks for it.
+  held?: true;
   nested: boolean;
   hosts: boolean;
   // Whether something inside may have a script of its own.
@@ -136,10 +145,14 @@ export interface ComponentModel {
   built: readonly BuiltCall[];
   gives: readonly Given[];
   passive: boolean;
+  // It would be `passive`, but for a function that it gives to a provider.
+  holding: boolean;
   // The component this one returns in place of an element of its own.
   core: Core | undefined;
   // Which of the things it may return this is compiled for. The first one has the plain name.
   form: number;
+  // What that is, in words that no other use of the component changes. It is empty for the component as it would be alone.
+  variant: string;
   picks: readonly TagPick[];
   split: SplitRoot | undefined;
   // The build chooses between more than one, or the value of a tag.
@@ -269,6 +282,8 @@ export interface Channel {
   context: string;
   // The first provider that makes a context of the build follow state.
   followed: string | undefined;
+  // Of such a provider: it gives first values only, so it follows nothing where the build has them.
+  first?: boolean;
   // Of a consumer of such a context: where the build writes the fields it reads if the provider around it follows nothing.
   capture: number | undefined;
   // Of such a consumer: whether a field it reads may be a function, which only the provider has.
@@ -354,6 +369,7 @@ export interface Run {
   body: Range;
   last: number | undefined;
   guarded: boolean;
+  assigns: number;
   value: boolean;
   awaits: readonly Range[];
 }
@@ -444,8 +460,10 @@ export interface Wrapper {
   callsThis: boolean;
   value: boolean;
   guarded: boolean;
+  assigns: number;
 }
 
+// What stands between the tags of a component is not in the page where an element given to it has children of its own: `outdone`.
 export interface MarkedElement {
   marker: number;
   opening: Range;
@@ -458,6 +476,7 @@ export interface MarkedElement {
   scope: number | undefined;
   each: "one" | "many";
   path?: string;
+  outdone?: true;
 }
 
 export interface ConditionalTest {
@@ -475,6 +494,7 @@ export interface Conditional {
   scope: number | undefined;
   each: "one" | "many";
   constant: number | undefined;
+  outdone?: true;
 }
 
 export interface Projection {
@@ -510,6 +530,7 @@ export interface ClientList {
   mask: number;
   scope: number | undefined;
   each: "one" | "many";
+  outdone?: true;
   elements: readonly MarkedElement[];
   bindings: readonly Binding[];
   conditionals: readonly Conditional[];
@@ -525,6 +546,8 @@ export interface ClientList {
   // It holds components whole: one that has to end with the row, one that asks for an id, and one that is given elements of the row.
   ends: boolean;
   ids: boolean;
+  // The finished template of its rows holds no id after all.
+  idless?: true;
   places: boolean;
 }
 
@@ -564,6 +587,8 @@ export type BindingTarget =
   // Entries of which a later one may decide over an earlier one, so they are written together, in the order of the object.
   | { kind: "style"; form: "ordered"; entries: readonly StyleEntry[] }
   | { kind: "text"; edited?: true }
+  // What a behaviour is given, where a first value in it comes with the first pass. `given` is one on the element of a component.
+  | { kind: "behaviour"; given: boolean }
   // `own` is what a given element has: `undefined` there is a value, and in a use that gives none it is not.
   // `hidden` is the slot that takes what the element has: a projection sets it on its row.
   // `again` is a function from the root of this component, the same one also where the state that it reads has changed.

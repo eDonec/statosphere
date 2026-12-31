@@ -14,7 +14,7 @@ export function $Slides($root) {
   const [titles, $p1] = JSON.parse($root.dataset.p ?? $root.querySelector("[data-d]").textContent);
   let at = 0;
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $e0 = $root.querySelector("[data-r=vads0]");
   const $e1 = $root.querySelector("[data-r=vads1]");
@@ -34,7 +34,7 @@ export function $Rows($root) {
   const $flush = () => {
     $e0.forEach(($el) => {
       const [$p0_0] = JSON.parse($el.dataset.v);
-      ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $p0_0[at]?.file;
+      ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $p0_0[at]?.file;
     });
   };
   $root.addEventListener("click", ($ev) => {

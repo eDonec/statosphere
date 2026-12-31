@@ -1,18 +1,21 @@
 import { rm } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join, posix, resolve } from "node:path";
-import type { Diagnostic } from "../compiler/diagnostics/index.ts";
+import type { ClientList, ComponentModel } from "../compiler/analyse/model.ts";
+import { type Diagnostic, unique } from "../compiler/diagnostics/index.ts";
 import { markWritten } from "../compiler/plugin-modules.ts";
 import { filesOfForms, formsShown } from "../compiler/emit-client/compose.ts";
-import { componentKey, type LiveComponent, publicPath, toRootPath } from "../compiler/plugin.ts";
+import { componentKey, type LiveComponent, publicPath, routeFiles, toRootPath } from "../compiler/plugin.ts";
 import { sourcePackageOf } from "../compiler/source-packages.ts";
 import { openSession, type Session } from "../compiler/ts/session.ts";
 import { defaults } from "../config/defaults.ts";
 import { configFileName, loadConfig } from "../config/load.ts";
 import { asciiUrl, redirectClash, redirectLinks, redirectStub, redirectsOf, redirectTarget } from "../router/redirects.ts";
-import { byCodeUnit, matchRoute, outputFile, withBase } from "../router/routes.ts";
+import { byCodeUnit, matchRoute, outputFile, type Route, withBase } from "../router/routes.ts";
 import { budgetReport, checkBudgets, gzipBytes, type Measured } from "./budgets.ts";
 import { buildClient, type ClientBuild } from "./client-graph.ts";
+import { routesAlone } from "./route-modules.ts";
+import { changesUnrun, changesUnseen, hasUnrun, type MovedPage, placesOf, reachable, readBy } from "./moved-values.ts";
 import { buildCss } from "./css-graph.ts";
 import { pageEntry } from "./entry.ts";
 import { pagePolicy, styleAttributeWarning } from "./csp.ts";
@@ -22,11 +25,12 @@ import { inlineScript } from "./inline.ts";
 import { buildLibrary } from "./library.ts";
 import { checkLinks } from "./links.ts";
 import { createManifest, type Listed, manifestName } from "./manifest.ts";
-import type { Link, SiteInfo, Usage } from "./protocol.ts";
-import { createRenderPool, type RenderPool } from "./render-pool.ts";
+import type { Alone, Link, SiteInfo, Usage } from "./protocol.ts";
+import { createRenderPool, type RenderPool, trace } from "./render-pool.ts";
 import { capturesOf, measuredComponents, type PageReport, pageScript, type Report } from "./report.ts";
-import { cacheDir, createServerGraph, graphRoutes, rootLayoutOf, type ServerGraph } from "./server-graph.ts";
+import { cacheDir, createServerGraph, graphRoutes, rootLayoutOf, type ServerBuild, type ServerGraph } from "./server-graph.ts";
 import type { StackMap } from "./stack-map.ts";
+import { type Arranged, arranged, type Loads, loadsIn } from "./start-order.ts";
 import { listFiles, type OutputFile, publicClashes, removeLeftovers, writeOutput } from "./write.ts";
 
 export interface BuildOptions {
@@ -52,16 +56,6 @@ function packagesOf(root: string, inputs: ReadonlySet<string>): string[] {
 
 export const hasError = (diagnostics: readonly Diagnostic[]): boolean => diagnostics.some((d) => d.severity === "error");
 
-function unique(diagnostics: readonly Diagnostic[]): Diagnostic[] {
-  const seen = new Set<string>();
-  return diagnostics.filter((d) => {
-    const key = JSON.stringify([d.code, d.file, d.start, d.end, d.message]);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
 function pageClash(from: string, { routes, urls }: SiteInfo, built: ReadonlyMap<string, string>): string | undefined {
   const page = matchRoute(routes, from);
   const by = page && built.get(outputFile(page.route, page.params, urls));
@@ -71,6 +65,22 @@ function pageClash(from: string, { routes, urls }: SiteInfo, built: ReadonlyMap<
 const failed = (diagnostics: readonly Diagnostic[]): BuildResult => ({ ok: false, diagnostics, report: { pages: [], budgets: budgetReport(defaults().budgets, []) } });
 
 type Starts = Pick<ClientBuild, "chunks" | "names" | "imports">;
+
+export function arrangedOn(route: Route, server: Pick<ServerBuild, "components" | "modules" | "placesOf">, client: Pick<ClientBuild, "chunks" | "startOf">, components: Usage["components"]): Arranged {
+  return arranged(components, (id) => client.chunks.get(id), client.startOf, () => {
+    const files = [...new Set([route.file, ...route.layouts])].sort(byCodeUnit);
+    const places = server.placesOf(files);
+    const modules = placesOf(files, server.modules);
+    return { component: (id) => places.get(componentOf(server, id)?.file ?? ""), module: (file) => modules.get(file) };
+  });
+}
+
+const componentOf = ({ components }: Pick<ServerBuild, "components">, id: string): LiveComponent | undefined => components.find((component) => component.id === id || component.id === id.slice(id.lastIndexOf("_") + 1));
+
+export function loadsOn(route: Route, server: Pick<ServerBuild, "components" | "modules" | "placesOf">, client: Pick<ClientBuild, "chunks" | "startOf">, components: Usage["components"], isWhole = false): Loads {
+  const { first } = arrangedOn(route, server, client, components);
+  return loadsIn(components, first, (id) => client.chunks.get(id), client.startOf, (id) => componentOf(server, id)?.name ?? id, isWhole);
+}
 
 // The chunks of one page, by the ids that its roots have.
 function startsOf({ chunks, names, imports }: ClientBuild, components: readonly LiveComponent[]): Starts {
@@ -98,6 +108,22 @@ function entryName(text: string): string {
   return `entry-${createHash("sha256").update(text).digest("hex").slice(0, 12)}.js`;
 }
 
+// A list whose finished row template holds no id on any page needs no code that numbers the ids of its rows.
+function idlessForm(models: ServerBuild["models"], idless: ReadonlySet<string>): ServerBuild["models"] {
+  if (idless.size === 0) return models;
+  const lists = new Map<ClientList, ClientList>();
+  const known = (id: string, list: ClientList): ClientList => {
+    const made = lists.get(list) ?? { ...list, ...(idless.has(`${id}${list.marker}`) && { idless: true as const }), lists: list.lists.map((one) => known(id, one)), shapes: list.shapes.map((one) => known(id, one)) };
+    lists.set(list, made);
+    return made;
+  };
+  const formOf = (component: ComponentModel): ComponentModel => ({ ...component, lists: component.lists.map((list) => known(component.id, list)) });
+  return new Map([...models].map(([file, analysis]) => [file, { ...analysis, model: { ...analysis.model, components: analysis.model.components.map(formOf) } }]));
+}
+
+const heldForm = (models: ServerBuild["models"], held: ReadonlySet<string>): ServerBuild["models"] =>
+  new Map([...models].map(([file, analysis]) => [file, { ...analysis, model: { ...analysis.model, components: analysis.model.components.map((component) => (held.has(component.id) ? { ...component, held: true } : component)) } }]));
+
 export async function build(options: BuildOptions): Promise<BuildResult> {
   const root = resolve(options.root);
   let session: Session | undefined;
@@ -116,7 +142,8 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     if (hasError(discovered.diagnostics)) return failed(discovered.diagnostics);
     const { routes } = discovered;
 
-    session = openSession(join(root, "tsconfig.json"));
+    const opened = openSession(join(root, "tsconfig.json"));
+    session = opened;
     graph = createServerGraph(config, routes, session, root);
     const server = await graph.rebuild();
     mapStack = server.mapStack;
@@ -127,22 +154,37 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const emit = [...new Set(options.emit)];
     const hasStubs = !emit.includes("redirects");
     const site: SiteInfo = { site: config.site, base: config.base, urls: config.urls, assetsDir: config.assetsDir, routes, redirects: redirectLinks(config.redirects, config.urls, hasStubs) };
+    const noted = reachable(server);
     pool = createRenderPool({
       entryUrl: server.entryUrl,
+      noted,
       site,
       ...(options.workers === undefined ? {} : { workers: options.workers }),
       ...(config.workers === "auto" ? {} : { maxWorkers: config.workers }),
       ...(options.renderTimeoutMs === undefined ? {} : { renderTimeoutMs: options.renderTimeoutMs }),
     });
+    const changed = await pool.changed();
+    const { alone, diagnostics: turned } = changed.length === 0
+      ? { alone: new Map<Route, Alone>(), diagnostics: [] }
+      : await routesAlone(routes, routes, server, (await trace(server.entryUrl, noted, changed, [])).changes, readBy(root, session).read, () => buildClient({ config, root, session: opened, components: server.components, models: server.models, named: true }), server.components);
+    pool.part(alone);
     const planned = await pool.paths();
     if (planned.diagnostics.length > 0) return failed(planned.diagnostics);
     const rendered = await pool.render();
+    const moved = await pool.moved();
+    const { movedOn } = pool;
     const files = await pool.renderFiles();
 
     const inline = config.scripts === "inline";
     const used = new Set(rendered.flatMap((page) => page.usage.components.map((component) => component.id)));
     const live = server.components.filter((component) => used.has(component.id));
     const late = new Set(rendered.flatMap((page) => page.usage.components.filter(({ load }) => load !== "eager").map(({ id }) => id)));
+    const numbered = rendered.flatMap(({ usage }) => usage.numbered);
+    const withId = new Set(numbered.filter(([, holds]) => holds).map(([marker]) => marker));
+    const numberless = idlessForm(server.models, new Set(numbered.map(([marker]) => marker).filter((marker) => !withId.has(marker))));
+    const held = new Set(rendered.flatMap(({ usage }) => usage.made.flatMap((id) => [id, ...usage.components.filter((one) => one.id === id).flatMap(({ inner = [] }) => inner)])));
+    const behaviours = new Set(live.filter(({ behaviour }) => behaviour === true).map(({ id }) => id));
+    const models = held.size === 0 ? numberless : heldForm(numberless, held);
     const split = new Set([...live.filter(({ id }) => late.has(id)).map(({ file }) => file), ...filesOfForms(server.models)]);
     const shownOn = (components: Usage["components"]): LiveComponent[] => {
       const inner = new Map(components.map(({ id, inner = [] }) => [id, new Set(inner)]));
@@ -151,13 +193,45 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
         return shown === undefined ? component : { ...component, shown };
       });
     };
+    const loadsOf = (components: Usage["components"]): MovedPage["components"] => {
+      const atOnce = new Set(components.flatMap(({ id, load }) => (load === "eager" ? [id] : [])));
+      return shownOn(components).map((component) => ({ id: componentKey(component), name: component.name, load: atOnce.has(component.id) ? "eager" : "later" }));
+    };
     const shown = new Map(rendered.flatMap((page) => shownOn(page.usage.components)).map((component) => [componentKey(component), component]));
     const started = [...shown].sort(([a], [b]) => byCodeUnit(a, b)).map(([, component]) => component);
     const client =
       live.length === 0
         ? undefined
-        : await buildClient({ config, root, session, components: started, models: server.models, split, direct: true, sourceMaps: options.sourceMaps === true && !inline });
+        : await buildClient({ config, root, session, components: started, models, split, direct: true, sourceMaps: options.sourceMaps === true && !inline });
     if (client !== undefined && hasError(client.diagnostics)) return failed(client.diagnostics);
+    const groups = [{ pages: rendered.filter(({ route }) => !alone.has(route)), moved, only: undefined }, ...[...alone].map(([own, only]) => ({ pages: rendered.filter(({ route }) => route === own), moved: movedOn(own), only }))].filter(({ pages, moved }) => pages.length > 0 && moved.length > 0);
+    const seenOn = new Map<string, MovedPage>();
+    const movedPage = ({ route, usage }: (typeof rendered)[number], starts: ClientBuild): MovedPage => {
+      const files = routeFiles([route]);
+      const key = JSON.stringify([files, usage.components]);
+      const page = seenOn.get(key) ?? { files, components: loadsOf(usage.components), loads: loadsOn(route, server, { chunks: startsOf(starts, shownOn(usage.components)).chunks, startOf: starts.startOf }, [...usage.components].sort((a, b) => byCodeUnit(a.id, b.id)), inline) };
+      seenOn.set(key, page);
+      return page;
+    };
+    const by = readBy(root, session);
+    const unrun = client === undefined ? [] : [...new Set(rendered.map((page) => movedPage(page, client)))].filter((page) => hasUnrun(page, { ranOn: server.placesOf, isActive: by.isActive }));
+    const compared = client === undefined || groups.length + unrun.length === 0 ? undefined : await buildClient({ config, root, session, components: started, models, split, named: true });
+    const found = new Map<string, Diagnostic>();
+    if (compared !== undefined && client !== undefined) {
+      for (const { pages, moved, only } of groups) {
+        for (const one of await changesUnseen({
+          moved,
+          client: compared,
+          ...by,
+          modules: server.modules,
+          ranOn: server.placesOf,
+          pages: pages.map((page) => movedPage(page, client)),
+          trace: (keys, declarations) => trace(server.entryUrl, noted, keys, declarations, only),
+        })) found.set(JSON.stringify(one), one);
+      }
+      for (const one of changesUnrun({ client: compared, ...by, pages: unrun, modules: server.modules, ranOn: server.placesOf })) found.set(JSON.stringify(one), one);
+    }
+    const unseen = [...found.values()];
     const prefix = publicPath(config.base);
     const serverAssets = new Set(server.assets.map((file) => file.path));
     const clientFiles = (client?.files ?? []).filter((file) => !serverAssets.has(file.path));
@@ -181,7 +255,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     const linked = new Set<string>();
     const pages: { url: string; file: string; source: string; html: string; policy: string | undefined; links: readonly Link[]; report: PageReport }[] = [];
     const finaliseDiagnostics: Diagnostic[] = [];
-    const renderDiagnostics = markWritten(rendered.flatMap((page) => page.usage.diagnostics), server.models);
+    const renderDiagnostics = markWritten(rendered.flatMap((page) => page.usage.diagnostics).concat(unseen), server.models);
     for (const page of rendered) {
       if (page.html === "" && hasError(page.usage.diagnostics)) continue;
       const linkedHere = css.stylesheets(page.route, page.usage.stylesheets);
@@ -190,7 +264,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       const stylesheets = relative ? linkedHere.map((url) => posix.relative(posix.dirname(page.file), url.slice(prefix.length))) : linkedHere;
       const layout = page.route.layouts[0] === rootLayout ? rootLayout : undefined;
       const here = client && startsOf(client, shownOn(page.usage.components));
-      const text = here === undefined ? undefined : pageEntry(page.usage.components, here.chunks, config.load, { whole: inline, branches: page.usage.branches, shared: page.usage.shared, nested: page.usage.nested, names: here.names, imports: here.imports });
+      const text = here === undefined ? undefined : pageEntry(page.usage.components, here.chunks, config.load, { whole: inline, branches: page.usage.branches, shared: page.usage.shared, nested: page.usage.nested, held: page.usage.made.filter((id) => behaviours.has(id)), names: here.names, imports: here.imports, ...(client === undefined ? {} : arrangedOn(page.route, server, { chunks: here.chunks, startOf: client.startOf }, page.usage.components)) });
       const entry = text === undefined ? undefined : await entryOf(text);
       const { eager, preloads, lazy } = pageChunks(here, page.usage.components);
       const result = finalisePage(page.html, page.usage, {
@@ -221,7 +295,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       }
       else if (layout !== undefined || finaliseDiagnostics.every(({ code }) => code !== result.diagnostic.code)) finaliseDiagnostics.push(result.diagnostic);
     }
-    const early = unique([...renderDiagnostics, ...finaliseDiagnostics]);
+    const early = unique([...server.diagnostics, ...turned, ...(client?.diagnostics ?? []), ...renderDiagnostics, ...finaliseDiagnostics]);
     if (hasError(early)) return failed(early);
 
     const writtenCss = css.files.filter((file) => !file.path.endsWith(".css") || linked.has(prefix + file.path));

@@ -25,6 +25,6 @@ export function Stepper($props: unknown, $ctx: RenderContext, $load?: string) {
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $k(Amount, { count: 3, label: "New" }), $k(Amount, { count: 0, label: "Old" }, $l("visible", $file, "33:37")), $k(Total, { count: 4, note: "Fixed" }), $k(Stepper, {}), "</main>")
+    $h("<main>", $k(Amount, { count: 3, label: "New" }), $k(Amount, { count: 0, label: "Old" }, $l("visible", $file, "33:37"), undefined, undefined, undefined, [$file, 675, 722]), $k(Total, { count: 4, note: "Fixed" }), $k(Stepper, {}), "</main>")
   );
 }

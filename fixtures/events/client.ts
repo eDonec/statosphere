@@ -18,7 +18,7 @@ export function $Picture($root) {
         const $mask = $dirty;
         $dirty = 0;
         if ($mask & 1) {
-          ($e1.childNodes[1] || !$e1.textContent ? $e1 : $e1.lastChild).textContent = status;
+          ($e1.childNodes[1] || $e1.querySelector("br") ? $e1 : $e1.lastChild || $e1).textContent = status;
         }
         if ($live && $mask & 3) {
           report(`effect ${status}`);
@@ -122,7 +122,7 @@ export function $Pads($root) {
   const $e4 = $one(4);
   const $e5 = $one(5);
   const $flush = () => {
-    ($e5.childNodes[1] || !$e5.textContent ? $e5 : $e5.lastChild).textContent = last;
+    ($e5.childNodes[1] || $e5.querySelector("br") ? $e5 : $e5.lastChild || $e5).textContent = last;
   };
   $root.addEventListener("wheel", ($ev) => {
     const $hit = $ev.target;

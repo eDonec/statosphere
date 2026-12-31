@@ -1,20 +1,27 @@
 import type { Link, SiteInfo, Usage } from "../build/protocol.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
+import ss1330 from "../compiler/diagnostics/ss1330.ts";
 import ss1900 from "../compiler/diagnostics/ss1900.ts";
-import ss2020, { type Held } from "../compiler/diagnostics/ss2020.ts";
+import ss2020 from "../compiler/diagnostics/ss2020.ts";
+import ss2022 from "../compiler/diagnostics/ss2022.ts";
+import ss2026, { type Held } from "../compiler/diagnostics/ss2026.ts";
 import ss2030 from "../compiler/diagnostics/ss2030.ts";
 import ss2050 from "../compiler/diagnostics/ss2050.ts";
 import ss2070 from "../compiler/diagnostics/ss2070.ts";
 import { rootlessLoad } from "../compiler/rootless-load.ts";
+import { tell } from "./changed.ts";
+import { readFrom } from "./comparison.ts";
 import { $given, isDeclared } from "./handlers.ts";
 import { mergeHead } from "./head.ts";
-import { add, Html, type Part } from "./html.ts";
+import { add, Html, join, type Part } from "./html.ts";
+import type { Tag } from "./scan.ts";
 import { givenAt, type Island } from "./serialize.ts";
-import { byteLength } from "./tokens.ts";
+import { byteLength, rowId } from "./tokens.ts";
+import { Refusal } from "./refusal.ts";
 
 export interface RenderContext {
   id(): string;
-  used(file: string): void;
+  used(file: string, library?: string): void;
   readonly site: SiteInfo;
 }
 
@@ -54,6 +61,8 @@ interface Provided {
   readonly still?: boolean;
   // Where it is false the build has no value yet for some of its fields.
   readonly fed?: boolean;
+  // The fields that follow state, where not every one does.
+  readonly moves?: string | undefined;
   readonly above: Provided | undefined;
 }
 
@@ -91,7 +100,7 @@ export interface Root {
   // Whether it is a template before what the component writes, and no element around it.
   isAnchor?: boolean;
   // Of a component that only holds functions for others: whether a script takes one from it. It is a root only then.
-  lent?: { isUsed: boolean };
+  lent?: { isUsed: boolean; readonly cuts: number[] };
   readonly write?: () => string;
 }
 
@@ -142,14 +151,15 @@ class Frame implements RenderContext {
 
   id(): string {
     if (this.template?.ids === false) {
-      throw new Error(`\`<${this.names?.name}>\` calls \`$id\` in a row of a client list and is given to the row in a way the compiler does not follow. Write the component in the row itself.`);
+      throw new Refusal(`\`<${this.names?.name}>\` calls \`$id\` in a row of a client list and is given to the row in a way the compiler does not follow. Write the component in the row itself.`);
     }
-    return this.page.id() + "-r0_".repeat(this.template?.lists.length ?? 0);
+    return this.page.id() + rowId.repeat(this.template?.lists.length ?? 0);
   }
 
-  used(file: string): void {
+  used(file: string, library?: string): void {
     if (this.names !== undefined) this.names.file = file;
     this.page.used(file);
+    if (library !== undefined && !this.page.libraries.has(library)) this.page.libraries.set(library, file);
   }
 }
 
@@ -169,11 +179,14 @@ class PageContext {
   ids = 0;
   readonly heads: (readonly HeadEntry[])[] = [];
   readonly stylesheets = new Set<string>();
+  readonly libraries = new Map<string, string>();
   readonly links: Link[] = [];
   readonly diagnostics: Diagnostic[] = [];
   readonly reflected = new Set<string>();
   readonly components = new Map<string, { loads: Set<string>; name: string; file: string }>();
   readonly inner = new Map<string, Set<string>>();
+  // The names of the components that stand on one element with another, for a message about them.
+  readonly named = new Map<string, string>();
   readonly captures: string[] = [];
   // By component, the inner ones of a shared root too, which `components` leaves out because the page entry starts only the outermost.
   readonly captureBytes = new Map<string, number>();
@@ -183,9 +196,15 @@ class PageContext {
   // The behaviours of the page, and whether one is on the root of a live component.
   readonly behaviours = new Set<string>();
   shared = false;
+  // The lists whose rows may hold an id, by their markers, and whether the template of one does.
+  readonly numbered = new Map<string, boolean>();
+  // The roots that stand in a side or a row of a template, and those of them that have another inside.
+  readonly made = new Set<string>();
+  readonly around = new Set<string>();
   // Whether a root has a `load`, and whether another waits for one.
   late = false;
   nested = false;
+  cuts = 0;
   holes: Set<string> | undefined;
   readonly inline: { scripts: string[]; styles: string[] } = { scripts: [], styles: [] };
 
@@ -257,7 +276,7 @@ function tokensIn(text: string): Token[] {
 }
 
 function frameOf(ctx: RenderContext): Frame {
-  if (!(ctx instanceof Frame)) throw new Error("A render context must come from createContext.");
+  if (!(ctx instanceof Frame)) throw new Refusal("A render context must come from createContext.");
   return ctx;
 }
 
@@ -379,12 +398,39 @@ function isLentBy(around: Root | undefined, giver: string | undefined, own: stri
   return isFound;
 }
 
-export function $lend(ctx: RenderContext, id: string, load: string | undefined, own: string | undefined, gives: boolean, write: (data?: Island) => string, data?: Island): string {
+export function $lend(ctx: RenderContext, id: string, load: string | undefined, own: string | undefined, gives: boolean, write: (data?: Island) => string, data?: Island, arrived = true): string {
   const frame = frameOf(ctx);
-  if (load !== undefined || !isLentBy(frame.root, gives ? id : undefined, own) || frame.names === undefined || frame.outer !== undefined || isLate(frame.root)) return write(data);
+  if (!arrived || load !== undefined || !isLentBy(frame.root, gives ? id : undefined, own) || frame.names === undefined || frame.outer !== undefined || isLate(frame.root)) return write(data);
   // Its markup is written before its root, so a data island after it comes too late.
-  frame.root = { id, load, waits: frame.waits, lent: { isUsed: false }, write: () => write(), above: frame.root };
+  frame.root = { id, load, waits: frame.waits, lent: { isUsed: false, cuts: [] }, write: () => write(), above: frame.root };
   return lentToken;
+}
+
+// A space goes before the first, which would else belong to the name of the tag it stands in.
+const cutAt = (n: number, isEnd: boolean): string => (isEnd ? `\uE000d${n}\uE001` : ` \uE000c${n}\uE001`);
+
+// What only the script of a lent root looks for: it goes with the root where that is left out.
+export function $marks(ctx: RenderContext, part: string): string;
+export function $marks(ctx: RenderContext, part: Part): Part;
+export function $marks(ctx: RenderContext, part: Part): Part {
+  const lent = lentOf(ctx);
+  if (lent === undefined || part === "") return part;
+  const page = stateOf(ctx);
+  page.cuts += 1;
+  lent.cuts.push(page.cuts);
+  return join([cutAt(page.cuts, false), part, cutAt(page.cuts, true)]);
+}
+
+function settleCuts(html: string, { isUsed, cuts }: NonNullable<Root["lent"]>): string {
+  let text = html;
+  for (const n of cuts) {
+    const [start, end] = [cutAt(n, false), cutAt(n, true)];
+    const from = text.indexOf(start);
+    if (from === -1) continue;
+    const to = text.indexOf(end, from);
+    text = text.slice(0, from) + (isUsed ? text.slice(from + start.length, to) : "") + text.slice(to + end.length);
+  }
+  return text;
 }
 
 export function lentOf(ctx: RenderContext): Root["lent"] {
@@ -396,8 +442,9 @@ export function lentOf(ctx: RenderContext): Root["lent"] {
 export function settleLent(ctx: RenderContext, html: string): string {
   const { root } = frameOf(ctx);
   if (root?.lent === undefined) return html;
-  const isUsed = root.lent.isUsed || html.includes(` data-o="${root.id}`);
-  const inner = html.replace(markToken, (token, kind: string, id: string, n: string) => {
+  root.lent.isUsed ||= html.includes(` data-o="${root.id}`);
+  const { isUsed } = root.lent;
+  const inner = settleCuts(html, root.lent).replace(markToken, (token, kind: string, id: string, n: string) => {
     if (id !== root.id) return token;
     return !isUsed ? "" : kind === "t" ? `<template data-o="${id}${n}"></template>` : ` data-o="${id}${n}"`;
   });
@@ -419,18 +466,18 @@ export function inTemplate(ctx: RenderContext, template: Template): RenderContex
 function contextOf(value: unknown, what: string, file: string, position: string): Context {
   if (value instanceof Context) return value;
   const given = value === null ? "null" : typeof value;
-  throw new Error(`${file}:${position}: ${what} is ${given}, not a context. A context is made by \`$context\` or \`$context.live\`.`);
+  throw new Refusal(`${file}:${position}: ${what} is ${given}, not a context. A context is made by \`$context\` or \`$context.live\`.`);
 }
 
 export function $x(name: string, id: string | undefined, ...fallback: readonly unknown[]): Context {
   return new Context(name, id, fallback);
 }
 
-export function $p(ctx: RenderContext, context: unknown, value: unknown, { html }: Html, file: string, position: string, still = false, fed = true): Part {
+export function $p(ctx: RenderContext, context: unknown, value: unknown, { html }: Html, file: string, position: string, still = false, fed = true, moves?: string): Part {
   const provided = contextOf(context, "What stands before `.Provider`", file, position);
   const { root } = frameOf(ctx);
   if (typeof html === "string") return html;
-  return (at, out) => add(html, provide(at, { context: provided, value, root, outside: false, still, fed }), out);
+  return (at, out) => add(html, provide(at, { context: provided, value, root, outside: false, still, fed, moves }), out);
 }
 
 export function $o(contexts: readonly Context[], { html }: Html): Html {
@@ -493,6 +540,38 @@ export function $rests(ctx: RenderContext, context: Context, takes = false): boo
   return !takes;
 }
 
+export type TagPlace = readonly [file: string, start: number, end: number];
+
+type Waiting = readonly [name: string, place: TagPlace];
+// By the component that waits. The frames inside it share its names, and what it makes itself later is in a template of its own.
+const waiting = new WeakMap<object, { late: Waiting; template: Template | undefined }>();
+
+// A component with a `load`, and what stands in it and waits with it.
+export function waitingAt(ctx: RenderContext): Waiting | undefined {
+  const { names, template } = frameOf(ctx);
+  const found = names === undefined ? undefined : waiting.get(names);
+  return found?.template === template ? found?.late : undefined;
+}
+export function waitAt(ctx: RenderContext, late: Waiting): void {
+  const { names, template } = frameOf(ctx);
+  if (names !== undefined) waiting.set(names, { late, template });
+}
+
+// The markup shows a live prop, which has no value in a side or a row that the browser makes.
+export function $shows(ctx: RenderContext, got: unknown): void {
+  const late = waitingAt(ctx);
+  if (late !== undefined && got === false) refuseWait(...late);
+}
+
+function moves(ctx: RenderContext, context: Context, reads: string): boolean {
+  const followed = providerOf(ctx, context)?.moves?.split(" ");
+  return followed === undefined || reads.split(" ").some((name) => followed.includes(name));
+}
+
+function refuseWait(name: string, [file, start, end]: TagPlace): never {
+  throw new RenderProblem({ file, start, end, code: ss1330.code, severity: ss1330.severity, message: ss1330.message(name), fix: ss1330.fix(name) });
+}
+
 export const $fills = (ctx: RenderContext, context: Context): boolean => providerOf(ctx, context)?.fed !== false;
 
 // The script reads a field that is a function, and this instance has no provider to take one from.
@@ -509,10 +588,21 @@ function report(ctx: RenderContext | undefined, diagnostic: Diagnostic): void {
 }
 
 // A member of a module object that the browser calls as well, given by one of these names.
-export function $member<Value>(ctx: RenderContext | undefined, value: Value, names: readonly (readonly [unknown, ...string[]])[], file: string, start: number, end: number, text: string, tag: string, prop: string): Value {
+export function $member<Value>(ctx: RenderContext | undefined, value: Value, names: readonly (readonly [unknown, ...string[]])[], file: string, start: number, end: number, text: string, tag: string, prop: string, isCalled = false): Value {
   if (typeof value !== "function" || names.some((name) => isDeclared(value, name))) return value;
-  const args = ["a function", "", undefined, undefined, undefined, { text, tag, prop }] as const;
-  report(ctx, { file, start, end, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
+  const again = { text, tag, prop, isCalled };
+  if (ctx !== undefined) {
+    for (const [base, ...keys] of names) {
+      let at: unknown = base;
+      for (const key of keys) {
+        tell(at);
+        at = (at as Record<string, unknown> | undefined)?.[key];
+      }
+    }
+  }
+  const found: Diagnostic = { file, start, end, code: ss2022.code, severity: ss2022.severity, message: ss2022.message(again), fix: ss2022.fix(again) };
+  readFrom.set(found, names.map(([base]) => base));
+  report(ctx, found);
   return value;
 }
 
@@ -523,8 +613,8 @@ export function $loose<Value>(ctx: RenderContext | undefined, value: Value, base
   const found = props.filter((prop) => typeof at?.[prop] === "function" && at[prop] !== $given);
   if (found.length === 0) return value;
   const place = givenAt(spread ? value : base);
-  const args = ["a function", "", ctx === undefined ? "" : nameIn(ctx), undefined, undefined, undefined, { ...held, prop: found[0] as string }] as const;
-  report(ctx, { file: place?.[0] ?? file, start: place?.[1] ?? start, end: place?.[1] ?? end, code: ss2020.code, severity: ss2020.severity, message: ss2020.message(...args), fix: ss2020.fix(...args) });
+  const args = [ctx === undefined ? "" : nameIn(ctx), { ...held, prop: found[0] as string }] as const;
+  report(ctx, { file: place?.[0] ?? file, start: place?.[1] ?? start, end: place?.[1] ?? end, code: ss2026.code, severity: ss2026.severity, message: ss2026.message(...args), fix: ss2026.fix(...args) });
   return (spread ? { ...at, ...Object.fromEntries(found.map((prop) => [prop, undefined])) } : undefined) as Value;
 }
 
@@ -536,8 +626,10 @@ export function $both(ctx: RenderContext, file: string, start: number, end: numb
   throw new RenderProblem({ file, start, end, code: ss2070.code, severity: ss2070.severity, message: ss2070.message(...args), fix: ss2070.fix(...args) });
 }
 
-export function $get(ctx: RenderContext, context: unknown, file: string, start: number, end: number, position: string): unknown {
+export function $get(ctx: RenderContext, context: unknown, file: string, start: number, end: number, position: string, reads?: string): unknown {
   const wanted = contextOf(context, "The argument of `$use`", file, position);
+  const late = waitingAt(ctx);
+  if (late !== undefined && reads !== undefined && templateOf(ctx) !== undefined && !$rests(ctx, wanted) && moves(ctx, wanted, reads)) refuseWait(...late);
   const frame = frameOf(ctx);
   const found = providerOf(ctx, wanted);
   const at = { file, start, end };
@@ -556,6 +648,16 @@ export function $get(ctx: RenderContext, context: unknown, file: string, start: 
   for (let names = frame.names; names !== undefined; names = names.above) stack.unshift(names.name);
   const args = [wanted.name, stack, found !== undefined] as const;
   throw new RenderProblem({ ...at, code: ss2050.code, severity: ss2050.severity, message: ss2050.message(...args), fix: ss2050.fix(...args) });
+}
+
+export function noteMade(ctx: RenderContext, tags: readonly Tag[]): void {
+  const { made, around } = stateOf(ctx);
+  for (const { attributes, within } of tags) {
+    const id = attributes.get("data-c");
+    if (id === undefined) continue;
+    made.add(id);
+    for (const one of within) if (one.attributes.has("data-c")) around.add(one.attributes.get("data-c") as string);
+  }
 }
 
 export function reportOnce(ctx: RenderContext, found: Diagnostic): void {
@@ -618,6 +720,8 @@ export function finish(ctx: RenderContext, html: string, idPrefix = "s"): Finish
       components: components.flatMap(([id, { loads }]) => [...loads].sort(compare).map((load) => ({ id, load, ...(page.inner.has(id) && { inner: [...(page.inner.get(id) ?? [])].sort(compare) }) }))),
       branches: page.branches,
       shared: page.shared,
+      numbered: [...page.numbered].sort(([a], [b]) => compare(a, b)),
+      made: [...page.around].some((id) => page.behaviours.has(id)) ? [...page.made].sort(compare) : [],
       nested: page.nested,
       stylesheets: [...page.stylesheets].sort(compare),
       head: resolve(head),

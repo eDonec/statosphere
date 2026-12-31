@@ -80,7 +80,7 @@ export function ownLevel(fn: Node, visit: (node: Node) => void): void {
   });
 }
 
-function hasAwait(root: Node): boolean {
+export function hasAwait(root: Node): boolean {
   let found = false;
   ownLevel(root, (node) => {
     if (isAwaitExpression(node)) found = true;
@@ -399,6 +399,7 @@ function runOf(component: ComponentWork, names: Names, fn: Node, sites: readonly
     body: rangeOf(body),
     last: block ? (body.statements.at(-1)?.end ?? body.getStart() + 1) : undefined,
     guarded: isGuarded(names, sites, fn, block),
+    assigns: sites.reduce((all, { mask }) => all | mask, 0),
     value: !block && resultUsed(component, names, fn),
     awaits: settles(fn) ? flushedAwaits(fn, sites) : [],
   };
@@ -449,7 +450,7 @@ function setWrappers(component: ComponentWork, names: Names): void {
       if (isIdentifier(node) && node.text === "arguments") parameters = true;
       if (isReturnStatement(node) && node.expression !== undefined) returns = true;
     });
-    entry.wrapper = { parameters, callsThis: readsThis(fn.fn), value: returns && !ids.every((id) => isDiscarded(names, id)), guarded: fn.follows };
+    entry.wrapper = { parameters, callsThis: readsThis(fn.fn), value: returns && !ids.every((id) => isDiscarded(names, id)), guarded: fn.follows, assigns: fn.run };
   }
 }
 

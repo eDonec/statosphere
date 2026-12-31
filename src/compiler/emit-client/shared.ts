@@ -256,7 +256,7 @@ export const passesDown = (component: ComponentModel): boolean => component.give
 const readsLater = ({ handlers, gives }: ComponentModel): boolean => handlers.some(({ source }) => source.kind !== "given") || gives.some(({ source }) => source.kind === "expression" || (source.kind === "function" && source.reads !== 0));
 
 export function receivesInPlace(component: ComponentModel): boolean {
-  return component.passive && component.channels.length === 0 && !readsLater(component) && component.conditionals.every(({ each }) => each === "one") && component.lists.length + component.projections.length === 0 && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0) && component.receives.every(({ spare }) => spare !== true);
+  return component.passive && !waits(component) && component.channels.length === 0 && !readsLater(component) && component.conditionals.every(({ each }) => each === "one") && component.lists.length + component.projections.length === 0 && !component.dev && !hasControls(component) && component.flush.blocks.every(isPlain) && component.derived.every(({ inlined, reads }) => inlined || reads.length === 0) && component.receives.every(({ spare }) => spare !== true);
 }
 
 // The functions of the component stand before `$receive`, outside the scope of the names it takes.

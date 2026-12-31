@@ -22,7 +22,7 @@ export function Percent({ children }: { children: Children }, $ctx: RenderContex
 
 export function Value($props: unknown, $ctx: RenderContext, $load?: string, $own?: string, $got = true, $still = $rests($ctx, Share)) {
   $ctx.used($file);
-  const share = $get($ctx, Share, $file, 728, 739, "24:17");
+  const share = $get($ctx, Share, $file, 728, 739, "24:17", "percent");
   return $h("<span", $still ? $late($ctx, "oxqo", $load, $own) : $c($ctx, "oxqo", $file, [], [], $load), ">", $t(share.percent), "</span>");
 }
 

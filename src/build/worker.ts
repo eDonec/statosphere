@@ -6,11 +6,13 @@ import ss2002 from "../compiler/diagnostics/ss2002.ts";
 import { createContext, finish, RenderProblem, stateOf } from "../render/context.ts";
 import { $k, Html, write } from "../render/html.ts";
 import { pageUrl, paramProblem, type Route, withBase } from "../router/routes.ts";
+import { keptNow, loaded as settle, moved, note, ranLater, seen, watch } from "../render/changed.ts";
+import { digestOf, follow, hurried } from "../render/later.ts";
 import { gzipBytes } from "./budgets.ts";
 import { inlineHashes } from "./hash.ts";
 import { serverModuleResolver } from "./module-resolve.ts";
 import { createPathsStore, type PathsEntry } from "./paths-store.ts";
-import type { BuiltPage, Request, Response, SiteInfo, WorkerError } from "./protocol.ts";
+import type { Alone, BuiltPage, Request, Response, SiteInfo, WorkerError } from "./protocol.ts";
 
 type Module = Readonly<Record<string, unknown>>;
 type RenderEntry = Readonly<Record<string, { module: Module; layouts: readonly Module[] }>>;
@@ -69,13 +71,27 @@ function serve(port: MessagePort): void {
   let loaded: { entry: RenderEntry; site: SiteInfo } | undefined;
   let built: readonly BuiltPage[] = [];
   let folder: string | undefined;
+  let isTouched = false;
 
-  const importEntry = (url: string): Promise<unknown> => {
+  const importEntry = async (url: string, near?: readonly string[], from = url): Promise<unknown> => {
     if (folder === undefined) {
-      folder = new URL(".", url).href;
+      folder = new URL(".", from).href;
       registerHooks({ resolve: serverModuleResolver(folder) });
     }
-    return import(url);
+    const isOther = keptNow(near);
+    try {
+      return await import(url);
+    } finally {
+      isTouched ||= isOther();
+    }
+  };
+
+  const importRoutes = async (url: string, alone: Alone | undefined, near?: readonly string[]): Promise<{ routes?: RenderEntry }> => {
+    if (alone === undefined) return (await importEntry(url, near)) as { routes?: RenderEntry };
+    const modules = new Map<string, Module>();
+    for (const file of alone.files) modules.set(file, (await importEntry(file, undefined, url)) as Module);
+    const moduleAt = (file: string): Module => modules.get(file) as Module;
+    return { routes: { [alone.route]: { module: moduleAt(alone.module), layouts: alone.layouts.map(moduleAt) } } };
   };
 
   const state = () => {
@@ -154,7 +170,8 @@ function serve(port: MessagePort): void {
   };
 
   const contextOf = (request: Request): string => {
-    if (request.kind === "load" || request.kind === "import") return "Loading the render entry failed";
+    if (request.kind === "load" || request.kind === "import" || request.kind === "trace") return "Loading the render entry failed";
+    if (request.kind === "moved") return "Comparing the values of the modules failed";
     const route = loaded?.site.routes.find((candidate) => candidate.pattern === request.route);
     const named = route === undefined ? `\`${request.route}\`` : `\`${route.pattern}\` (${route.file})`;
     if (request.kind === "paths") return `\`paths\` of the route ${named} failed`;
@@ -169,14 +186,32 @@ function serve(port: MessagePort): void {
     const { id } = request;
     switch (request.kind) {
       case "import":
-        await importEntry(request.url);
+        note(request.noted);
+        await importEntry(request.url, request.near);
         return { id, ok: true, kind: "import" };
       case "load": {
-        const imported = (await importEntry(request.url)) as { routes?: RenderEntry };
+        note(request.noted);
+        const imported = await importRoutes(request.url, request.alone, request.near);
         if (imported.routes === undefined) throw new Error(`\`${request.url}\` exports no \`routes\`.`);
         loaded = { entry: imported.routes, site: request.site };
-        return { id, ok: true, kind: "load", heap: getHeapStatistics().used_heap_size };
+        const touched = isTouched;
+        isTouched = false;
+        return { id, ok: true, kind: "load", heap: getHeapStatistics().used_heap_size, changed: settle(request.near), isTouched: touched };
       }
+      case "moved":
+        return { id, ok: true, kind: "moved", moved: moved(digestOf, request.among) };
+      case "trace":
+        note(request.noted);
+        {
+          const settled = hurried();
+          const later = follow(ranLater);
+          watch(request.keys, request.declarations, later);
+          await importRoutes(request.url, request.alone);
+          await settled();
+          later.end();
+          ranLater(undefined);
+        }
+        return { id, ok: true, kind: "trace", seen: seen(digestOf) };
       case "paths": {
         const start = performance.now();
         const cached = store.has(request.route, routeOf(request.route).modules.module);

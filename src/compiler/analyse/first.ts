@@ -23,6 +23,7 @@ import {
   isVariableDeclaration,
   jsxAttributeName,
   jsxOpenings,
+  jsxTagName,
   type JsxTagged,
   moduleConstants,
   type Node,
@@ -91,6 +92,9 @@ function isReadBy(node: Node, test: (id: Identifier) => boolean): boolean {
   return reads.length > 0 && reads.every(test);
 }
 
+const isPlainTag = (opening: JsxTagged): boolean =>
+  isHostTag(opening) && (!["input", "select", "textarea"].includes(jsxTagName(opening).toLowerCase()) || opening.attributes.properties.every((attribute) => isJsxAttribute(attribute) && !["value", "checked"].includes(jsxAttributeName(attribute).toLowerCase())));
+
 // The control of a page may hold another value than the build wrote, so `value` and `checked` keep their state.
 function isOwnRead(id: Identifier): boolean {
   let own: boolean | undefined;
@@ -104,7 +108,7 @@ function isOwnRead(id: Identifier): boolean {
       own ??= true;
     } else if (isJsxExpression(node) && own === undefined) {
       if (isJsxAttribute(node.parent)) continue;
-      if (!isJsxElement(node.parent) || !isHostTag(node.parent.openingElement) || jsxOpenings(node).length > 0) return false;
+      if (!isJsxElement(node.parent) || !isHostTag(node.parent.openingElement) || !jsxOpenings(node).every(isPlainTag)) return false;
       own = true;
     } else if (isJsxSpreadAttribute(node) && own === undefined) return false;
     else if (isFunctionLike(node)) own ??= true;

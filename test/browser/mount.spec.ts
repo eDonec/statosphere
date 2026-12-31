@@ -21,6 +21,8 @@ test.afterEach(() => expect(problems).toEqual([]));
 const run = <T>(page: Page, code: string): Promise<T> => page.evaluate(`(async () => { const { kit } = globalThis; const { show, hole, mounts } = kit; const at = document.querySelector("#at"); ${code} })()`) as Promise<T>;
 const errors = (page: Page): Promise<string[]> => run(page, "return kit.errors");
 const attached = (page: Page, count: number) => expect(page.locator("[data-enhanced]")).toHaveCount(count);
+// `update` settles once the content is in place, and new parts start after that.
+const started = (page: Page) => expect(page.locator("[data-c]:not([data-enhanced])")).toHaveCount(0);
 
 test.describe("what a mount shows", () => {
   test("is in place when the call has run, without what was in the element, and attaches after", async ({ page }) => {
@@ -100,6 +102,7 @@ test.describe("what a mount shows", () => {
     await run(page, 'await mounts[0].update({ note: "two" })');
     await expect(page.locator(".holder h3")).toHaveText("two");
     await expect(page.locator(".held-state")).toHaveText("false");
+    await started(page);
     await page.locator(".held-button").click();
     await expect(page.locator(".held-state")).toHaveText("true");
     expect(await errors(page)).toEqual([]);
@@ -116,6 +119,7 @@ test.describe("what a mount shows", () => {
     await run(page, 'await mounts[0].update({ note: "two" })');
     await expect(parts).toHaveText(["a", "none"]);
     await expect(parts.first()).toHaveAttribute("title", "two");
+    await started(page);
     await page.locator(".pick").click();
     await expect(parts).toHaveText(["a!", "none"]);
     expect(await errors(page)).toEqual([]);
@@ -130,6 +134,7 @@ test.describe("what a mount shows", () => {
     }).toPass();
     await run(page, 'await mounts[0].update({ note: "now" })');
     await expect(page.locator(".hint")).toHaveText("now 0");
+    await started(page);
     await page.locator(".quietly").click();
     await page.locator(".loud").click();
     await expect(page.locator(".hint")).toHaveText("now 2");
@@ -227,6 +232,13 @@ test.describe("an update", () => {
     expect(await run(page, 'mounts[0].update({ title: "Two", look: "dark", count: "buns" }); return [at.querySelector(".counter").textContent, at.querySelector(".counter").dataset.enhanced]')).toEqual(["0", ""]);
     await page.locator(".counter").click();
     await expect(page.locator(".counter")).toHaveText("1");
+  });
+
+  test("a value that the modules of the library change as they load rejects where a script keeps it, a later change does not", async ({ page }) => {
+    const [code, message, text] = await run<string[]>(page, 'const said = await show("Filled", {}).then(() => ({}), (error) => error); await show("Changed", {}); return [said.code, said.message, at.textContent]');
+    expect(code).toBe("SS2022");
+    expect(message).toContain("Client code reads `kept`");
+    expect(text).toBe("5");
   });
 
   test("a component that throws rejects and leaves the last content", async ({ page }) => {

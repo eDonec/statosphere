@@ -12,11 +12,15 @@ import {
   type CallExpression,
   type ComponentFunction,
   declarationAround,
+  declaredAs,
   declaredNames,
   findJsxAttribute,
   type FunctionExpression,
+  functionIn,
   type Identifier,
   identifiersIn,
+  importedAs,
+  providedContext,
   isArrowFunction,
   isBindingElement,
   isBlock,
@@ -24,6 +28,7 @@ import {
   isElementAccessExpression,
   isFunctionDeclaration,
   isFunctionExpression,
+  isHandlerProp,
   isIdentifier,
   isJsxElement,
   isJsxAttribute,
@@ -393,15 +398,27 @@ function reportRow(work: Work, at: Node, problem: RowProblem): "reported" {
   return "reported";
 }
 
-function checkRowTag(work: Work, names: Names, opening: JsxTagged, fact: ComponentFact | undefined): undefined {
-  if (isHostElement(work.tags, opening)) {
-    const read = [opening.tagName, ...identifiersIn(opening.tagName)].some((node) => names.get(node)?.class === "row");
-    if (read) {
-      refuse(work, opening.tagName, "A tag read from the item of a client-list row", "The browser copies one template for every row, so its tags are fixed.", 'Write each kind of element in a condition: `{item.level === 1 ? <h2>…</h2> : <h3>…</h3>}`.');
-    }
-    return undefined;
-  }
+const isRowTag = (names: Names, { tagName }: JsxTagged): boolean => [tagName, ...identifiersIn(tagName)].some((node) => names.get(node)?.class === "row");
+
+function refuseRowTag(work: Work, opening: JsxTagged): undefined {
+  const other = isHostElement(work.tags, opening) ? "" : " If the list is a constant, write it in a component of its own, `<Links />`: the build then writes its rows.";
+  return refuse(work, opening.tagName, "A tag read from the item of a client-list row", "The browser copies one template for every row, so its tags are fixed.", `Write each kind of element in a condition: \`{item.level === 1 ? <h2>…</h2> : <h3>…</h3>}\`.${other}`);
+}
+
+function checkRowTag(work: Work, opening: JsxTagged, fact: ComponentFact | undefined): undefined {
+  if (isHostElement(work.tags, opening)) return undefined;
   if (isFailedTag(work, opening)) return leave();
+  const provided = fact === undefined ? providedContext(opening) : undefined;
+  if (provided !== undefined) {
+    const provider = jsxTagName(opening);
+    return refuse(
+      work,
+      opening.tagName,
+      `\`<${provider}>\` written in the callback of a client list`,
+      "A provider belongs to the component that writes it, and the row is no component. What it gives is kept on the root of one.",
+      `Write a component around it that returns the row, \`function Row({ item, children }) { return <li><${provider} value={{ item }}>{children}</${provider}></li>; }\`, and \`<Row item={item}>\` in the callback.`,
+    );
+  }
   const why = fact === undefined ? "a tag whose component the compiler cannot find" : "whose only client code may be on a tag held in a variable";
   const tag = jsxTagName(opening);
   return refuse(
@@ -413,15 +430,16 @@ function checkRowTag(work: Work, names: Names, opening: JsxTagged, fact: Compone
   );
 }
 
-function checkRowValue(work: Work, value: Node): "reported" | undefined {
+function checkRowValue(work: Work, value: Node, isRead?: (node: Node) => boolean): "reported" | undefined {
   const waits = awaitIn(value);
   if (waits !== undefined) return reportRow(work, waits, { kind: "await" });
   if (!holdsJsx(value)) return undefined;
   const made = unwrapAll(value);
-  if (!isPlacedFunction(made)) return reportRow(work, value, { kind: "jsx" });
+  const isPlaced = isPlacedFunction(made);
+  if (!isPlaced && (isRead === undefined || !isFunctionLike(made))) return reportRow(work, value, { kind: "jsx" });
   const read = identifiersIn(made).find((id) => {
     const declaration = declarationAround(id);
-    return declaration !== undefined && !contains(made, declaration);
+    return declaration !== undefined && !contains(made, declaration) && (isPlaced || isRead?.(id) === true);
   });
   return read === undefined ? undefined : reportRow(work, read, { kind: "made", text: read.text, prop: isJsxAttribute(value.parent.parent) ? jsxAttributeName(value.parent.parent) : "children" });
 }
@@ -477,6 +495,29 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
     }
   };
   const isRead = (node: Node): boolean => readMask(component, names, node) !== 0 || readsRow(names, node);
+  const start = (fact: ComponentFact | undefined): void => {
+    form.model.ends ||= fact?.ends !== false;
+    form.model.ids ||= fact?.ids !== false;
+  };
+  // The build calls a function that is given to a component, and each row has a copy of the components that it made.
+  const follow = (value: Node): boolean => {
+    const { functions } = functionIn(value, work.functions);
+    for (const given of functions) {
+      const found = declaredAs(given);
+      if (found === undefined) continue;
+      if ("path" in found) {
+        const name = importedAs(work.input.tree, found.path);
+        const fact = name === undefined ? undefined : work.input.facts?.get(name.specifier)?.get(name.name);
+        if ((fact?.kind === "function" || fact?.kind === "giving") && fact.makes === undefined) continue;
+        start(undefined);
+      } else walk(found.node, (node) => {
+        if ((isJsxElement(node) || isJsxSelfClosingElement(node)) && !isHostElement(work.tags, openingOf(node))) start(factOf(work, openingOf(node)));
+        return undefined;
+      });
+      form.model.places = true;
+    }
+    return functions.length > 0;
+  };
   const whole = (node: Node, opening: JsxTagged, fact: ComponentFact | undefined): void => {
     const { model } = form;
     const reading = new Set<JsxAttribute>();
@@ -491,6 +532,7 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
       if (buildOnly.has(name)) refuse(work, given, `A \`${name}\` attribute on \`<${jsxTagName(opening)}>\` in a client-list row`, ...whyBuildOnly(name));
       const value = attributeValue(given);
       if (name === "key" || value === undefined || isStringLiteral(value) || isLiteralInitialiser(unwrap(value))) continue;
+      if (!isHandlerProp(name)) follow(value);
       if (isGiven(work, component, given)) {
         if (isCalled(work, given) && isRead(value) && !changesState(component, names, value)) reading.add(given);
         continue;
@@ -502,7 +544,7 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
       } else if (isPlacedFunction(inner)) {
         if (checkRowValue(work, value) === "reported") reported = true;
       } else if (isRead(value)) {
-        if (checkRowValue(work, value) === "reported") reported = true;
+        if (checkRowValue(work, value, isRead) === "reported") reported = true;
         else reading.add(given);
       }
     }
@@ -515,8 +557,7 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
       const expression = isState(entry) ? undefined : entry.initializer;
       if (pass !== undefined && expression !== undefined && isJsxExpression(expression)) bindings.push({ expression, element: node, reads, pass, inRow: form });
     }
-    model.ends ||= fact?.ends !== false;
-    model.ids ||= fact?.ids !== false;
+    start(fact);
     if (!isJsxElement(node)) return;
     model.places ||= significant(node.children).length > 0;
     for (const child of node.children) walk(child, visit);
@@ -551,13 +592,18 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
       if (found !== undefined) branch(node, found);
       else if (inner === "reported") reported = true;
       else if (inner !== undefined) bindings.push(...inner);
-      else if (checkRowValue(work, node.expression) === "reported") reported = true;
+      else if (isJsxElement(node.parent) && !isHostElement(work.tags, node.parent.openingElement) && follow(node.expression)) {
+        const isChecked = isRead(node.expression) || isPlacedFunction(unwrapAll(node.expression));
+        if (isChecked && checkRowValue(work, node.expression, isRead) === "reported") reported = true;
+        return false;
+      } else if (checkRowValue(work, node.expression) === "reported") reported = true;
       else if (isPlacedFunction(unwrapAll(node.expression))) return false;
       else keep(node, hostOf(node));
       return false;
     }
     if (!isJsxElement(node) && !isJsxSelfClosingElement(node)) return undefined;
     const opening = openingOf(node);
+    if (isRowTag(names, opening)) return refuseRowTag(work, opening);
     const fact = isHostElement(work.tags, opening) ? undefined : factOf(work, opening);
     if (fact?.liveness === "static" || fact?.liveness === "live") {
       if (isWholeUse(opening) || isWholeFact(work, fact, form.outer !== undefined)) whole(node, opening, fact);
@@ -568,7 +614,7 @@ export function rowBindings(work: Work, component: ComponentWork, names: Names, 
       whole(node, opening, undefined);
       return false;
     }
-    return checkRowTag(work, names, opening, fact);
+    return checkRowTag(work, opening, fact);
   };
   walk(form.row, visit);
   return reported ? "reported" : bindings;

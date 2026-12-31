@@ -9,7 +9,7 @@ export function $Derived($root) {
   const $d_size = () => ({ first: c.slice(0, 1), size: c.length }).size;
   const shout = () => c.toUpperCase() + suffix;
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $one = ($n) => $root.querySelector("[data-r=jzou" + $n + "]");
   const $e0 = $one(0);

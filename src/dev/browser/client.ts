@@ -1,7 +1,7 @@
 import { forgetReports } from "./checks.ts";
 import { type ShownError, showErrors, showLabels } from "./overlay.ts";
 import { createPatcher, Lost } from "./patch.ts";
-import { install, type Recorder, startRecorded } from "./record.ts";
+import { $instance, install, type Recorder, startRecorded } from "./record.ts";
 import { createRoots, reachOf, rootAround, rootsIn, type Running } from "./roots.ts";
 
 export { $find, $freeze, $keys, $loop, $same, $shown, $signal } from "./checks.ts";
@@ -42,7 +42,17 @@ let strategies = { visibleMargin: "0px", idleTimeout: 0 };
 
 const parse = (html: string): Document => new DOMParser().parseFromString(html, "text/html");
 
+// What the browser makes later is written first, and starts after that.
+let starts: (() => void)[] | undefined;
+
 const roots = createRoots<Instance>({
+  batch(attach) {
+    const all: (() => void)[] = [];
+    starts = all;
+    attach();
+    starts = undefined;
+    for (const one of all) one();
+  },
   view: () => window,
   strategies: () => strategies,
   isReady: (id) => attachers.get(id)?.attach !== undefined,
@@ -53,6 +63,19 @@ const roots = createRoots<Instance>({
     const { attach, code = "" } = attachers.get(id) ?? {};
     if (id.startsWith("-")) root.setAttribute("data-enhanced", "");
     if (attach === undefined) return undefined;
+    const held = root as Element & { $h?: ((go: () => void) => void) | undefined };
+    const all = starts;
+    held.$h = all && ((go) => {
+      const bound = $instance().bind(go);
+      all.push(() => {
+        try {
+          bound();
+        } catch (error) {
+          root.removeAttribute("data-enhanced");
+          reportError(error);
+        }
+      });
+    });
     return { id, code, ...startRecorded(attach, root, old?.record) };
   },
 });

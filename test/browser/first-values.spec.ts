@@ -108,8 +108,8 @@ const useNames = Object.keys(uses);
 const constantPage = `${leaf}const Ids = $context<{ id: string | undefined; other: number }>({ id: undefined, other: 0 });
 const made: Record<string, number> = {};
 const make = (name: string, id: string | undefined): string => {
-  made[name] = (made[name] ?? 0) + 1;
-  return id ?? \`new-\${made[name]}\`;
+  if (typeof window !== "undefined") made[name] = (made[name] ?? 0) + 1;
+  return id ?? \`new-\${made[name] ?? 0}\`;
 };
 ${Object.entries(uses).map(([name, body]) => `function ${name}({ id, other }: { id?: string; other: number }) {\n  const own = make("${name}", id);\n  ${body}\n}\nfunction Ctx${name}() {\n  const { id, other } = $use(Ids);\n  const own = make("Ctx${name}", id);\n  ${body.replace(`class="${name}"`, `class="Ctx${name}"`)}\n}`).join("\n")}
 function Around({ id, other, children }: { id: string | undefined; other: number; children: JSX.Element }) {

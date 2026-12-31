@@ -40,6 +40,7 @@ export function Counter({ start = 0, step = 1 }: { start?: number; step?: number
   "src/components/keys.tsx": "export function Keys({ ids }: { ids: string[] }) {\n  return <ul>{ids.map((id) => <li key={id}>{id}</li>)}</ul>;\n}\n",
   "src/components/theme.tsx": 'export const Theme = $context<string>();\nexport function Themed() {\n  const theme = $use(Theme);\n  return <p>{theme}</p>;\n}\n',
   "src/components/wrong.tsx": "export function Wrong() {\n  let items = $state<string[]>([]);\n  return <button onClick={() => items.push(\"x\")}>Add</button>;\n}\n",
+  "src/components/api.tsx": "export const api = { save: () => 1 };\nexport function Save() {\n  let n = $state(0);\n  return <button onClick={() => (n = api.save())}>{n}</button>;\n}\n",
   "src/components/throws.tsx": 'export function Throws({ on }: { on: boolean }) {\n\n  if (on) throw new Error("thrown on line 3");\n  return <p>fine</p>;\n}\n',
   "src/dom.ts": `type Listener = (event: { target: unknown }) => void;
 
@@ -87,6 +88,7 @@ import { attach, render } from "statosphere/test";
 import { Counter } from "./components/counter";
 import { Keys } from "./components/keys";
 import { Late } from "./components/late";
+import { api, Save } from "./components/api";
 import { Slow } from "./components/slow";
 import { Theme, Themed } from "./components/theme";
 import { Buy, Units } from "./components/units";
@@ -121,6 +123,11 @@ test("captures are in document order, whichever component is ready first, and ho
   const { html, captures } = await render(<div><Slow name="slow" /><Slow name="fast" /></div>);
   const ids = [...html.matchAll(/ id="([^"]*)"/g)].map(([, id]) => id);
   assert.deepEqual(captures, [{ component: "Slow", values: ["slow", ids[0]] }, { component: "Slow", values: ["fast", ids[1]] }]);
+});
+
+test("a function that the test puts in the place of one that a handler calls stops nothing", async () => {
+  api.save = () => 2;
+  assert.deepEqual((await render(<Save />)).live, ["Save"]);
 });
 
 test("a context reaches what its provider is around", async () => {

@@ -124,6 +124,7 @@ function createCompiler(root: string) {
     const siteResolve = createSiteResolve(config.esbuildPlugins);
     const compiler = statoPlugin({
       mode: "server",
+      testing: true,
       root,
       srcDir,
       routes: [{ kind: "file", pattern: "/", file, layouts: [], params: [] }],

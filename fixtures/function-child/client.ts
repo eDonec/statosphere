@@ -52,7 +52,7 @@ export function $ProgressValue($root) {
 export function $Share($root) {
   const [$p0] = JSON.parse($root.dataset.p);
   $receive($root, ([value]) => {
-    if (!$p0) ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = (`${value}%`);
+    if (!$p0) ($root.childNodes[1] || $root.querySelector("br") ? $root : $root.lastChild || $root).textContent = (`${value}%`);
   });
 }
 

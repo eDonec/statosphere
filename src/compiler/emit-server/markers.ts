@@ -80,11 +80,23 @@ export function markerParts(
     });
   }
   const unmarked = name === "data-o" ? undefined : unmarkedTest(component);
-  return unmarked === undefined ? parts : parts.map((part) => unless(out, unmarked, part));
+  const marks = name === "data-r" && lends(component) ? parts.map((part) => cut(out, helpers, part)) : parts;
+  return unmarked === undefined ? marks : marks.map((part) => unless(out, unmarked, part));
+}
+
+function cut(out: Splice, helpers: Set<string>, part: Piece): Piece {
+  return () => {
+    helpers.add("$marks");
+    out.insert("$marks($ctx, ");
+    if (typeof part === "string") out.insert(literal(part));
+    else part();
+    out.insert(")");
+  };
 }
 
 export function ownTest(component: ComponentModel): string {
   if (component.passive) return `${stillTest(component)} ? ${isPlainRow(component) ? "$own" : "undefined"} : `;
+  if (component.holding && !component.inRows) return "$own === undefined ? undefined : ";
   return component.inRows ? '$own === "" ? "" : ' : "";
 }
 
@@ -152,12 +164,16 @@ export function rootTest(component: ComponentModel): string {
   return unmarked === "$still" ? "!$still" : (unmarked?.replace(/^!|===/, (test) => (test === "!" ? "!!" : "!==")) ?? "true");
 }
 
+const firstsOf = (channels: readonly Channel[]): number => channels.flatMap(({ first, fields }) => (first === true ? fields : [])).reduce((all, { mask }) => all | mask, 0);
+
 // A component whose script only holds functions for others: nothing of its own changes, and it hears no event.
-function lends({ island, inRows, passive, takes, states, channels, gives, handlers, effects, refs, resources, clients, captures }: ComponentModel): boolean {
+function lends({ holding, island, inRows, passive, takes, states, channels, gives, handlers, effects, refs, resources, clients }: ComponentModel): boolean {
   // Every reader of a live context has a script, which looks for the provider.
   if (channels.some(({ kind, followed }) => kind === "provider" && followed === undefined)) return false;
-  const own = [states.filter(({ origin }) => origin !== "live"), handlers, effects, refs, resources, clients];
-  return !inRows && (island === "never" || island === "auto") && own.every(({ length }) => length === 0) && captures.every(({ scope }) => scope === "instance") && ((channels.length > 0 && !passive) || [...takes, ...gives].some(({ prop }) => !isHandlerName(prop))) && channels.every(({ kind }) => kind === "provider");
+  const firsts = firstsOf(channels);
+  if (firsts !== 0 && !holding) return false;
+  const own = [states.filter(({ origin, bit }) => origin !== "live" && (firsts & (1 << bit)) === 0), handlers, effects, refs, resources, clients];
+  return !inRows && (island === "never" || island === "auto") && own.every(({ length }) => length === 0) && ((channels.length > 0 && !passive) || [...takes, ...gives].some(({ prop }) => !isHandlerName(prop))) && channels.every(({ kind }) => kind === "provider");
 }
 
 export function rootPart(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): readonly Piece[] {
@@ -171,7 +187,8 @@ export function rootPart(out: Splice, helpers: Set<string>, component: Component
       out.insert(`$lend($ctx, ${literal(component.id)}, $load, ${isOwned(component) ? "$own" : "undefined"}, ${component.gives.length > 0}, ${component.island === "auto" ? "($data)" : "()"} => `);
     }
     writeRoot(out, helpers, component, source, "$c");
-    out.insert(!isLent ? ")" : component.island === "auto" ? "), $data)" : "))");
+    const waits = isLent && firstsOf(component.channels) !== 0;
+    out.insert(!isLent ? ")" : `)${component.island === "auto" ? ", $data" : waits ? ", undefined" : ""}${waits ? ", $got" : ""})`);
   };
   const place = (): void => {
     helpers.add("$late");

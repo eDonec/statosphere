@@ -2,6 +2,7 @@ import { libraryFormat, type LibraryManifest, placeOf } from "../build/library-m
 import type { SiteInfo } from "../build/protocol.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import { print } from "../compiler/diagnostics/print.ts";
+import { comparison } from "../render/comparison.ts";
 import { createContext, type Finished, finish, RenderProblem, stateOf } from "../render/context.ts";
 import { $k, write } from "../render/html.ts";
 import { isPlace, urlOfFile } from "../render/tokens.ts";
@@ -33,7 +34,8 @@ export function checkLibrary(library: LibraryManifest, caller: Caller): void {
 
 export function printed(library: LibraryManifest, diagnostic: Diagnostic): string {
   const module = Object.hasOwn(library.modules, diagnostic.file) ? library.modules[diagnostic.file] : undefined;
-  const { line, column } = module === undefined ? { line: 1, column: 1 } : placeOf(module, diagnostic.start);
+  const lines = module?.lines ?? library.kept?.lines[diagnostic.file] ?? library.unrun?.lines[diagnostic.file];
+  const { line, column } = lines === undefined ? { line: 1, column: 1 } : placeOf({ lines }, diagnostic.start);
   return print(diagnostic, line, column);
 }
 
@@ -53,6 +55,7 @@ export interface RenderInput<Props extends object> {
 
 export interface RenderedComponent extends Finished {
   modules: readonly string[];
+  changed: readonly Diagnostic[];
 }
 
 export function renderComponent<Props extends object>({ library, component, props, assets, holes, idPrefix }: RenderInput<Props>): RenderedComponent | Promise<RenderedComponent> {
@@ -71,7 +74,11 @@ export function renderComponent<Props extends object>({ library, component, prop
   };
   const finished = (text: string): RenderedComponent => {
     const done = finish(ctx, text, idPrefix);
-    stop(library, done.usage.diagnostics);
+    for (const [name, file] of page.libraries) {
+      if (name !== library.package) throw new Error(`The ${thing} holds a component of ${file} in the library \`${name}\`, and the manifest is that of \`${library.package}\`. Every component of a ${thing} comes from the library whose manifest is given.`);
+    }
+    const { found, changed } = comparison.of?.(library, done.usage, holes !== undefined) ?? { found: done.usage.diagnostics, changed: [] };
+    stop(library, [...found, ...changed]);
     for (const file of page.stylesheets) {
       if (!Object.hasOwn(library.modules, file)) throw new Error(`The ${thing} holds a component of ${file}, which the library \`${library.package}\` does not list. Every component of a ${thing} comes from the library whose manifest is given.`);
     }
@@ -80,7 +87,7 @@ export function renderComponent<Props extends object>({ library, component, prop
       const { name, file } = page.components.get(id) ?? { name: id, file: "" };
       throw new Error(`The ${thing} holds the live component \`${name}\` of ${file}, which the library \`${library.package}\` does not list. Every live component and behaviour of a ${thing} comes from the library whose manifest is given.`);
     }
-    return { ...done, modules: [...page.stylesheets] };
+    return { ...done, usage: { ...done.usage, diagnostics: found }, modules: [...page.stylesheets], changed };
   };
   let text: string | Promise<string>;
   try {

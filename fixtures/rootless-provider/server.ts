@@ -13,13 +13,13 @@ export function Root({ children }: { children: Children }, $ctx: RenderContext, 
 
 export function Trigger({ label }: { label: string }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
-  const menu = $get($ctx, Menu, $file, 590, 600, "19:16");
+  const menu = $get($ctx, Menu, $file, 590, 600, "19:16", "open");
   return $h("<button type=\"button\"", $a("aria-expanded", menu.open), $own === "" ? "" : $c($ctx, "aune", $file, [], [], $load), ">", $t(label), "</button>");
 }
 
 export function Panel({ children }: { children: Children }, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
-  const menu = $get($ctx, Menu, $file, 803, 813, "24:16");
+  const menu = $get($ctx, Menu, $file, 803, 813, "24:16", "open");
   return $h("<div", $a("hidden", !menu.open), $own === "" ? "" : $c($ctx, "rtlw", $file, [], [], $load), ">", $t(children), "</div>");
 }
 

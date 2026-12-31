@@ -83,12 +83,12 @@ export function writeRows(e: ServerEmit, expression: Node, list: ClientList): vo
   Object.assign(e, outer);
   const forms = [list, ...list.shapes];
   const once = forms.filter(({ places }) => places).flatMap(({ elements, conditionals, lists, root }) => {
-    const sides = conditionals.flatMap((conditional) => conditional.sides.map(({ marker }) => ({ marker, start: conditional.site.start })));
-    const given = [...elements.filter(({ marker }) => marker !== root && !sides.some((side) => side.marker === marker) && e.live?.isMarked(marker, site)).map(({ marker, opening }) => ({ marker, start: opening.start })), ...sides, ...lists.map((inner) => ({ marker: inner.marker, start: inner.site.start }))];
+    const sides = conditionals.flatMap((conditional) => conditional.sides.map(({ marker }) => ({ marker, start: conditional.site.start, outdone: conditional.outdone })));
+    const given = [...elements.filter(({ marker }) => marker !== root && !sides.some((side) => side.marker === marker) && e.live?.isMarked(marker, site)).map(({ marker, opening, outdone }) => ({ marker, start: opening.start, outdone })), ...sides, ...lists.map((inner) => ({ marker: inner.marker, start: inner.site.start, outdone: inner.outdone }))];
     return given.sort((one, other) => one.marker - other.marker);
   });
   const ids = forms.some((form) => form.ids);
   const holds = rows.some((row) => jsxOpenings(row).some((opening) => !isHostTag(opening)));
-  if (once.length > 0 || ids || holds) e.out.insert(`, [${once.map(({ marker, start }) => `[${literal(e.live?.markerOf(marker, site) ?? "")}, ${literal(takersOf(site, start))}]`).join(", ")}], ${ids}, ${positionOf(site)}`);
+  if (once.length > 0 || ids || holds) e.out.insert(`, [${once.map(({ marker, start, outdone }) => `[${literal(e.live?.markerOf(marker, site) ?? "")}, ${literal(takersOf(site, start))}${outdone === true ? ", true" : ""}]`).join(", ")}], ${ids}, ${positionOf(site)}`);
   e.out.insert(")");
 }

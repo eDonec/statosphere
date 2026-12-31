@@ -488,6 +488,28 @@ describe("a function that a use gives and only the build can call", () => {
     assert.match(await stopped("built-call-both-prop", shown(inside, "<Direct value={value}>{(v) => <b>{v}</b>}</Direct>")), /^SS2070 [^`]*`<Direct>` is given `children`, a function that the build calls with `value`[\s\S]*`Moving` > `Direct`\.$/);
   });
 
+  test("is called with a first value that a provider maps, beside a row that takes it", async () => {
+    const page = (inRow: string): string => `import type { Children } from "statosphere";
+const Held = $context<{ picked: readonly string[]; stored: readonly string[] }>();
+function Root({ value, children }: { value: string; children?: Children }) {
+  let picked = $state([value]);
+  return <Held.Provider value={{ picked, stored: picked.map((one) => one + "!") }}><div>{children}</div></Held.Provider>;
+}
+function Shown({ children }: { children?: (stored: readonly string[]) => JSX.Element }) {
+  const { stored } = $use(Held);
+  return <b>{children ? children(stored) : stored.join()}</b>;
+}
+export function App() {
+  let rows = $state([{ id: 1, pick: "b" }]);
+  return <main onClick={() => (rows = [])}><Root value="z"><Shown>{(stored) => <i>{stored.join()}</i>}</Shown></Root><ul>{rows.map((row) => <li key={row.id}><Root value={row.pick}>${inRow}</Root></li>)}</ul></main>;
+}
+`;
+    assert.deepEqual((await built("built-call-first", page("<Shown />"))).diagnostics, []);
+    assert.match(htmlOf("built-call-first"), /<b><i>z!<\/i><\/b>/);
+    const { diagnostics } = await built("built-call-first-row", page("<Shown>{(stored) => <i>{stored.join()}</i>}</Shown>"));
+    assert.deepEqual(diagnostics.map(({ code }) => code), ["SS2070"]);
+  });
+
   test("is still refused where it reads state of its own component", async () => {
     const { diagnostics } = await built("built-call-own", shown("let n = $state(value);\n  return <span onClick={() => (n += 1)}>{children ? children(n) : n}</span>;", text));
     assert.ok(diagnostics.some(({ code }) => code === "SS1131" || code === "SS1900"), String(diagnostics.length));
@@ -595,7 +617,21 @@ describe("a first value that nothing assigns", () => {
     assert.ok(props("still-followed").every((text) => text === '[["q"]]'), props("still-followed").join());
   });
 
+  for (const [name, inside, html] of [
+    ["list", "{[...first].map((one, at) => <i key={at} title={first}>{one}</i>)}", /<i title="zzz">z<\/i><i title="zzz">z<\/i>/],
+    ["branch", "{first ? <i>{first}</i> : <u>none</u>}", /<p><i>zzz<\/i><\/p>/],
+    ["choice", '<select>{[first].map((one) => <option key={one} value={one} selected={one === "zzz"} />)}</select>', /<option value="zzz" selected><\/option>/],
+  ] as const) {
+    test(`makes nothing live in a ${name}`, async () => {
+      const result = await built(`still-${name}`, box(`void n;\n  return <p>${inside}</p>;`).replace("  let n = $state(0);\n  void n;\n", ""));
+      assert.deepEqual(result.diagnostics, []);
+      assert.match(htmlOf(`still-${name}`), html);
+      assert.doesNotMatch(htmlOf(`still-${name}`), /<script|data-[a-z]+=|<template/);
+    });
+  }
+
   for (const [name, body, data] of [
+    ["stays state in the control of a list", `let all = $state([start]);\n  return <p>{all.map((one) => <input key={one} value={one} />)}${count}</p>;`, '["zzz",["a"]]'],
     ["is captured once where client code reads it", `return <p title={first} onClick={() => console.log(first, first)}>${count}</p>;`, '["zzz"]'],
     ["stays state in a control, which the browser may restore", `return <p><input value={first} />${count}</p>;`, '["zzz"]'],
   ] as const) {
@@ -635,11 +671,17 @@ describe("a first value that nothing assigns", () => {
     assert.match(htmlOf("still-known"), /<p title="K"/);
   });
 
-  test("is refused in a context of the build in such a side, where it has no value yet", async () => {
-    const source = 'import type { Children } from "statosphere";\nconst Ctx = $context<{ first: string }>({ first: "" });\nfunction Root({ value, children }: { value: string; children: Children }) {\n  let first = $state(value);\n  return <Ctx.Provider value={{ first }}>{children}</Ctx.Provider>;\n}\nfunction Read() {\n  const { first } = $use(Ctx);\n  return <i>{first}</i>;\n}\nexport function App() {\n  let at = $state("");\n  return <div onClick={() => (at = "b")}>{at && <Root value={at}><Read /></Root>}</div>;\n}\n';
-    const { diagnostics } = await built("still-provided", source);
-    assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1900"]);
-    assert.match(diagnostics[0]?.message ?? "", /The first value of `first` in the value of `<Ctx\.Provider>`/);
+  test("goes to the readers of a context of the build in such a side, where the build has no value for it", async () => {
+    const source = 'import type { Children } from "statosphere";\nconst Ctx = $context<{ first: string }>({ first: "" });\nfunction Root({ value, children }: { value: string; children: Children }) {\n  let first = $state(value);\n  return <Ctx.Provider value={{ first }}>{children}</Ctx.Provider>;\n}\nfunction Read() {\n  const { first } = $use(Ctx);\n  return <i>{first}</i>;\n}\nexport function App() {\n  let at = $state("");\n  return <div onClick={() => (at = "b")}>{at && <p><Root value={at}><Read /></Root></p>}</div>;\n}\n';
+    const result = await built("still-provided", source);
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("still-provided"), /<template [^>]*>.*<i data-c="[a-z]+"><\/i>.*<\/template>/);
+  });
+
+  test("gives a component a constant that is made from it with `$derived`", async () => {
+    const result = await built("still-derived", box(`const loud = $derived(first + "!");\n  return <p><Show text={loud} />${count}</p>;`));
+    assert.deepEqual(result.diagnostics, []);
+    assert.match(htmlOf("still-derived"), /<i[^>]*>zzz!<\/i>/);
   });
 
   test("is given to another component as before", async () => {
@@ -989,7 +1031,7 @@ export function App({ first = 5, depth, children }: { first?: number; depth: num
   });
 
   test("stops the build where a result with those is on one element twice", async () => {
-    await assert.rejects(built("itself-twice", counted, "<App depth={2} />"), /src\/app\.tsx: `App` stands on one element twice, and has first values or elements of its own there\./);
+    await assert.rejects(built("itself-twice", counted, "<App depth={2} />"), /src\/app\.tsx: `App` stands on one element 3 times, and has first values or elements of its own there\./);
   });
 
   test("costs a component that returns another one nothing", async () => {

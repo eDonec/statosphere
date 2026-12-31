@@ -1097,7 +1097,7 @@ function clientOnlyImports(work: Work): void {
   }
 }
 
-function identifiersBound(statement: Node): string[] {
+export function identifiersBound(statement: Node): string[] {
   const found: string[] = [];
   walk(statement, (node) => {
     if (isIdentifier(node) && importKinds.has(node.parent.kind)) found.push(node.text);
@@ -1226,8 +1226,22 @@ function givenAs(work: Work, node: Node): { prop: string; tag: string } | undefi
   return value === undefined || unwrapAll(value) !== unwrapAll(node) || isHandlerName(prop) || isHostElement(work.tags, opening) ? undefined : { prop, tag: jsxTagName(opening) };
 }
 
-export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, except: ReadonlySet<Node>): void {
+function reportJson(work: Work, node: Node, type: Type, context?: string, holdsState = false): void {
   const { queries, session, tree } = work.input;
+  const chain = tree.text.slice(node.getStart(), node.end);
+  const verdict = queries.serialisable(type, true);
+  const { path = "", type: inner = undefined, kind = undefined } = queries.obstacle(type, true) ?? {};
+  if (verdict === "promise") reportAt(work, ss1002, node, chain);
+  else if (verdict === "html") reportAt(work, ss1003, node, chain, path);
+  else reportAt(work, ss1131, node, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner), kind, context, holdsState ? "state" : undefined);
+}
+
+export function checkJson(work: Work, node: Node, type: Type): void {
+  if (work.input.queries.serialisable(type, true) !== "yes") reportJson(work, node, type);
+}
+
+export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, except: ReadonlySet<Node>): void {
+  const { queries, tree } = work.input;
   for (const component of liveComponents(work)) {
     for (const [capture, node] of component.syntax.captureNodes) {
       if (except.has(node)) continue;
@@ -1285,20 +1299,14 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
           continue;
         }
         const chain = tree.text.slice(found.getStart(), found.end);
-        if (verdict === "promise") reportAt(work, ss1002, found, chain);
-        else if (verdict === "html") {
-          const { path = "" } = queries.obstacle(type, true) ?? {};
-          reportAt(work, ss1003, found, chain, path);
-        }
-        else {
+        if (verdict !== "promise" && verdict !== "html") {
           const use = queries.callable(type) ? givenAs(work, found) : undefined;
           if (use !== undefined) {
             reportAt(work, ss1131, found, chain, "", use.prop, undefined, undefined, use.tag, "function");
             continue;
           }
-          const { path = "", type: inner = undefined, kind = undefined } = queries.obstacle(type, true) ?? {};
-          reportAt(work, ss1131, found, chain, session.typeToString(type), path, inner === undefined ? undefined : session.typeToString(inner), kind, contextBehind(found), holdsState ? "state" : undefined);
         }
+        reportJson(work, found, type, contextBehind(found), holdsState);
       }
     }
   }

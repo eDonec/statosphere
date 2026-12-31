@@ -4,7 +4,7 @@ const month = (first: number, chosen: number): Day[] => Array.from({ length: 4 }
 export function $Cell($root) {
   $receive($root, ([day]) => {
     $root.className = day.on ? "on" : "";
-    ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = day.text;
+    ($root.childNodes[1] || $root.querySelector("br") ? $root : $root.lastChild || $root).textContent = day.text;
   });
   $root.addEventListener("click", ($ev) => {
     $root.$given?.onPick?.($ev);
@@ -19,7 +19,7 @@ export function $Calendar($root) {
   let $c_days;
   const $d_days = () => ($c_days ||= [month(first, chosen)])[0];
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $e0 = $root.querySelectorAll("[data-o=kzdx0]");
   const $e1 = $root.querySelectorAll("[data-o=kzdx1]");
@@ -150,7 +150,7 @@ export function $People($root) {
         const [$p2_0, $p2_1] = JSON.parse($el.dataset.v);
         const same = $p2_0 === team;
         const mark = same ? "*" : `${$p2_1 === chosen}`;
-        ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = mark;
+        ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = mark;
       });
     }
   };

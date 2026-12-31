@@ -4,6 +4,8 @@ import { finalisePage } from "../build/finalise.ts";
 import { inlineHashes, sourceHash } from "../build/hash.ts";
 import type { LibraryComponent, LibraryManifest } from "../build/library-manifest.ts";
 import { reflectScript } from "../build/reflect.ts";
+import { arrangedFor, loadsFor } from "../build/start-order.ts";
+import { unrunOn, type UnrunPart } from "../build/unrun.ts";
 import { policyFor, policyProblem } from "../config/csp.ts";
 import type { CspDirectives } from "../config/define.ts";
 import { isPlace, urlOfFile } from "../render/tokens.ts";
@@ -41,7 +43,7 @@ export async function renderPage<Props extends object>(
   const csp = given === false ? false : { ...policyFor(assets), ...given };
   const urlOf = (file: string): string => assets + urlOfFile(file);
 
-  const { html, usage, inline, assets: written, modules } = await renderComponent({ library, component, props, assets });
+  const { html, usage, inline, assets: written, modules, changed } = await renderComponent({ library, component, props, assets });
 
   const sheets = new Set<string>();
   for (const file of modules) for (const sheet of library.modules[file]?.stylesheets ?? []) sheets.add(sheet);
@@ -65,7 +67,9 @@ export async function renderPage<Props extends object>(
 
   const [file = component.name] = modules;
   const hashed = { ...usage, inline: inlineHashes(inline) };
-  const entry = pageEntry(usage.components, chunks, library.load, { branches: usage.branches, shared: usage.shared, nested: usage.nested, imports });
+  const { first, apart } = arrangedFor(library, usage.components);
+  const order = { first: first.map(urlOf), apart: new Set([...apart].map(urlOf)) };
+  const entry = pageEntry(usage.components, chunks, library.load, { branches: usage.branches, shared: usage.shared, nested: usage.nested, imports, ...order });
   const finished = finalisePage(html, hashed, {
     stylesheets: stylesheets.map(urlOf),
     layout: file,
@@ -78,7 +82,10 @@ export async function renderPage<Props extends object>(
   });
   if (!finished.ok) throw new RenderPageError(finished.diagnostic.code, printed(library, finished.diagnostic));
   const blocked = styleAttributeWarning(csp, { url: component.name, html: finished.html, file });
-  const warnings = [...usage.diagnostics, ...(blocked === undefined ? [] : [blocked])];
+  const { unrun } = library;
+  const ids = usage.components.flatMap(({ id, inner = [] }) => [id, ...inner]);
+  const missed = unrun === undefined ? [] : unrunOn([...new Set(ids)].flatMap((id) => (Object.hasOwn(unrun.parts, id) ? [unrun.parts[id] as UnrunPart] : [])), loadsFor(library, usage.components, false));
+  const warnings = [...usage.diagnostics, ...changed, ...missed, ...(blocked === undefined ? [] : [blocked])];
   const scripts = [reflectScript(usage.reflected), entry ?? "", finished.wait].filter((script) => script !== "").map(sourceHash);
   return {
     html: finished.html,

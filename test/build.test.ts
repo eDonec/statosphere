@@ -463,6 +463,7 @@ async function renderOf(
     const built = await site.graph.rebuild();
     const pool = createRenderPool({
       entryUrl: built.entryUrl,
+      noted: [],
       site: {
         site: site.config.site,
         base: site.config.base,

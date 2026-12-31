@@ -65,30 +65,29 @@ export function Player({ src }: { src: string }) {
 ## Refs
 
 - `const name = $ref<HTMLInputElement>()` and `ref={name}` on one element. Read `name.focus()`, not `name.current`, only in client code (`SS1111`).
-- `const all = $ref.all<HTMLElement>()` on an element in a loop gives an array in document order.
-- An element in a loop needs `$ref.all`; `$ref` there is `SS1110`.
+- `const all = $ref.all<HTMLElement>()` on an element in a loop gives an array in document order. `$ref` there is `SS1110`.
 
 ## When the script loads
 
-`load` on the use of a live component decides when the browser fetches its script. Its HTML is there from the start.
+`load` on a live component decides when its script is fetched. Its HTML is there from the start, and stays so until then.
 
 | Value | Loads |
 | --- | --- |
 | none | With the page |
-| `load="visible"` | When it comes near the screen. In a hidden tab, once shown |
-| `load="idle"` | When the browser is idle, after 2 seconds at the latest |
+| `load="visible"` | Near the screen. In a hidden tab, once shown |
+| `load="idle"` | When idle, after 2 seconds at the latest |
 | `load="interact"` | On the first hover, focus or touch |
-| `load={{ interact: id }}` | The same, on the element with that id too: the button of a popup, perhaps open by then: `root.matches(":popover-open")` |
+| `load={{ interact: id }}` | The same, or on the element with that id: the button of a popup, perhaps open by then: `root.matches(":popover-open")` |
 | `load={{ media: "(min-width: 60rem)" }}` | When the query matches |
 
-- **A press before the script has come is lost**, a click or a key, such as an arrow on a late menu's button. Write no `load` on what may be pressed at once, `"visible"` on what is reached by scrolling. `"interact"` loses the first click, unless HTML does the work (`popovertarget`).
+- **A press before the script has come is lost**, a click or a key. Write none on what may be pressed at once, `"visible"` on what is scrolled to. `"interact"` loses the first click, unless HTML does the work (`popovertarget`).
 - What a component with `load` writes in its own markup waits for it. An inner one's own `load` counts from then on. With `load="eager"` it does not wait, and has no handler of the outer one until that has started.
 - What you give it as children, or as a prop with JSX, does not wait. A component that reads a live context waits for the one that provides it.
-- `load` on a component with no script is `SS1210`.
+- `load` on a component with no script is `SS1210`. In a new row or side with state it is `SS1330`: put it around it all.
 
 ## Behaviours
 
-A `.client.ts` file is code for one element. It never runs at build time. Choose it over a component when the code has no state that the page shows: copying a text, a script of others, a canvas, an analytics call. It ships less, and it may stand around any content.
+A `.client.ts` file is code for one element. It never runs at build time. Choose it over a component when the code has no state that the page shows: copying a text, a script of others, a canvas, an analytics call. It ships less and may stand around any content.
 
 ```ts src/behaviours/copy.client.ts
 export default (root: HTMLElement, props: { text: string }) => {
@@ -119,10 +118,10 @@ export default function Home() {
 ```
 
 - `use={fn}` or `use={fn.with(props)}` goes on an HTML element. The props are plain data.
-- For a widget of others, call it and return what stops it: `export default (canvas: HTMLCanvasElement, props: { zoom: number }) => startMap(canvas, props);`. The element may also have handlers for its events.
+- For a widget of others, return what stops it: `export default (canvas: HTMLCanvasElement, props: { zoom: number }) => startMap(canvas, props);`. The element may also have handlers for its events.
 - `use` may also come in a spread, `<nav {...props} />` with `use` in `props`, to hand a behaviour to an element that a caller renders. The last `use` wins. `load` is written on the element, not in the spread, and holds for the `use` that arrives. Where none does, it is `SS1210`.
-- The element may also be the root of a live component. The component starts first, so the behaviour sees what it wrote. Each has its own `load`: the one of the component on its tag, the one of the behaviour beside `use`.
-- In a row of a list from state each row starts its own, with the same props.
-- A stylesheet that the behaviour imports is linked on the pages that use it.
-- `data-enhanced` is on an element once its script has started, for CSS and tests. Where a component and a behaviour share the element, it tells of the component.
+- The element may also be the root of a live component, which starts first, so the behaviour sees what it wrote. Each has its own `load`: on the tag of the component, and beside `use`.
+- In a row of a list from state each row starts its own, once the components inside have written their first values. Read what comes later, such as the rows of a list inside, when you need it.
+- A stylesheet that it imports is linked on the pages that use it.
+- `data-enhanced` is on an element once its script has started, for CSS and tests. Where a component shares the element, it tells of the component.
 - `$dev` is `true` on the dev server only.

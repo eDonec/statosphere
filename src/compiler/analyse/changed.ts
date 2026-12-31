@@ -3,19 +3,28 @@ import {
   type Identifier,
   identifiersIn,
   importedName,
+  isBinaryExpression,
   isCallExpression,
   isDeleteExpression,
   isElementAccessExpression,
   isExportAssignment,
+  isExpressionStatement,
   isFunctionLikeDeclaration,
   isImportDeclaration,
   isNamespaceImport,
   isObjectBindingPattern,
+  isObjectLiteralExpression,
   isPropertyAccessExpression,
   isStatement,
   isStringLiteral,
+  isIdentifier,
   isVariableDeclaration,
+  isVariableStatement,
+  SyntaxKind,
+  walk,
+  keyIn,
   moduleConstants,
+  moduleExportLists,
   runeOf,
   type Node,
   type SourceFile,
@@ -44,13 +53,26 @@ interface Found {
   method: string | undefined;
   root: Node;
   call: Node | undefined;
+  // What `Object.assign` and the like set of a function, which is itself the same.
+  sets?: readonly string[] | undefined;
 }
 
-function changeAt(id: Identifier): { target: Node; method: string | undefined } | undefined {
+const setters = /^(Object\.(assign|defineProperty|defineProperties)|Reflect\.set)$/;
+
+// The properties that a call sets of its first argument, as far as the text names them.
+function setBy(node: Node): readonly string[] | undefined {
+  const { parent } = node;
+  if (!isCallExpression(parent) || parent.arguments[0] !== node || !setters.test(parent.expression.getText())) return undefined;
+  return parent.arguments.slice(1).flatMap((given) => (isStringLiteral(given) ? [given.text] : isObjectLiteralExpression(given) ? given.properties.flatMap((one) => keyIn(one) ?? []) : []));
+}
+
+function changeAt(id: Identifier): Pick<Found, "target" | "method" | "sets"> | undefined {
   let node: Node = id;
   for (;;) {
     const { parent } = node;
     if (assignmentOf(node) !== undefined || isDeleteExpression(parent)) return { target: node, method: undefined };
+    const sets = setBy(node);
+    if (sets !== undefined) return { target: node, method: undefined, sets };
     if (isPropertyAccessExpression(node) && isCallExpression(parent) && parent.expression === node) return { target: node.expression, method: node.name.text };
     const next = (isPropertyAccessExpression(parent) || isElementAccessExpression(parent)) && parent.expression === node ? parent : aroundValue(node);
     if (next === undefined) return undefined;
@@ -123,7 +145,7 @@ export function changedAtLoad(work: Work, names: Names): Changes {
     changing.clear();
     owners.clear();
     const calls = found.filter(({ method }) => method !== undefined);
-    const held = found.filter((one) => propertyOf(one.id) !== undefined && !(one.method !== undefined && isPlace(one)));
+    const held = found.filter((one) => (one.sets !== undefined && isPlace(one)) || (propertyOf(one.id) !== undefined && !(one.method !== undefined && isPlace(one))));
     const nodes = [...new Set([...calls.map(({ target }) => target), ...held.map(({ id }) => id)])];
     const types = nodes.length === 0 ? new Map<Node, Type>() : typesOf(work, nodes);
     for (const one of found) if (one.method === undefined || work.input.queries.changedBy(types.get(one.target) as Type, one.method)) changing.add(one);
@@ -161,8 +183,9 @@ export function changedAtLoad(work: Work, names: Names): Changes {
     const { id, target, root, call } = one;
     const quoted = call ?? id;
     const at = bundledAt(id);
-    if (at !== undefined) addAll(at, owners.has(one) || isNamespace(at) ? propertyOf(id) : undefined, quoted);
-    if (target === id && one.method === undefined) continue;
+    const properties = one.sets !== undefined && isPlace(one) && owners.has(one) ? one.sets : [owners.has(one) || (at !== undefined && isNamespace(at)) ? propertyOf(id) : undefined];
+    if (at !== undefined) for (const property of properties) addAll(at, property, quoted);
+    if (target === id && one.method === undefined && one.sets === undefined) continue;
     for (const from of aliases({ id, root, call })) {
       const source = bundledAt(from);
       if (source !== undefined) addAll(source, isNamespace(source) ? propertyOf(from) : undefined, quoted);
@@ -189,3 +212,78 @@ export function changeWithin(changes: Changes, node: Node): Change | undefined {
   }
   return undefined;
 }
+
+const fills = /^(set|add|push|unshift|append)$/;
+const mutates = /^(push|pop|shift|unshift|splice|sort|reverse|fill|copyWithin|set|add|delete|clear|append)$/;
+
+const outermost = (node: Node): Node | undefined => {
+  let found: Node | undefined;
+  for (let at = node; at.parent !== undefined; at = at.parent) if (isFunctionLikeDeclaration(at)) found = at;
+  return found;
+};
+
+// The names that are read only in functions which fill them, as a cache is: the browser fills its own.
+export function cachesIn(tree: SourceFile): string[] {
+  const uses = new Map<string, Use[]>();
+  const exported = new Set(moduleExportLists(tree).map(({ local }) => local));
+  const declared = new Set(tree.statements.flatMap((statement) => (isVariableStatement(statement) && !isExported(statement) ? topLevelNames(statement).filter((name) => !exported.has(name)) : [])));
+  for (const id of identifiersIn(tree)) {
+    if (!declared.has(id.text) || (isVariableDeclaration(id.parent) && id.parent.name === id)) continue;
+    const change = changeAt(id);
+    uses.set(id.text, [...(uses.get(id.text) ?? []), { fn: outermost(id), fills: change !== undefined && (change.method === undefined || fills.test(change.method)), reads: change === undefined || !isDropped(id) }]);
+  }
+  return filledWhereRead(uses);
+}
+
+interface Use {
+  fn: Node | undefined;
+  fills: boolean;
+  reads: boolean;
+}
+
+const filledWhereRead = (uses: ReadonlyMap<string, readonly Use[]>): string[] =>
+  [...uses].filter(([, found]) => found.every(({ fn }) => fn !== undefined && found.some((one) => one.fn === fn && one.fills) && found.some((one) => one.fn === fn && one.reads))).map(([name]) => name);
+
+// The fields of a class that are such a cache, `this.all ??= make()`. What its constructor writes is their first value.
+export function cachesOf(made: Node): string[] {
+  const uses = new Map<string, Use[]>();
+  walk(made, (node) => {
+    if (node.kind === SyntaxKind.Constructor) return false;
+    if (!isPropertyAccessExpression(node) || !isIdentifier(node.name)) return undefined;
+    const isOwn = node.expression.kind === SyntaxKind.ThisKeyword;
+    const writes = assignmentOf(node) !== undefined;
+    const call = isPropertyAccessExpression(node.parent) && isCallExpression(node.parent.parent) && node.parent.parent.expression === node.parent ? node.parent.name.text : undefined;
+    const isChange = writes || (call !== undefined && mutates.test(call));
+    uses.set(node.name.text, [...(uses.get(node.name.text) ?? []), { fn: isOwn ? methodOf(node, made) : undefined, fills: writes || (call !== undefined && fills.test(call)), reads: !isChange || !isDropped(node) }]);
+    return undefined;
+  });
+  return filledWhereRead(uses);
+}
+
+function methodOf(node: Node, made: Node): Node | undefined {
+  let found: Node | undefined;
+  for (let at = node; at !== made; at = at.parent) if (isFunctionLikeDeclaration(at)) found = at;
+  return found;
+}
+
+// Whether a change leaves the old value unread: `word = "b"`, or a call whose result nothing takes.
+function isDropped(id: Node): boolean {
+  let at = id;
+  for (let node = id; !isStatement(node); node = node.parent) if (isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.EqualsToken) return true;
+  while (!isStatement(at) && !isFunctionLikeDeclaration(at.parent)) at = at.parent;
+  return isExpressionStatement(at);
+}
+
+// Whether a declaration changes something in its own text, and not only in a function that it calls.
+export function changesInPlace(statement: Node): boolean {
+  let isFound = false;
+  walk(statement, (node) => {
+    if (isFunctionLikeDeclaration(node)) return false;
+    isFound ||= (isIdentifier(node) && assignmentOf(node) !== undefined) || isDeleteExpression(node) || (isCallExpression(node) && ((isPropertyAccessExpression(node.expression) && mutates.test(node.expression.name.text)) || setters.test(node.expression.getText())));
+    isFound ||= (isPropertyAccessExpression(node) || isElementAccessExpression(node)) && assignmentOf(node) !== undefined;
+    return isFound ? false : undefined;
+  });
+  return isFound;
+}
+
+export const isExported = (statement: Node): boolean => (statement as { modifiers?: readonly Node[] }).modifiers?.some(({ kind }) => kind === SyntaxKind.ExportKeyword) === true;

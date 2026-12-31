@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { build } from "../../src/build/index.ts";
@@ -79,3 +80,18 @@ for (const [name, urlOf] of [["build", () => server.url], ["dev", () => dev.serv
     await expect(page.locator("body script")).toHaveCount(0);
   });
 }
+
+test('build with scripts: "inline": a component starts when a stylesheet that the layout links has arrived', async ({ page, browserName }, info) => {
+  const name = `styles-inline-${browserName}-${info.workerIndex}`;
+  const layout = String(devFiles["src/pages/_layout.tsx"]).replace("</head>", '<link rel="stylesheet" href="/own.css" /></head>');
+  const linked = files["src/pages/own.tsx"].replace('<Head><link rel="stylesheet" href="/own.css" /></Head>', "").replace('import { Head } from "statosphere";\n', "");
+  const root = writeSite(name, { ...files, "src/pages/_layout.tsx": layout, "src/pages/linked.tsx": linked });
+  writeFileSync(join(root, "stato.config.ts"), 'export default { site: "https://example.com", scripts: "inline" };');
+  expect((await build({ root })).diagnostics).toEqual([]);
+  const one = await startStaticServer({ root: join(root, "dist"), port: 0, level: 1 });
+  await openLate(page, one.url, "/linked/");
+  await expect(page.locator("#own")).toHaveAttribute("data-display", "grid");
+  await expect(page.locator("body script")).toHaveCount(0);
+  await one.close();
+  removeSite(name);
+});

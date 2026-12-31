@@ -9,7 +9,7 @@ export function $Money($root) {
   const $e0 = $root.querySelector("[data-r=knsq0]");
   $receive($root, ([cents]) => {
     $e0.setAttribute("value", String(cents));
-    ($e0.childNodes[1] || !$e0.textContent ? $e0 : $e0.lastChild).textContent = money(cents);
+    ($e0.childNodes[1] || $e0.querySelector("br") ? $e0 : $e0.lastChild || $e0).textContent = money(cents);
   });
 }
 
@@ -23,7 +23,7 @@ export function $Note($root) {
     ($dirty |= 2, count += 1);
   };
   const $text = ($el, $value) => {
-    ($el.childNodes[1] || !$el.textContent ? $el : $el.lastChild).textContent = $value;
+    ($el.childNodes[1] || $el.querySelector("br") ? $el : $el.lastChild || $el).textContent = $value;
   };
   const $one = ($n) => $root.querySelector("[data-r=pxod" + $n + "]");
   const $e0 = $one(0);
@@ -61,7 +61,7 @@ export function $Note($root) {
 export function $Like($root) {
   let liked = false;
   const $flush = () => {
-    ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = liked ? "Liked" : "Like";
+    ($root.childNodes[1] || $root.querySelector("br") ? $root : $root.lastChild || $root).textContent = liked ? "Liked" : "Like";
   };
   $root.addEventListener("click", () => {
     (liked = !liked);

@@ -9,7 +9,7 @@ export function $Called($root) {
   $receive($root, ([$g0]) => {
     value = $g0;
     $root.setAttribute("title", title());
-    ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = label();
+    ($root.childNodes[1] || $root.querySelector("br") ? $root : $root.lastChild || $root).textContent = label();
   });
 }
 
@@ -18,7 +18,7 @@ export function $Rest($root) {
   const label = () => $l_value.toUpperCase();
   $receive($root, ([$g0]) => {
     $l_value = $g0;
-    ($root.childNodes[1] || !$root.textContent ? $root : $root.lastChild).textContent = label();
+    ($root.childNodes[1] || $root.querySelector("br") ? $root : $root.lastChild || $root).textContent = label();
   });
 }
 

@@ -8,7 +8,7 @@ interface Day {
 const month = (first: number, chosen: number): Day[] => Array.from({ length: 4 }, (_, i) => ({ text: `${first + i}`, on: chosen === i }));
 
 function Cell({ day, onPick }: { day: Day; onPick: () => void }, $ctx: RenderContext, $load?: string, $own?: string) {
-  $ctx.used($file), $takes({ onPick: onPick }, $file, "8:15");
+  $ctx.used($file), $takes({ onPick: onPick }, $file, 204, "Cell");
   return $h("<td", $a("class", day.on ? "on" : ""), !$own ? $late($ctx, "zgrj", $load, $own) : $c($ctx, "zgrj", $file, [], [], $load), $own ?? "", ">", $t(day.text), "</td>");
 }
 
