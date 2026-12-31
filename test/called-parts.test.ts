@@ -148,9 +148,9 @@ describe("a function that a component picks out of a prop", () => {
 const given = (n: number) => ({ n });
 const Item = ({ n, draw }: { key?: number; n: number; draw?: Draw }) => <li>{draw ? draw({ ...given(n), end: "." }) : <u>{n}</u>}</li>;
 const Items = ({ rows, draw }: { rows: readonly number[]; draw?: Draw }) => <ul>{rows.map((n, i) => <Item key={i} n={n} draw={draw} />)}</ul>;
-export const List = ({ rows, label }: { rows: readonly number[]; label?: boolean | null | Draw }) => <Items rows={rows} draw={typeof label === "function" ? label : undefined} />;
+export const List = ({ rows, label }: { rows: readonly number[]; label?: boolean | string | null | Draw }) => <Items rows={rows} draw={typeof label === "function" ? label : undefined} />;
 `;
-  for (const label of ["label", "label={true}", "label={false}", "label={null}", "label={undefined}", ""]) {
+  for (const label of ["label", "label={true}", "label={false}", "label={null}", "label={undefined}", 'label="visitors"', 'label="Visitors"', ""]) {
     it(`stays with the build beside a live list with ${label === "" ? "nothing" : `\`${label}\``}`, async () => {
       const { diagnostics, html, scripts } = await run({
         index: 'import { List } from "../list.tsx";\nexport default () => <main><List rows={[1, 2]} label={({ n }) => <b>{n}</b>} /></main>;\n',

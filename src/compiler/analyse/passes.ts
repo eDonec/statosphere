@@ -90,7 +90,7 @@ import { editsOf, isControl } from "./controls.ts";
 import { isFirstValue, settledBy } from "./first.ts";
 import { assignmentOf, computes } from "./classify.ts";
 import { writtenBy, consumedBy, type ContextRead, type Fact, fieldRead, handlerImports, isFunctionAt, isTested, livenessOf, statePlace, patternField, type SharedFact, shareable, sharedOf, usedAsShared } from "./facts.ts";
-import { type Hand, type Held, type HeldValues, giftsOf, handsOf, heldBy, isEmpty, isHeldTag, isInnerName, type Named, propsNeeded, settledIn } from "./forms.ts";
+import { type Hand, type Held, type HeldValues, giftsOf, handsOf, heldBy, isEmpty, isHeldTag, isInnerName, type Named, namesWritten, propsNeeded, type WrittenName } from "./forms.ts";
 import { givenBy, type GivenProps, type GivenSpread } from "./gifts.ts";
 import { controlHandlers, controlValues, type Feed, type Gift as ControlGift, type LooseFeed } from "./heard.ts";
 import { links } from "./lists.ts";
@@ -331,7 +331,7 @@ export interface Gift extends GivenProps {
   opening: number;
   target: Target;
   handed: Pass["handed"];
-  settled: readonly string[];
+  written: readonly WrittenName[];
 }
 
 interface SlotTag {
@@ -1213,7 +1213,7 @@ export function modulePasses(tree: SourceFile, file: string): ModulePasses {
     const gift = givenBy(tree, opening, (spread) => placeOf(tree, file, opening, spread));
     if (gift.names.length + gift.spreads.length > 0) {
       const target = inNamespace(tree, opening.tagName) ?? importedAs(tree, jsxTagName(opening)) ?? { local: jsxTagName(opening) };
-      gives.set(within, [...(gives.get(within) ?? []), { ...gift, opening: opening.getStart(), target, handed: handedOn(opening), settled: settledIn(tree, opening) }]);
+      gives.set(within, [...(gives.get(within) ?? []), { ...gift, opening: opening.getStart(), target, handed: handedOn(opening), written: namesWritten(tree, opening) }]);
     }
     if (handed.length > 0) hands.set(within, [...(hands.get(within) ?? []), ...handed]);
     const given = giftsOf(tree, opening);
@@ -1357,8 +1357,8 @@ const isComponent = (candidate: Candidate): candidate is { file: string; name: s
 
 const isElementGiven = ({ element }: Held) => (candidate: Candidate): GivenCandidate => (element === true ? { ...candidate, given: true } : candidate);
 
-// What a tag can hold of what its props are given: an element is no function that it could call.
-const asTag = ({ called }: Held, candidates: readonly GivenCandidate[]): Candidate[] => candidates.flatMap(({ given, ...candidate }) => (called === true && given === true ? [] : [candidate as Candidate]));
+// What a tag can hold of what its props are given: an element, or a text that could name one, is no function that it could call.
+const asTag = ({ called }: Held, candidates: readonly GivenCandidate[]): Candidate[] => candidates.flatMap(({ given, ...candidate }) => (called === true && (given === true || "element" in candidate) ? [] : [candidate as Candidate]));
 
 // Whether a name is longer than any that uses give each other, which only a component that ends up in itself makes.
 export function lengthLimit(modules: ReadonlyMap<string, ModulePasses>): (name: string) => boolean {
@@ -1461,7 +1461,7 @@ function followTogether(modules: ReadonlyMap<string, ModulePasses>, find: Find, 
   }
   const valuesIn = (file: string, held: Held, given: Given): readonly (GivenCandidate | undefined)[] => {
     const passed = held.props.flatMap((prop) => given.get(prop) ?? []);
-    if (held.called === true && passed.some((one) => one.given === true)) return [undefined];
+    if (held.called === true && passed.some((one) => one.given === true || "element" in one)) return [undefined];
     if (held.spare && passed.length > 0) return passed;
     const values = [...namedBy(modules, find, file, held).map(isElementGiven(held)), ...passed];
     const isWhole = held.sure && values.length > 0 && (held.spare || passed.length === held.props.length);
@@ -1488,7 +1488,8 @@ function followTogether(modules: ReadonlyMap<string, ModulePasses>, find: Find, 
           const name = except.includes(prop) ? undefined : renamed(prop, rename);
           return name !== undefined && wanted.has(name) ? [[name, value] as const] : [];
         }))));
-        const choices = hands.filter(({ prop, except }) => except === undefined && wanted.has(prop)).map(({ prop, held }) => [prop, valuesIn(file, held, given)] as const);
+        const isReplaced = (prop: string, order: number): boolean => hands.some((later) => later.except !== undefined && later.order > order && [...given.keys()].some((name) => later.except?.includes(name) !== true && renamed(name, later.rename) === prop));
+        const choices = hands.filter(({ prop, except, order }) => except === undefined && wanted.has(prop) && !isReplaced(prop, order)).map(({ prop, held }) => [prop, valuesIn(file, held, given)] as const);
         for (const found of product(choices, spread)) reach(target, found);
       }
     }
@@ -1751,7 +1752,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
   const hasSlots = [...modules.values()].some(({ slotted }) => slotted.size > 0);
   const hasTags = hasSlots || [...modules.values()].some(({ shaped }) => shaped.size > 0);
   // What the text of each tag gives, and whether a spread of an object may hold more.
-  const named = new Map<string, { names: readonly string[]; settled: readonly string[]; vague: readonly GivenSpread[] }>(hasTags ? [...modules].flatMap(([file, { gives }]) => [...gives].flatMap(([name, gifts]) => gifts.map(({ opening, names, spreads, settled }) => [`${keyOf(file, name)}\n${opening}`, { names, settled, vague: spreads.filter(({ own }) => !own) }] as const))) : []);
+  const named = new Map<string, { written: readonly WrittenName[]; vague: readonly GivenSpread[] }>(hasTags ? [...modules].flatMap(([file, { gives }]) => [...gives].flatMap(([name, gifts]) => gifts.map(({ opening, spreads, written }) => [`${keyOf(file, name)}\n${opening}`, { written, vague: spreads.filter(({ own }) => !own) }] as const))) : []);
   const handsAt = new Map<string, Hand[]>();
   if (hasTags) for (const [file, { hands }] of modules) for (const [name, all] of hands) for (const hand of all) {
     const at = `${keyOf(file, name)}\n${hand.at}`;
@@ -1766,16 +1767,17 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     const hands = handsAt.get(at) ?? [];
     const use = named.get(at);
     const found = [...(heldBy.get(to)?.keys() ?? [])].flatMap((prop) => {
-      const written = hands.filter((hand) => hand.except === undefined && hand.prop === prop);
+      const last = use?.written.filter(({ name }) => name === prop).at(-1);
+      const written = hands.filter((hand) => hand.except === undefined && hand.prop === prop && hand.order === last?.order);
       // A value that the text does not settle may be any function of the site.
-      const isSeen = use?.vague.some(({ except }) => !except.includes(prop)) !== true && written.every(({ held }) => held.open !== true) && (written.length > 0 || use?.names.includes(prop) !== true || use.settled.includes(prop));
+      const isSeen = use?.vague.some(({ except }) => !except.includes(prop)) !== true && written.every(({ held }) => held.open !== true) && (written.length > 0 || last === undefined || last.isSettled);
       if (!isSeen && shaped.has(`${to}\n${prop}`)) return [];
-      if (written.length > 0) return [{ prop, ids: written.flatMap(({ held }) => [...idsOf(namedBy(modules, find, file, held))]), from: written.flatMap(({ held }) => held.props) }];
-      const from = hands.flatMap(({ except, rename }) => {
-        const name = except === undefined ? undefined : sourceName(prop, rename);
+      // A spread that comes later may bring another value, or none.
+      const from = hands.flatMap(({ except, rename, order }) => {
+        const name = except === undefined || order < (last?.order ?? 0) ? undefined : sourceName(prop, rename);
         return name === undefined || except?.includes(name) === true ? [] : [name];
       });
-      return [{ prop, ids: [], from }];
+      return [{ prop, ids: written.flatMap(({ held }) => [...idsOf(namedBy(modules, find, file, held))]), from: [...written.flatMap(({ held }) => held.props), ...from] }];
     });
     sourcesOf.set(`${at}\n${to}`, found);
     return found;
