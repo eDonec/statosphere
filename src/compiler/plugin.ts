@@ -136,6 +136,7 @@ export interface ClientPluginOptions {
   queries: Queries;
   srcDir: SourceRoot;
   library?: boolean;
+  once?(): ReadonlySet<string>;
   plainUrls: boolean;
   diagnostics: Diagnostic[];
   assets: Map<string, Uint8Array>;
@@ -313,6 +314,8 @@ function renderEntrySource(routes: readonly Route[]): string {
 function setupApart(build: PluginBuild, root: string, fileAt: (file: string, suffix: string) => OnResolveResult | Promise<OnResolveResult>): void {
   build.onResolve({ filter: /^stato:apart\// }, (args) => ({ path: args.path.slice("stato:".length), namespace: "stato" }));
   build.onLoad({ filter: /^apart\//, namespace: "stato" }, (args) => ({ contents: `import ${JSON.stringify(args.path)};\n`, resolveDir: root, loader: "js" }));
+  build.onResolve({ filter: /^stato:once\// }, (args) => ({ path: args.path.slice("stato:".length), namespace: "stato" }));
+  build.onLoad({ filter: /^once\//, namespace: "stato" }, (args) => ({ contents: `export const once = () => require(${JSON.stringify(args.path.replace("once", "apart"))});\n`, resolveDir: root, loader: "js" }));
   build.onResolve({ filter: /^apart\// }, (args) => {
     const [, file = "", suffix = ""] = /^apart\/(.*?)(\?.*)?$/.exec(args.path) ?? [];
     return file.startsWith("stato:") ? { path: file.slice("stato:".length), namespace: "stato", suffix } : fileAt(file, suffix);
@@ -889,6 +892,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
   });
 }
 
+// An entry whose modules run in functions, in the order of their imports: a `require` that is never called makes esbuild write them so, and is dropped.
+const inFunctions = (contents: string): string => contents + [...contents.matchAll(/^(?:import|export)\b[^"]*("[^"\n]*");/gm)].map(([, specifier], at) => `const once${at} = () => require(${specifier});\n`).join("");
+
 export const frameEntryPath = "stato:own/frame";
 
 // One component has an entry for each set of forms that a page shows inside it.
@@ -986,15 +992,16 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     const component = byId.get(args.path.slice("component/".length));
     if (component === undefined) throw new Error(`No live component has the id in ${args.path}.`);
     const whole = component.behaviour === true ? undefined : composed(options.models(), component.file, component.name, component.shown && new Set(component.shown));
-    if (whole !== undefined) return { contents: whole, resolveDir: root, loader: "js" };
+    const written = options.once?.().has(`stato:${args.path}`) === true ? inFunctions : (contents: string): string => contents;
+    if (whole !== undefined) return { contents: written(whole), resolveDir: root, loader: "js" };
     const module = writtenAt(component.file) === undefined ? resolve(root, component.file).split(sep).join("/") : `stato:written/${component.file}`;
     return {
       contents:
-        component.behaviour === true
+        written(component.behaviour === true
           ? options.devUrl !== undefined
             ? `import attach from ${JSON.stringify(module)};\nexport default (root) => { const p = root.dataset.p && JSON.parse(root.dataset.p), go = () => { end = attach(root, p); }; let end; root.$h ? root.$h(go) : go(); return () => end?.(); };\n`
             : `import attach from ${JSON.stringify(module)};\nexport default (root) => attach(root, root.dataset.p && JSON.parse(root.dataset.p));\n`
-          : `export { $${component.name} as default } from ${JSON.stringify(splitNames(component.file) === undefined ? module : `${ownPrefix}${component.file}#${component.name}`)};\n`,
+          : `export { $${component.name} as default } from ${JSON.stringify(splitNames(component.file) === undefined ? module : `${ownPrefix}${component.file}#${component.name}`)};\n`),
       resolveDir: root,
       loader: "js",
     };

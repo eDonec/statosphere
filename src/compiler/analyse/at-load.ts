@@ -3,6 +3,7 @@ import {
   isArrowFunction,
   isBinaryExpression,
   isBlock,
+  isCallExpression,
   isClassLikeDeclaration,
   isConditionalExpression,
   isEmptyStatement,
@@ -28,7 +29,7 @@ import {
   topLevelNames,
   unwrapAll,
 } from "../ts/nodes.ts";
-import { logical } from "./runs.ts";
+import { hasAwait, logical } from "./runs.ts";
 
 const plainKinds: ReadonlySet<SyntaxKind> = new Set([
   SyntaxKind.StringLiteral,
@@ -42,6 +43,8 @@ const plainKinds: ReadonlySet<SyntaxKind> = new Set([
   SyntaxKind.NullKeyword,
 ]);
 const collections: ReadonlySet<string> = new Set(["Map", "Set", "WeakMap", "WeakSet"]);
+
+const plainCalls: ReadonlySet<string> = new Set(["Symbol", "$store"]);
 
 const isLiteral = (node: Node): boolean => plainKinds.has(node.kind);
 const isDecorator = ({ kind }: Node): boolean => kind === SyntaxKind.Decorator;
@@ -74,6 +77,7 @@ export function isSeenAtLoad(tree: SourceFile): boolean {
     if (isBinaryExpression(node)) return logical.has(node.operatorToken.kind) ? isQuiet(node.left) && isQuiet(node.right) : isLiteral(unwrapAll(node.left)) && isLiteral(unwrapAll(node.right));
     if (isArrayLiteralExpression(node)) return [...node.elements].every(isQuiet);
     if (isObjectLiteralExpression(node)) return [...node.properties].every((one) => (isShorthandPropertyAssignment(one) ? isQuiet(one.name) : isPropertyAssignment(one) ? isPlainName(one) && isQuiet(one.initializer) : isFunctionLikeDeclaration(one) && isPlainName(one)));
+    if (isCallExpression(node)) return isIdentifier(node.expression) && plainCalls.has(node.expression.text) && !own.has(node.expression.text) && [...node.arguments].every(isQuiet);
     if (isNewExpression(node)) return isIdentifier(node.expression) && collections.has(node.expression.text) && !own.has(node.expression.text) && [...(node.arguments ?? [])].every((one) => isArrayLiteralExpression(one) && one.elements.length === 0);
     return false;
   };
@@ -87,3 +91,5 @@ export function isSeenAtLoad(tree: SourceFile): boolean {
   };
   return ![...tree.statements].every(isQuietStatement);
 }
+
+export const waitsAtLoad = (tree: SourceFile): boolean => hasAwait(tree) || /\bfor\s+await\b/.test(tree.text);

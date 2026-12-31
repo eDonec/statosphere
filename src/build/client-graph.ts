@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, extname, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { type BuildContext, context, type Metafile, type Plugin } from "esbuild";
-import { isSeenAtLoad } from "../compiler/analyse/at-load.ts";
+import { isSeenAtLoad, waitsAtLoad } from "../compiler/analyse/at-load.ts";
 import type { Analysis } from "../compiler/analyse/index.ts";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import {
@@ -22,8 +22,8 @@ import type { Session } from "../compiler/ts/session.ts";
 import type { ResolvedConfig } from "../config/define.ts";
 import { sourceRootOf } from "../config/library.ts";
 import { byCodeUnit } from "../router/routes.ts";
-import { apartPrefix, walkFrom, withImports, withoutApart } from "./module-order.ts";
-import { chunksRun, orderOf, runTooEarly } from "./run-order.ts";
+import { apartPrefix, oncePrefix, walkFrom, withImports, withoutApart } from "./module-order.ts";
+import { namedSwaps, orderOf, startedBy, swapsIn, withoutWaits, wrapFor } from "./run-order.ts";
 import type { Start } from "./start-order.ts";
 
 export interface ClientBuild {
@@ -197,6 +197,8 @@ function treeOf(session: Session, root: string, text: string, loader: Loaded["lo
   }
 }
 
+const isComponent = (entry: string): boolean => entry.startsWith("stato:component/");
+
 const chunksWanted = (metafile: Metafile) => (entry: string): ReadonlyMap<string, readonly string[]> => new Map([...walkFrom(metafile, [entry]).imports].map(([output, all]) => [output, all.filter((one) => one.startsWith("./")).map((one) => one.slice(2))]));
 
 export function createClientGraph(options: ClientGraphOptions): ClientGraph {
@@ -209,20 +211,22 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
   let split: ReadonlySet<string> = new Set();
   let current: { key: string; context: ClientContext; siteResolve: SiteResolve } | undefined;
   let apart: readonly string[] = [];
+  let once: readonly string[] = [];
   const loaded = new Map<string, Loaded>();
   const dev = options.devUrl !== undefined;
   const mount = options.mount === true;
   const named = dev || options.named === true;
   const queries = createQueries(options.session);
 
-  const known = new Map<string, boolean>();
-  const isSeen = (module: string): boolean => {
+  const known = new Map<string, { isSeen: boolean; waits: boolean }>();
+  const atLoad = (module: string): { isSeen: boolean; waits: boolean } => {
     const { text, loader } = loaded.get(module) ?? fromDisk(resolve(root, module.replace(variantSuffix, ""))) ?? {};
-    if (text === undefined || loader === undefined) return true;
-    const seen = known.get(loader + text) ?? isSeenAtLoad(treeOf(options.session, root, text, loader));
-    known.set(loader + text, seen);
-    return seen;
+    if (text === undefined || loader === undefined) return { isSeen: true, waits: false };
+    const found = known.get(loader + text) ?? ((tree) => ({ isSeen: isSeenAtLoad(tree), waits: waitsAtLoad(tree) }))(treeOf(options.session, root, text, loader));
+    known.set(loader + text, found);
+    return found;
   };
+  const isSeen = (module: string): boolean => atLoad(module).isSeen;
 
   const open = (components: readonly LiveComponent[], siteResolve: SiteResolve): Promise<ClientContext> =>
     context({
@@ -233,6 +237,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
           out: `${config.assetsDir}/${entryName(component, components)}${mount ? ".mount" : ""}`,
         })),
         ...apart.map((module) => ({ in: `${apartPrefix}${module}`, out: `${config.assetsDir}/apart` })),
+        ...once.filter((entry) => !isComponent(entry)).map((entry) => ({ in: `${oncePrefix}${entry}`, out: `${config.assetsDir}/once` })),
         ...(mount ? [{ in: frameEntryPath, out: `${config.assetsDir}/frame.mount` }] : []),
       ],
       bundle: true,
@@ -258,6 +263,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
           components,
           models: () => models,
           split: () => split,
+          once: () => new Set(once),
           siteResolve,
           sourceMaps: options.sourceMaps ?? false,
           ...(options.devUrl === undefined ? {} : { devUrl: options.devUrl }),
@@ -282,7 +288,7 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
   };
 
   const bundled = async (components: readonly LiveComponent[]) => {
-    const key = JSON.stringify([components, apart]);
+    const key = JSON.stringify([components, apart, once]);
     if (current?.key !== key) {
       await close();
       const siteResolve = createSiteResolve(config.esbuildPlugins);
@@ -292,11 +298,11 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
   };
 
   const inOrder = async (components: readonly LiveComponent[]) => {
-    if (!dev) apart = [];
+    if (!dev) [apart, once] = [[], []];
     for (;;) {
       const { result, siteResolve } = await bundled(components).catch((error: unknown) => {
-        if (apart.length === 0) throw error;
-        apart = [];
+        if (apart.length + once.length === 0) throw error;
+        [apart, once] = [[], []];
         return bundled(components);
       });
       if (options.named === true) return { result, siteResolve };
@@ -304,8 +310,16 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
       const more = order.apart.filter((module) => !apart.includes(module));
       if (more.length === 0) {
         const settled = withoutApart(withImports(result, root, order.imports));
-        diagnostics.push(...runTooEarly(settled.metafile, isSeen));
-        return { result: settled, siteResolve };
+        const swaps = swapsIn(settled.metafile, isSeen);
+        const waits = (module: string): boolean => atLoad(module).waits;
+        const whole = withoutWaits(settled.metafile, swaps.map(({ entry }) => entry).filter(isComponent), waits);
+        const wrapped = [...whole, ...wrapFor(settled.metafile, swaps.filter(({ entry }) => !whole.includes(entry)), isSeen, waits)].filter((entry) => !once.includes(entry));
+        if (wrapped.length === 0) {
+          diagnostics.push(...namedSwaps(swaps));
+          return { result: settled, siteResolve };
+        }
+        once = [...once, ...wrapped].sort(byCodeUnit);
+        continue;
       }
       apart = [...apart, ...more].sort(byCodeUnit);
     }
@@ -366,9 +380,11 @@ export function createClientGraph(options: ClientGraphOptions): ClientGraph {
       const known = starts.get(address);
       if (known !== undefined) return known;
       const own = address.slice(prefix.length);
-      const seen = chunksRun(result.metafile, own).map((chunk) => ({ chunk, modules: Object.keys(result.metafile.outputs[chunk]?.inputs ?? {}).filter(isSeen) })).filter(({ modules }) => modules.length > 0);
-      const runs = seen.flatMap(({ modules }) => modules);
-      const start = { runs, apart: seen.length < 2 ? [] : seen.filter(({ chunk }) => chunk !== own).map(({ chunk }) => url(chunk)) };
+      const { modules, chunks } = startedBy(result.metafile, own);
+      const starting = [...chunks].filter(([chunk, all]) => chunk !== own && all.some(isSeen)).map(([chunk]) => chunk);
+      const runs = modules.filter(isSeen);
+      const isOwn = runs.some((module) => !starting.some((chunk) => chunks.get(chunk)?.includes(module)));
+      const start = { runs, apart: starting.length + (isOwn ? 1 : 0) < 2 ? [] : starting.map(url) };
       starts.set(address, start);
       return start;
     };

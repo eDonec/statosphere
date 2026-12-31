@@ -1,5 +1,5 @@
 import { deepEqual, equal, rejects } from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { renderPage } from "../dist/library/index.js";
@@ -45,6 +45,13 @@ const cases: Readonly<Record<string, Modules>> = {
     "b.ts": says("ring", "b", 'import { c } from "./c.ts";\n', "export const b = (): number => c();\n"),
     "c.ts": says("ring", "c", 'import { a } from "./a.ts";\n', "export const c = (): number => 1;\nexport const round = (): number => a();\nexport const stop = (): string => {\n  throw new Error(\"stopped\");\n};\n"),
     "start.ts": `import { b } from "./b.ts";\nexport const one = b();\n${seen("ring")}`,
+  },
+  due: {
+    "a.ts": says("due", "a", 'import { back } from "./b.ts";\n', "export const early = (): unknown => back;\n"),
+    "b.ts": says("due", "b", 'import { early } from "./a.ts";\nimport "./c.ts";\n', "export const back = (): unknown => early;\n"),
+    "c.ts": says("due", "c"),
+    "d.ts": says("due", "d"),
+    "start.ts": `import "./b.ts";\nimport "./d.ts";\n${seen("due")}`,
   },
   waits: {
     "x.ts": `${says("waits", "x1")}await new Promise((done) => setTimeout(done, 5));\n${says("waits", "x2", "", "")}`,
@@ -139,17 +146,17 @@ describe("the order in which the modules of the build run", () => {
     }
   });
 
-  it("is named where a circle of modules cannot follow it", async () => {
+  it("is named where a circle of modules cannot follow it, as one of them waits", async () => {
     const says = (what: string): string => `export const ${what} = "${what}";\n((globalThis as { round?: string[] }).round ??= []).push("${what}");\n`;
     const circle = {
       ...devFiles,
       "src/a.ts": `import { back } from "./b.ts";\n${says("a")}export const early = (): unknown => back;\n`,
       "src/b.ts": `import { early } from "./a.ts";\nimport "./c.ts";\n${says("b")}export const back = (): unknown => early;\n`,
-      "src/c.ts": says("c"),
+      "src/c.ts": `await null;\n${says("c")}`,
       "src/pages/index.tsx": 'import "../b.ts";\nexport default () => <main>a</main>;\n',
     };
     const { ok, diagnostics } = await build({ root: writeSite(site, circle) });
-    deepEqual([ok, diagnostics.map(({ code, severity, file, message }) => [code, severity, file, message.split("\n")[0]])], [true, [["SS2020", "warning", "src/a.ts", "`src/c.ts` runs before `src/a.ts`, and by the order of the imports it is to run after it."]]]);
+    deepEqual([ok, diagnostics.map(({ code, severity, file, message }) => [code, severity, file, message.split("\n")[0]])], [true, [["SS2021", "warning", "src/a.ts", "`src/c.ts` runs before `src/a.ts`, and by the order of the imports it is to run after it."]]]);
     const quiet = { ...circle, "src/a.ts": 'import { back } from "./b.ts";\nexport const early = (): unknown => back;\n', "src/b.ts": 'import { early } from "./a.ts";\nimport "./c.ts";\nexport const back = (): unknown => early;\n' };
     deepEqual((await build({ root: writeSite(site, quiet) })).diagnostics, []);
   });
@@ -166,7 +173,12 @@ describe("the order in which the modules of the build run", () => {
 
   it("gives the files the same names in two builds", async () => {
     const root = writeSite(site, files);
-    const once = async (): Promise<unknown> => (await build({ root })).files;
-    deepEqual(await once(), await once());
+    const once = async (): Promise<readonly string[]> => {
+      await build({ root });
+      return readdirSync(join(root, "dist"), { recursive: true, encoding: "utf8" }).filter((file) => file.includes(".")).sort().map((file) => `${file} ${readFileSync(join(root, "dist", file), "utf8")}`);
+    };
+    const first = await once();
+    equal(first.length > 10, true);
+    deepEqual(await once(), first);
   });
 });

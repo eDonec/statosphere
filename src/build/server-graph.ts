@@ -1,7 +1,7 @@
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type BuildResult, build as bundle, type BuildContext, type BuildFailure, type BuildOptions, context, type Metafile } from "esbuild";
-import { isSeenAtLoad } from "../compiler/analyse/at-load.ts";
+import { isSeenAtLoad, waitsAtLoad } from "../compiler/analyse/at-load.ts";
 import { behaviourOf, longerIds, idKey } from "../compiler/analyse/ids.ts";
 import type { ModelCache } from "../compiler/analyse/cache.ts";
 import type { Analysis } from "../compiler/analyse/index.ts";
@@ -27,10 +27,10 @@ import { chunksDir, sourceRootOf } from "../config/library.ts";
 import type { SourceRoot } from "../compiler/source-packages.ts";
 import { discoverRoutes } from "../router/discover.ts";
 import { byCodeUnit, type Route } from "../router/routes.ts";
-import { apartPrefix, inSourceOrder, withoutApart } from "./module-order.ts";
+import { apartPrefix, inSourceOrder, oncePrefix, withoutApart } from "./module-order.ts";
 import { createModuleStore, type ModuleStore } from "./module-store.ts";
 import { withoutUnkept } from "./moved-values.ts";
-import { chunksOf, orderOf, placesFrom, runTooEarly } from "./run-order.ts";
+import { chunksOf, namedSwaps, orderOf, placesFrom, type Swap, swapsIn, wrapFor } from "./run-order.ts";
 import { createStackMap, type StackMap, writtenPrefix } from "./stack-map.ts";
 
 export interface ServerBuild {
@@ -46,9 +46,7 @@ export interface ServerBuild {
   models: ReadonlyMap<string, Analysis>;
   codes: ReadonlyMap<string, string>;
   mapStack: StackMap;
-  // Where each module runs when a page of these files is the only one.
   placesOf: (files: readonly string[]) => ReadonlyMap<string, number>;
-  // The file that each module is in.
   chunks: ReadonlyMap<string, string>;
 }
 
@@ -164,7 +162,9 @@ export function createServerGraph(
   let entries = firstEntries;
   let current: BuildContext<{ metafile: true; write: false }> | undefined;
 
-  const entryPointsOf = (files: readonly string[]) => [{ in: renderEntryPath, out: "render-entry" }, ...files.map((file) => join(absRoot, file))];
+  let once: readonly string[] = [];
+
+  const entryPointsOf = (files: readonly string[]) => [{ in: renderEntryPath, out: "render-entry" }, ...files.map((file) => join(absRoot, file)), ...once.map((module, index) => ({ in: `${oncePrefix}${module}`, out: `once-${index}` }))];
 
   const optionsOf = (compiler: ReturnType<typeof statoPlugin>, site: SiteResolve) =>
     ({
@@ -257,14 +257,35 @@ export function createServerGraph(
     return settle();
   };
 
-  const isSeen = (module: string): boolean => {
+  const treeOf = (module: string) => {
     const file = resolve(absRoot, module);
-    return !session.provides(file) && !session.files().includes(file) ? true : isSeenAtLoad(session.tree(file));
+    return !session.provides(file) && !session.files().includes(file) ? undefined : session.tree(file);
+  };
+  const isSeen = (module: string): boolean => {
+    const tree = treeOf(module);
+    return tree === undefined || isSeenAtLoad(tree);
+  };
+  const waits = (module: string): boolean => {
+    const tree = treeOf(module);
+    return tree !== undefined && waitsAtLoad(tree);
   };
 
-  const isFirst = ({ inputs }: Metafile): ((entry: string) => boolean) => {
-    const imported = new Set(Object.values(inputs).flatMap(({ imports }) => imports.map(({ path }) => path)));
-    return (entry) => !imported.has(entry);
+  const inOrder = async (): Promise<{ result: ReturnType<typeof inSourceOrder<Awaited<ReturnType<typeof build>>>>; swaps: readonly Swap[] }> => {
+    for (;;) {
+      const result = inSourceOrder(await build().catch(async (error: unknown) => {
+        if (once.length === 0) throw error;
+        once = [];
+        await current?.dispose();
+        current = undefined;
+        return build();
+      }), absRoot, renderEntryPath);
+      const swaps = swapsIn(result.metafile, isSeen, (entry) => entry === renderEntryPath);
+      const more = wrapFor(result.metafile, swaps, isSeen, waits).filter((module) => !once.includes(module));
+      if (more.length === 0) return { result, swaps };
+      once = [...once, ...more].sort(byCodeUnit);
+      await current?.dispose();
+      current = undefined;
+    }
   };
 
   const placesIn = (metafile: Metafile): ServerBuild["placesOf"] => {
@@ -284,9 +305,9 @@ export function createServerGraph(
 
   return {
     async rebuild() {
-      let result: ReturnType<typeof inSourceOrder<Awaited<ReturnType<typeof build>>>>;
+      let made: Awaited<ReturnType<typeof inOrder>>;
       try {
-        result = inSourceOrder(await build(), absRoot, renderEntryPath);
+        made = await inOrder();
       } catch (error) {
         const refused = new Set(record.diagnostics.filter((d) => d.severity === "error").map((d) => d.file));
         const errors = (error as Partial<BuildFailure>).errors ?? [];
@@ -294,6 +315,7 @@ export function createServerGraph(
         if (errors.length === 0 || !errors.every(({ pluginName, location }) => pluginName === "" && location !== null && refused.has(location.file))) throw error;
         return { entryUrl: "", written: [], inputs: new Set(), watched: watched(), modules: new Map(), assets: [], diagnostics: [...record.diagnostics].sort(compareDiagnostics), components: [], models: new Map(), codes: new Map(), mapStack: async (stack) => stack, placesOf: () => new Map(), chunks: new Map() };
       }
+      const { result, swaps } = made;
       const outputs = Object.entries(result.metafile.outputs);
       const entryOutput = outputs.find(([, output]) => output.entryPoint === renderEntryPath)?.[0];
       if (entryOutput === undefined) throw new Error("The server build wrote no render entry.");
@@ -312,7 +334,7 @@ export function createServerGraph(
         assets: [...record.assets]
           .sort(([a], [b]) => byCodeUnit(a, b))
           .map(([path, contents]) => ({ path, contents })),
-        diagnostics: [...record.diagnostics, ...runTooEarly(result.metafile, isSeen, isFirst(result.metafile))].sort(compareDiagnostics),
+        diagnostics: [...record.diagnostics, ...namedSwaps(swaps)].sort(compareDiagnostics),
         components: registry().map(({ key: _key, ...component }) => component),
         models: new Map([...models].sort(([a], [b]) => byCodeUnit(a, b))),
         codes: new Map(record.codes),
@@ -324,12 +346,13 @@ export function createServerGraph(
     async bundle(modules, sourceMaps, kept) {
       const site = createSiteResolve(config.esbuildPlugins);
       const outdir = resolve(absRoot, config.outDir);
-      const inOrder = async (apart: readonly string[]): Promise<BuildResult<{ metafile: true; write: false }>> => {
+      const inOrderApart = async (apart: readonly string[], wrapped: readonly string[]): Promise<{ made: BuildResult<{ metafile: true; write: false }>; swaps: readonly Swap[] }> => {
         const made = inSourceOrder(await bundle({
           ...optionsOf(compiledAgain(site)(sourceMaps, kept), site),
           entryPoints: [
             ...Object.entries(modules).map(([out, file]) => ({ in: resolve(absRoot, file), out })),
             ...apart.map((module, at) => ({ in: `${apartPrefix}${module}`, out: `${chunksDir}/apart-${at}` })),
+            ...wrapped.map((module, at) => ({ in: `${oncePrefix}${module}`, out: `${chunksDir}/once-${at}` })),
           ],
           outdir,
           entryNames: "[name]",
@@ -338,12 +361,16 @@ export function createServerGraph(
           sourcemap: sourceMaps ? "linked" : false,
         }), absRoot);
         const more = orderOf(made.metafile, () => new Map(), isSeen).apart.filter((module) => !apart.includes(module));
-        return more.length === 0 ? withoutApart(made) : inOrder([...apart, ...more].sort(byCodeUnit));
+        if (more.length > 0) return inOrderApart([...apart, ...more].sort(byCodeUnit), wrapped);
+        const settled = withoutApart(made);
+        const swaps = swapsIn(settled.metafile, isSeen);
+        const next = wrapFor(settled.metafile, swaps, isSeen, waits).filter((module) => !wrapped.includes(module));
+        return next.length === 0 ? { made: settled, swaps } : inOrderApart(apart, [...wrapped, ...next].sort(byCodeUnit));
       };
-      const result = await inOrder([]);
+      const { made: result, swaps } = await inOrderApart([], []);
       return {
         files: result.outputFiles.map(({ path, contents }) => ({ path: toRootPath(outdir, path), contents })).sort((a, b) => byCodeUnit(a.path, b.path)),
-        diagnostics: runTooEarly(result.metafile, isSeen),
+        diagnostics: namedSwaps(swaps),
       };
     },
     pluginsRan: () => siteResolve.ran(),

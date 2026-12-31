@@ -1,6 +1,6 @@
 import type { Metafile } from "esbuild";
 import type { Diagnostic } from "../compiler/diagnostics/index.ts";
-import ss2020 from "../compiler/diagnostics/ss2020.ts";
+import ss2021 from "../compiler/diagnostics/ss2021.ts";
 import { variantSuffix } from "../compiler/plugin.ts";
 
 const script = /\.m?js$/;
@@ -79,18 +79,53 @@ export interface Order {
   apart: readonly string[];
 }
 
-export function orderOf(metafile: Metafile, wantsFrom: (entry: string) => ReadonlyMap<string, readonly string[]>, isSeen: (module: string) => boolean): Order {
+const isInside = ({ external }: { external?: boolean }): boolean => external !== true;
+const staticOf = (all: readonly { path: string; kind: string; external?: boolean }[]): string[] => all.filter((one) => isStatic(one) && isInside(one)).map(({ path }) => path);
+const staticIn = ({ outputs }: Metafile, output: string): string[] => staticOf(outputs[output]?.imports ?? []);
+
+function wrappedIn({ inputs }: Metafile, more: readonly string[] = []): ReadonlySet<string> {
+  const all = Object.entries(inputs);
+  const wrapped = new Set([...more, ...all.filter(([, { format }]) => format === "cjs").map(([module]) => module), ...all.flatMap(([, { imports }]) => imports.filter((one) => one.kind === "require-call" && isInside(one)).map(({ path }) => path))]);
+  for (const module of wrapped) for (const path of staticOf(inputs[module]?.imports ?? [])) wrapped.add(path);
+  return wrapped;
+}
+
+function runsIn(metafile: Metafile, more: readonly string[] = []): (output: string, next?: (chunk: string) => readonly string[]) => string[] {
   const { inputs, outputs } = metafile;
+  const wrapped = wrappedIn(metafile, more);
+  const chunkOf = chunksOf(metafile);
+  return (output, next = (chunk) => staticIn(metafile, chunk)) => {
+    const seen = new Set<string>();
+    const order: string[] = [];
+    const run = (module: string): void => {
+      if (seen.has(module)) return;
+      seen.add(module);
+      const { imports = [], format } = inputs[module] ?? {};
+      for (const one of imports) if (isInside(one) && (isStatic(one) || (format === "cjs" && one.kind === "require-call")) && wrapped.has(one.path)) run(one.path);
+      if (chunkOf.has(module)) order.push(module);
+    };
+    for (const chunk of walked(output, next)) for (const module of Object.keys(outputs[chunk]?.inputs ?? {})) if (!wrapped.has(module)) run(module);
+    const { entryPoint } = outputs[output] ?? {};
+    if (entryPoint !== undefined && wrapped.has(entryPoint)) run(entryPoint);
+    return order;
+  };
+}
+
+const wantedFrom = ({ inputs }: Metafile, entry: string): string[] => walked(entry, (module) => staticOf(inputs[module]?.imports ?? []));
+
+export function orderOf(metafile: Metafile, wantsFrom: (entry: string) => ReadonlyMap<string, readonly string[]>, isSeen: (module: string) => boolean): Order {
+  const { outputs } = metafile;
+  const runs = runsIn(metafile);
   const chunkOf = chunksOf(metafile);
   const cycles = cyclesOf(metafile);
   const imports = new Map<string, readonly string[]>();
-  const now = (output: string): readonly string[] => imports.get(output) ?? (outputs[output]?.imports ?? []).filter((one) => isStatic(one) && one.external !== true).map(({ path }) => path);
+  const now = (output: string): readonly string[] => imports.get(output) ?? staticIn(metafile, output);
   const chunks = (output: string): string[] => walked(output, now);
-  const entries = Object.entries(outputs).flatMap(([output, { entryPoint }]) => (entryPoint === undefined || !script.test(output) ? [] : [{ output, wanted: walked(entryPoint, (module) => (inputs[module]?.imports ?? []).filter((one) => isStatic(one) && one.external !== true).map(({ path }) => path)) }]));
+  const entries = Object.entries(outputs).flatMap(([output, { entryPoint }]) => (entryPoint === undefined || !script.test(output) ? [] : [{ output, wanted: wantedFrom(metafile, entryPoint) }]));
   const entryOf = (output: string): string => outputs[output]?.entryPoint ?? "";
   const wrong = (): { output: string; modules: string[] }[] =>
     entries.flatMap(({ output, wanted }) => {
-      const actual = chunks(output).flatMap((chunk) => Object.keys(outputs[chunk]?.inputs ?? {}));
+      const actual = runs(output, now);
       const involved = new Set(outOf(wanted, actual, cycles).filter(isSeen));
       const modules = involved.size === 0 ? [] : outOf(wanted.filter((module) => involved.has(module)), actual, cycles);
       return modules.length === 0 ? [] : [{ output, modules }];
@@ -110,30 +145,75 @@ export function orderOf(metafile: Metafile, wantsFrom: (entry: string) => Readon
   return { imports, apart: [...new Set(wrong().flatMap(({ modules }) => modules))].sort() };
 }
 
-const staticOf = (all: readonly { path: string; kind: string; external?: boolean }[]): string[] => all.filter((one) => isStatic(one) && one.external !== true).map(({ path }) => path);
+export const chunksRun = (metafile: Metafile, output: string): string[] => walked(output, (chunk) => staticIn(metafile, chunk));
 
-export const chunksRun = ({ outputs }: Metafile, output: string): string[] => walked(output, (chunk) => staticOf(outputs[chunk]?.imports ?? []));
+export function startedBy(metafile: Metafile, output: string): { modules: readonly string[]; chunks: ReadonlyMap<string, readonly string[]> } {
+  const wrapped = wrappedIn(metafile);
+  return { modules: runsIn(metafile)(output), chunks: new Map(chunksRun(metafile, output).map((chunk) => [chunk, Object.keys(metafile.outputs[chunk]?.inputs ?? {}).filter((module) => !wrapped.has(module))])) };
+}
 
 export function placesFrom({ inputs }: Metafile, starts: readonly string[]): ReadonlyMap<string, number> {
   const order = starts.flatMap((start) => walked(start, (module) => staticOf(inputs[module]?.imports ?? [])));
   return new Map([...new Set(order)].map((module, at) => [module, at]));
 }
 
-export function runTooEarly(metafile: Metafile, isSeen: (module: string) => boolean, isStart: (entry: string) => boolean = () => true): Diagnostic[] {
-  const { inputs, outputs } = metafile;
+export interface Swap {
+  entry: string;
+  first: string;
+  second: string;
+}
+
+function swapOf(wanted: readonly string[], actual: readonly string[], isSeen: (module: string) => boolean): Pick<Swap, "first" | "second"> | undefined {
+  const place = placesOf(actual, new Map());
+  const isAfter = (one: string, other: string): boolean => (place.get(other) as number) < (place.get(one) as number);
+  const out = outOf(wanted, actual, new Map()).filter(isSeen);
+  const first = out.find((one, at) => out.slice(at + 1).some((other) => isAfter(one, other)));
+  const second = first === undefined ? undefined : out.slice(out.indexOf(first) + 1).find((one) => isAfter(first, one));
+  return first === undefined || second === undefined ? undefined : { first, second };
+}
+
+export function swapsIn(metafile: Metafile, isSeen: (module: string) => boolean, isStart: (entry: string) => boolean = () => true): Swap[] {
+  const runs = runsIn(metafile);
+  return Object.entries(metafile.outputs).flatMap(([output, { entryPoint }]) => {
+    if (entryPoint === undefined || !script.test(output) || !isStart(entryPoint)) return [];
+    const swap = swapOf(wantedFrom(metafile, entryPoint), runs(output), isSeen);
+    return swap === undefined ? [] : [{ entry: entryPoint, ...swap }];
+  });
+}
+
+export function wrapFor(metafile: Metafile, swaps: readonly Swap[], isSeen: (module: string) => boolean, waits: (module: string) => boolean): string[] {
+  const outputOf = new Map(Object.entries(metafile.outputs).flatMap(([output, { entryPoint }]) => (entryPoint === undefined ? [] : [[entryPoint, output] as const])));
+  const cycles = cyclesOf(metafile);
+  const canWrap = (module: string): boolean => !wantedFrom(metafile, module).some(waits);
+  const all = new Set<string>();
+  for (const { entry } of swaps) {
+    const wanted = wantedFrom(metafile, entry);
+    const own = new Set(all);
+    for (;;) {
+      const swap = swapOf(wanted, runsIn(metafile, [...own])(outputOf.get(entry) as string), isSeen);
+      if (swap === undefined) {
+        for (const module of own) all.add(module);
+        break;
+      }
+      const wrapped = wrappedIn(metafile, [...own]);
+      const units = [swap.first, swap.second].map((one) => cycles.get(one) ?? one);
+      const next = [swap.first, swap.second, ...wanted.filter((one) => units.includes(cycles.get(one) ?? one))].filter((one) => !wrapped.has(one));
+      const above = wanted.filter((one) => !wrapped.has(one) && one !== entry && staticOf(metafile.inputs[one]?.imports ?? []).some((path) => path === swap.first || path === swap.second || own.has(path)));
+      const more = (next.length > 0 ? next : above).filter(canWrap);
+      if (more.length === 0) break;
+      for (const module of more) own.add(module);
+    }
+  }
+  return [...all].sort();
+}
+
+export function namedSwaps(swaps: readonly Swap[]): Diagnostic[] {
   const found = new Map<string, Diagnostic>();
-  for (const [output, { entryPoint }] of Object.entries(outputs)) {
-    if (entryPoint === undefined || !script.test(output) || !isStart(entryPoint)) continue;
-    const wanted = walked(entryPoint, (module) => staticOf(inputs[module]?.imports ?? []));
-    const actual = chunksRun(metafile, output).flatMap((chunk) => Object.keys(outputs[chunk]?.inputs ?? {}));
-    const place = placesOf(actual, new Map());
-    const out = outOf(wanted, actual, new Map()).filter(isSeen);
-    const first = out.find((one, at) => out.slice(at + 1).some((other) => (place.get(other) as number) < (place.get(one) as number)));
-    const second = first === undefined ? undefined : out.slice(out.indexOf(first) + 1).find((one) => (place.get(one) as number) < (place.get(first) as number));
-    if (first === undefined || second === undefined) continue;
-    const names = [first, second].map((one) => one.replace(variantSuffix, "")) as [string, string];
-    const args = ["", "", undefined, undefined, undefined, undefined, undefined, undefined, undefined, names] as const;
-    found.set(names.join("\n"), { code: ss2020.code, severity: "warning", file: names[0], start: 0, end: 0, message: ss2020.message(...args), fix: ss2020.fix(...args) });
+  for (const swap of swaps) {
+    const [first, second] = [swap.first, swap.second].map((one) => one.replace(variantSuffix, "")) as [string, string];
+    found.set(`${first}\n${second}`, { code: ss2021.code, severity: ss2021.severity, file: first, start: 0, end: 0, message: ss2021.message(first, second), fix: ss2021.fix(first, second) });
   }
   return [...found.values()];
 }
+
+export const withoutWaits = (metafile: Metafile, entries: readonly string[], waits: (module: string) => boolean): string[] => entries.filter((entry) => !wantedFrom(metafile, entry).some(waits));

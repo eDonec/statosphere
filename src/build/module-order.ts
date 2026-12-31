@@ -220,9 +220,12 @@ export function withImports<Result extends Bundled>(result: Result, root: string
 }
 
 export const apartPrefix = "stato:apart/";
+export const oncePrefix = "stato:once/";
+
+const isOurs = (entryPoint = ""): boolean => entryPoint.startsWith(apartPrefix) || entryPoint.startsWith(oncePrefix);
 
 export function withoutApart<Result extends Bundled>(result: Result): Result {
-  const left = Object.entries(result.metafile.outputs).flatMap(([output, { entryPoint }]) => (entryPoint?.startsWith(apartPrefix) === true ? [output, `${output}.map`] : []));
+  const left = Object.entries(result.metafile.outputs).flatMap(([output, { entryPoint }]) => (isOurs(entryPoint) ? [output, `${output}.map`] : []));
   if (left.length === 0) return result;
   const outputs = Object.fromEntries(Object.entries(result.metafile.outputs).filter(([output]) => !left.includes(output)));
   return { ...result, metafile: { ...result.metafile, outputs }, outputFiles: result.outputFiles.filter(({ path }) => !left.some((one) => path.split("\\").join("/").endsWith(`/${one}`))) };

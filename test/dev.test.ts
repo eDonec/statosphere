@@ -164,6 +164,7 @@ describe("the dev server", () => {
           };
           const wrapped = {
             batch: api.batch.bind(api),
+            createSourceFile: api.createSourceFile.bind(api),
             parseConfigFile: api.parseConfigFile.bind(api),
             readConfigFile: api.readConfigFile.bind(api),
             close: () => api.close(),
@@ -813,9 +814,10 @@ test("the render worker is restarted after 50 loads", async () => {
   const renderer = createRenderer((line) => log.push(line));
   try {
     const site = { site: "https://x.test", base: "/", urls: "directory", assetsDir: "_stato", routes: [] } as const;
-    for (let load = 0; load < 50; load += 1) await renderer.load(pathToFileURL(join(root, "entry.mjs")).href, site, []);
+    const entry = { entryUrl: pathToFileURL(join(root, "entry.mjs")).href, chunks: new Map<string, string>() };
+    for (let load = 0; load < 50; load += 1) await renderer.load(entry, site);
     assert.deepEqual(log, []);
-    await renderer.load(pathToFileURL(join(root, "entry.mjs")).href, site, []);
+    await renderer.load(entry, site);
     assert.match(log.join(), /Restarting the render worker after 50 rebuilds/);
   } finally {
     await renderer.recycle();
