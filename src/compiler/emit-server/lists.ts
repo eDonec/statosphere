@@ -58,9 +58,19 @@ export function writeRows(e: ServerEmit, expression: Node, list: ClientList): vo
   const site = unwrapAll(expression) as CallExpression;
   e.helpers.add("$rows");
   e.out.insert(`$rows($ctx, $file, ${site.getStart()}, ${site.end}, ${literal(e.live?.markerOf(list.marker, site) ?? "")}, `);
-  writeShown(e, site);
-  e.out.insert(", ");
   const callback = unwrapAll(site.arguments[0] as Node) as ArrowFunction | FunctionExpression;
+  const guard = guardOf(e, site);
+  if (e.side !== "on" && e.itemless === undefined && jsxOpenings(callback).some((opening) => !isHostTag(opening))) {
+    const { expression: source } = site.expression as PropertyAccessExpression;
+    if (e.side === "either" && guard !== undefined) {
+      e.out.insert(`${guard} ? `);
+      e.emitNode(source);
+      e.out.insert(" : ");
+    }
+    e.out.insert("() => ");
+    inSide(e, "on", () => e.emitNode(source));
+  } else writeShown(e, site);
+  e.out.insert(", ");
   inSide(e, "on", () => e.emitNode(callback));
   e.out.insert(", ");
   if (e.side !== "off" && e.live?.borrows(list, site) === true) {

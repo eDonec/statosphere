@@ -1,6 +1,6 @@
 import { $marks, inTemplate, nameIn, noteMade, type RenderContext, stateOf, templateOf } from "./context.ts";
 import { guarded, hiddenError, isRowless } from "./hidden.ts";
-import { add, escapeAttribute, type Html, join, later, map, type Part } from "./html.ts";
+import { add, escapeAttribute, type Html, join, later, map, type Output, type Part, write } from "./html.ts";
 import { checkCount, checkKeys, type ListPlace } from "./keys.ts";
 import { type Scan, scan } from "./scan.ts";
 import { rowId } from "./tokens.ts";
@@ -67,7 +67,7 @@ export function $list<T>(
 // An element of the row that a component is given: its marker, its position and the props it goes through, on two lines, and whether an element that is given has children in its place.
 type Given = readonly [marker: string, where: string, outdone?: boolean];
 
-function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[], once: readonly Given[], ids: boolean, position: string, marker: string): Part {
+function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[], once: readonly Given[], ids: boolean, position: string, marker: string): { part: Part; isLeftOut: () => boolean } {
   const place = `${file}:${start}`;
   let isLeftOut = false;
   const unmade = (error: unknown): string => {
@@ -88,7 +88,7 @@ function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[
   };
   if (typeof part === "string") {
     if (!isLeftOut) checkRow(scan(part));
-    return part;
+    return { part, isLeftOut: () => isLeftOut };
   }
   const checked = map(part, (html) => {
     if (isLeftOut) return html;
@@ -108,11 +108,12 @@ function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[
     }
     return html;
   });
-  return (at, out) => {
+  const written = (at: RenderContext, out: Output): void => {
     const lists = templateOf(at)?.lists ?? [];
     if (lists.includes(place)) throw new Refusal(`${file}:${position}: The rows of this list hold \`<${nameIn(ctx)}>\` itself, so its row template would have no end. Write the inner level as a list in the row, or give each level a component of its own.`);
     add(checked, inTemplate(at, { lists: [...lists, place], ids }), out);
   };
+  return { part: written, isLeftOut: () => isLeftOut };
 }
 
 export function $rows<T>(
@@ -121,7 +122,7 @@ export function $rows<T>(
   start: number,
   end: number,
   marker: string,
-  items: readonly T[] | null | undefined,
+  source: readonly T[] | null | undefined | (() => readonly T[] | null | undefined),
   row: (item: T, index: number) => Row | Promise<Row>,
   skeleton: Html | readonly Html[] | undefined,
   once: readonly Given[] = [],
@@ -129,15 +130,19 @@ export function $rows<T>(
   position = "",
 ): Part {
   const place: ListPlace = { ctx, file, start, end };
-  const made = (): (Row | Promise<Row>)[] => (items ?? []).map((item, index) => row(item, index));
+  const isHidden = typeof source === "function";
+  const made = (): (Row | Promise<Row>)[] => ((typeof source === "function" ? source() : source) ?? []).map((item, index) => row(item, index));
   if (skeleton === undefined) return whenReady(made(), (rows) => plainRows(place, rows));
-  const template = writeTemplate(place, [skeleton].flat(), once, ids, position, marker);
-  return whenReady(
-    made(),
-    (rows) => {
-      checkKeys(place, undefined, rows.map(({ key }) => key));
-      const written = rows.map(({ key, html }) => withAttribute(html, `data-k="${escapeAttribute(String(key))}"`));
-      return join([...written, $marks(ctx, join([`<template data-t="${marker}">`, template, "</template>"]))]);
-    },
-  );
+  const { part, isLeftOut } = writeTemplate(place, [skeleton].flat(), once, ids, position, marker);
+  const template = $marks(ctx, join([`<template data-t="${marker}">`, part, "</template>"]));
+  const written = (): Part => whenReady(made(), (rows) => {
+    checkKeys(place, undefined, rows.map(({ key }) => key));
+    return join(rows.map(({ key, html }) => withAttribute(html, `data-k="${escapeAttribute(String(key))}"`)));
+  });
+  if (!isHidden) return join([written(), template]);
+  return (at, out) => {
+    const text = write(template, at);
+    const all = (html: string): Part => (isLeftOut() ? join([written(), html]) : html);
+    add(typeof text === "string" ? all(text) : text.then((html) => write(all(html), at)), at, out);
+  };
 }

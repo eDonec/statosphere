@@ -36,6 +36,18 @@ export const Slices = ({ active, shape }: { active?: number; shape?: Shape }) =>
   const { rows } = $use(Sizes);
   return <ul>{rows.map((item, i) => <Slice key={i} item={item} on={active === i} shape={shape} />)}</ul>;
 };
+export const Turned = ({ active, shape }: { active?: number; shape?: Shape }) => {
+  const { rows } = $use(Sizes);
+  return <div>{active === undefined ? <ul>{rows.map((item, i) => <Slice key={i} item={item} on={false} shape={shape} />)}</ul> : <ol>{rows.map((item, i) => <Slice key={i} item={item} on={active === i} shape={shape} />)}</ol>}</div>;
+};
+export const Half = ({ active }: { active?: number }) => {
+  const { rows } = $use(Sizes);
+  return <Sizes.Provider value={{ rows: rows.slice(0, 2) }}><Count active={active} /></Sizes.Provider>;
+};
+const Count = ({ active }: { active?: number }) => {
+  const { rows } = $use(Sizes);
+  return <p>{active === undefined ? "none" : \`\${active} of \${rows.length}\`}</p>;
+};
 const Slice = ({ item, on, shape }: { key?: number; item: { size: number }; on: boolean; shape?: Shape }) => <li><b hidden={on}>{shape ? shape({ ...given(item), on: false }) : <i>{item?.size}</i>}</b><b hidden={!on}>{shape ? shape({ ...given(item), on: true }) : <i>on</i>}</b></li>;
 `;
 const imports = 'import { Data, Frame, Names, Own, Pie, Word, Worded } from "../parts.tsx";\n';
@@ -65,16 +77,23 @@ const pages: Record<string, string> = {
 const other = live(`<Word word={rows.length === 1 ? "x" : "y"}><Worded><Names draw={${draw("samp")}} /></Worded></Word>`);
 const still = `${imports}export default () => <main><Data rows={["a", "b"]}><Pie label={({ name, ...rest }) => <cite title={String(rest.at)}>{name}</cite>} /><Names /></Data></main>;\n`;
 
-const sliced = (inside: string, state: string, next: string): string => `import { Chart, Slices } from "../slices.tsx";
+const sliced = (inside: string, state: string, next: string): string => `import { Chart, Half, Slices, Turned } from "../slices.tsx";
 export default function Page() {
   let value = $state(${state});
   return <main><button type="button" onClick={() => (value = ${next})}>Next</button>${inside}</main>;
 }
 `;
+const pair = "<Chart rows={[{ size: 1 }, { size: 2 }]}>";
+const shape = "shape={({ size, on }) => <u>{`${size}${on}`}</u>}";
+const turned = (first: string, next: string, given = shape): string => sliced(`${pair}<Turned active={value} ${given} /></Chart>`, `${first} as number | undefined`, `value === ${first} ? ${next} : ${first}`);
 const slicePages = {
   "src/slices.tsx": slices,
   "src/pages/grows.tsx": sliced("<Chart rows={value}><Slices /></Chart>", "[{ size: 1 }]", "[{ size: 1 }, { size: 5 }]"),
   "src/pages/picked.tsx": sliced("<Chart rows={[{ size: 1 }, { size: 2 }]}><Slices active={value} shape={({ size, on }) => <u>{`${size}${on}`}</u>} /></Chart>", "0", "1"),
+  "src/pages/half.tsx": sliced("<Chart rows={value}><Half /><Turned /></Chart>", "[{ size: 1 }]", "[{ size: 1 }, { size: 5 }]"),
+  "src/pages/handed.tsx": sliced(`${pair}<Half active={value} /></Chart>`, "1", "0"),
+  "src/pages/off.tsx": turned("1", "undefined"),
+  "src/pages/on.tsx": turned("undefined", "1"),
   "src/pages/whole.tsx": 'import { Chart, Slices } from "../slices.tsx";\nexport default () => <main><Chart rows={[{ size: 1 }, { size: 2 }]}><Slices shape={({ size, ...rest }) => <u title={String(rest.on)}>{size}</u>} /></Chart></main>;\n',
 };
 
@@ -150,4 +169,32 @@ test("a page inside a layout that provides live rows follows them", async ({ pag
   await expect(page.locator("li")).toHaveText(["a0"]);
   await page.getByRole("button").click();
   await expect(page.locator("li")).toHaveText(["a0", "b1"]);
+});
+
+test("a prop that is only handed on is not sent before it has come", async ({ page }) => {
+  await page.goto(`${url}/handed/`);
+  await expect(page.locator("p")).toHaveText("1 of 2");
+  await expect(page.locator("[data-c]:not([data-enhanced])")).toHaveCount(0);
+  await expect(page.locator("p")).toHaveText("1 of 2");
+  await page.getByRole("button").click();
+  await expect(page.locator("p")).toHaveText("0 of 2");
+});
+
+for (const [name, first, next] of [["off", ["2false", "4true"], ["2false", "4false"]], ["on", ["2false", "4false"], ["2false", "4true"]]] as const) {
+  test(`a side whose rows the build alone can make is shown with them: ${name}`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`${url}/${name}/`);
+    for (const texts of [first, next, first, next]) {
+      await expect(page.locator("b:not([hidden])")).toHaveText([...texts]);
+      await page.getByRole("button").click();
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
+test("rows of a side that the build cannot make stop it", async () => {
+  const root = writeSite(`parts-under-live-stop-${process.pid}`, { ...devFiles, "src/slices.tsx": slices.replace("on={false} shape", "on={(item as unknown as { of: { on: boolean } }).of.on} shape"), "src/pages/index.tsx": turned("1", "undefined"), "src/pages/live.tsx": sliced("<Chart rows={value}><Turned active={1} /></Chart>", "[{ size: 1 }]", "[{ size: 1 }, { size: 5 }]") });
+  await expect(build({ root })).rejects.toThrow(/SS2080[\s\S]*'on'/);
+  removeSite(root.split("/").at(-1) as string);
 });
