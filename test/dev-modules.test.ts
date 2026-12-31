@@ -12,6 +12,10 @@ const files = {
   "src/more.ts": 'export const more = (): string => "b";\n',
   "src/fill.ts": 'import { list } from "./list.ts";\nimport { more } from "./more.ts";\nlist.push(more());\nexport const size = list.length;\n',
   "src/pages/index.tsx": page('import { size } from "../fill.ts";\nimport { list } from "../list.ts";\n', 'size + ":" + list.join()'),
+  "src/both.ts": 'export const one = ["a"];\nexport const two = ["a"];\n',
+  "src/one.ts": 'import { one } from "./both.ts";\none.push("b");\nexport {};\n',
+  "src/two.ts": 'import { two } from "./both.ts";\ntwo.push("b");\nexport {};\n',
+  "src/pages/both.tsx": page('import "../one.ts";\nimport "../two.ts";\nimport { one, two } from "../both.ts";\n', 'one.join() + "|" + two.join()'),
   "src/pages/count.tsx": page('import { count } from "../list.ts";\n', "(count.pages += 1)"),
   "src/pages/other.tsx": page("", '"one"'),
 };
@@ -41,6 +45,20 @@ describe("the modules of dev after an edit", () => {
       equal(await shown("/"), "2:a,e");
       await project.after(() => project.edit("src/fill.ts", 'list.push("e");', 'list.push("f");'));
       equal(await shown("/"), "2:a,f");
+    }));
+
+  it("start from the values that they declare, where two of them change two values of one module", () =>
+    opened(async (project, shown) => {
+      const edited = async (path: string, from: string, to: string): Promise<void> => project.after(() => project.edit(path, from, to));
+      equal(await shown("/both/"), "a,b|a,b");
+      await edited("src/one.ts", 'one.push("b")', 'one.push("c")');
+      equal(await shown("/both/"), "a,c|a,b");
+      await edited("src/two.ts", 'two.push("b")', 'two.push("d")');
+      equal(await shown("/both/"), "a,c|a,d");
+      await edited("src/one.ts", 'one.push("c");\n', "");
+      equal(await shown("/both/"), "a|a,d");
+      await edited("src/two.ts", 'two.push("d");\n', "");
+      equal(await shown("/both/"), "a|a");
     }));
 
   it("keep what the pages changed, where no such module runs again", () =>

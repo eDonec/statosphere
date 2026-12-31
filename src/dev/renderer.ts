@@ -78,7 +78,12 @@ export function createRenderer(log: (line: string) => void): Renderer {
 
   const learn = async (build: Loading, keys: readonly string[]): Promise<ReadonlyMap<string, readonly string[]>> => {
     const { changes } = await trace(build.entryUrl, notedIn(build), keys, []);
-    return new Map(changes.map(([key, statements]) => [key.slice(0, key.lastIndexOf("#")), statements.map(({ file }) => file)]));
+    const by = new Map<string, string[]>();
+    for (const [key, statements] of changes) {
+      const file = key.slice(0, key.lastIndexOf("#"));
+      by.set(file, [...(by.get(file) ?? []), ...statements.map((one) => one.file)]);
+    }
+    return by;
   };
 
   const isLeft = async ({ chunks }: Loading): Promise<boolean> => {
