@@ -51,6 +51,7 @@ async function inDev(page: Page, more: Record<string, string>, run: (session: Se
           await button.click();
           await expect(button).toHaveText(`1:${expected}`);
         }
+        await page.goto("about:blank");
       },
       async between() {
         count += 1;
