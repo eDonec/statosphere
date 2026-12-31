@@ -52,7 +52,7 @@ export interface ServerBuild {
   placesOf: (files: readonly string[]) => ReadonlyMap<string, number>;
   chunks: ReadonlyMap<string, string>;
   isSeen: (module: string) => boolean;
-  startsOf: (files: readonly string[]) => Promise<ReadonlyMap<string, string>>;
+  startsOf: (files: readonly string[]) => Promise<{ urls: ReadonlyMap<string, string>; diagnostics: readonly Diagnostic[] }>;
 }
 
 export interface RegisteredComponent extends LiveComponent {
@@ -278,7 +278,7 @@ export function createServerGraph(
     return tree !== undefined && waitsAtLoad(tree);
   };
 
-  const starts = new Set(routeFiles(routes));
+  let starts: ReadonlySet<string> = new Set();
 
   const inOrder = async (): Promise<{ result: ReturnType<typeof inSourceOrder<Awaited<ReturnType<typeof build>>>>; swaps: readonly Swap[] }> => {
     for (;;) {
@@ -322,6 +322,7 @@ export function createServerGraph(
   return {
     async rebuild() {
       let made: Awaited<ReturnType<typeof inOrder>>;
+      starts = new Set();
       try {
         made = await inOrder();
       } catch (error) {
@@ -329,7 +330,7 @@ export function createServerGraph(
         const errors = (error as Partial<BuildFailure>).errors ?? [];
         // What a refused module emits is not worth an error of its own.
         if (errors.length === 0 || !errors.every(({ pluginName, location }) => pluginName === "" && location !== null && refused.has(location.file))) throw error;
-        return { entryUrl: "", written: [], inputs: new Set(), watched: watched(), modules: new Map(), assets: [], diagnostics: [...record.diagnostics].sort(compareDiagnostics), components: [], models: new Map(), codes: new Map(), mapStack: async (stack) => stack, placesOf: () => new Map(), chunks: new Map(), isSeen: () => true, startsOf: async () => new Map() };
+        return { entryUrl: "", written: [], inputs: new Set(), watched: watched(), modules: new Map(), assets: [], diagnostics: [...record.diagnostics].sort(compareDiagnostics), components: [], models: new Map(), codes: new Map(), mapStack: async (stack) => stack, placesOf: () => new Map(), chunks: new Map(), isSeen: () => true, startsOf: async () => ({ urls: new Map(), diagnostics: [] }) };
       }
       const { result, swaps } = made;
       const outputs = Object.entries(result.metafile.outputs);
@@ -359,15 +360,22 @@ export function createServerGraph(
         chunks: chunksOf(result.metafile),
         isSeen,
         async startsOf(files) {
-          const found = new Map(outputs.flatMap(([output, { entryPoint = "" }]) => (files.includes(entryPoint) ? [[entryPoint, output] as const] : [])));
-          const needed = new Set([...found.values()].flatMap((output) => [...reachable(result.metafile, output)]));
-          const more = result.outputFiles
+          const isAsked = (entry: string): boolean => files.includes(entry);
+          const isTurned = swapsIn(result.metafile, isSeen, isAsked).length > 0;
+          if (isTurned) starts = new Set([...starts, ...files]);
+          const own = isTurned ? (await inOrder()).result : result;
+          const found = new Map(Object.entries(own.metafile.outputs).flatMap(([output, { entryPoint = "" }]) => (files.includes(entryPoint) ? [[entryPoint, output] as const] : [])));
+          const needed = new Set([...found.values()].flatMap((output) => [...reachable(own.metafile, output)]));
+          const more = own.outputFiles
             .filter((output) => needed.has(toRootPath(absRoot, output.path)) && !used.has(toRootPath(absRoot, output.path)))
             .map((output) => ({ path: toRootPath(store.dir, output.path), contents: output.contents }))
             .filter(({ path }) => !started.has(path));
           for (const file of more) started.set(file.path, file);
           if (more.length > 0) await store.write([...code, ...started.values()]);
-          return new Map([...found].map(([file, output]) => [file, pathToFileURL(resolve(absRoot, output)).href]));
+          return {
+            urls: new Map([...found].map(([file, output]) => [file, pathToFileURL(resolve(absRoot, output)).href])),
+            diagnostics: isTurned ? namedSwaps(swapsIn(own.metafile, isSeen, isAsked)) : [],
+          };
         },
         mapStack: createStackMap({ root: absRoot, metafile: result.metafile, files: result.outputFiles, lines: result.lines, mapped: mapped() }),
       };

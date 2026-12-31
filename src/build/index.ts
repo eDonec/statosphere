@@ -155,8 +155,8 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       ...(options.renderTimeoutMs === undefined ? {} : { renderTimeoutMs: options.renderTimeoutMs }),
     });
     const changed = await pool.changed();
-    const alone = changed.length === 0
-      ? new Map<Route, Alone>()
+    const { alone, diagnostics: turned } = changed.length === 0
+      ? { alone: new Map<Route, Alone>(), diagnostics: [] }
       : await routesAlone(routes, routes, server, (await trace(server.entryUrl, noted, changed, [])).changes, readBy(root, session).read, () => buildClient({ config, root, session: opened, components: server.components, models: server.models, named: true }), server.components);
     pool.part(alone);
     const planned = await pool.paths();
@@ -274,7 +274,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       }
       else if (layout !== undefined || finaliseDiagnostics.every(({ code }) => code !== result.diagnostic.code)) finaliseDiagnostics.push(result.diagnostic);
     }
-    const early = unique([...server.diagnostics, ...(client?.diagnostics ?? []), ...renderDiagnostics, ...finaliseDiagnostics]);
+    const early = unique([...server.diagnostics, ...turned, ...(client?.diagnostics ?? []), ...renderDiagnostics, ...finaliseDiagnostics]);
     if (hasError(early)) return failed(early);
 
     const writtenCss = css.files.filter((file) => !file.path.endsWith(".css") || linked.has(prefix + file.path));

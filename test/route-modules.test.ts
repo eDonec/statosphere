@@ -87,6 +87,25 @@ describe("the modules that a page is made with", () => {
     }
   });
 
+  it("run in the order of their imports also where they come back to each other", async () => {
+    const adds = (name: string, imports: string, more: string): string => `import { list } from "./list.ts";\n${imports}list.push("${name}");\nexport const ${name} = list.join();\n${more}`;
+    const circle: Record<string, string> = {
+      ...devFiles,
+      "package.json": files["package.json"] ?? "",
+      "src/list.ts": "export const list: string[] = [];\n",
+      "src/d.ts": adds("d", 'import { c } from "./c.ts";\n', "export const own = c;\n"),
+      "src/a.ts": adds("a", 'import "./c.ts";\nimport * as b from "./b.ts";\n', "export const ofB = () => b.b;\n"),
+      "src/b.ts": adds("b", 'import "./c.ts";\nimport { a } from "./a.ts";\n', "export const ofA = () => a;\n"),
+      "src/c.ts": adds("c", 'import * as a from "./a.ts";\nimport "./b.ts";\n', "export const ofA = () => a.a;\n"),
+      "src/part-c.tsx": 'import { c } from "./c.ts";\nimport { d } from "./d.ts";\nexport function Part() {\n  let n = $state(0);\n  return <button type="button" onClick={() => (n += 1)}>{n + ":" + c + "|" + d}</button>;\n}\n',
+      "src/pages/first.tsx": 'import "../b.ts";\nimport { a } from "../a.ts";\nexport default () => <main>{a}</main>;\n',
+      "src/pages/second.tsx": page(["c"]),
+    };
+    const root = writeSite(site, circle);
+    const { ok, diagnostics } = await build({ root });
+    deepEqual([ok, diagnostics, shown(readFileSync(join(root, "dist/second/index.html"), "utf8"))], [true, [], ["b,a,c|b,a,c,d"]]);
+  });
+
   it("are found for every kind of client code that reads the value", async () => {
     const more: Record<string, string> = {
       "src/states.tsx": 'import { list } from "./list.ts";\nexport function States({ kind }: { kind: "one" | "two" }) {\n  let n = $state(0);\n  if (kind === "one") return <button type="button" onClick={() => (n += 1)}>{n + ":" + list.join()}</button>;\n  return <p><button type="button" onClick={() => (n += 2)}>{n + ":" + list.join()}</button></p>;\n}\n',

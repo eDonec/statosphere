@@ -384,7 +384,8 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const found = changed.some((key) => own.has(fileOf(key)))
       ? await routesAlone(routes, [route], server, await renderer.changes(), readBy(root, session).read, () => comparedClient(build, session), server.components.map(({ id, file }) => ({ id: buildId(id), file })))
       : undefined;
-    known.set(route, found?.get(route));
+    if (found !== undefined) report(found.diagnostics);
+    known.set(route, found?.alone.get(route));
     return known.get(route);
   };
 

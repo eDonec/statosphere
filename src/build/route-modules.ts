@@ -1,3 +1,4 @@
+import type { Diagnostic } from "../compiler/diagnostics/index.ts";
 import { routeFiles } from "../compiler/plugin.ts";
 import type { Statement, Traced } from "../render/changed.ts";
 import { isRead } from "../render/readings.ts";
@@ -52,7 +53,7 @@ export const isTurned = (changes: Traced["changes"], modules: ServerBuild["modul
 
 const all = { same: undefined, after: 0 };
 
-export async function routesAlone(routes: readonly Route[], asked: readonly Route[], server: Server, changes: Traced["changes"], read: MovedInput["read"], client: () => Promise<Pick<ClientBuild, "sources" | "diagnostics">>, components: readonly { id: string; file: string }[]): Promise<ReadonlyMap<Route, Alone>> {
+export async function routesAlone(routes: readonly Route[], asked: readonly Route[], server: Server, changes: Traced["changes"], read: MovedInput["read"], client: () => Promise<Pick<ClientBuild, "sources" | "diagnostics">>, components: readonly { id: string; file: string }[]): Promise<{ alone: ReadonlyMap<Route, Alone>; diagnostics: readonly Diagnostic[] }> {
   const whole = server.placesOf(routeFiles(routes));
   const found = asked.filter(({ kind }) => kind === "page").flatMap((route) => {
     const own = server.placesOf(routeFiles([route]));
@@ -60,11 +61,12 @@ export async function routesAlone(routes: readonly Route[], asked: readonly Rout
     const keys = changes.flatMap(([key, statements]) => (statements.length > 0 && isOther(fileOf(key), statements, own, whole, server.modules) ? [key] : []));
     return keys.length === 0 ? [] : [{ route, own, keys }];
   });
-  if (found.length === 0) return new Map();
+  if (found.length === 0) return { alone: new Map(), diagnostics: [] };
   const made = await client().catch(() => undefined);
   const scripts = made === undefined || made.diagnostics.some(({ severity }) => severity === "error") ? undefined : writtenBy(made.sources, components).map(({ file, text }) => ({ file, script: read(text) }));
   const alone = found.filter(({ own, keys }) => scripts === undefined || scripts.some(({ file, script }) => own.has(file) && keys.some((key) => isRead(script.readings(key), all, new Map(), [])))).map(({ route }) => route);
-  const urls = await server.startsOf(alone.flatMap((route) => routeFiles([route])));
+  if (alone.length === 0) return { alone: new Map(), diagnostics: [] };
+  const { urls, diagnostics } = await server.startsOf(alone.flatMap((route) => routeFiles([route])));
   const urlOf = (file: string): string => urls.get(file) as string;
-  return new Map(alone.map((route) => [route, { route: route.pattern, files: routeFiles([route]).map(urlOf), module: urlOf(route.file), layouts: route.layouts.map(urlOf) }]));
+  return { alone: new Map(alone.map((route) => [route, { route: route.pattern, files: routeFiles([route]).map(urlOf), module: urlOf(route.file), layouts: route.layouts.map(urlOf) }])), diagnostics };
 }
