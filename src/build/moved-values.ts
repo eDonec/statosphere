@@ -33,33 +33,39 @@ export function reachable({ components, modules }: Pick<ServerBuild, "components
 }
 
 // What the text of the modules says, as the session has read it.
-export const readBy = (root: string, session: Session): Pick<MovedInput, "read" | "source"> & Pick<UnrunInput, "statementOf" | "isActive"> => ({
-  read(text) {
-    const file = resolve(root, "node_modules/.cache/stato-script.js");
-    const inside = new Set(session.files().map((one) => resolve(one)));
-    const known = new Map<string, readonly string[]>();
-    const declared = (one: string): readonly string[] => {
-      const names = known.get(one) ?? (!inside.has(resolve(root, one)) && !session.provides(resolve(root, one)) ? [] : session.tree(resolve(root, one)).statements.flatMap((statement) => (isFunctionDeclaration(statement) && statement.name !== undefined ? [statement.name.text] : topLevelNames(statement))));
-      known.set(one, names);
-      return names;
-    };
-    session.provide(file, { text, loader: "js" });
-    try {
-      return readScript(session.tree(file), declared);
-    } finally {
-      session.provide(file, undefined);
-    }
-  },
-  source: (file) => session.tree(resolve(root, file)).text,
-  isActive: (file) => mayChange(session.tree(resolve(root, file))),
-  statementOf(file, at) {
-    const tree = session.tree(resolve(root, file));
-    const bare = [...tree.statements].filter(isBare);
-    const statement = bare[at] ?? bare[0];
-    const [start, end] = [statement?.getStart() ?? 0, statement?.end ?? 0];
-    return { file, start, end, text: tree.text.slice(start, end), line: tree.text.slice(0, start).split("\n").length };
-  },
-});
+export const readBy = (root: string, session: Session): Pick<MovedInput, "read" | "source"> & Pick<UnrunInput, "statementOf" | "isActive"> => {
+  let files: ReadonlySet<string> | undefined;
+  const isOwn = (file: string): boolean => {
+    files ??= new Set(session.files().map((one) => resolve(one)));
+    return files.has(resolve(root, file)) || session.provides(resolve(root, file));
+  };
+  return {
+    read(text) {
+      const file = resolve(root, "node_modules/.cache/stato-script.js");
+      const known = new Map<string, readonly string[]>();
+      const declared = (one: string): readonly string[] => {
+        const names = known.get(one) ?? (!isOwn(one) ? [] : session.tree(resolve(root, one)).statements.flatMap((statement) => (isFunctionDeclaration(statement) && statement.name !== undefined ? [statement.name.text] : topLevelNames(statement))));
+        known.set(one, names);
+        return names;
+      };
+      session.provide(file, { text, loader: "js" });
+      try {
+        return readScript(session.tree(file), declared);
+      } finally {
+        session.provide(file, undefined);
+      }
+    },
+    source: (file) => session.tree(resolve(root, file)).text,
+    isActive: (file) => isOwn(file) && mayChange(session.tree(resolve(root, file))),
+    statementOf(file, at) {
+      const tree = session.tree(resolve(root, file));
+      const bare = [...tree.statements].filter(isBare);
+      const statement = bare[at] ?? bare[0];
+      const [start, end] = [statement?.getStart() ?? 0, statement?.end ?? 0];
+      return { file, start, end, text: tree.text.slice(start, end), line: tree.text.slice(0, start).split("\n").length };
+    },
+  };
+};
 
 type Place = Pick<Diagnostic, "file" | "start" | "end">;
 const placed = ({ file, start, end }: Place): Place => ({ file, start, end });
