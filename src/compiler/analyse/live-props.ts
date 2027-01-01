@@ -99,8 +99,7 @@ export function givenTo(work: Work, fn: ComponentFunction): ReadonlyMap<string, 
   if (given === undefined) return undefined;
   const needs = work.needs.get(fn) ?? [];
   const makers = work.makers.get(fn) ?? new Map<string, string>();
-  // A function that gets only values that never change follows nothing.
-  if (needs.length === 0 && makers.size === 0) return [...given.values()].some((follow) => follow.echo !== true || follow.given.size > 0) ? given : new Map();
+  if (needs.length === 0 && makers.size === 0) return given;
   const reached = [...given].filter(([, follow]) => isReached(follow, needs) && isMadeWith(follow, makers));
   return new Map(makers.size === 0 || reached.some(([, follow]) => follow.echo !== true) ? reached : []);
 }

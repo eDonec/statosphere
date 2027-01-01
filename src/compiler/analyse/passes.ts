@@ -2495,6 +2495,8 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
       if (texts.has(`${key}\n${name}`)) text(to, name);
     }
   }
+  // No use gives these state: they only hold what a push to another one would bring.
+  for (const [key, props] of live) if ([...props.values()].every((follow) => follow.echo === true && follow.given.size === 0)) live.delete(key);
   const byFile = new Map<string, Map<string, ReadonlyMap<string, Follow>>>();
   for (const [key, props] of live) {
     const [file = "", name = ""] = key.split("\n");

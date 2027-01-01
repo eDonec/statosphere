@@ -291,3 +291,14 @@ export default function Page() {
     });
   }
 });
+
+describe("a component that returns what a function makes, with state beside fixed rows", () => {
+  const parts = `${head}export const List = ({ active, draw }: { active?: number; draw?: Draw }) => { const { rows } = $use(Rows); return draw ? draw({ row: rows.join(), at: 0 }) : <i title={String(active)}>{rows.join()}</i>; };\n`;
+  for (const [name, draw] of Object.entries({ "one element": "draw={({ row, at }) => <b>{row}{at}</b>}", "two elements": "draw={({ row, at }) => <><b>{row}</b><u>{at}</u></>}" })) {
+    it(`builds with ${name}, whatever another page passes`, async () => {
+      const { codes, diagnostics, html } = await run({ value: value(`<List active={active} ${draw} />`), rows: rows("<List />") }, parts);
+      deepEqual(codes, [], diagnostics[0]?.message);
+      match(html("value"), /<b[^>]*>a,b/);
+    });
+  }
+});
