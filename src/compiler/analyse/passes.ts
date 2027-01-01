@@ -2212,6 +2212,8 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     };
     for (const key of free) put(key, new Map());
     const always = upwards([...providing].filter((key) => isOwn(key, key.split("\n")[0] ?? "", context)));
+    // These give on what they read of the same context, so it follows inside where it does around them.
+    const again = upwards([...providing].filter((key) => readsOf.get(key)?.has(context) === true));
     // What a value of a provider brings into it: undefined for nothing, and no parts for any.
     const broughtBy = (key: string, file: string, needs: readonly string[], origin: Origin): Tags | undefined => {
       if (causeOf(key, file, needs, [origin]) === undefined) return undefined;
@@ -2220,7 +2222,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
       return (origin.kind === "prop" ? live.get(key)?.get(origin.name)?.tags : undefined) ?? new Map();
     };
     for (const { file, key, use, to, around, providers, open } of steps) {
-      const isLive = around.some(({ at, by }) => by === undefined || passing.has(`${key}\n${at}`) || by.some((one) => always.has(one)) || follows(key, file, [], use.row));
+      const isLive = around.some(({ at, by }) => by === undefined || passing.has(`${key}\n${at}`) || by.some((one) => always.has(one) || (again.has(one) && known.has(one))) || follows(key, file, [], use.row));
       const brought = providers.flatMap(({ provider: { fields, needs } }) => fields.flatMap(({ from, first }) => [...from, ...(late.has(key) ? first : [])].flatMap((origin) => broughtBy(key, file, needs, origin) ?? [])));
       const own = open ? known.get(key) : undefined;
       const tag = `${context}\n${key}\n${use.opening}`;
