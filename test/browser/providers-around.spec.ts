@@ -20,11 +20,16 @@ const Marked = ({ row, at, active, draw }: Row) => <li title={at === active ? "o
 const Held = ({ row, at, active, draw }: Row) => <b title={at === active ? "on" : "off"}>{draw ? draw({ row, at }) : <i>{row}</i>}</b>;
 const Outer = ({ row, at, active, draw }: Row) => <li title={at === active ? "on" : "off"}><Inner word={\`<\${row}>\`} at={at} active={active} draw={draw} /></li>;
 const Inner = ({ word, at, active, draw }: { word: string; at: number; active?: number; draw?: Draw }) => <b hidden={active === 9}>{draw ? draw({ row: word, at }) : <i>{word}</i>}</b>;
+const Rest = ({ children }: { children: JSX.Element }) => { const { rows } = $use(Rows); return <Rows.Provider value={{ rows: [...rows, "z"] }}><ol>{children}</ol></Rows.Provider>; };
+const Shown = ({ active }: Given) => { const { rows } = $use(Rows); return <li title={active === 1 ? "on" : "off"}>{rows.join("")}</li>; };
+export const Below = ({ active }: Given) => <Rest><Shown active={active} /></Rest>;
+const Frame = ({ children }: { children: JSX.Element }) => { const { rows } = $use(Rows); return <div><b>{rows.join("")}</b><ol>{children}</ol></div>; };
+export const Framed = ({ active }: Given) => <Frame><li title={active === 1 ? "on" : "off"}>x</li></Frame>;
 SIDES
 export const Constant = ({ active, draw }: Given) => { const { rows } = $use(Rows); return <div>{active === 0 ? <em>none</em> : <ul>{rows.map((row) => <li key={row}>{row}<Held row="k" at={7} active={active} draw={draw} /></li>)}</ul>}</div>; };
 `.replace("SIDES", ["Marked", "Plain", "Outer"].map((name) => `export const Sides${name} = ({ active, draw }: Given) => { const { rows } = $use(Rows); return <div>{active === 0 ? <ol>{rows.map((row, at) => <${name} key={row} row={row} at={at} active={active} draw={draw} />)}</ol> : <ul>{rows.map((row, at) => <${name} key={row} row={row} at={at} active={active} draw={draw} />)}</ul>}</div>; };`).join("\n"));
 const given = "draw={({ row, at }) => <u>{`${row}:${at}`}</u>}";
-const page = (state: string, next: string, inside: string): string => `import { Constant, Data, Near, Picks, Side, SidesMarked, SidesOuter, SidesPlain, Texts } from "NAME/parts.tsx";
+const page = (state: string, next: string, inside: string): string => `import { Below, Constant, Data, Framed, Near, Picks, Side, SidesMarked, SidesOuter, SidesPlain, Texts } from "NAME/parts.tsx";
 export default function Page() {
   let value = $state(${state});
   return <main><button type="button" onClick={() => (value = ${next})}>Next</button>${inside}</main>;
@@ -62,6 +67,10 @@ const cases: readonly Case[] = [
   ["constant-value", value("Constant"), "none", "ak:7bk:7"],
   ["constant-rows", rows("Constant", "active={value.length - 2}"), "none", "bkckdk"],
   ["constant-given", rows("Constant", `active={value.length - 2} ${given}`), "none", "bk:7ck:7dk:7"],
+  ["below-value", value("Below", ""), "abz", "abz", ["off", "on"]],
+  ["below-rows", rows("Below"), "abz", "bcdz"],
+  ["framed-value", value("Framed", ""), "abx", "abx", ["off", "on"]],
+  ["framed-rows", rows("Framed"), "abx", "bcdx"],
   ["side-back", rows("Side", "active={value.length}", '["c"]', '["a", "b"]'), "one", "many"],
 ];
 

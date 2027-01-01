@@ -332,6 +332,7 @@ Terms are defined in `SPEC.md` section 3.
 - A live component that may return several things, or whose root holds a tag chosen in the build, is analysed once for each (`forms.ts`). `analyse` runs `analyseForm` with a number and merges the models, so every later stage sees a component with one root.
   `hiding` in `ts/nodes.ts` makes `walk` skip the leaves of the other forms for the length of one run. It is synchronous and restores what was hidden before.
   A leaf with no element is never hidden, so a handler or a read of state in it is refused as in any other place.
+  A component starts what it returns without asking the page. Where that one may be on the element without a script, `writeAttach` lets it look for its id first: a form that was not chosen, and a `passive` one that only a context moves and that has no captures for the build's values, since the provider around it may follow nothing on this page.
 - Form 0 keeps the name and so the id of the component. Form `k` is `Name$$k` in every table, id and file.
 - `followTags` in `passes.ts` finds the values of a tag from the source of the whole site, not from types: a type such as `(props: any) => JSX.Element` names nothing. A value counts for every use, so a component may have a form that no page renders, and no page loads it.
 - A tag that only holds names of elements makes no form: the element is written with the name it has, by the rules of a union of names. The output of such a component is what it was before forms.
