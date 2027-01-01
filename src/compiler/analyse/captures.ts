@@ -530,7 +530,6 @@ interface Found {
   capture: Omit<Capture, "slot">;
   node: Node | undefined;
   fields?: CapturedFields | undefined;
-  // Where a condition may narrow its type: every read, with the name where it is declared.
   narrowed?: readonly Node[];
   state?: StateVariable;
   channel?: ChannelWork;

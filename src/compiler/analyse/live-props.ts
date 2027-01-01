@@ -81,7 +81,6 @@ export const isPartlyFixed = (work: Work, fn: ComponentFunction): boolean => {
   return makers !== undefined && [...(givenByAny(work, fn)?.values() ?? [])].some((follow) => !isMadeWith(follow, makers));
 };
 
-// The props that follow state only in uses with other functions, as the component reads them.
 export function readsFixed(work: Work, fn: ComponentFunction): string[] {
   const own = givenTo(work, fn);
   const pattern = fn.parameters[0]?.name;

@@ -126,7 +126,6 @@ const waitedFor = (root: Root): readonly string[] => (root.isAnchor === true ? [
 const isLate = (root: Root | undefined): root is Root => root !== undefined && (root.load !== undefined || root.waits.size > 0);
 
 // The row template that a component is written for: the lists around it, by their place in the source, and whether its new rows get ids.
-// What forms without a new row in any list were given, by the place of the form.
 export type Seen = Map<string, string[]>;
 
 export interface Template {

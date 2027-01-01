@@ -487,7 +487,6 @@ function builtText(work: Work, component: ComponentWork, names: Names, expressio
   return isConditionalExpression(value) && sides.length === 2 ? { rest: sides[1 - at], written: { test: value.condition, side: at === 0 ? "yes" : "no" } } : { rest: undefined, written: undefined };
 }
 
-// A form is made for a use that gives the function of a condition or for one that does not, so it has one side of it: `undefined` where that is the call.
 function shownSide(work: Work, component: ComponentWork, value: Node): Node | undefined {
   const node = unwrap(value);
   if (!isConditionalExpression(node)) return value;

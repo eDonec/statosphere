@@ -35,7 +35,6 @@ const shorthands = new WeakMap<Node, Node>();
 const seen = new WeakSet<SourceFile>();
 const inside = new WeakMap<SourceFile, readonly CallExpression[]>();
 const inRows = new WeakMap<SourceFile, readonly CallExpression[]>();
-// The calls in a row that make elements. Only the build can make them, so the browser asks for no such function.
 export const madeInRows = new WeakSet<Node>();
 const callsWithObject = /[\w)]\s*\(\s*\{/;
 

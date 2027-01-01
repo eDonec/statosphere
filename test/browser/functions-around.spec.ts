@@ -11,6 +11,7 @@ const Tone = $context<{ tone: string }>();
 export const Data = ({ rows, children }: { rows: readonly string[]; children: JSX.Element }) => <Rows.Provider value={{ rows }}><section>{children}</section></Rows.Provider>;
 export const Wrap = ({ rows, children }: { rows: readonly string[]; children: JSX.Element }) => <Data rows={rows}><div>{children}</div></Data>;
 export const Rest = ({ children }: { children: JSX.Element }) => { const { rows } = $use(Rows); return <Rows.Provider value={{ rows: rows.slice(1) }}><section>{children}</section></Rows.Provider>; };
+export const Direct = ({ rows, children }: { rows: readonly string[]; children: JSX.Element }) => <Rows.Provider value={{ rows }}><Rest><div>{children}</div></Rest></Rows.Provider>;
 export const Deep = ({ children }: { children: JSX.Element }) => <Rest><div>{children}</div></Rest>;
 export const Shade = ({ tone, children }: { tone: string; children: JSX.Element }) => <Tone.Provider value={{ tone }}><div>{children}</div></Tone.Provider>;
 export const Tint = ({ hue, children }: { hue: string; children: JSX.Element }) => <Hue.Provider value={{ hue }}><div>{children}</div></Hue.Provider>;
@@ -37,7 +38,7 @@ const shared = `export const count = $store({ n: 0 });
 export const Hue = $context<{ hue: string }>();
 `;
 const names = ["Text", "Title", "Derived", "Own", "Picked", "Toned", "Shaded", "Hued", "Counted", "Started", "Mid", "Hands", "HandsShaded", "HandsOwn", "Listed", "Late"];
-const imports = `import { count } from "../shared.ts";\nimport { Data, Deep, Rest, Shade, Tint, Wrap, ${names.join(", ")} } from "../parts.tsx";\n`;
+const imports = `import { count } from "../shared.ts";\nimport { Data, Deep, Direct, Rest, Shade, Tint, Wrap, ${names.join(", ")} } from "../parts.tsx";\n`;
 const given = "textOf={(row) => `${row}!`}";
 const all = (more: Readonly<Record<string, string>> = {}): string => names.map((name) => `<${name} ${given} ${more[name] ?? ""} />`).join("");
 const page = (state: string, next: string, inside: string): string => `${imports}export default function Page() {
@@ -62,6 +63,7 @@ for (const [name, tag] of [["rest", "Rest"], ["deep", "Deep"]] as const) {
   pages[name] = { source: page(fixed, '["b", "c", "d"]', `<i>{value.length}</i>${around("value", '"t"', `<${tag}>${all()}</${tag}>`)}`), before: ["b"], after: ["c", "d"] };
   pages[`${name}-fixed`] = { source: page(fixed, '["b", "c", "d"]', `<i>{value.length}</i>${around("value", '"t"', `<Data rows={${fixed}}><${tag}>${all()}</${tag}></Data>`)}`), before: ["b"], after: ["b"] };
 }
+pages.direct = { source: page(fixed, '["b", "c", "d"]', `<i>{value.length}</i>${around(fixed, '"t"', all(), "Direct").replace(`rows={${fixed}}`, "rows={value}")}`), before: ["b"], after: ["c", "d"] };
 const shown = (rows: readonly string[], late: string): string[] => names.map((name) => (name === "Title" ? `${rows.length}|${rows.join()}!` : name === "Listed" ? rows.map((row) => `${row}!`).join("") : name === "Late" ? late : `${rows.join()}!`));
 
 const root = `functions-around-${process.pid}`;

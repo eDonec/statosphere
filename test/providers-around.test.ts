@@ -302,3 +302,16 @@ describe("a component that returns what a function makes, with state beside fixe
     });
   }
 });
+
+describe("a component that gives on the context it reads", () => {
+  const parts = `${head}const Rest = ({ children }: { children: JSX.Element }) => { const { rows } = $use(Rows); return <Rows.Provider value={{ rows: [...rows, "z"] }}><section>{children}</section></Rows.Provider>; };
+const Deep = ({ draw }: { draw?: Draw }) => { const { rows } = $use(Rows); return <p>{draw ? draw({ row: rows.join(), at: 0 }) : <i>{rows.join()}</i>}</p>; };
+export const List = ({ draw }: { draw?: Draw }) => <Rest><Deep draw={draw} /></Rest>;
+`;
+  it("takes a function of two elements where nothing follows around it", async () => {
+    const fixed = 'import { Data, List } from "../parts.tsx";\nexport default () => <main><Data rows={["a"]}><List draw={({ row, at }) => <><b>{row}</b><u>{at}</u></>} /></Data></main>;\n';
+    const { codes, html } = await run({ fixed, rows: rows("<List />") }, parts);
+    deepEqual(codes, []);
+    match(html("fixed"), /<b>a,z<\/b><u>0<\/u>/);
+  });
+});
