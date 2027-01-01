@@ -1945,6 +1945,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     return read.every((context) => searched.has(context) || contexts.get(context.slice("context\n".length))?.followed !== true) ? new Set([...found, ...read]) : undefined;
   };
   const moving = new Set<string>();
+  const givesOn = new Set<string>();
   const isUnder = (one: string, tag: string): boolean => calledUnder.has(one) && (reaching.has(tag) || [...(calledUnder.get(one) ?? [])].some((context) => moving.has(`${context}\n${tag}`)));
   const givers = new Set<string>();
   const inRows = new Map<string, Set<number>>();
@@ -2203,6 +2204,8 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     };
     for (const key of free) put(key, new Map());
     const always = upwards([...providing].filter((key) => isOwn(key, key.split("\n")[0] ?? "", context)));
+    const isGivingOn = ({ key, provider }: (typeof provided)[number]): boolean => givesOn.has(`${context}\n${key}\n${provider.opening}`);
+    for (const key of upwards((providersOf.get(context) ?? []).filter(isGivingOn).map(({ key }) => key))) always.add(key);
     // What a value of a provider brings into it: undefined for nothing, and no parts for any.
     const broughtBy = (key: string, file: string, needs: readonly string[], origin: Origin): Tags | undefined => {
       if (causeOf(key, file, needs, [origin]) === undefined) return undefined;
@@ -2212,7 +2215,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     };
     for (const { file, key, use, to, around, providers, open } of steps) {
       const isLive = around.some(({ at, by }) => by === undefined || passing.has(`${key}\n${at}`) || by.some((one) => always.has(one)) || follows(key, file, [], use.row));
-      const brought = providers.flatMap(({ provider: { fields, needs } }) => fields.flatMap(({ from, first }) => [...from, ...(late.has(key) ? first : [])].flatMap((origin) => broughtBy(key, file, needs, origin) ?? [])));
+      const brought = providers.flatMap((one) => (isGivingOn(one) ? [new Map() as Tags] : [])).concat(providers.flatMap(({ provider: { fields, needs } }) => fields.flatMap(({ from, first }) => [...from, ...(late.has(key) ? first : [])].flatMap((origin) => broughtBy(key, file, needs, origin) ?? []))));
       const own = open ? known.get(key) : undefined;
       const tag = `${context}\n${key}\n${use.opening}`;
       if ((isLive || brought.length > 0 || own !== undefined) && !moving.has(tag)) {
@@ -2255,6 +2258,11 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
         if (giver !== undefined && readers !== undefined && (isHanded || !follows(key, file, provider.needs, from))) {
           const moves = movesOf(context, provider.place);
           if (giver === "" && isStrong) givers.add(key);
+          const handing = `${contextKey(file, provider.context)}\n${key}\n${provider.opening}`;
+          if (isHanded && !givesOn.has(handing)) {
+            givesOn.add(handing);
+            changed = true;
+          }
           if (isHanded && !moves.fields.has(name)) {
             moves.fields.set(name, giver === "" ? provider.place : chained(provider.place, giver, true));
             Object.assign(moves, moves.followed ? {} : { followed: true, place: provider.place });
