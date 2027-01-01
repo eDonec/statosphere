@@ -445,6 +445,9 @@ const joinTags = (all: readonly (Tags | undefined)[]): Tags | undefined => {
 
 const sizeOf = (tags: Tags | undefined): string => (tags === undefined ? "" : [...tags].map(([prop, found]) => `${prop} ${found.size}`).join());
 
+// No use gives it state: it only holds what a push to another component would bring.
+export const isHolding = (given: ReadonlyMap<string, Follow> | undefined): boolean => given !== undefined && given.size > 0 && [...given.values()].every((follow) => follow.echo === true && follow.given.size === 0);
+
 export const followsState = (follow: Follow | undefined): boolean => follow !== undefined && (!follow.handler || follow.moves === true);
 
 // `open === undefined` asks what each use gives, which does not change where the value is settled.
@@ -2495,8 +2498,6 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
       if (texts.has(`${key}\n${name}`)) text(to, name);
     }
   }
-  // No use gives these state: they only hold what a push to another one would bring.
-  for (const [key, props] of live) if ([...props.values()].every((follow) => follow.echo === true && follow.given.size === 0)) live.delete(key);
   const byFile = new Map<string, Map<string, ReadonlyMap<string, Follow>>>();
   for (const [key, props] of live) {
     const [file = "", name = ""] = key.split("\n");

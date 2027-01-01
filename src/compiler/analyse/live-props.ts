@@ -63,7 +63,7 @@ import { contains, attempt, type ComponentWork, guarded, isRefusedIn, leave, liv
 import { factOf } from "./load.ts";
 import { fieldPlace, type SharedFact, splitFollowed } from "./facts.ts";
 import type { Binding, Mix, StateVariable } from "./model.ts";
-import { type Follow, isReached } from "./passes.ts";
+import { type Follow, isHolding, isReached } from "./passes.ts";
 import { isHostElement } from "./tags.ts";
 import { bitsOf, ownBitOf } from "./unarrived.ts";
 import type { Type } from "../ts/queries.ts";
@@ -99,7 +99,7 @@ export function givenTo(work: Work, fn: ComponentFunction): ReadonlyMap<string, 
   if (given === undefined) return undefined;
   const needs = work.needs.get(fn) ?? [];
   const makers = work.makers.get(fn) ?? new Map<string, string>();
-  if (needs.length === 0 && makers.size === 0) return given;
+  if (needs.length === 0 && makers.size === 0) return isHolding(given) ? new Map() : given;
   const reached = [...given].filter(([, follow]) => isReached(follow, needs) && isMadeWith(follow, makers));
   return new Map(makers.size === 0 || reached.some(([, follow]) => follow.echo !== true) ? reached : []);
 }

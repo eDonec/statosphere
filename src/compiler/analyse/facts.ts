@@ -71,7 +71,7 @@ import {
 import { isLiveNode } from "./first.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { formsOf, handsOf, heldBy, type HeldValues, isHeldTag, rootedLeaves, splitAt, type TaggedLeaf } from "./forms.ts";
-import { type ContextMoves, type Follow, followsState, type SitePasses } from "./passes.ts";
+import { type ContextMoves, type Follow, followsState, isHolding, type SitePasses } from "./passes.ts";
 import type { TagValues } from "./index.ts";
 import type { Place } from "./places.ts";
 import type { Results } from "./shapes.ts";
@@ -576,7 +576,8 @@ function finder({ factsOf, fileOf, followedOf, placeOf, movesOf, tagsOf }: Links
     if (fact?.kind !== "component") return fact;
     const { kind, uses, name: declared } = fact;
     const place = placeOf?.(from, declared);
-    const passed = splitFollowed(followedOf(from, declared));
+    const followed = followedOf(from, declared);
+    const passed = splitFollowed(followed);
     const { live, handlers } = passed;
     const forms = fact.leaves === undefined ? 1 + splitAt(place).length : formsOf(fact.leaves, tagsOf?.(from, declared), splitAt(place)).length;
     const reads = (matches: (fact: Fact | undefined, local: string) => boolean) => ({ local, specifier, name: imported }: NamedImport): boolean => {
@@ -584,7 +585,7 @@ function finder({ factsOf, fileOf, followedOf, placeOf, movesOf, tagsOf }: Links
       return target !== undefined && matches(find(target, imported, new Set(seen))?.fact, local);
     };
     const shared = fact.shared || fact.contexts.some(({ name, fields }) => fields.some((field) => fieldPlace(movesOf?.(from, name), field, `${from}\n${declared}`) !== undefined)) || uses.some(reads((read, local) => makesLive(read, fact.consumes.get(local), `${from}\n${declared}`)));
-    return { kind, ...passed, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, calls: place === undefined ? [] : [...place.calls].sort(), several: place?.several ?? [], again: place?.again === true, ends: place?.ends === true, ids: place?.ids === true, heard: place?.heard?.values ?? [], met: place?.heard?.met === true, generics: fact.generics, ...(fact.picks && { picks: fact.picks }), ...(fact.makes && { makes: fact.makes }), asked: place?.asked ?? [], runs: place?.runs ?? [], always: place?.always ?? [], liveness: shared || place?.gives === true || fact.handlers.some(isFunctionIn) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness, ...(forms > 1 && { forms }) };
+    return { kind, ...passed, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, calls: place === undefined ? [] : [...place.calls].sort(), several: place?.several ?? [], again: place?.again === true, ends: place?.ends === true, ids: place?.ids === true, heard: place?.heard?.values ?? [], met: place?.heard?.met === true, generics: fact.generics, ...(fact.picks && { picks: fact.picks }), ...(fact.makes && { makes: fact.makes }), asked: place?.asked ?? [], runs: place?.runs ?? [], always: place?.always ?? [], liveness: shared || place?.gives === true || fact.handlers.some(isFunctionIn) || (live.length + handlers.length > 0 && !isHolding(followed)) || place?.linked === true ? "live" : fact.liveness, ...(forms > 1 && { forms }) };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
     const located = locate(from, name, seen);
