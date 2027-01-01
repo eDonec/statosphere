@@ -98,7 +98,7 @@ import type { ChannelWork } from "./shared.ts";
 import { declaresStore } from "./stores.ts";
 import { innerLoop } from "./markers.ts";
 import { isHostElement } from "./tags.ts";
-import type { Capture, ComponentModel, LeftOut, Range, Shape, StateVariable } from "./model.ts";
+import type { Capture, ComponentModel, LeftOut, Shape, StateVariable } from "./model.ts";
 
 export function iterationCaptures(component: ComponentModel, marker: number): Capture[] {
   return component.captures.filter((c) => c.scope === "iteration" && c.element === marker).sort((a, b) => a.slot - b.slot);

@@ -35,6 +35,7 @@ const shorthands = new WeakMap<Node, Node>();
 const seen = new WeakSet<SourceFile>();
 const inside = new WeakMap<SourceFile, readonly CallExpression[]>();
 const inRows = new WeakMap<SourceFile, readonly CallExpression[]>();
+const children = new WeakMap<SourceFile, readonly Node[]>();
 export const madeInRows = new WeakSet<Node>();
 const callsWithObject = /[\w)]\s*\(\s*\{/;
 
@@ -165,12 +166,15 @@ export function showCalls(tree: SourceFile, answers: readonly boolean[] = []): S
   return tree;
 }
 
-const childCalls = (tree: SourceFile): Node[] => {
+const childCalls = (tree: SourceFile): readonly Node[] => {
+  const known = children.get(tree);
+  if (known !== undefined) return known;
   const found: Node[] = [];
   if (callsWithObject.test(tree.text)) walk(tree, (node) => {
     if (isJsxExpression(node) && node.expression !== undefined && isJsxElement(node.parent)) found.push(...leaves(node.expression));
     return undefined;
   });
+  children.set(tree, found);
   return found;
 };
 
