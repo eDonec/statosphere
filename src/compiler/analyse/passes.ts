@@ -216,6 +216,12 @@ export interface Slot {
 
 // Where a component is used: what the conditions around it read, and the components it is given to, as children or in an attribute.
 const untraced = -1;
+const nowhere: ReadonlySet<number> = new Set();
+
+interface Spot {
+  at: number;
+  into: readonly string[] | undefined;
+}
 
 export interface Use {
   target: Target | undefined;
@@ -2140,36 +2146,48 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
   const anywhere = new Set([...values, ...[...modules].flatMap(([file, { loose }]) => loose.flatMap((target) => (target === undefined ? [] : idsOf(reachedBy(file, target)))))]);
   const leading = upwards(readsOf.keys());
   const components = placings.length === 0 ? [] : [...modules].flatMap(([file, { takes }]) => [...takes.keys()].map((name) => keyOf(file, name))).filter((key) => leading.has(key));
+  const spotsOf = (file: string, name: string, within: Use["within"]): Spot[] => within.map(({ target, prop, at }) => ({ at, into: target === undefined ? undefined : targetsAt(file, name, target).map((one) => `${one}\n${prop}`) }));
   const ways = placings.flatMap(({ file, name, key, use, to }) => {
     const ends = to.filter((one) => leading.has(one));
-    return ends.length === 0 ? [] : [{ file, key, use, to: ends, around: use.within.map(({ target, prop, at }) => ({ at, prop, by: target === undefined ? undefined : targetsAt(file, name, target) })) }];
+    return ends.length === 0 ? [] : [{ file, key, use, to: ends, around: use.within.map(({ target, prop, at }) => ({ at, prop, by: target === undefined ? undefined : targetsAt(file, name, target) })), spots: spotsOf(file, name, use.within) }];
   });
-  const standing = [...modules].flatMap(([file, { stands }]) => [...stands].flatMap(([name, props]) => [...props].map(([prop, places]) => ({
+  const waysTo = readersOf(ways, ({ to }) => to);
+  const standing = placings.length === 0 ? [] : [...modules].flatMap(([file, { stands }]) => [...stands].flatMap(([name, props]) => [...props].map(([prop, places]) => ({
     key: keyOf(file, name),
     prop,
-    places: places.map(({ within, paths }) => ({ paths, around: within.map(({ target, prop: into, at }) => ({ at, prop: into, by: target === undefined ? undefined : targetsAt(file, name, target) })) })),
+    places: places.map(({ within, paths }) => ({ paths, around: spotsOf(file, name, within) })),
   }))));
-  const coveringIn = (around: readonly { at: number; prop: string; by: string[] | undefined }[], covered: ReadonlySet<string>): Set<number> => {
-    const isCovered = ({ by, prop }: (typeof around)[number]): boolean => by !== undefined && by.length > 0 && by.every((one) => covered.has(`${one}\n${prop}`));
+  const standingIn = readersOf(standing, ({ key, places }) => [...new Set([key, ...places.flatMap(({ around }) => around.flatMap(({ into }) => into ?? []))])]);
+  const unplaced = standing.flatMap(({ places }, index) => (places.every(({ paths }) => paths.length === 0) ? [index] : []));
+  const coveringIn = (around: readonly Spot[], covered: ReadonlySet<string>): ReadonlySet<number> => {
+    if (covered.size === 0 || !around.some(({ into }) => into?.some((one) => covered.has(one)) === true)) return nowhere;
+    const isCovered = ({ into }: Spot): boolean => into !== undefined && into.length > 0 && into.every((one) => covered.has(one));
     const open = new Set(around.filter((one) => !isCovered(one)).map(({ at }) => at));
     return new Set(around.map(({ at }) => at).filter((at) => !open.has(at)));
   };
   const coveredBy = (providers: typeof provided): ReadonlySet<string> => {
     const covered = new Set<string>();
-    for (let size = -1; size !== covered.size; ) {
-      size = covered.size;
-      for (const { key, prop, places } of standing) {
-        const own = new Set(providers.filter((one) => one.key === key).map(({ provider }) => provider.opening));
+    const openings = new Map<string, number[]>();
+    for (const { key, provider } of providers) openings.set(key, [...(openings.get(key) ?? []), provider.opening]);
+    const again = [...openings.keys(), ""];
+    for (const from of again) {
+      for (const index of (from === "" ? unplaced : standingIn.get(from)) ?? []) {
+        const { key, prop, places } = standing[index] as (typeof standing)[number];
+        if (covered.has(`${key}\n${prop}`)) continue;
+        const own = new Set(openings.get(key));
         const isCovered = ({ paths, around }: (typeof places)[number]): boolean => {
           const covering = coveringIn(around, covered);
           return paths.every((path) => path.some((at) => own.has(at) || covering.has(at)));
         };
-        if (places.every(isCovered)) covered.add(`${key}\n${prop}`);
+        if (!places.every(isCovered)) continue;
+        covered.add(`${key}\n${prop}`);
+        again.push(`${key}\n${prop}`);
       }
     }
     return covered;
   };
   const nearestOf = ({ paths }: Use, own: typeof provided, covering: ReadonlySet<number>): { providers: typeof provided; open: boolean; reached: ReadonlySet<number> } => {
+    if (own.length === 0 && covering.size === 0) return { providers: [], open: paths.length > 0, reached: new Set(paths.flat()) };
     const starts = new Map(own.map((one) => [one.provider.opening, one]));
     const ends = paths.map((path) => path.findIndex((at) => starts.has(at) || covering.has(at)));
     const providers = new Set(paths.flatMap((path, index) => starts.get(path[ends[index] ?? -1] ?? untraced) ?? []));
@@ -2182,12 +2200,17 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     // A layout has its page inside it, which no tag says.
     const isAround = [...providing].some((key) => basename(key.split("\n")[0] ?? "").startsWith("_layout."));
     const covered = coveredBy(providers.filter(({ key }) => readsOf.get(key)?.has(context) !== true));
-    const steps = ways.map((way) => {
-      const nearest = nearestOf(way.use, providers.filter(({ key }) => key === way.key), coveringIn(way.around, covered));
-      return { ...way, ...nearest, around: way.around.filter(({ at, by }) => (nearest.reached.has(at) || nearest.reached.has(untraced)) && (by === undefined || by.some((one) => providing.has(one)))) };
+    const leads = upwards([...readsOf].flatMap(([key, read]) => (read.has(context) ? [key] : [])));
+    const own = new Map<string, typeof provided>();
+    for (const one of providers) own.set(one.key, [...(own.get(one.key) ?? []), one]);
+    const placed = [...new Set([...leads].flatMap((key) => waysTo.get(key) ?? []))].sort((a, b) => a - b);
+    const steps = placed.map((index) => {
+      const way = ways[index] as (typeof ways)[number];
+      const nearest = nearestOf(way.use, own.get(way.key) ?? [], coveringIn(way.spots, covered));
+      return { ...way, to: way.to.filter((one) => leads.has(one)), ...nearest, around: way.around.filter(({ at, by }) => (nearest.reached.has(at) || nearest.reached.has(untraced)) && (by === undefined || by.some((one) => providing.has(one)))) };
     });
     searched.add(context);
-    return [{ context, providing, steps, free: components.filter((key) => anywhere.has(key) || (isAround && !placedBy.has(key))) }];
+    return [{ context, providing, steps, free: components.filter((key) => leads.has(key) && (anywhere.has(key) || (isAround && !placedBy.has(key)))) }];
   });
   const placeUnder = ({ context, providing, steps, free }: (typeof searches)[number]): boolean => {
     const known = under.get(context) ?? new Map<string, Tags>();
@@ -2204,7 +2227,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     };
     for (const key of free) put(key, new Map());
     const always = upwards([...providing].filter((key) => isOwn(key, key.split("\n")[0] ?? "", context)));
-    const isGivingOn = ({ key, provider }: (typeof provided)[number]): boolean => givesOn.has(`${context}\n${key}\n${provider.opening}`);
+    const isGivingOn = ({ key, provider }: (typeof provided)[number]): boolean => givesOn.size > 0 && givesOn.has(`${context}\n${key}\n${provider.opening}`);
     for (const key of upwards((providersOf.get(context) ?? []).filter(isGivingOn).map(({ key }) => key))) always.add(key);
     // What a value of a provider brings into it: undefined for nothing, and no parts for any.
     const broughtBy = (key: string, file: string, needs: readonly string[], origin: Origin): Tags | undefined => {
