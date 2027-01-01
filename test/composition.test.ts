@@ -924,12 +924,12 @@ describe("the parts of a library in the rows of a list held in state", () => {
     assert.deepEqual(await codesOf("row-one", list("items.map((item) => <Wrap key={item.id}><li>{item.id}</li></Wrap>)", wrap)), []);
   });
 
-  for (const [name, rows] of [["in", "<li key={item.id}>{children(item)}</li>"], ["as", "children(item)"]] as const) {
+  for (const [name, rows] of [["in", "<li key={item.id}>{children(item)}</li>"], ["as", "children(item)"], ["in a condition in", "<li key={item.id}>{children ? children(item) : item.id}</li>"], ["behind a test in", "<li key={item.id}>{children && children(item)}</li>"]] as const) {
     test(`a function of the parent called ${name} the row is one error, with the form that works`, async () => {
-      const { diagnostics } = await built(`row-function-${name}`, given(rows));
+      const { diagnostics } = await built(`row-function-${name.replaceAll(" ", "-")}`, given(rows));
       assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1310"]);
       assert.match(diagnostics[0]?.message ?? "", /^`children\(item\)` in a row of this list calls a function that the parent gives/);
-      assert.match(diagnostics[0]?.fix ?? "", /Let the parent make the rows and give them as the children/);
+      assert.match(diagnostics[0]?.fix ?? "", /Let the parent make the rows and give them as the children.*put the row into a component of its own/s);
     });
   }
 

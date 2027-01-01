@@ -24,6 +24,7 @@ import {
   isArrowFunction,
   isBindingElement,
   isBlock,
+  isBinaryExpression,
   isCallExpression,
   isElementAccessExpression,
   isFunctionDeclaration,
@@ -57,7 +58,9 @@ import {
   type ObjectBindingPattern,
   propsBase,
   readsThis,
+  sidesOf,
   significant,
+  SyntaxKind,
   unwrap,
   unwrapAll,
   walk,
@@ -748,14 +751,21 @@ export function checkRowControl(work: Work, names: Names, attribute: JsxAttribut
   );
 }
 
+function givenCallIn(value: Node): Node | undefined {
+  const node = unwrapAll(value);
+  if (isGivenCall(node)) return node;
+  const sides = isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken ? [node.right] : sidesOf(node);
+  return sides.map(givenCallIn).find((call) => call !== undefined);
+}
+
 export function isRowText(work: Work, node: Node, type: Type | undefined): boolean {
   const verdict = type === undefined ? "unknown" : work.input.queries.serialisable(type, true);
   if (verdict !== "html" && verdict !== "unknown") return true;
   const text = work.input.tree.text.slice(node.getStart(), node.end);
-  const given = isGivenCall(unwrap(node));
+  const given = givenCallIn(node);
   // The function was refused as a value of the page, which is the same mistake.
-  if (given) work.diagnostics.splice(0, Infinity, ...work.diagnostics.filter(({ code, start }) => code !== ss1131.code || start !== node.getStart()));
-  reportRow(work, node, given ? { kind: "given", text } : { kind: "type", text, type: type === undefined ? "unknown" : work.input.session.typeToString(type) });
+  if (given !== undefined) work.diagnostics.splice(0, Infinity, ...work.diagnostics.filter(({ code, start }) => code !== ss1131.code || start !== node.getStart()));
+  reportRow(work, node, given !== undefined ? { kind: "given", text: given.getText() } : { kind: "type", text, type: type === undefined ? "unknown" : work.input.session.typeToString(type) });
   return false;
 }
 
