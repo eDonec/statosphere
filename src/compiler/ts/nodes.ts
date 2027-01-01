@@ -518,7 +518,7 @@ function propsParameter(id: Identifier): ParameterDeclaration | undefined {
   return found !== undefined && isParameterDeclaration(found) && isComponentFunction(found.parent, { pageModule: true }) && found.parent.parameters[0] === found ? found : undefined;
 }
 
-const keyOfElement = ({ propertyName, name }: BindingElement): string | undefined => {
+export const keyOfElement = ({ propertyName, name }: BindingElement): string | undefined => {
   const key = propertyName ?? name;
   return key !== undefined && (isIdentifier(key) || isStringLiteral(key)) ? key.text : undefined;
 };

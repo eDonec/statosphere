@@ -5,7 +5,7 @@ import { isHandlerName } from "../ts/nodes.ts";
 import type { Splice } from "../splice.ts";
 import { literal, type Piece } from "./jsx.ts";
 
-function copyChain(out: Splice, source: string, range: Range, optional: boolean): void {
+function copyChain(out: Splice, source: string, range: Range, optional: boolean, absent = false): void {
   const text = source.slice(range.start, range.end);
   let cursor = 0;
   let links = 0;
@@ -16,12 +16,12 @@ function copyChain(out: Splice, source: string, range: Range, optional: boolean)
     links += 1;
   }
   out.copy(range.start + cursor, range.end);
-  if (links > 0 && !optional) out.insert(" ?? null");
+  if ((links > 0 || absent) && !optional) out.insert(" ?? null");
 }
 
 export const idName = (start: number): string => `$id_${start}`;
 
-function writeCapture(out: Splice, helpers: Set<string>, source: string, { expression, pick, built, optional, id, written, open, text, called }: Capture): void {
+function writeCapture(out: Splice, helpers: Set<string>, source: string, { expression, pick, built, optional, id, written, open, text, called, absent }: Capture): void {
   if (optional) openMaybe(out, helpers);
   if (pick !== undefined) {
     helpers.add("$pick");
@@ -39,7 +39,7 @@ function writeCapture(out: Splice, helpers: Set<string>, source: string, { expre
   } else if (id === true) out.insert(idName(expression.start));
   else if (text !== undefined) out.insert(text, expression.start);
   else if (built) out.copy(expression.start, expression.end);
-  else copyChain(out, source, expression, optional);
+  else copyChain(out, source, expression, optional, absent);
   if (pick !== undefined) out.insert(`, ${JSON.stringify(pick.fields)}${pick.each ? ", true" : ""})`);
   if (optional) closeMaybe(out, open);
 }

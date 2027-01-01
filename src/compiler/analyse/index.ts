@@ -267,6 +267,7 @@ export interface ComponentSyntax {
   captureNodes: Map<Capture, Node>;
   captureElements: Map<Capture, Node>;
   captureFields: Map<Capture, CapturedFields>;
+  captureNarrowed: Map<Capture, readonly Node[]>;
   unbounded: boolean;
   loopIndex: Map<Node, { name: string; reads: Range[] }>;
   marked: Map<Node, number>;
@@ -340,7 +341,7 @@ export interface ComponentWork {
   variant: string;
   forms: number;
   picks: TagPick[];
-  rowless?: true;
+  rowless?: readonly string[];
   facts: ReadonlyMap<string, ComponentFact>;
   split: SplitRoot | undefined;
   chosen: boolean;

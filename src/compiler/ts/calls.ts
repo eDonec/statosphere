@@ -34,6 +34,9 @@ import { edited, calledTags, declarationAround, declaredAs, hiding, isHostTag, i
 const shorthands = new WeakMap<Node, Node>();
 const seen = new WeakSet<SourceFile>();
 const inside = new WeakMap<SourceFile, readonly CallExpression[]>();
+const inRows = new WeakMap<SourceFile, readonly CallExpression[]>();
+// The calls in a row that make elements. Only the build can make them, so the browser asks for no such function.
+export const madeInRows = new WeakSet<Node>();
 const callsWithObject = /[\w)]\s*\(\s*\{/;
 
 // The entry that a name was written as, where the tree now shows it as the value of an attribute.
@@ -154,6 +157,8 @@ function leaves(given: Node): Node[] {
 export function showCalls(tree: SourceFile, answers: readonly boolean[] = []): SourceFile {
   if (seen.has(tree)) return tree;
   seen.add(tree);
+  const own = callsInside(tree).length;
+  if (answers.length > own) for (const [index, call] of callsInRows(tree).entries()) if (answers[own + index] === true) madeInRows.add(call);
   showGiven(tree, answers);
   // What is kept of the tree here is found again once it has changed.
   hiding(new Set(), () => showChildren(tree));
@@ -161,16 +166,28 @@ export function showCalls(tree: SourceFile, answers: readonly boolean[] = []): S
   return tree;
 }
 
-export function callsInside(tree: SourceFile): readonly CallExpression[] {
-  const known = inside.get(tree);
-  if (known !== undefined) return known;
+const childCalls = (tree: SourceFile): Node[] => {
   const found: Node[] = [];
   if (callsWithObject.test(tree.text)) walk(tree, (node) => {
     if (isJsxExpression(node) && node.expression !== undefined && isJsxElement(node.parent)) found.push(...leaves(node.expression));
     return undefined;
   });
-  const calls = found.filter(givesObject);
+  return found;
+};
+
+export function callsInside(tree: SourceFile): readonly CallExpression[] {
+  const known = inside.get(tree);
+  if (known !== undefined) return known;
+  const calls = childCalls(tree).filter(givesObject);
   inside.set(tree, calls);
+  return calls;
+}
+
+export function callsInRows(tree: SourceFile): readonly CallExpression[] {
+  const known = inRows.get(tree);
+  if (known !== undefined) return known;
+  const calls = childCalls(tree).filter((call): call is CallExpression => isGiven(call) && !isRoot(call));
+  inRows.set(tree, calls);
   return calls;
 }
 
@@ -191,10 +208,12 @@ function showGiven(tree: SourceFile, answers: readonly boolean[]): void {
 }
 
 // Whether a function that a use gives is called with one object, in the component itself.
-function givesObject(call: Node): call is CallExpression {
+const givesObject = (call: Node): call is CallExpression => isGiven(call) && isRoot(call);
+
+function isGiven(call: Node): call is CallExpression {
   if (!isCallExpression(call) || !(isIdentifier(call.expression) || isPropertyAccessExpression(call.expression)) || call.questionDotToken !== undefined) return false;
   const [given, second] = call.arguments;
-  return given !== undefined && second === undefined && isObjectLiteralExpression(given) && isRoot(call) && holdsProp(call.expression);
+  return given !== undefined && second === undefined && isObjectLiteralExpression(given) && holdsProp(call.expression);
 }
 
 function holdsJsx(node: Node): boolean {

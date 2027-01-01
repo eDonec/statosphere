@@ -27,6 +27,7 @@ import {
   isJsxElementLike,
   isJsxExpression,
   isJsxSelfClosingElement,
+  openingOf,
   isMapCallback,
   isObjectLiteralExpression,
   isPostfixUnaryExpression,
@@ -47,6 +48,7 @@ import {
   jsxOpenings,
   findJsxAttribute,
   jsxAttributeName,
+  jsxTagName,
   slotUses,
   importedName,
   type Node,
@@ -83,6 +85,7 @@ import {
   reportForm,
   type Work } from "./index.ts";
 import { failedIn } from "./failed.ts";
+import { isSettledSide } from "./forms.ts";
 import type { DerivedConstant, DerivedRead, Range, StateVariable } from "./model.ts";
 import { type ClientListForm, clientListForm, isChain, listForm } from "./lists.ts";
 import { partForm } from "./parts.ts";
@@ -484,6 +487,16 @@ function builtText(work: Work, component: ComponentWork, names: Names, expressio
   return isConditionalExpression(value) && sides.length === 2 ? { rest: sides[1 - at], written: { test: value.condition, side: at === 0 ? "yes" : "no" } } : { rest: undefined, written: undefined };
 }
 
+// A form is made for a use that gives the function of a condition or for one that does not, so it has one side of it: `undefined` where that is the call.
+function shownSide(work: Work, component: ComponentWork, value: Node): Node | undefined {
+  const node = unwrap(value);
+  if (!isConditionalExpression(node)) return value;
+  const side = unwrap(node.whenTrue);
+  if (!(isJsxElement(side) || isJsxSelfClosingElement(side)) || !isSettledSide(openingOf(side), node)) return value;
+  if (work.hidden.has(side)) return shownSide(work, component, node.whenFalse);
+  return component.picks.some(({ tag, key }) => tag === jsxTagName(openingOf(side)) && key.includes("#")) ? undefined : value;
+}
+
 function styleParts(work: Work, component: ComponentWork, names: Names, expression: JsxExpression): Node[] | undefined {
   const parent = expression.parent;
   const value = expression.expression === undefined ? undefined : unwrap(expression.expression);
@@ -520,7 +533,7 @@ function checkBindingRegion(work: Work, component: ComponentWork, expression: Js
     refuse(work, id, "State read in a `key`", "The build writes the key once, and it names the same row for as long as the row exists.", `Take the key from the item alone, such as \`key={item.id}\`, without \`${id.text}\`.`);
   }
   const found = bindingAt(component, expression, id);
-  if (found?.branch === undefined && found?.list === undefined && found?.clientList === undefined && expression.expression !== undefined && holdsJsx(expression.expression)) {
+  if (found?.branch === undefined && found?.list === undefined && found?.clientList === undefined && expression.expression !== undefined && holdsJsx(shownSide(work, component, expression.expression) ?? id)) {
     component.syntax.failed.add(expression);
     refuse(
       work,
@@ -926,6 +939,12 @@ export function classify(work: Work, names: Map<Node, NameInfo>): void {
         const { rest, written } = built;
         const reads = rest === undefined ? 0 : readsOf([rest]);
         if (rest !== undefined && reads !== 0) syntax.bindings.push({ expression, element: hostOf(expression), reads, parts: [rest], rest, ...(written !== undefined && { written }) });
+        return;
+      }
+      const rest = shownSide(work, component, expression.expression);
+      if (rest !== expression.expression) {
+        const reads = rest === undefined ? 0 : readsOf([rest]);
+        if (rest !== undefined && reads !== 0) syntax.bindings.push({ expression, element: hostOf(expression), reads, parts: [rest], rest });
         return;
       }
       syntax.bindings.push({ expression, element: hostOf(expression), reads: mask, parts: styleParts(work, component, names, expression) });

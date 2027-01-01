@@ -1,6 +1,6 @@
 import { guideCommand } from "../compiler/diagnostics/print.ts";
 import ss2080 from "../compiler/diagnostics/ss2080.ts";
-import { RenderProblem } from "./context.ts";
+import { RenderProblem, templateOf } from "./context.ts";
 import { add, Html, type Part, write } from "./html.ts";
 import { Refusal } from "./refusal.ts";
 
@@ -38,7 +38,15 @@ export function guarded(make: () => Part, fail: (error: unknown) => string): Par
   };
 }
 
-export function $rowless<T>(make: () => T): T | Html {
+const said = (value: unknown): string => {
+  try {
+    return `${typeof value} ${typeof value === "object" ? JSON.stringify(value) : String(value)}`;
+  } catch {
+    return typeof value;
+  }
+};
+
+export function $rowless<T>(make: () => T, place: string, given: () => readonly unknown[]): T | Html {
   const fail = (error: unknown): never => {
     if (typeof error === "object" && error !== null) rowless.add(error);
     throw error;
@@ -49,5 +57,11 @@ export function $rowless<T>(make: () => T): T | Html {
   } catch (error) {
     return fail(error);
   }
-  return made instanceof Html ? new Html(guarded(() => made.html, fail)) : made;
+  if (!(made instanceof Html)) return made;
+  const part = guarded(() => made.html, fail);
+  return new Html((ctx, out) => {
+    const seen = templateOf(ctx)?.seen;
+    seen?.set(place, [...(seen.get(place) ?? []), said(given())]);
+    add(part, ctx, out);
+  });
 }

@@ -32,6 +32,7 @@ import {
   isIdentifier,
   isBindingElement,
   isConditionalExpression,
+  isIfStatement,
   type ParameterDeclaration,
   isImportDeclaration,
   optionalPropAt,
@@ -529,6 +530,8 @@ interface Found {
   capture: Omit<Capture, "slot">;
   node: Node | undefined;
   fields?: CapturedFields | undefined;
+  // Where a condition may narrow its type: every read, with the name where it is declared.
+  narrowed?: readonly Node[];
   state?: StateVariable;
   channel?: ChannelWork;
   taken?: TakenWork;
@@ -574,8 +577,30 @@ function isIndexOf(loop: ArrowFunction | FunctionExpression, start: number): boo
   return index !== undefined && isIdentifier(index) && index.getStart() === start;
 }
 
-function chainCaptures(groups: Iterable<Read[]>, scope: Capture["scope"]): Found[] {
+const joining: ReadonlySet<SyntaxKind> = new Set([SyntaxKind.AmpersandAmpersandToken, SyntaxKind.BarBarToken, SyntaxKind.QuestionQuestionToken]);
+
+function testedNames(fn: Node): ReadonlySet<string> {
+  const found = new Set<string>();
+  walk(fn, (node) => {
+    const test = isConditionalExpression(node) ? node.condition : isIfStatement(node) ? node.expression : isBinaryExpression(node) && joining.has(node.operatorToken.kind) ? node.left : undefined;
+    if (test !== undefined) for (const { text } of identifiersIn(test)) found.add(text);
+    return undefined;
+  });
+  return found;
+}
+
+function chainCaptures(component: ComponentWork, names: Names, groups: Iterable<Read[]>, scope: Capture["scope"]): Found[] {
   const found: Found[] = [];
+  const tested = testedNames(component.fn);
+  const declared = (id: Identifier): Node[] => {
+    const start = names.get(id)?.declaration?.start;
+    const found: Node[] = [];
+    if (start !== undefined) walk(component.fn, (node) => {
+      if (isIdentifier(node) && node.text === id.text && node.getStart() >= start && found.length === 0) found.push(node);
+      return found.length > 0 || node.end <= start ? false : undefined;
+    });
+    return found;
+  };
   const base = { scope, element: undefined, shape: "general" as const, pick: undefined, optional: false, built: false };
   for (const reads of groups) {
     const chains: Read[] = [];
@@ -585,18 +610,20 @@ function chainCaptures(groups: Iterable<Read[]>, scope: Capture["scope"]): Found
     for (const kept of chains) {
       const mine = reads.filter((read) => kept.path.every((part, index) => read.path[index] === part));
       const firstRead = mine.reduce((a, b) => (a.id.getStart() <= b.id.getStart() ? a : b));
-      const prefix = (read: Read): Range => {
+      const prefix = (read: Read): Node => {
         let node: Node = read.chain;
         for (let extra = read.path.length - kept.path.length; extra > 0; extra -= 1) {
           node = (node as PropertyAccessExpression).expression;
         }
-        return { start: read.id.getStart(), end: node.end };
+        return node;
       };
+      const fields = fieldsRead(mine, kept.path.length);
       found.push({
         first: firstRead.id.getStart(),
-        capture: { ...base, expression: rangeOf(kept.chain), reads: mine.map(prefix), offset: firstRead.id.getStart() },
+        capture: { ...base, expression: rangeOf(kept.chain), reads: mine.map((read) => ({ start: read.id.getStart(), end: prefix(read).end })), offset: firstRead.id.getStart() },
         node: kept.chain,
-        fields: fieldsRead(mine, kept.path.length),
+        ...(scope === "instance" && fields === undefined && tested.has(kept.id.text) && { narrowed: [...mine.map(prefix), ...declared(kept.id)] }),
+        fields,
       });
     }
   }
@@ -821,7 +848,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
     }
   }
 
-  const found = [...chainCaptures(instance.values(), "instance"), ...builtSources(work, component, names, built), ...idsIn(work, component), ...writtenIn(component), ...askedOf(asked)];
+  const found = [...chainCaptures(component, names, instance.values(), "instance"), ...builtSources(work, component, names, built), ...idsIn(work, component), ...writtenIn(component), ...askedOf(asked)];
   for (const [state, argument] of syntax.initials) {
     if (isLiteralInitialiser(argument) || isUndefined(names, argument) || readsFailed(names, argument) || failedIn(component, argument)) continue;
     const variable = envIn(component, names, argument, new Set());
@@ -861,6 +888,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
       component.captures.push(capture);
       if (entry.node !== undefined) syntax.captureNodes.set(capture, entry.node);
       if (entry.fields !== undefined) syntax.captureFields.set(capture, entry.fields);
+      if (entry.narrowed !== undefined) syntax.captureNarrowed.set(capture, entry.narrowed);
       if (element !== undefined) syntax.captureElements.set(capture, element);
       if (element !== undefined) return;
       if (entry.state !== undefined) entry.state.capture = slot;
@@ -870,7 +898,7 @@ function componentCaptures(work: Work, component: ComponentWork, names: Names, b
   };
   keep(found, undefined);
   const elements = [...iteration.keys()].sort((a, b) => a.getStart() - b.getStart());
-  for (const element of elements) keep(chainCaptures((iteration.get(element) as Map<number, Read[]>).values(), "iteration"), element);
+  for (const element of elements) keep(chainCaptures(component, names, (iteration.get(element) as Map<number, Read[]>).values(), "iteration"), element);
 }
 
 export function awaitIn(root: Node): Node | undefined {
@@ -1113,6 +1141,7 @@ export function buildCaptures(work: Work, names: Names): readonly Node[] {
   clientOnlyImports(work);
   return liveComponents(work).flatMap(({ syntax }) => [
     ...syntax.captureNodes.values(),
+    ...[...syntax.captureNarrowed.values()].flat(),
     ...[...syntax.captureFields.values()].flatMap(({ reads }) => reads.flatMap(({ node, key, base }) => [node, key, base].filter((asked) => asked !== undefined))),
   ]);
 }
@@ -1240,6 +1269,8 @@ export function checkJson(work: Work, node: Node, type: Type): void {
   if (work.input.queries.serialisable(type, true) !== "yes") reportJson(work, node, type);
 }
 
+const mayMiss = (queries: Work["input"]["queries"], type: Type | undefined): boolean => type !== undefined && queries.serialisable(type, true) === "yes" && queries.serialisable(type) !== "yes";
+
 export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, except: ReadonlySet<Node>): void {
   const { queries, tree } = work.input;
   for (const component of liveComponents(work)) {
@@ -1293,6 +1324,11 @@ export function checkCaptureTypes(work: Work, types: ReadonlyMap<Node, Type>, ex
         const isAbsent = capture.absent === true && queries.givenShape(type) !== "general";
         const verdict = isAbsent ? "yes" : queries.serialisable(type, true);
         if (read === undefined) capture.optional = !isAbsent && verdict === "yes" && queries.serialisable(type) !== "yes";
+        if (read === undefined && !isAbsent && !capture.optional && verdict === "yes") {
+          const missing = (component.syntax.captureNarrowed.get(capture) ?? []).filter((other) => mayMiss(queries, types.get(other)));
+          capture.optional = missing.some((other) => capture.reads.some(({ start }) => start === other.getStart()));
+          if (!capture.optional && missing.length > 0) capture.absent = true;
+        }
         if (read === undefined) capture.shape = capture.optional ? "general" : queries.shape(type);
         if (verdict === "yes") {
           if (capture.scope === "instance" && !queries.bounded(type)) component.syntax.unbounded = true;

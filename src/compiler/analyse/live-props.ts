@@ -52,6 +52,7 @@ import {
   type JsxElement,
   type JsxSelfClosingElement,
   openingOf,
+  declaredNames,
 } from "../ts/nodes.ts";
 import { assignmentOf, bindingAt, isClientCode, isComputedConstant, regionOf } from "./classify.ts";
 import type { NameInfo, Names } from "./captures.ts";
@@ -80,13 +81,26 @@ export const isPartlyFixed = (work: Work, fn: ComponentFunction): boolean => {
   return makers !== undefined && [...(givenByAny(work, fn)?.values() ?? [])].some((follow) => !isMadeWith(follow, makers));
 };
 
+// The props that follow state only in uses with other functions, as the component reads them.
+export function readsFixed(work: Work, fn: ComponentFunction): string[] {
+  const own = givenTo(work, fn);
+  const pattern = fn.parameters[0]?.name;
+  const rest = pattern !== undefined && isObjectBindingPattern(pattern) ? pattern.elements.find(({ dotDotDotToken }) => dotDotDotToken !== undefined)?.name : pattern;
+  return splitFollowed(givenByAny(work, fn)).live.filter((prop) => own?.has(prop) !== true).flatMap((prop) => {
+    const element = elementFor(fn, prop);
+    if (element?.name !== undefined) return declaredNames(element.name).map(({ text }) => text);
+    return rest !== undefined && isIdentifier(rest) ? [`${rest.text}[${JSON.stringify(prop)}]`] : [];
+  });
+}
+
 // A form that only a use with some prop reaches is given what those uses give.
 export function givenTo(work: Work, fn: ComponentFunction): ReadonlyMap<string, Follow> | undefined {
   const given = givenByAny(work, fn);
   if (given === undefined) return undefined;
   const needs = work.needs.get(fn) ?? [];
   const makers = work.makers.get(fn) ?? new Map<string, string>();
-  if (needs.length === 0 && makers.size === 0) return given;
+  // A function that gets only values that never change follows nothing.
+  if (needs.length === 0 && makers.size === 0) return [...given.values()].some((follow) => follow.echo !== true || follow.given.size > 0) ? given : new Map();
   const reached = [...given].filter(([, follow]) => isReached(follow, needs) && isMadeWith(follow, makers));
   return new Map(makers.size === 0 || reached.some(([, follow]) => follow.echo !== true) ? reached : []);
 }

@@ -405,9 +405,10 @@ export const isFollowed = (fact: Own | Fact | undefined): boolean => fact?.kind 
 
 // The place whose value makes a field of a context follow state. The whole value follows where any field does.
 // Of a field that holds a function, only the components that call it in the browser follow it. No reader asks for any.
-export const fieldPlace = (moves: ContextMoves | undefined, field: string, reader?: string): string | undefined => {
+export const fieldPlace = (moves: ContextMoves | undefined, field: string, reader?: string, makers?: ReadonlyMap<string, string>): string | undefined => {
   const called = moves?.functions.get(field);
-  return statePlace(moves, field) ?? (called !== undefined && (reader === undefined || called.readers.has(reader)) ? called.place : undefined);
+  const isApart = reader !== undefined && (moves?.apart.has(reader) === true || (makers !== undefined && [...makers].some(([prop, maker]) => moves?.parts.get(reader)?.get(prop)?.has(maker) === false)));
+  return (isApart ? undefined : statePlace(moves, field)) ?? (called !== undefined && (reader === undefined || called.readers.has(reader)) ? called.place : undefined);
 };
 
 export const statePlace = (moves: ContextMoves | undefined, field: string): string | undefined => {
@@ -416,9 +417,9 @@ export const statePlace = (moves: ContextMoves | undefined, field: string): stri
 };
 
 // A context of the build makes a reader live where one of the fields it reads follows state, and only a value that follows makes a provider live.
-export const makesLive = (fact: Own | Fact | undefined, fields: Iterable<string> | undefined, reader?: string): boolean => {
+export const makesLive = (fact: Own | Fact | undefined, fields: Iterable<string> | undefined, reader?: string, makers?: ReadonlyMap<string, string>): boolean => {
   if (fact?.kind !== "context" || !isFollowed(fact)) return fact?.kind === "store" || (fact?.kind === "context" && fact.live);
-  return [...(fields ?? [])].some((field) => fieldPlace("moves" in fact ? fact.moves : undefined, field, reader) !== undefined);
+  return [...(fields ?? [])].some((field) => fieldPlace("moves" in fact ? fact.moves : undefined, field, reader, makers) !== undefined);
 };
 
 export const isFunctionFact = (fact: Fact | undefined): boolean => fact?.kind === "function" || (fact?.kind === "giving" && fact.callable);

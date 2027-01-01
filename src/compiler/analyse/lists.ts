@@ -62,6 +62,7 @@ import {
   unwrapAll,
   walk,
 } from "../ts/nodes.ts";
+import { madeInRows } from "../ts/calls.ts";
 import type { Type } from "../ts/queries.ts";
 import { type BranchForm, branchForm, type SideElement, type Test, testOf } from "./branches.ts";
 import { accessedFrom, awaitIn, chainOf, type FieldRead, type Names, reportCaptureAssigned } from "./captures.ts";
@@ -430,13 +431,25 @@ function checkRowTag(work: Work, opening: JsxTagged, fact: ComponentFact | undef
   );
 }
 
+function callMade(value: Node): Node | undefined {
+  let found: Node | undefined;
+  walk(value, (node) => {
+    if (found === undefined && madeInRows.has(node)) found = node;
+    return undefined;
+  });
+  return found;
+}
+
 function checkRowValue(work: Work, value: Node, isRead?: (node: Node) => boolean): "reported" | undefined {
   const waits = awaitIn(value);
   if (waits !== undefined) return reportRow(work, waits, { kind: "await" });
   if (!holdsJsx(value)) return undefined;
   const made = unwrapAll(value);
   const isPlaced = isPlacedFunction(made);
-  if (!isPlaced && (isRead === undefined || !isFunctionLike(made))) return reportRow(work, value, { kind: "jsx" });
+  if (!isPlaced && (isRead === undefined || !isFunctionLike(made))) {
+    const call = callMade(value);
+    return call === undefined ? reportRow(work, value, { kind: "jsx" }) : reportRow(work, value, { kind: "given", text: call.getText() });
+  }
   const read = identifiersIn(made).find((id) => {
     const declaration = declarationAround(id);
     return declaration !== undefined && !contains(made, declaration) && (isPlaced || isRead?.(id) === true);

@@ -54,7 +54,7 @@ import { holdsJsx } from "./classify.ts";
 import { type ComponentSyntax, type ComponentWork, contains, type HostElement, liveComponents, rangeOf, reportAt, reportForm, type Work } from "./index.ts";
 import { isFailedTag, isInFailedCall } from "./failed.ts";
 import { factOf, mayGive } from "./load.ts";
-import { givenTo, isPartlyFixed } from "./live-props.ts";
+import { givenTo, isPartlyFixed, readsFixed } from "./live-props.ts";
 import { type Form, formsOf, heldBy, isInnerName, isUnseen, literalText, rootedLeaves, propsNeeded, splitAt } from "./forms.ts";
 import { calledProps, type ComponentFact } from "./facts.ts";
 import type { Place } from "./places.ts";
@@ -129,6 +129,7 @@ function emptySyntax(makes: readonly string[]): ComponentSyntax {
     captureNodes: new Map(),
     captureElements: new Map(),
     captureFields: new Map(),
+    captureNarrowed: new Map(),
     unbounded: false,
     loopIndex: new Map(),
     marked: new Map(),
@@ -190,7 +191,7 @@ function chooseForm(work: Work, component: ComponentWork): void {
   component.facts = facts;
   component.variant = variantOf(work, component, form);
   nameElements(work, component, form.leaf.node);
-  if (isPartlyFixed(work, fn)) component.rowless = true;
+  if (isPartlyFixed(work, fn)) component.rowless = readsFixed(work, fn);
 }
 
 // Whether the text of the component itself gives the tag this value, or none.

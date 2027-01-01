@@ -1,4 +1,4 @@
-import { $marks, inTemplate, nameIn, noteMade, type RenderContext, stateOf, templateOf } from "./context.ts";
+import { $marks, inTemplate, nameIn, noteMade, type RenderContext, type Seen, stateOf, templateOf } from "./context.ts";
 import { guarded, hiddenError, isRowless } from "./hidden.ts";
 import { add, escapeAttribute, type Html, join, later, map, type Output, type Part, write } from "./html.ts";
 import { checkCount, checkKeys, type ListPlace } from "./keys.ts";
@@ -111,7 +111,7 @@ function writeTemplate({ ctx, file, start }: ListPlace, skeleton: readonly Html[
   const written = (at: RenderContext, out: Output): void => {
     const lists = templateOf(at)?.lists ?? [];
     if (lists.includes(place)) throw new Refusal(`${file}:${position}: The rows of this list hold \`<${nameIn(ctx)}>\` itself, so its row template would have no end. Write the inner level as a list in the row, or give each level a component of its own.`);
-    add(checked, inTemplate(at, { lists: [...lists, place], ids }), out);
+    add(checked, inTemplate(at, { lists: [...lists, place], ids, seen: templateOf(at)?.seen }), out);
   };
   return { part: written, isLeftOut: () => isLeftOut };
 }
@@ -141,8 +141,16 @@ export function $rows<T>(
   });
   if (!isHidden) return join([written(), template]);
   return (at, out) => {
-    const text = write(template, at);
-    const all = (html: string): Part => (isLeftOut() ? join([written(), html]) : html);
-    add(typeof text === "string" ? all(text) : text.then((html) => write(all(html), at)), at, out);
+    const [blank, real]: Seen[] = [new Map(), new Map()];
+    const noting = (seen: Seen): RenderContext => inTemplate(at, { lists: [], ids: true, ...templateOf(at), seen });
+    const all = (html: string): string | Promise<string> => {
+      if (isLeftOut()) return write(join([written(), html]), at);
+      if (blank.size === 0) return html;
+      const rows = write(written(), noting(real));
+      const chosen = (text: string): string | Promise<string> => ([...blank].some(([form, [given]]) => real.get(form)?.some((one) => one !== given) === true) ? write(join([text, $marks(ctx, `<template data-t="${marker}"></template>`)]), at) : html);
+      return typeof rows === "string" ? chosen(rows) : rows.then(chosen);
+    };
+    const text = write(template, noting(blank));
+    add(typeof text === "string" ? all(text) : text.then(all), at, out);
   };
 }

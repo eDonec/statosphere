@@ -102,7 +102,7 @@ const readerOf = (work: Work, fn: ComponentFunction): string => `${work.input.pa
 
 export function usesShared(work: Work, fn: ComponentFunction): boolean {
   const consumed = consumedBy(fn);
-  const live = new Set([...work.shared].filter(([name, fact]) => makesLive(fact, consumed.get(name), readerOf(work, fn))).map(([name]) => name));
+  const live = new Set([...work.shared].filter(([name, fact]) => makesLive(fact, consumed.get(name), readerOf(work, fn), work.makers.get(fn))).map(([name]) => name));
   return usedAsShared(fn, live).size > 0;
 }
 
@@ -385,7 +385,7 @@ export function refuseLateFirsts(work: Work): void {
         if (!isAway || fact?.kind !== "context") return false;
         const fields = used?.field !== undefined ? [used.field] : isObjectBindingPattern(name) ? name.elements.filter((element) => element.name?.getText() === id.text).map(patternField) : (fieldRead(id) ?? []);
         for (const field of fields) {
-          const from = fieldPlace(fact.moves, field);
+          const from = fieldPlace(fact.moves, field, readerOf(work, component.fn), work.makers.get(component.fn));
           if (from !== undefined) found ??= { name: field, what: "field", why: `It follows state because of ${from}` };
         }
         return found !== undefined;
@@ -425,7 +425,7 @@ function contextRead(work: Work, info: NameInfo): string | undefined {
 // A name that a pattern takes from a context of the build is that field, and follows it where a provider makes it follow.
 function readPicked(work: Work, component: ComponentWork, context: string, fact: SharedFact & { kind: "context" }, element: BindingElement): void {
   const field = patternField(element);
-  const place = fieldPlace(fact.moves, field, readerOf(work, component.fn));
+  const place = fieldPlace(fact.moves, field, readerOf(work, component.fn), work.makers.get(component.fn));
   if (place === undefined) return;
   const { name, initializer } = element;
   const { consumers, picked } = component.syntax;
@@ -459,7 +459,7 @@ export function readConsumers(work: Work): void {
       const declaration = holderOf(node);
       const field = isVariableDeclaration(declaration) ? usedOf(declaration.initializer)?.field : undefined;
       if (field !== undefined && isFollowed(fact)) {
-        if (fieldPlace(fact.moves, field) !== undefined) component.syntax.fieldUses.set(node, field);
+        if (fieldPlace(fact.moves, field, readerOf(work, component.fn), work.makers.get(component.fn)) !== undefined) component.syntax.fieldUses.set(node, field);
         return undefined;
       }
       if (isFollowed(fact) && isVariableDeclaration(declaration) && isObjectBindingPattern(declaration.name)) {
@@ -551,7 +551,7 @@ export function resolveShared(work: Work, names: Map<Node, NameInfo>): void {
         return undefined;
       }
       // A field that no provider makes follow is a value of the build, as in a context that follows nothing.
-      if (context !== undefined && isFollowed(context) && !makesLive(context, fieldRead(node), readerOf(work, component.fn))) return undefined;
+      if (context !== undefined && isFollowed(context) && !makesLive(context, fieldRead(node), readerOf(work, component.fn), work.makers.get(component.fn))) return undefined;
       if (!isPropertyAccessExpression(parent) || unwrapAll(parent.expression) !== node || parent.name.text === "$") {
         names.set(node, failName(info));
         refuse(
