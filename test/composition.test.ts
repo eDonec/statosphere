@@ -924,6 +924,14 @@ describe("the parts of a library in the rows of a list held in state", () => {
     assert.deepEqual(await codesOf("row-one", list("items.map((item) => <Wrap key={item.id}><li>{item.id}</li></Wrap>)", wrap)), []);
   });
 
+  test("a function of the parent that makes a text is not blamed for the element beside it", async () => {
+    const source = given("<li key={item.id}>{name ? name(item) : item.icon}</li>").replaceAll("children: (item: { id: string }) => Children", "name?: (item: { id: string }) => string").replaceAll("items: { id: string }[]", "items: { id: string; icon?: JSX.Element }[]").replace("{ items, children }", "{ items, name }").replace("$state([", "$state<{ id: string; icon?: JSX.Element }[]>([").replace(/<List items=\{items\}>.*<\/List>/, "<List items={items} name={(item) => item.id} />");
+    const { diagnostics } = await built("row-function-text", source);
+    assert.deepEqual(diagnostics.map(({ code }) => code), ["SS1003", "SS1310"]);
+    assert.match(diagnostics[1]?.message ?? "", /^`name \? name\(item\) : item\.icon` in a row of this list has the type/);
+    assert.match(diagnostics[1]?.fix ?? "", /^Give the field a type/);
+  });
+
   for (const [name, rows] of [["in", "<li key={item.id}>{children(item)}</li>"], ["as", "children(item)"], ["in a condition in", "<li key={item.id}>{children ? children(item) : item.id}</li>"], ["behind a test in", "<li key={item.id}>{children && children(item)}</li>"]] as const) {
     test(`a function of the parent called ${name} the row is one error, with the form that works`, async () => {
       const { diagnostics } = await built(`row-function-${name.replaceAll(" ", "-")}`, given(rows));

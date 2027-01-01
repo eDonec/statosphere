@@ -751,18 +751,24 @@ export function checkRowControl(work: Work, names: Names, attribute: JsxAttribut
   );
 }
 
-function givenCallIn(value: Node): Node | undefined {
+function givenCallsIn(value: Node): readonly Node[] {
   const node = unwrapAll(value);
-  if (isGivenCall(node)) return node;
+  if (isGivenCall(node)) return [node];
   const sides = isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken ? [node.right] : sidesOf(node);
-  return sides.map(givenCallIn).find((call) => call !== undefined);
+  return sides.flatMap(givenCallsIn);
 }
 
-export function isRowText(work: Work, node: Node, type: Type | undefined): boolean {
+const mayBeElement = (work: Work, type: Type | undefined): boolean => {
   const verdict = type === undefined ? "unknown" : work.input.queries.serialisable(type, true);
-  if (verdict !== "html" && verdict !== "unknown") return true;
+  return verdict === "html" || verdict === "unknown";
+};
+
+export function isRowText(work: Work, node: Node, type: Type | undefined): boolean {
+  if (!mayBeElement(work, type)) return true;
   const text = work.input.tree.text.slice(node.getStart(), node.end);
-  const given = givenCallIn(node);
+  const calls = givenCallsIn(node);
+  const types = calls.length === 0 || calls[0] === unwrapAll(node) ? undefined : work.input.session.types(calls);
+  const given = calls.find((_, index) => types === undefined || mayBeElement(work, types[index]));
   // The function was refused as a value of the page, which is the same mistake.
   if (given !== undefined) work.diagnostics.splice(0, Infinity, ...work.diagnostics.filter(({ code, start }) => code !== ss1131.code || start !== node.getStart()));
   reportRow(work, node, given !== undefined ? { kind: "given", text: given.getText() } : { kind: "type", text, type: type === undefined ? "unknown" : work.input.session.typeToString(type) });
