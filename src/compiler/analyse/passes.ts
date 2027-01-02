@@ -2305,7 +2305,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
       return { ...way, tag: `${context}\n${way.key}\n${way.use.opening}`, placed: { isLive: false, parts: new Set<Tags>() }, to: way.to.filter((one) => leads.has(one)), ...nearest, around: way.around.filter(({ at, by }) => (nearest.reached.has(at) || nearest.reached.has(untraced)) && (by === undefined || by.some((one) => providing.has(one)))).map((one) => ({ ...one, tag: `${way.key}\n${one.at}` })) };
     });
     searched.add(context);
-    for (const step of steps) stepsAt.set(`${context}\n${step.key}\n${step.use.opening}`, step);
+    for (const step of steps) stepsAt.set(step.tag, step);
     return [{ context, providing, steps, free: components.filter((key) => leads.has(key) && (anywhere.has(key) || (isAround && !placedBy.has(key)))) }];
   });
   const noParts: Tags = new Map();
