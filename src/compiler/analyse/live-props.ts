@@ -52,6 +52,7 @@ import {
   type JsxElement,
   type JsxSelfClosingElement,
   openingOf,
+  declaredNames,
 } from "../ts/nodes.ts";
 import { assignmentOf, bindingAt, isClientCode, isComputedConstant, regionOf } from "./classify.ts";
 import type { NameInfo, Names } from "./captures.ts";
@@ -62,7 +63,7 @@ import { contains, attempt, type ComponentWork, guarded, isRefusedIn, leave, liv
 import { factOf } from "./load.ts";
 import { fieldPlace, type SharedFact, splitFollowed } from "./facts.ts";
 import type { Binding, Mix, StateVariable } from "./model.ts";
-import { type Follow, isReached } from "./passes.ts";
+import { type Follow, isHolding, isReached } from "./passes.ts";
 import { isHostElement } from "./tags.ts";
 import { bitsOf, ownBitOf } from "./unarrived.ts";
 import type { Type } from "../ts/queries.ts";
@@ -72,11 +73,33 @@ import { accessOf } from "./state.ts";
 
 export const givenByAny = (work: Work, fn: ComponentFunction): ReadonlyMap<string, Follow> | undefined => work.input.followed?.get(functionNameOf(fn) ?? "default");
 
+const isMadeWith = (follow: Follow, makers: ReadonlyMap<string, string>): boolean => [...makers].every(([prop, maker]) => follow.tags?.get(prop)?.has(maker) !== false);
+
+export const isPartlyFixed = (work: Work, fn: ComponentFunction): boolean => {
+  const makers = work.makers.get(fn);
+  return makers !== undefined && [...(givenByAny(work, fn)?.values() ?? [])].some((follow) => !isMadeWith(follow, makers));
+};
+
+export function readsFixed(work: Work, fn: ComponentFunction): string[] {
+  const own = givenTo(work, fn);
+  const pattern = fn.parameters[0]?.name;
+  const rest = pattern !== undefined && isObjectBindingPattern(pattern) ? pattern.elements.find(({ dotDotDotToken }) => dotDotDotToken !== undefined)?.name : pattern;
+  return splitFollowed(givenByAny(work, fn)).live.filter((prop) => own?.has(prop) !== true).flatMap((prop) => {
+    const element = elementFor(fn, prop);
+    if (element?.name !== undefined) return declaredNames(element.name).map(({ text }) => text);
+    return rest !== undefined && isIdentifier(rest) ? [`${rest.text}[${JSON.stringify(prop)}]`] : [];
+  });
+}
+
 // A form that only a use with some prop reaches is given what those uses give.
 export function givenTo(work: Work, fn: ComponentFunction): ReadonlyMap<string, Follow> | undefined {
   const given = givenByAny(work, fn);
+  if (given === undefined) return undefined;
   const needs = work.needs.get(fn) ?? [];
-  return given === undefined || needs.length === 0 ? given : new Map([...given].filter(([, follow]) => isReached(follow, needs)));
+  const makers = work.makers.get(fn) ?? new Map<string, string>();
+  if (needs.length === 0 && makers.size === 0) return isHolding(given) ? new Map() : given;
+  const reached = [...given].filter(([, follow]) => isReached(follow, needs) && isMadeWith(follow, makers));
+  return new Map(makers.size === 0 || reached.some(([, follow]) => follow.echo !== true) ? reached : []);
 }
 
 // The places back to the state stand in a clause of their own, which ends where the sentence goes on.

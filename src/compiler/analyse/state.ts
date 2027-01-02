@@ -41,7 +41,7 @@ import type { NameInfo, Names } from "./captures.ts";
 import { followsState } from "./passes.ts";
 import { assignmentOf, holdsJsx, isCallee, isClientCode, isPureWrite, type Region, regionOf } from "./classify.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
-import { givenTo, passedTo } from "./live-props.ts";
+import { givenTo, isKept, passedTo } from "./live-props.ts";
 import { isFirstValue, isStill, readsFollowed } from "./first.ts";
 import { failNames, isInFailedCall } from "./failed.ts";
 import { attempt, type ComponentWork, contains, guarded, liveComponents, rangeOf, refuse, reportAt, type Work } from "./index.ts";
@@ -532,7 +532,7 @@ export function checkState(work: Work, names: Map<Node, NameInfo>): void {
         }
         return undefined;
       }
-      if (choosesRoot(component, node)) return refuseRoot(work, component, node);
+      if (choosesRoot(component, node)) return own.kind === "state" && isKept(component, own.state) ? undefined : refuseRoot(work, component, node);
       const statement = region.kind === "body" && !region.nested ? region.statement : undefined;
       if (statement !== undefined && own.kind === "state" && isFirst(component, own.state)) return undefined;
       if (statement !== undefined && !isVariableStatement(statement)) {

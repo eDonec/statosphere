@@ -6,7 +6,7 @@ type Rest = { children?: Children } & Omit<JSX.IntrinsicElements["button"], "chi
 
 function Button({ children, ...rest }: Rest, $ctx: RenderContext, $load?: string, $own?: string) {
   $ctx.used($file);
-  return $h("<button", $s("button", { type: "button", ...rest }, $ctx, $file, 214, "6:32", { root: $own !== undefined, later: [$own === undefined ? $late($ctx, "dzeh", $load, $own) : $c($ctx, "dzeh", $file, [], [], $load), $own ?? ""].join("") }), ">", $t(children), "</button>");
+  return $h("<button", $s("button", { type: "button", ...rest }, $ctx, $file, 214, "6:32", { root: $own !== undefined, later: [$own === undefined ? $late($ctx, "dzeh", $load, $own) : $c($ctx, "dzeh", $file, [], [], $load, undefined, true), $own ?? ""].join("") }), ">", $t(children), "</button>");
 }
 
 function Trigger({ render = Button, children, ...rest }: { render?: (props: Rest) => JSX.Element } & Rest, $ctx: RenderContext, $load?: string) {
@@ -20,7 +20,7 @@ function Still({ render, children }: { render: (props: Rest) => JSX.Element; chi
   return $h($k($held(render, $file, 593, "15:10"), { children: children }));
 }
 
-const renderLink = $named((props: Rest, $ctx: RenderContext, $load?: string, $own?: string) => ($ctx.used($file), $h("<a", $w("a", { href: "/", ...props }, $ctx, $file, 666, "18:49", { root: $own !== undefined }, $own === undefined ? $late($ctx, "xhfd", $load, $own) : $c($ctx, "xhfd", $file, [], [], $load), $own ?? ""), "</a>")), "input.tsx#renderLink");
+const renderLink = $named((props: Rest, $ctx: RenderContext, $load?: string, $own?: string) => ($ctx.used($file), $h("<a", $w("a", { href: "/", ...props }, $ctx, $file, 666, "18:49", { root: $own !== undefined }, $own === undefined ? $late($ctx, "xhfd", $load, $own) : $c($ctx, "xhfd", $file, [], [], $load, undefined, true), $own ?? ""), "</a>")), "input.tsx#renderLink");
 
 export function Bar({ label }: { label: string }, $ctx: RenderContext, $load?: string) {
   $ctx.used($file);
@@ -33,7 +33,7 @@ export function Bar({ label }: { label: string }, $ctx: RenderContext, $load?: s
 export default function Page($props: unknown, $ctx: RenderContext) {
   $ctx.used($file);
   return (
-    $h("<main>", $k(Bar, { label: "one" }), $k(Trigger, { render: (($outer: RenderContext) => $named((props, $ctx: RenderContext = $outer, $load?: string, $own?: string) => ($ctx.used($file), $h("<em", $w("em", { ...(props as JSX.IntrinsicElements["em"]) }, $ctx, $file, 1314, "37:39", { root: $own !== undefined }, $own === undefined ? $late($ctx, "kseu", $load, $own) : $c($ctx, "kseu", $file, [], [], $load), $own ?? ""), "</em>")), "input.tsx#Page$render"))($ctx), children: "Page" }), "</main>")
+    $h("<main>", $k(Bar, { label: "one" }), $k(Trigger, { render: (($outer: RenderContext) => $named((props, $ctx: RenderContext = $outer, $load?: string, $own?: string) => ($ctx.used($file), $h("<em", $w("em", { ...(props as JSX.IntrinsicElements["em"]) }, $ctx, $file, 1314, "37:39", { root: $own !== undefined }, $own === undefined ? $late($ctx, "kseu", $load, $own) : $c($ctx, "kseu", $file, [], [], $load, undefined, true), $own ?? ""), "</em>")), "input.tsx#Page$render"))($ctx), children: "Page" }), "</main>")
   );
 }
 

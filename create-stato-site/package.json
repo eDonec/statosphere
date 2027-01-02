@@ -1,6 +1,6 @@
 {
   "name": "create-stato-site",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "description": "Creates a site with StatoSphere: plain HTML from JSX and TypeScript.",
   "keywords": ["statosphere", "create", "static-site-generator", "starter"],
   "homepage": "https://www.statosphere.dev",

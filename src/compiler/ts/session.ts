@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { type Expression, isShorthandPropertyAssignment, type Node, ScriptKind, type SourceFile, type SyntaxKind } from "typescript/ast";
 import { createFileSystemLayer } from "typescript/fs";
 import { API, type Project, type Signature, SignatureKind, type Snapshot, type Type, type TypeReference } from "typescript/sync";
-import { callOf, callsInside, shorthandOf, showCalls } from "./calls.ts";
+import { callOf, callsInRows, callsInside, shorthandOf, showCalls } from "./calls.ts";
 import { type GivenPlace, showGiven } from "./elements.ts";
 import { nameFunctions } from "./nodes.ts";
 import { type ConfigStamps, stampOf, stampsOf } from "./configs.ts";
@@ -280,7 +280,7 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
   const shownBy = (current: Open, file: string, own: SourceFile): SourceFile => {
     const known = shown.get(file);
     if (known?.own === own && known.generation === generation) return known.tree;
-    const answers = makesJsx(current, callsInside(own));
+    const answers = makesJsx(current, [...callsInside(own), ...callsInRows(own)]);
     if (known?.tree.text === own.text && known.answers.every((answer, index) => answer === answers[index])) {
       Object.assign(known, { own, generation });
       return known.tree;
@@ -328,7 +328,7 @@ export function openSession(tsconfigPath: string, options?: SessionOptions): Ses
     }
     return run([file], (current) => {
       const own = sourceFile(current, name ?? file);
-      const tree = callsInside(own).length === 0 ? showCalls(own) : shownBy(current, file, own);
+      const tree = callsInside(own).length + callsInRows(own).length === 0 ? showCalls(own) : shownBy(current, file, own);
       if (tree === own) treeGeneration.set(tree, generation);
       prepare(tree, file);
       return tree;

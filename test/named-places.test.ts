@@ -97,3 +97,27 @@ test("a provider in the callback of a client list is told to go into a component
   assert.equal(component, "function Row({ item, children }) { return <li><Ctx.Provider value={{ item }}>{children}</Ctx.Provider></li>; }");
   assert.deepEqual(await compile(context + component.replace("children })", "children }: { item: number; children?: Children })") + "\n" + row("<Row key={item} item={item}><Show /></Row>")), []);
 });
+
+describe("a part that writes nothing", () => {
+  const held = "const Held = $context<{ names: string[] }>({ names: [] });\n";
+  const using = (body: string): string => `${held}function Note({ name }: { name: string }) {\n${body}}\nexport const Page = () => <Note name="a" />;\n`;
+  for (const [rune, line] of [["$use", "  $use(Held);\n"], ["$use", "  const { names } = $use(Held);\n  names.push(name);\n"], ["$id", "  const id = $id();\n"], ["$ref", "  const el = $ref<HTMLElement>();\n"], ["$derived", "  const all = $derived(name);\n"]] as const) {
+    test(`is told that it holds no JSX, where it has \`${line.trim().split("\n")[0]}\``, async () => {
+      const [found, ...others] = await compile(using(`${line}  return null;\n`));
+      assert.deepEqual(others, []);
+      assert.equal(found?.code, "SS1900");
+      assert.ok(found.message.startsWith(`A component that holds no JSX, \`Note\`, and calls \`${rune}\``), found.message);
+      assert.equal(found.fix, "Return an empty fragment: `return <></>;`.");
+    });
+  }
+
+  test("builds as the message says", async () => {
+    assert.deepEqual(await compile(using("  const { names } = $use(Held);\n  names.push(name);\n  return <></>;\n")), []);
+  });
+
+  test("is told to put a text in a fragment", async () => {
+    const [found, ...others] = await compile(using("  const { names } = $use(Held);\n  return names[0] ?? name;\n"));
+    assert.deepEqual(others, []);
+    assert.match(found?.fix ?? "", /^Return the value in a fragment: `return <>\{names\[0\] \?\? name\}<\/>;`/);
+  });
+});

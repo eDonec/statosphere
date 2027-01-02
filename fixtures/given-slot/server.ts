@@ -21,7 +21,7 @@ function Still({ render, children, ...rest }: Props, $ctx: RenderContext, $load?
 }
 
 const Look = ({ children, ...rest }: Rest, $ctx: RenderContext, $load?: string, $own?: string) => ($ctx.used($file), (
-  $h("<button", $s("button", { type: "button", ...rest }, $ctx, $file, 811, "34:25", { root: $own !== undefined, later: [$own === undefined ? $late($ctx, "wcqi", $load, $own) : $c($ctx, "wcqi", $file, [], [], $load), $own ?? ""].join("") }), ">", $t(children), "</button>")
+  $h("<button", $s("button", { type: "button", ...rest }, $ctx, $file, 811, "34:25", { root: $own !== undefined, later: [$own === undefined ? $late($ctx, "wcqi", $load, $own) : $c($ctx, "wcqi", $file, [], [], $load, undefined, true), $own ?? ""].join("") }), ">", $t(children), "</button>")
 ));
 
 export default function Page($props: unknown, $ctx: RenderContext, $load?: string) {

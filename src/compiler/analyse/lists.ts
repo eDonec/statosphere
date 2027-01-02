@@ -24,6 +24,7 @@ import {
   isArrowFunction,
   isBindingElement,
   isBlock,
+  isBinaryExpression,
   isCallExpression,
   isElementAccessExpression,
   isFunctionDeclaration,
@@ -57,11 +58,14 @@ import {
   type ObjectBindingPattern,
   propsBase,
   readsThis,
+  sidesOf,
   significant,
+  SyntaxKind,
   unwrap,
   unwrapAll,
   walk,
 } from "../ts/nodes.ts";
+import { madeInRows } from "../ts/calls.ts";
 import type { Type } from "../ts/queries.ts";
 import { type BranchForm, branchForm, type SideElement, type Test, testOf } from "./branches.ts";
 import { accessedFrom, awaitIn, chainOf, type FieldRead, type Names, reportCaptureAssigned } from "./captures.ts";
@@ -430,13 +434,25 @@ function checkRowTag(work: Work, opening: JsxTagged, fact: ComponentFact | undef
   );
 }
 
+function callMade(value: Node): Node | undefined {
+  let found: Node | undefined;
+  walk(value, (node) => {
+    if (found === undefined && madeInRows.has(node)) found = node;
+    return undefined;
+  });
+  return found;
+}
+
 function checkRowValue(work: Work, value: Node, isRead?: (node: Node) => boolean): "reported" | undefined {
   const waits = awaitIn(value);
   if (waits !== undefined) return reportRow(work, waits, { kind: "await" });
   if (!holdsJsx(value)) return undefined;
   const made = unwrapAll(value);
   const isPlaced = isPlacedFunction(made);
-  if (!isPlaced && (isRead === undefined || !isFunctionLike(made))) return reportRow(work, value, { kind: "jsx" });
+  if (!isPlaced && (isRead === undefined || !isFunctionLike(made))) {
+    const call = callMade(value);
+    return call === undefined ? reportRow(work, value, { kind: "jsx" }) : reportRow(work, value, { kind: "given", text: call.getText() });
+  }
   const read = identifiersIn(made).find((id) => {
     const declaration = declarationAround(id);
     return declaration !== undefined && !contains(made, declaration) && (isPlaced || isRead?.(id) === true);
@@ -735,14 +751,27 @@ export function checkRowControl(work: Work, names: Names, attribute: JsxAttribut
   );
 }
 
-export function isRowText(work: Work, node: Node, type: Type | undefined): boolean {
+function givenCallsIn(value: Node): readonly Node[] {
+  const node = unwrapAll(value);
+  if (isGivenCall(node)) return [node];
+  const sides = isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.AmpersandAmpersandToken ? [node.right] : sidesOf(node);
+  return sides.flatMap(givenCallsIn);
+}
+
+const mayBeElement = (work: Work, type: Type | undefined): boolean => {
   const verdict = type === undefined ? "unknown" : work.input.queries.serialisable(type, true);
-  if (verdict !== "html" && verdict !== "unknown") return true;
+  return verdict === "html" || verdict === "unknown";
+};
+
+export function isRowText(work: Work, node: Node, type: Type | undefined): boolean {
+  if (!mayBeElement(work, type)) return true;
   const text = work.input.tree.text.slice(node.getStart(), node.end);
-  const given = isGivenCall(unwrap(node));
+  const calls = givenCallsIn(node);
+  const types = calls.length === 0 || calls[0] === unwrapAll(node) ? undefined : work.input.session.types(calls);
+  const given = calls.find((_, index) => types === undefined || mayBeElement(work, types[index]));
   // The function was refused as a value of the page, which is the same mistake.
-  if (given) work.diagnostics.splice(0, Infinity, ...work.diagnostics.filter(({ code, start }) => code !== ss1131.code || start !== node.getStart()));
-  reportRow(work, node, given ? { kind: "given", text } : { kind: "type", text, type: type === undefined ? "unknown" : work.input.session.typeToString(type) });
+  if (given !== undefined) work.diagnostics.splice(0, Infinity, ...work.diagnostics.filter(({ code, start }) => code !== ss1131.code || start !== node.getStart()));
+  reportRow(work, node, given !== undefined ? { kind: "given", text: given.getText() } : { kind: "type", text, type: type === undefined ? "unknown" : work.input.session.typeToString(type) });
   return false;
 }
 

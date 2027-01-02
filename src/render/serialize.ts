@@ -1,7 +1,7 @@
 import ss3020 from "../compiler/diagnostics/ss3020.ts";
 import ss2020 from "../compiler/diagnostics/ss2020.ts";
 import { innerCaptures, ownLoad } from "../compiler/html-tables.ts";
-import { hasRoot, nameIn, type Outer, outerOf, ownRoot, ownWaits, type RenderContext, refuseLoad, reportOnce, settlePlace, stateOf, takePlace, waitsOf } from "./context.ts";
+import { hasRoot, lendOuter, nameIn, type Outer, outerOf, ownRoot, ownWaits, type RenderContext, refuseLoad, reportOnce, settleLent, settlePlace, spareMark, stateOf, takePlace, waitsOf } from "./context.ts";
 import { escapeAttribute, join, map, passing, type Part } from "./html.ts";
 import { scan } from "./scan.ts";
 import { byteLength, inert } from "./tokens.ts";
@@ -227,8 +227,16 @@ function shareRoot(ctx: RenderContext, opening: string, id: string, attributes: 
   return opening.slice(0, at) + written + opening.slice(at + old.length);
 }
 
-function innerAttributes(ctx: RenderContext, { id: outermost, inner }: Outer, id: string, json: string | undefined, file: string, at: number): string {
+function innerAttributes(ctx: RenderContext, { id: outermost, inner, lent, hands }: Outer, id: string, json: string | undefined, file: string, at: number, isLink = false, isSpare = false): string {
   inner.push(id);
+  if (lent !== undefined && (isLink || (isSpare && hands !== true)) && json === undefined) {
+    lent.links.push(id);
+    return "";
+  }
+  if (lent !== undefined) {
+    lent.isUsed = true;
+    lent.isMoving = true;
+  }
   stateOf(ctx).holds(outermost, id);
   stateOf(ctx).shares(id);
   return json === undefined ? "" : captured(ctx, innerCaptures(id), id, json, file, at);
@@ -241,20 +249,25 @@ function captured(ctx: RenderContext, attribute: string, id: string, json: strin
   return written;
 }
 
-export function $q(ctx: RenderContext, id: string, file: string, values: readonly unknown[], offsets: readonly number[], load?: string, provides = "", own = "", data?: Island): Outer {
-  const json = values.length === 0 ? undefined : serialiseAll(ctx, values, file, offsets);
+export function $q(ctx: RenderContext, id: string, file: string, values: readonly unknown[], offsets: readonly number[], load?: string, provides = "", own = "", data?: Island, gives?: boolean | "link", hands = false): Outer {
+  const lent = gives === undefined || gives === "link" ? undefined : lendOuter(ctx, id, load, own === "" ? undefined : own, gives);
+  const serialised = (): string | undefined => (values.length === 0 ? undefined : serialiseAll(ctx, values, file, offsets));
+  const json = lent === undefined ? serialised() : undefined;
   const at = offsets[0] ?? 0;
   const outer = outerOf(ctx);
   const component = nameIn(ctx);
   const inner = outer?.inner ?? [];
   const ready = data === undefined ? json : undefined;
   if (component !== undefined) stateOf(ctx).named.set(id, component);
-  if (outer === undefined) ownRoot(ctx, id, load);
-  const innermost = outer === undefined ? undefined : innerAttributes(ctx, outer, id, ready, file, at);
+  if (outer === undefined && lent === undefined) ownRoot(ctx, id, load);
+  const innermost = outer === undefined ? undefined : innerAttributes(ctx, outer, id, ready, file, at, gives === "link");
   return {
     id: outer?.id ?? id,
     inner,
-    place(html, name) {
+    hands: hands || outer?.hands === true,
+    lent: outer === undefined ? lent : outer.lent,
+    place(given, name) {
+      const html = lent === undefined ? given : settleLent(ctx, given);
       const { top, loose, closed } = scan(html);
       const [tag] = top;
       const fail = (reason: string): never => {
@@ -275,10 +288,15 @@ export function $q(ctx: RenderContext, id: string, file: string, values: readonl
         throw new Refusal(`${file}: \`${named.get(twice)}\` stands on one element ${count === 2 ? "twice" : `${count} times`}, and has first values or elements of its own there. The script finds what a component holds on an element by its name. Write an element around one of them, or leave one out.`);
       }
       if (provides !== "" && tag.attributes.has("data-x")) return fail("and both provide a live context. An element holds the contexts of one component, so write one around it.");
+      if (lent?.isUsed === false) return `${html.slice(0, tag.end).trimEnd()}${own === "" ? "" : (spareMark(ctx, own) ?? own)}${html.slice(tag.end)}`;
+      for (const link of lent?.links ?? []) {
+        stateOf(ctx).holds(id, link);
+        stateOf(ctx).shares(link);
+      }
       const shared = outer === undefined && inner.length > 0 ? ` data-b="${inner.join(" ")}"` : "";
       const opening = html.slice(0, tag.end).trimEnd();
       // What the component on this root reads is known by now, and with it what the root waits for.
-      const attributes = innermost ?? rootAttributes(ctx, id, ready, load, file, at);
+      const attributes = innermost ?? rootAttributes(ctx, id, lent === undefined ? ready : serialised(), load, file, at);
       const late = data === undefined || json === undefined ? "" : captured(ctx, outer === undefined ? "data-p" : innerCaptures(id), id, withPlaces(json, data), file, at);
       return `${held === undefined ? opening : shareRoot(ctx, opening, held, tag.attributes)}${attributes}${late}${shared}${provides === "" ? "" : ` data-x="${provides}"`}${own === passing ? " " : own}${html.slice(tag.end)}`;
     },
@@ -293,6 +311,7 @@ export function $c(
   offsets: readonly number[],
   load?: string,
   data?: Island,
+  isSpare = false,
 ): string {
   const json = values.length === 0 ? undefined : serialiseAll(ctx, values, file, offsets);
   const at = offsets[0] ?? 0;
@@ -300,7 +319,7 @@ export function $c(
   const component = nameIn(ctx);
   if (component !== undefined) stateOf(ctx).named.set(id, component);
   if (outer === undefined) ownRoot(ctx, id, load);
-  const write = (written: string | undefined): string => (outer === undefined ? rootAttributes(ctx, id, written, load, file, at) : innerAttributes(ctx, outer, id, written, file, at));
+  const write = (written: string | undefined): string => (outer === undefined ? rootAttributes(ctx, id, written, load, file, at) : innerAttributes(ctx, outer, id, written, file, at, false, isSpare));
   if (data === undefined || json === undefined || (data.mode === "auto" && byteLength(json) <= islandFrom)) {
     return write(json);
   }

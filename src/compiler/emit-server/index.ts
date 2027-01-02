@@ -160,7 +160,7 @@ function jsxOutsideComponents(tree: SourceFile, file: string, components: Readon
         end = node.end;
       }
     }
-    if (runeOf(node) === "$id") {
+    if (runeOf(node) === "$id" && !isInHeadless(node)) {
       diagnostics.push(
         refusalOf(
           file,
@@ -174,6 +174,12 @@ function jsxOutsideComponents(tree: SourceFile, file: string, components: Readon
     return undefined;
   });
   return { inTests, outside, outermost };
+}
+
+function isInHeadless(node: Node): boolean {
+  let fn: Node | undefined = node.parent;
+  while (fn !== undefined && !(isFunctionDeclaration(fn) || isArrowFunction(fn) || isFunctionExpression(fn))) fn = fn.parent;
+  return fn !== undefined && /^[A-Z]/.test(functionNameOf(fn) ?? "");
 }
 
 function awaits(root: Node): boolean {
@@ -260,9 +266,11 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
     },
     isShared(attribute: JsxAttribute) {
       const value = attributeValue(attribute);
-      const found = kept.includes(attribute.getStart()) ? marked.get((attribute.parent.parent as JsxTagged).getStart()) : undefined;
-      if (found !== undefined && isPassed(found[0], found[1].marker)) return true;
-      return rowGives.includes(attribute.getStart()) || (value !== undefined && live.some(({ gives }) => gives.some(({ prop, value: given }) => !isHandlerProp(prop) && isAt(value, given))));
+      const found = marked.get((attribute.parent.parent as JsxTagged).getStart());
+      if (found !== undefined && kept.includes(attribute.getStart()) && isPassed(found[0], found[1].marker)) return "true";
+      const isShared = rowGives.includes(attribute.getStart()) || (value !== undefined && live.some(({ gives }) => gives.some(({ prop, value: given }) => !isHandlerProp(prop) && isAt(value, given))));
+      const test = isShared && found !== undefined && isHanded(found[0], found[1].marker) ? /^(.+) \? undefined : $/.exec(ownTest(found[0]))?.[1] : undefined;
+      return isShared ? (test ?? "false") : undefined;
     },
     isSettled(attribute: JsxAttribute) {
       const value = attributeValue(attribute);
@@ -518,7 +526,9 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   };
   const check = (taken: readonly [string, string][], at: Node, test = ""): string => {
     const name = isComponentFunction(at.parent, { pageModule: true }) ? functionNameOf(at.parent) : undefined;
-    return taken.length === 0 ? "" : `, ${test}$takes({ ${taken.map(([prop, text]) => `${propertyKey(prop)}: ${text}`).join(", ")} }, $file, ${at.getStart()}${name === undefined || name.includes("$") ? "" : `, ${literal(name)}`})`;
+    const said = name === undefined || name.includes("$") ? undefined : literal(name);
+    const rests = /^\$own === undefined && (.+) \|\| $/.exec(test)?.[1];
+    return taken.length === 0 ? "" : `, ${test}$takes({ ${taken.map(([prop, text]) => `${propertyKey(prop)}: ${text}`).join(", ")} }, $file, ${at.getStart()}${rests === undefined ? "" : `, ${said ?? "undefined"}, ${rests}, $own !== undefined`}${rests === undefined && said !== undefined ? `, ${said}` : ""})`;
   };
   const componentAround = (range: Range): Node | undefined => components.filter((fn) => isWithin(rangeOf(fn), range)).sort((one, other) => other.getStart() - one.getStart())[0];
   const readsOf = (call: CallExpression): string => {
@@ -534,21 +544,25 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const usedText = (fn: Node): string => {
     const { reflects = [] } = formsAt.get(fn.getStart())?.[0] ?? {};
     const taken = takenOf(fn);
-    const loose = new Set((formsAt.get(fn.getStart()) ?? []).flatMap(({ unforced }) => unforced));
+    const loose = new Map((formsAt.get(fn.getStart()) ?? []).flatMap(({ unforced }) => unforced).map(({ prop, beside }) => [prop, `$own === undefined${beside.map((context) => ` && $rests($ctx, ${context})`).join("")} || `]));
+    const isStill = stillParameter(formsAt.get(fn.getStart()) ?? []) !== "";
+    const testOf = (prop: string): string => loose.get(prop) ?? (isStill && !isHandlerProp(prop) ? "$still || " : "");
     const at = isFunctionLikeDeclaration(fn) ? fn.parameters[0] : undefined;
     const called = [...new Set(handlerMembers.filter(({ range }) => componentAround(range) === fn).map((member) => `, $member($ctx, ${member.text}${memberText(member, member)}`))];
     const shows = (input.model?.components ?? []).some((component) => component.fn.start === fn.getStart() && showsLate(component));
-    return `$ctx.used($file${shippedIn === undefined ? "" : `, ${literal(shippedIn)}`})${shows ? ", $shows($ctx, $got)" : ""}${called.join("")}${at === undefined ? "" : check(taken.filter(([prop]) => !loose.has(prop)), at)}${at === undefined ? "" : check(taken.filter(([prop]) => loose.has(prop)), at, "$own === undefined || ")}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
+    return `$ctx.used($file${shippedIn === undefined ? "" : `, ${literal(shippedIn)}`})${shows ? ", $shows($ctx, $got)" : ""}${called.join("")}${at === undefined ? "" : [...new Set(["", ...loose.values(), "$still || "])].map((test) => check(taken.filter(([prop]) => testOf(prop) === test), at, test)).join("")}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
   };
   // A function written in a component may be called by the build too, which gives it no render context.
   const isInside = (fn: Node): boolean => !isFunctionDeclaration(fn) && components.some(({ body }) => body !== undefined && body !== (fn as ComponentFunction).body && body.getStart() <= fn.getStart() && fn.end <= body.end);
   const placed = new Map([...placedFunctions(tree)].filter(([, name]) => input.named?.includes(name)));
   let resting = false;
+  let keeping = false;
   let feeding = false;
   for (const fn of components) {
     const forms = formsAt.get(fn.getStart()) ?? [];
     const still = stillParameter(forms);
-    if (still !== "") resting = true;
+    if (still !== "" || forms.some(({ unforced }) => unforced.some(({ beside }) => beside.length > 0))) resting = true;
+    if (still.includes("$unheld(")) keeping = true;
     const fed = fedParameter(forms);
     if (fed !== "") feeding = true;
     const written = forms.length === 0 ? "$ctx: RenderContext" : parametersOf(forms, `${data(forms.find(({ island }) => island !== "never")?.island)}${still}${fed}`);
@@ -665,6 +679,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   };
   if (models.some((component) => component.live && component.core === undefined)) e.helpers.add("$c");
   if (resting) e.helpers.add("$rests");
+  if (keeping) e.helpers.add("$unheld");
   if (feeding) e.helpers.add("$fills");
   if (models.some(showsLate)) e.helpers.add("$shows");
   if (handlerMembers.some(({ range }) => componentAround(range) !== undefined)) e.helpers.add("$member");
@@ -825,10 +840,16 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     const element = new Map(component.picks.filter(({ key }) => !key.includes("#")).map(({ tag, key }) => [tag, [key]]));
     e.live = live;
     e.tags = e.tags.map((use) => {
-      const found = isWithin(component.fn, { start: use.opening, end: use.opening }) ? component.picks.find(({ tag }) => use.tag === tag) : undefined;
+      const found = isWithin(component.fn, { start: use.opening, end: use.opening }) && use.inner !== true ? component.picks.find(({ tag }) => use.tag === tag) : undefined;
       return found === undefined ? use : { ...use, names: element.get(found.tag) };
     });
+    const isRowless = component.rowless !== undefined && !awaits(node);
+    if (isRowless) {
+      e.helpers.add("$rowless");
+      out.insert("$rowless(() => ");
+    }
     emitNode(node);
+    if (isRowless) out.insert(`, $file + ":${component.fn.start}", () => [${component.rowless?.join(", ") ?? ""}])`);
     live = before.live;
     shown = before.shown;
     e.live = live;
@@ -997,7 +1018,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     if (nothing !== undefined) {
       const run = once(node, () => {
         e.helpers.add("$bare");
-        out.insert(`${nothing.empty ? "return " : ""}$bare($own, `);
+        out.insert(`${nothing.empty ? "return " : ""}$bare($ctx, $own, `);
         if (nothing.empty) out.insert("undefined");
         else emitNode(node);
         out.insert(`${nothing.guard ? ', "guard"' : ""})${nothing.empty ? ";" : ""}`);

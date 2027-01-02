@@ -8,6 +8,7 @@ export interface TagUse {
   opening: number;
   tag: string;
   names: readonly string[] | undefined;
+  inner?: true;
 }
 
 export interface GivenMember {
@@ -141,7 +142,7 @@ export interface ComponentModel {
   withheld: readonly { at: number; name: string }[];
   takes: readonly Taken[];
   // Props that the browser calls only in a use that passes something.
-  unforced: readonly string[];
+  unforced: readonly { prop: string; beside: readonly string[] }[];
   built: readonly BuiltCall[];
   gives: readonly Given[];
   passive: boolean;
@@ -154,6 +155,7 @@ export interface ComponentModel {
   // What that is, in words that no other use of the component changes. It is empty for the component as it would be alone.
   variant: string;
   picks: readonly TagPick[];
+  rowless?: readonly string[];
   split: SplitRoot | undefined;
   // The build chooses between more than one, or the value of a tag.
   chosen: boolean;

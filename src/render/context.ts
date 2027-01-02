@@ -86,6 +86,8 @@ export interface Outer {
   readonly inner: string[];
   // The component gives state or a handler to the one it returns.
   readonly passes?: boolean;
+  readonly hands?: boolean;
+  readonly lent?: Lent | undefined;
   place(html: string, name: string): string;
 }
 
@@ -100,8 +102,15 @@ export interface Root {
   // Whether it is a template before what the component writes, and no element around it.
   isAnchor?: boolean;
   // Of a component that only holds functions for others: whether a script takes one from it. It is a root only then.
-  lent?: { isUsed: boolean; readonly cuts: number[] };
+  lent?: Lent;
   readonly write?: () => string;
+}
+
+interface Lent {
+  isUsed: boolean;
+  isMoving?: boolean;
+  readonly cuts: number[];
+  readonly links: string[];
 }
 
 // The place of a component that has a `load` and nothing to start itself. It is written only where something inside waits for it.
@@ -116,9 +125,12 @@ const waitedFor = (root: Root): readonly string[] => (root.isAnchor === true ? [
 const isLate = (root: Root | undefined): root is Root => root !== undefined && (root.load !== undefined || root.waits.size > 0);
 
 // The row template that a component is written for: the lists around it, by their place in the source, and whether its new rows get ids.
+export type Seen = Map<string, string[]>;
+
 export interface Template {
   readonly lists: readonly string[];
   readonly ids: boolean;
+  readonly seen?: Seen | undefined;
 }
 
 class Frame implements RenderContext {
@@ -385,7 +397,9 @@ export function settlePlace(ctx: RenderContext, html: string, write: (root: Root
 const lentToken = "\uE000l\uE001";
 const lentPlace = new RegExp(`(<template)?${lentToken}(?: data-x="[^"]*")?(?: data-o="([^"]*)")?(?:></template>)?`, "g");
 // The mark of a child that was left out, which its parent writes again when it is a root after all.
-const markToken = /\uE000([mt])([a-z]+)([0-9]+)\uE001/g;
+const markToken = /(?: (?=\uE000m))?\uE000([mt])([a-z]+)([0-9]+)\uE001/g;
+
+const leftOut = (mark: string, isTemplate: boolean): string => (isTemplate ? `\uE000t${mark}\uE001` : ` \uE000m${mark}\uE001`);
 
 // Whether the parent whose mark is on a component, if any, may be left out as well. The marks of a giver inside itself would be mixed up.
 function isLentBy(around: Root | undefined, giver: string | undefined, own: string | undefined): boolean {
@@ -398,11 +412,33 @@ function isLentBy(around: Root | undefined, giver: string | undefined, own: stri
   return isFound;
 }
 
+function mayLend(ctx: RenderContext, id: string, load: string | undefined, own: string | undefined, gives: boolean): boolean {
+  const { root, names, outer } = frameOf(ctx);
+  return load === undefined && isLentBy(root, gives ? id : undefined, own) && names !== undefined && outer === undefined && !isLate(root);
+}
+
+export function lendOuter(ctx: RenderContext, id: string, load: string | undefined, own: string | undefined, gives: boolean): Lent | undefined {
+  if (!mayLend(ctx, id, load, own, gives)) return undefined;
+  const frame = frameOf(ctx);
+  const lent = { isUsed: false, cuts: [], links: [] };
+  frame.root = { id, load, waits: frame.waits, lent, above: frame.root };
+  return lent;
+}
+
+const ownMark = /^ data-o="([a-z]+[0-9]+)"$/;
+
+export function spareMark(ctx: RenderContext, own: string, isTemplate = false): string | undefined {
+  const mark = ownMark.exec(own)?.[1];
+  return mark !== undefined && isLentBy(frameOf(ctx).root, undefined, own) ? leftOut(mark, isTemplate) : undefined;
+}
+
+export const $unheld = (ctx: RenderContext, own: string | undefined): string | undefined => (own === undefined ? "" : spareMark(ctx, own));
+
 export function $lend(ctx: RenderContext, id: string, load: string | undefined, own: string | undefined, gives: boolean, write: (data?: Island) => string, data?: Island, arrived = true): string {
   const frame = frameOf(ctx);
-  if (!arrived || load !== undefined || !isLentBy(frame.root, gives ? id : undefined, own) || frame.names === undefined || frame.outer !== undefined || isLate(frame.root)) return write(data);
+  if (!arrived || !mayLend(ctx, id, load, own, gives)) return write(data);
   // Its markup is written before its root, so a data island after it comes too late.
-  frame.root = { id, load, waits: frame.waits, lent: { isUsed: false, cuts: [] }, write: () => write(), above: frame.root };
+  frame.root = { id, load, waits: frame.waits, lent: { isUsed: false, cuts: [], links: [] }, write: () => write(), above: frame.root };
   return lentToken;
 }
 
@@ -421,7 +457,7 @@ export function $marks(ctx: RenderContext, part: Part): Part {
   return join([cutAt(page.cuts, false), part, cutAt(page.cuts, true)]);
 }
 
-function settleCuts(html: string, { isUsed, cuts }: NonNullable<Root["lent"]>): string {
+function settleCuts(html: string, { isUsed, cuts }: Lent): string {
   let text = html;
   for (const n of cuts) {
     const [start, end] = [cutAt(n, false), cutAt(n, true)];
@@ -433,6 +469,8 @@ function settleCuts(html: string, { isUsed, cuts }: NonNullable<Root["lent"]>): 
   return text;
 }
 
+const holdsMarks = (html: string, ids: readonly string[]): boolean => ids.some((id) => ["r", "t", "o", "x"].some((kind) => html.includes(` data-${kind}="${id}`)));
+
 export function lentOf(ctx: RenderContext): Root["lent"] {
   const { root, waits } = frameOf(ctx);
   return root?.waits === waits ? root.lent : undefined;
@@ -442,13 +480,13 @@ export function lentOf(ctx: RenderContext): Root["lent"] {
 export function settleLent(ctx: RenderContext, html: string): string {
   const { root } = frameOf(ctx);
   if (root?.lent === undefined) return html;
-  root.lent.isUsed ||= html.includes(` data-o="${root.id}`);
+  root.lent.isUsed ||= html.includes(` data-o="${root.id}`) || holdsMarks(settleCuts(html, { ...root.lent, isUsed: false }), root.lent.links);
   const { isUsed } = root.lent;
   const inner = settleCuts(html, root.lent).replace(markToken, (token, kind: string, id: string, n: string) => {
     if (id !== root.id) return token;
     return !isUsed ? "" : kind === "t" ? `<template data-o="${id}${n}"></template>` : ` data-o="${id}${n}"`;
   });
-  if (!isUsed) return inner.replace(lentPlace, (_, template?: string, own?: string) => (own === undefined ? "" : `\uE000${template === undefined ? "m" : "t"}${own}\uE001`));
+  if (!isUsed) return inner.replace(lentPlace, (_, template?: string, own?: string) => (own === undefined ? "" : leftOut(own, template !== undefined)));
   const [first = "", ...rest] = inner.split(lentToken);
   return first + (root.write?.() ?? "") + rest.join("");
 }
@@ -535,7 +573,7 @@ export function $rests(ctx: RenderContext, context: Context, takes = false): boo
   const found = providerOf(ctx, context);
   if (found === undefined || found.outside || found.still === true) return true;
   const lent = found.root?.lent;
-  if (lent === undefined) return false;
+  if (lent === undefined || lent.isMoving === true) return false;
   if (takes) lent.isUsed = true;
   return !takes;
 }

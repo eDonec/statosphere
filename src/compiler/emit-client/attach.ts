@@ -469,7 +469,7 @@ export function writeAttach(out: Splice, component: ComponentModel, source: stri
   out.glue(component.fn.start);
   out.insert(`export function $${component.name}($root${component.inner ? ", $link = $root" : ""}${isOpen ? ", $cores" : ""}) {\n`);
   if (component.again && component.chosen) out.insert(`${indent}if (!$root) return "${component.id}";\n`);
-  else if (component.inner && component.chosen) out.insert(`${indent}if (!$root.matches("[data-c=${component.id}],[data-b~=${component.id}]")) return;\n`);
+  else if (component.inner && (component.chosen || (component.passive && component.channels.some(({ kind, followed, capture }) => kind === "context" && followed !== undefined && capture === undefined)))) out.insert(`${indent}if (!$root.matches("[data-c=${component.id}],[data-b~=${component.id}]")) return;\n`);
   if (component.core?.live === true) out.insert(`${indent}const $core = {${component.controls.wakes.includes(-1) ? ' dataset: { o: "" } ' : ""}};\n`);
   if (component.removable) out.insert(`${indent}const $me = $instance();\n${indent}const $stop = new AbortController();\n`);
   writeCaptures(out, component, source);

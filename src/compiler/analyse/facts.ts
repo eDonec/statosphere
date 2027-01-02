@@ -71,7 +71,7 @@ import {
 import { isLiveNode } from "./first.ts";
 import { isFunctionLike, ownNodes } from "./components.ts";
 import { formsOf, handsOf, heldBy, type HeldValues, isHeldTag, rootedLeaves, splitAt, type TaggedLeaf } from "./forms.ts";
-import { type ContextMoves, type Follow, followsState, type SitePasses } from "./passes.ts";
+import { type ContextMoves, type Follow, followsState, isHolding, type SitePasses } from "./passes.ts";
 import type { TagValues } from "./index.ts";
 import type { Place } from "./places.ts";
 import type { Results } from "./shapes.ts";
@@ -405,9 +405,10 @@ export const isFollowed = (fact: Own | Fact | undefined): boolean => fact?.kind 
 
 // The place whose value makes a field of a context follow state. The whole value follows where any field does.
 // Of a field that holds a function, only the components that call it in the browser follow it. No reader asks for any.
-export const fieldPlace = (moves: ContextMoves | undefined, field: string, reader?: string): string | undefined => {
+export const fieldPlace = (moves: ContextMoves | undefined, field: string, reader?: string, makers?: ReadonlyMap<string, string>): string | undefined => {
   const called = moves?.functions.get(field);
-  return statePlace(moves, field) ?? (called !== undefined && (reader === undefined || called.readers.has(reader)) ? called.place : undefined);
+  const isApart = reader !== undefined && (moves?.apart.has(reader) === true || (makers !== undefined && [...makers].some(([prop, maker]) => moves?.parts.get(reader)?.get(prop)?.has(maker) === false)));
+  return (isApart ? undefined : statePlace(moves, field)) ?? (called !== undefined && (reader === undefined || called.readers.has(reader)) ? called.place : undefined);
 };
 
 export const statePlace = (moves: ContextMoves | undefined, field: string): string | undefined => {
@@ -416,9 +417,9 @@ export const statePlace = (moves: ContextMoves | undefined, field: string): stri
 };
 
 // A context of the build makes a reader live where one of the fields it reads follows state, and only a value that follows makes a provider live.
-export const makesLive = (fact: Own | Fact | undefined, fields: Iterable<string> | undefined, reader?: string): boolean => {
+export const makesLive = (fact: Own | Fact | undefined, fields: Iterable<string> | undefined, reader?: string, makers?: ReadonlyMap<string, string>): boolean => {
   if (fact?.kind !== "context" || !isFollowed(fact)) return fact?.kind === "store" || (fact?.kind === "context" && fact.live);
-  return [...(fields ?? [])].some((field) => fieldPlace("moves" in fact ? fact.moves : undefined, field, reader) !== undefined);
+  return [...(fields ?? [])].some((field) => fieldPlace("moves" in fact ? fact.moves : undefined, field, reader, makers) !== undefined);
 };
 
 export const isFunctionFact = (fact: Fact | undefined): boolean => fact?.kind === "function" || (fact?.kind === "giving" && fact.callable);
@@ -575,7 +576,8 @@ function finder({ factsOf, fileOf, followedOf, placeOf, movesOf, tagsOf }: Links
     if (fact?.kind !== "component") return fact;
     const { kind, uses, name: declared } = fact;
     const place = placeOf?.(from, declared);
-    const passed = splitFollowed(followedOf(from, declared));
+    const followed = followedOf(from, declared);
+    const passed = splitFollowed(followed);
     const { live, handlers } = passed;
     const forms = fact.leaves === undefined ? 1 + splitAt(place).length : formsOf(fact.leaves, tagsOf?.(from, declared), splitAt(place)).length;
     const reads = (matches: (fact: Fact | undefined, local: string) => boolean) => ({ local, specifier, name: imported }: NamedImport): boolean => {
@@ -583,7 +585,7 @@ function finder({ factsOf, fileOf, followedOf, placeOf, movesOf, tagsOf }: Links
       return target !== undefined && matches(find(target, imported, new Set(seen))?.fact, local);
     };
     const shared = fact.shared || fact.contexts.some(({ name, fields }) => fields.some((field) => fieldPlace(movesOf?.(from, name), field, `${from}\n${declared}`) !== undefined)) || uses.some(reads((read, local) => makesLive(read, fact.consumes.get(local), `${from}\n${declared}`)));
-    return { kind, ...passed, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, calls: place === undefined ? [] : [...place.calls].sort(), several: place?.several ?? [], again: place?.again === true, ends: place?.ends === true, ids: place?.ids === true, heard: place?.heard?.values ?? [], met: place?.heard?.met === true, generics: fact.generics, ...(fact.picks && { picks: fact.picks }), ...(fact.makes && { makes: fact.makes }), asked: place?.asked ?? [], runs: place?.runs ?? [], always: place?.always ?? [], liveness: shared || place?.gives === true || fact.handlers.some(isFunctionIn) || live.length + handlers.length > 0 || place?.linked === true ? "live" : fact.liveness, ...(forms > 1 && { forms }) };
+    return { kind, ...passed, leaf: fact.leaf && !mayGive(from, fact), shared, built: fact.built || uses.some(reads(isBuilt)), file: from, name: declared, late: place?.late === true, calls: place === undefined ? [] : [...place.calls].sort(), several: place?.several ?? [], again: place?.again === true, ends: place?.ends === true, ids: place?.ids === true, heard: place?.heard?.values ?? [], met: place?.heard?.met === true, generics: fact.generics, ...(fact.picks && { picks: fact.picks }), ...(fact.makes && { makes: fact.makes }), asked: place?.asked ?? [], runs: place?.runs ?? [], always: place?.always ?? [], liveness: shared || place?.gives === true || fact.handlers.some(isFunctionIn) || (live.length + handlers.length > 0 && !isHolding(followed)) || place?.linked === true ? "live" : fact.liveness, ...(forms > 1 && { forms }) };
   };
   const find = (from: string, name: string, seen: Set<string>): Found | undefined => {
     const located = locate(from, name, seen);

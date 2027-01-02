@@ -22,7 +22,7 @@ What a host must do, files for hosts, uploading, redirects, the security policy,
 2. Then the rest, with `no-cache`, but not `stato-manifest.json`.
 3. Then delete the pages that are gone. Leave old files in `_stato/`, because open pages still ask for them.
 
-`dist/stato-manifest.json` lists every file with its type, its cache header and its policy, and the redirects, for a tool that uploads. `--emit headers,redirects` writes `_headers` and `_redirects` for hosts that read these files. Redirect pages are then not written. `_headers` holds the cache header and the policy of every page, `_redirects` a line `/movies/ /films/ 301` for each redirect. Both are for a site at the root of its host.
+`dist/stato-manifest.json` lists every file with its type, its cache header and its policy, and the redirects, for a tool that uploads. `--emit headers,redirects` writes `_headers` and `_redirects` for hosts that read these files. Redirect pages are then not written. `_headers` holds the cache header and the policy of every page, `_redirects` the lines `/movies/ /films/ 301` and `/movies /films/ 301` for a redirect from `/movies/`. Both are for a site at the root of its host.
 
 A site in a folder of a host sets `base: "/docs/"`, and the content of `dist/` goes into that folder.
 

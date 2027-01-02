@@ -14,6 +14,7 @@ import {
   isBlock,
   isCaseBlock,
   isCaseClause,
+  isComponentFunction,
   isConditionalExpression,
   isDefaultClause,
   isElementAccessExpression,
@@ -75,6 +76,7 @@ export interface Held {
   props: readonly string[];
   // Every value it can have is one of those above, so it is never `undefined` unless a prop is.
   sure: boolean;
+  open?: true;
   // The components and elements stand for a prop that is not given, as a default or behind `??`.
   spare: boolean;
   // It is what an element is given as, which is an object where the component asks for its type.
@@ -90,6 +92,7 @@ export interface Hand {
   held: Held;
   // Where the tag that takes it starts.
   at: number;
+  order: number;
   // A spread of the props, which hands on every one but these.
   except?: readonly string[];
   rename?: Renaming;
@@ -112,6 +115,11 @@ export function heldBy(tree: SourceFile, given: Node, called = false): Held {
   const props = new Set<string>();
   const seen = new Set<Node>();
   let sure = true;
+  let open = false as boolean;
+  const lose = (): void => {
+    sure = false;
+    open = true;
+  };
   const add = (found: Named): void => {
     components.set(JSON.stringify(found), found);
   };
@@ -119,7 +127,7 @@ export function heldBy(tree: SourceFile, given: Node, called = false): Held {
     const object = unwrapAll(node);
     const value = isIdentifier(object) ? initialOf(object) : object;
     const literal = value && unwrapAll(value);
-    sure = false;
+    lose();
     if (literal === undefined || !isObjectLiteralExpression(literal)) return;
     for (const entry of literal.properties) {
       const found = entryOf(entry);
@@ -135,6 +143,10 @@ export function heldBy(tree: SourceFile, given: Node, called = false): Held {
     const node = unwrapAll(from);
     if (seen.has(node)) return;
     seen.add(node);
+    if ([SyntaxKind.NullKeyword, SyntaxKind.FalseKeyword, SyntaxKind.TrueKeyword].includes(node.kind) || (isIdentifier(node) && node.text === "undefined")) {
+      sure = false;
+      return;
+    }
     if (called && elementTags.has(node)) return;
     const given = elementTags.has(node) ? node.getText() : undefined;
     if (given !== undefined && elementName.test(given)) {
@@ -150,6 +162,7 @@ export function heldBy(tree: SourceFile, given: Node, called = false): Held {
     else if (isBinaryExpression(node)) {
       const kind = node.operatorToken.kind;
       sure = false;
+      if (![SyntaxKind.BarBarToken, SyntaxKind.QuestionQuestionToken, SyntaxKind.AmpersandAmpersandToken].includes(kind)) open = true;
       if (kind === SyntaxKind.BarBarToken || kind === SyntaxKind.QuestionQuestionToken) visit(node.left);
       if ([SyntaxKind.BarBarToken, SyntaxKind.QuestionQuestionToken, SyntaxKind.AmpersandAmpersandToken].includes(kind)) visit(node.right);
     } else if (isIdentifier(node)) {
@@ -160,7 +173,7 @@ export function heldBy(tree: SourceFile, given: Node, called = false): Held {
         const pattern = declaration.name;
         const element = isObjectBindingPattern(pattern) ? pattern.elements.find(({ name }) => name !== undefined && isIdentifier(name) && name.text === node.text) : undefined;
         if (element !== undefined && isBindingElement(element) && element.initializer !== undefined) visit(element.initializer);
-        else if (prop === undefined) sure = false;
+        else if (prop === undefined) lose();
         return;
       }
       const imported = declaration === undefined ? importedAs(tree, node.text) : undefined;
@@ -171,7 +184,7 @@ export function heldBy(tree: SourceFile, given: Node, called = false): Held {
         const value = initialOf(node);
         const own = value ?? (declaration === undefined ? tree.statements.find((statement) => isFunctionDeclaration(statement) && statement.name?.text === node.text) : undefined);
         if (own !== undefined) visit(own);
-          else sure = false;
+        else lose();
       }
     } else if (isPropertyAccessExpression(node)) {
       const prop = propAt(node);
@@ -181,12 +194,12 @@ export function heldBy(tree: SourceFile, given: Node, called = false): Held {
       else if (space !== undefined) add({ specifier: space.specifier, name: node.name.text });
       else values(expression, node.name.text);
     } else {
-      sure = false;
+      lose();
       if (isElementAccessExpression(node)) values(node.expression);
     }
   };
   visit(given);
-  return { components: [...components.values()], elements: [...elements], props: [...props], sure, spare: props.size === 1 && isSpare(given, initialOf), ...(elementTags.has(unwrapAll(given)) && { element: true as const }), ...(called && { called: true as const }) };
+  return { components: [...components.values()], elements: [...elements], props: [...props], sure, ...(open && { open: true as const }), spare: props.size === 1 && isSpare(given, initialOf), ...(elementTags.has(unwrapAll(given)) && { element: true as const }), ...(called && { called: true as const }) };
 }
 
 // Whether the text of a tag is a prop with a default: `as: Tag = Button`, or `as ?? Button`.
@@ -360,22 +373,38 @@ export function handsOf(tree: SourceFile, opening: JsxTagged): Hand[] {
   const { tagName } = opening;
   const space = isPropertyAccessExpression(tagName) && isIdentifier(tagName.expression) ? namespaceImports(tree).find(({ local }) => local === (tagName.expression as { text?: string }).text) : undefined;
   const to = space !== undefined && isPropertyAccessExpression(tagName) ? { specifier: space.specifier, name: tagName.name.text } : (importedAs(tree, tag) ?? { local: tag });
-  const written = opening.attributes.properties.filter(isJsxAttribute).map(jsxAttributeName);
+  const { properties } = opening.attributes;
   const [child, second] = isJsxElement(opening.parent) ? significant(opening.parent.children) : [];
   const inside = child !== undefined && second === undefined && isJsxExpression(child.node) ? child.node.expression : undefined;
-  const between: Hand[] = inside === undefined || isEmpty(heldBy(tree, inside)) ? [] : [{ to, prop: "children", held: heldBy(tree, inside), at: opening.getStart() }];
-  return [...between, ...opening.attributes.properties.flatMap((attribute): Hand[] => {
+  const between: Hand[] = inside === undefined || isEmpty(heldBy(tree, inside)) ? [] : [{ to, prop: "children", held: heldBy(tree, inside), at: opening.getStart(), order: properties.length }];
+  return [...between, ...properties.flatMap((attribute, order): Hand[] => {
     if (isJsxSpreadAttribute(attribute)) {
       const base = propsBase(attribute.expression);
-      return base === undefined ? [] : [{ to, prop: "", held: { components: [], elements: [], props: [], sure: false, spare: false }, at: opening.getStart(), except: [...base.except, ...(base.rename?.from === undefined && base.rename?.to === undefined ? written : [])], ...(base.rename !== undefined && { rename: base.rename }) }];
+      return base === undefined ? [] : [{ to, prop: "", held: { components: [], elements: [], props: [], sure: false, spare: false }, at: opening.getStart(), order, except: [...base.except, ...(base.rename?.from === undefined && base.rename?.to === undefined ? properties.slice(order).filter(isJsxAttribute).map(jsxAttributeName) : [])], ...(base.rename !== undefined && { rename: base.rename }) }];
     }
     const value = isJsxAttribute(attribute) ? attributeValue(attribute) : undefined;
     if (value === undefined || !isJsxAttribute(attribute)) return [];
     const held = heldBy(tree, value);
     const isNamed = isIdentifier(unwrapAll(value)) || isPropertyAccessExpression(unwrapAll(value));
-    return isEmpty(held) && !isNamed ? [] : [{ to, prop: jsxAttributeName(attribute), held, at: opening.getStart() }];
+    return isEmpty(held) && !isNamed ? [] : [{ to, prop: jsxAttributeName(attribute), held, at: opening.getStart(), order }];
   })];
 }
+
+export interface WrittenName {
+  name: string;
+  order: number;
+  isSettled: boolean;
+}
+
+export const namesWritten = (tree: SourceFile, { attributes, parent }: JsxTagged): WrittenName[] => [
+  ...attributes.properties.flatMap((attribute, order): WrittenName[] => {
+    if (!isJsxAttribute(attribute)) return [];
+    const value = attributeValue(attribute);
+    const held = value === undefined || isStringLiteral(unwrapAll(value)) || isNumericLiteral(unwrapAll(value)) ? undefined : heldBy(tree, value);
+    return [{ name: jsxAttributeName(attribute), order, isSettled: held === undefined || (isEmpty(held) && held.open !== true) }];
+  }),
+  ...(isJsxElement(parent) && parent.openingElement.attributes === attributes && significant(parent.children).length > 0 ? [{ name: "children", order: attributes.properties.length, isSettled: false }] : []),
+];
 
 // The attributes that hold markup, which a component may write or add to.
 export function giftsOf(tree: SourceFile, opening: JsxTagged): Hand[] {
@@ -383,14 +412,20 @@ export function giftsOf(tree: SourceFile, opening: JsxTagged): Hand[] {
   const { tagName } = opening;
   const space = isPropertyAccessExpression(tagName) && isIdentifier(tagName.expression) ? namespaceImports(tree).find(({ local }) => local === (tagName.expression as { text?: string }).text) : undefined;
   const to = space !== undefined && isPropertyAccessExpression(tagName) ? { specifier: space.specifier, name: tagName.name.text } : (importedAs(tree, jsxTagName(opening)) ?? { local: jsxTagName(opening) });
-  return opening.attributes.properties.filter(isJsxAttribute).flatMap((attribute) => {
-    const value = attributeValue(attribute);
-    return value !== undefined && holdsMarkup(value) ? [{ to, prop: jsxAttributeName(attribute), held: { components: [], elements: [], props: [], sure: false, spare: false }, at: opening.getStart() }] : [];
+  return opening.attributes.properties.flatMap((attribute, order) => {
+    const value = isJsxAttribute(attribute) ? attributeValue(attribute) : undefined;
+    return isJsxAttribute(attribute) && value !== undefined && holdsMarkup(value) ? [{ to, prop: jsxAttributeName(attribute), held: { components: [], elements: [], props: [], sure: false, spare: false }, at: opening.getStart(), order }] : [];
   });
 }
 
 export function heldTagsIn(tree: SourceFile, root: Node): string[] {
-  return [...new Set(jsxOpenings(root).filter((opening) => isHeldTag(tree, opening)).map(jsxTagName))];
+  return [...new Set(jsxOpenings(root).filter((opening) => isHeldTag(tree, opening) && !isInnerName(opening)).map(jsxTagName))];
+}
+
+export function isInnerName({ tagName }: JsxTagged): boolean {
+  let node = isIdentifier(tagName) ? declarationAround(tagName) : undefined;
+  while (node !== undefined && !isFunctionLikeDeclaration(node)) node = node.parent;
+  return node !== undefined && !isComponentFunction(node, { pageModule: true });
 }
 
 // The values of the tags of one component, and where it has several, the places of those that a use gives together.
@@ -461,7 +496,7 @@ function tagTestOf(opening: JsxTagged): TagTest | undefined {
 function testedIn(root: Node, tags: readonly string[]): Record<string, TagTest> {
   const openings = jsxOpenings(root);
   return Object.fromEntries(tags.flatMap((tag) => {
-    const own = openings.filter((opening) => jsxTagName(opening) === tag);
+    const own = openings.filter((opening) => jsxTagName(opening) === tag && !isInnerName(opening));
     if (own.some((opening) => (isJsxSelfClosingElement(opening) ? opening : opening.parent) === unwrapAll(root))) return [];
     const tests = own.map(tagTestOf);
     const [first] = tests;

@@ -17,9 +17,14 @@ function headers({ files }: Manifest, { base, assetsDir }: { base: string; asset
   return rules.map(([path, lines]) => `${path}\n${lines.map((line) => `  ${line}\n`).join("")}`).join("");
 }
 
+function redirects({ redirects: all }: Manifest, { urls }: { urls: "directory" | "file" }): string {
+  const formsOf = (from: string): string[] => (urls === "file" || from.endsWith(".html") ? [from] : [from, from.endsWith("/") ? from.slice(0, -1) : `${from}/`]);
+  return all.flatMap(({ from, to, status }) => formsOf(from).map((path) => `${path} ${to} ${status}\n`)).join("");
+}
+
 export const hostFiles = {
   headers: { path: "_headers", write: headers },
-  redirects: { path: "_redirects", write: ({ redirects }: Manifest) => redirects.map(({ from, to, status }) => `${from} ${to} ${status}\n`).join("") },
+  redirects: { path: "_redirects", write: redirects },
 } as const;
 
 export type HostFile = keyof typeof hostFiles;

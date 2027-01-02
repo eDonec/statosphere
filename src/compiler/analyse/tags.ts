@@ -33,6 +33,7 @@ import { isLiveNode } from "./first.ts";
 import type { TagKind, Type } from "../ts/queries.ts";
 import { contains, liveComponents, reportAt, retryOnce, typesOf, type Work } from "./index.ts";
 import { isFailedTag } from "./failed.ts";
+import { isInnerName } from "./forms.ts";
 import type { TagUse } from "./model.ts";
 
 const elementName = /^[a-z][a-z0-9:._-]*$/;
@@ -147,11 +148,12 @@ function nameTags(work: Work, openings: readonly JsxTagged[], types: ReadonlyMap
     const type = asked[index] as Type;
     const kind = kinds[index] as TagKind;
     const at = opening.getStart();
-    if (slotUses.has(opening) || kind === "component" || kind === "either") return { opening: at, tag: jsxTagName(opening), names: undefined };
-    if (typeof kind !== "string" && kind.every((name) => elementName.test(name))) return { opening: at, tag: jsxTagName(opening), names: kind };
+    const use = { opening: at, tag: jsxTagName(opening), ...(isInnerName(opening) && { inner: true as const }) };
+    if (slotUses.has(opening) || kind === "component" || kind === "either") return { ...use, names: undefined };
+    if (typeof kind !== "string" && kind.every((name) => elementName.test(name))) return { ...use, names: kind };
     if (!isFailedTag(work, opening)) reportTag(work, opening, { kind: "type", type: session.typeToString(type) });
     work.failed.tags.add(at);
-    return { opening: at, tag: jsxTagName(opening), names: undefined };
+    return { ...use, names: undefined };
   });
 }
 

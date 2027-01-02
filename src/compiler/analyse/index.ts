@@ -267,6 +267,7 @@ export interface ComponentSyntax {
   captureNodes: Map<Capture, Node>;
   captureElements: Map<Capture, Node>;
   captureFields: Map<Capture, CapturedFields>;
+  captureNarrowed: Map<Capture, readonly Node[]>;
   unbounded: boolean;
   loopIndex: Map<Node, { name: string; reads: Range[] }>;
   marked: Map<Node, number>;
@@ -318,7 +319,7 @@ export interface ComponentWork {
   unmixed: { at: number; name: string }[];
   withheld: { at: number; name: string }[];
   takes: TakenWork[];
-  unforced: readonly string[];
+  unforced: readonly { prop: string; beside: readonly string[] }[];
   built: BuiltCall[];
   gives: Given[];
   passive: boolean;
@@ -340,6 +341,7 @@ export interface ComponentWork {
   variant: string;
   forms: number;
   picks: TagPick[];
+  rowless?: readonly string[];
   facts: ReadonlyMap<string, ComponentFact>;
   split: SplitRoot | undefined;
   chosen: boolean;
@@ -377,6 +379,7 @@ export interface Work {
   hidden: Set<Node>;
   // The props that a use gives where it gets the form of a component that this pass compiles.
   needs: Map<Node, readonly string[]>;
+  makers: Map<ComponentFunction, Map<string, string>>;
   // Where the plain constants start that follow a live prop, and so are compiled as `$derived`. A pass that finds one more is run again.
   derive: Set<number>;
   // The places of values whose type says that they are functions, for the next pass.
@@ -679,7 +682,7 @@ function unite(found: readonly (readonly Range[])[]): Range[] {
 function uniteTags(models: readonly ModuleModel[]): TagUse[] {
   const found = new Map<number, TagUse>();
   for (const { tags, components } of models) {
-    const isPicked = ({ opening, tag }: TagUse): boolean => components.some(({ fn, picks }) => fn.start <= opening && opening < fn.end && picks.some((pick) => pick.tag === tag));
+    const isPicked = ({ opening, tag, inner }: TagUse): boolean => inner !== true && components.some(({ fn, picks }) => fn.start <= opening && opening < fn.end && picks.some((pick) => pick.tag === tag));
     for (const use of tags) if (found.get(use.opening)?.names === undefined) found.set(use.opening, isPicked(use) ? { ...use, names: undefined } : use);
   }
   return [...found.values()].sort((one, other) => one.opening - other.opening);
@@ -724,6 +727,7 @@ function startWork(input: AnalyseInput, form: number, hidden: Set<Node>): Work {
     form,
     hidden,
     needs: new Map(),
+    makers: new Map(),
     tags: [],
     fetched: undefined,
     always: undefined,

@@ -1,11 +1,11 @@
 import { dataVForm, iterationCaptures } from "../analyse/captures.ts";
-import { markerOf } from "../analyse/ids.ts";
+import { isPassed, markerOf } from "../analyse/ids.ts";
 import type { Capture, Channel, ChannelField, ComponentModel, MarkedElement, Picked, Range } from "../analyse/model.ts";
 import { isHandlerName } from "../ts/nodes.ts";
 import type { Splice } from "../splice.ts";
 import { literal, type Piece } from "./jsx.ts";
 
-function copyChain(out: Splice, source: string, range: Range, optional: boolean): void {
+function copyChain(out: Splice, source: string, range: Range, optional: boolean, absent = false): void {
   const text = source.slice(range.start, range.end);
   let cursor = 0;
   let links = 0;
@@ -16,12 +16,12 @@ function copyChain(out: Splice, source: string, range: Range, optional: boolean)
     links += 1;
   }
   out.copy(range.start + cursor, range.end);
-  if (links > 0 && !optional) out.insert(" ?? null");
+  if ((links > 0 || absent) && !optional) out.insert(" ?? null");
 }
 
 export const idName = (start: number): string => `$id_${start}`;
 
-function writeCapture(out: Splice, helpers: Set<string>, source: string, { expression, pick, built, optional, id, written, open, text, called }: Capture): void {
+function writeCapture(out: Splice, helpers: Set<string>, source: string, { expression, pick, built, optional, id, written, open, text, called, absent }: Capture): void {
   if (optional) openMaybe(out, helpers);
   if (pick !== undefined) {
     helpers.add("$pick");
@@ -39,7 +39,7 @@ function writeCapture(out: Splice, helpers: Set<string>, source: string, { expre
   } else if (id === true) out.insert(idName(expression.start));
   else if (text !== undefined) out.insert(text, expression.start);
   else if (built) out.copy(expression.start, expression.end);
-  else copyChain(out, source, expression, optional);
+  else copyChain(out, source, expression, optional, absent);
   if (pick !== undefined) out.insert(`, ${JSON.stringify(pick.fields)}${pick.each ? ", true" : ""})`);
   if (optional) closeMaybe(out, open);
 }
@@ -80,7 +80,7 @@ export function markerParts(
     });
   }
   const unmarked = name === "data-o" ? undefined : unmarkedTest(component);
-  const marks = name === "data-r" && lends(component) ? parts.map((part) => cut(out, helpers, part)) : parts;
+  const marks = name === "data-r" && (lends(component) || isSpare(component)) ? parts.map((part) => cut(out, helpers, part)) : parts;
   return unmarked === undefined ? marks : marks.map((part) => unless(out, unmarked, part));
 }
 
@@ -109,11 +109,14 @@ const isPlainRow = (component: ComponentModel): boolean => component.inRows && f
 
 export const stillTest = (component: ComponentModel): string => (followedContexts(component).length > 0 ? "$still" : component.inRows ? "!$own" : "$own === undefined");
 
+const mayKeep = (component: ComponentModel): boolean => component.takes.length > 0 && !component.inRows && component.takes.every(({ prop }) => !isHandlerName(prop)) && [component.receives, component.gives, component.handlers].every(({ length }) => length === 0);
+
 export function stillParameter(forms: readonly ComponentModel[]): string {
   const found = forms.filter(({ passive }) => passive);
   const tests = new Set(found.flatMap(followedContexts).map(({ name, context }) => `$rests($ctx, ${context ?? name})`));
   if (tests.size === 0) return "";
-  return `, $still = ${[...(found.some(isOwned) ? ["$own === undefined"] : []), ...tests].join(" && ")}`;
+  const owned = found.filter(isOwned);
+  return `, $still = ${[...(owned.length === 0 ? [] : [owned.every(mayKeep) ? "$unheld($ctx, $own) !== undefined" : "$own === undefined"]), ...tests].join(" && ")}`;
 }
 
 // Whether each context that this component reads has the values of its fields.
@@ -176,6 +179,8 @@ function lends({ holding, island, inRows, passive, takes, states, channels, give
   return !inRows && (island === "never" || island === "auto") && own.every(({ length }) => length === 0) && ((channels.length > 0 && !passive) || [...takes, ...gives].some(({ prop }) => !isHandlerName(prop))) && channels.every(({ kind }) => kind === "provider");
 }
 
+const isSpare = ({ inner, passive, channels, captures }: ComponentModel): boolean => inner && passive && channels.length === 0 && captures.every(({ scope }) => scope !== "instance");
+
 export function rootPart(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): readonly Piece[] {
   const ids = component.channels.filter(({ kind }) => kind === "provider").map(({ id }) => id);
   const unmarked = unmarkedTest(component);
@@ -197,7 +202,7 @@ export function rootPart(out: Splice, helpers: Set<string>, component: Component
   return [
     unmarked === undefined ? root : unless(out, unmarked, root, component.passive && component.mayHold && !component.rootless ? place : undefined),
     ids.length === 0 ? "" : unmarked === undefined ? scopes : unless(out, unmarked, scopes),
-    ...(component.receives.length + component.takes.length === 0 ? [] : [() => out.insert('$own ?? ""')]),
+    ...(component.receives.length + component.takes.length === 0 ? [] : [() => out.insert(component.passive && unmarked === "$still" && mayKeep(component) ? '($still ? $unheld($ctx, $own) : $own) ?? ""' : '$own ?? ""')]),
   ];
 }
 
@@ -216,9 +221,14 @@ export function writeOuter(out: Splice, helpers: Set<string>, component: Compone
   const ids = component.channels.filter(({ kind }) => kind === "provider").map(({ id }) => id);
   writeRoot(out, helpers, component, source, "$q");
   const owned = component.receives.length + component.takes.length > 0;
-  if (ids.length > 0 || owned) out.insert(`, ${literal(ids.join(" "))}`);
-  if (owned) out.insert(", $own");
-  if (component.island === "late") out.insert(`${ids.length > 0 || owned ? "" : ', ""'}${owned ? "" : ', ""'}, $data`);
+  const isLent = lends(component);
+  const last = component.island === "late" ? "$data" : isLent || component.link ? "undefined" : undefined;
+  if (ids.length > 0 || owned || last !== undefined) out.insert(`, ${literal(ids.join(" "))}`);
+  if (owned || last !== undefined) out.insert(owned ? ", $own" : ', ""');
+  if (last !== undefined) out.insert(`, ${last}`);
+  if (isLent) out.insert(`, ${firstsOf(component.channels) !== 0 ? "$got ? " : ""}${component.gives.length > 0}${firstsOf(component.channels) !== 0 ? " : undefined" : ""}`);
+  if (component.link) out.insert(', "link"');
+  if ((isLent || component.link) && isPassed(component, -1)) out.insert(", true");
   out.insert(passes ? "))" : ")");
 }
 
@@ -279,4 +289,5 @@ function writeRoot(out: Splice, helpers: Set<string>, component: ComponentModel,
     if (waits) out.insert(" : null");
   });
   out.insert(`], [${captures.map((capture) => capture.offset).join(", ")}], $load${component.island === "never" || component.island === "late" ? "" : ", $data"}`);
+  if (helper === "$c" && isSpare(component)) out.insert(`${component.island === "never" || component.island === "late" ? ", undefined" : ""}, true`);
 }

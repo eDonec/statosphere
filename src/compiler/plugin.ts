@@ -672,9 +672,9 @@ function setupServer(build: PluginBuild, options: ServerPluginOptions, { cache, 
       };
     };
     const found = {
-      placedIn: byName(site.places, (name, components) => JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { gives, written, unused, asked, always, runs, gets, inner, linked, late, unfed, deep, holds, hideable, several, apart, through, split, rowed, ends, ids, again, controls, away, calls, heard, filled }]) => [component, gives, unused, asked, always, runs, [...gets].sort(), [...written].sort((a, b) => a - b), inner, linked, late, unfed, deep, holds, hideable, several, apart, through, [...split], rowed, ends, ids, again, away, [...calls].sort(), heard, filled, ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])),
+      placedIn: byName(site.places, (name, components) => JSON.stringify([name, ...[...components].sort(([a], [b]) => (a < b ? -1 : 1)).map(([component, { gives, written, unused, asked, always, calledWith, runs, gets, inner, linked, late, unfed, deep, holds, hideable, several, apart, through, split, rowed, ends, ids, again, controls, away, calls, heard, filled }]) => [component, gives, unused, asked, always, calledWith, runs, [...gets].sort(), [...written].sort((a, b) => a - b), inner, linked, late, unfed, deep, holds, hideable, several, apart, through, [...split], rowed, ends, ids, again, away, [...calls].sort(), heard, filled, ...[...controls].sort(([a], [b]) => (a < b ? -1 : 1))])])),
       liveIn: byName(site.live, (name, components) => JSON.stringify([name, ...[...components].map(([component, props]) => [component, ...[...props].map(([prop, { handler, moves, given, settled, echo, text }]) => [prop, handler, moves === true, settled, echo === true, text === true, ...[...given].sort()])])])),
-      movingIn: byName(site.contexts, (name, named) => JSON.stringify([name, ...[...named].map(([context, { fields, fixed, first, unread, written, functions, asked }]) => [context, [...asked].sort(), [...fields.keys()].sort(), [...first].sort(), [...unread].sort(), [...written].sort(), [...functions].map(([field, { readers }]) => [field, ...[...readers].map((reader) => toRootPath(root, reader)).sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)), ...[...fixed.keys()].sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1))])),
+      movingIn: byName(site.contexts, (name, named) => JSON.stringify([name, ...[...named].map(([context, { fields, fixed, first, unread, written, functions, asked, apart, parts }]) => [context, [...asked].sort(), [...apart].map((reader) => toRootPath(root, reader)).sort(), [...parts].map(([reader, tags]) => [toRootPath(root, reader), [...tags].map(([prop, found]) => [prop, [...found].map((one) => toRootPath(root, one)).sort()])]), [...fields.keys()].sort(), [...first].sort(), [...unread].sort(), [...written].sort(), [...functions].map(([field, { readers }]) => [field, ...[...readers].map((reader) => toRootPath(root, reader)).sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)), ...[...fixed.keys()].sort()]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1))])),
     };
     texts.set(site, found);
     return found;
@@ -1193,7 +1193,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
   };
   const storesOf = (file: string, path: string): Analysis | undefined => {
     const tree = session.tree(path);
-    if (!tree.text.includes("$store")) return undefined;
+    if (!tree.text.includes("$store") && !tree.text.includes("$context")) return undefined;
     const analysis = analyse({ file, root, srcDir: options.srcDir, tree, session, queries: options.queries, pageModule: false });
     options.diagnostics.push(...analysis.diagnostics);
     return analysis.diagnostics.some(({ severity }) => severity === "error") ? undefined : analysis;
@@ -1234,7 +1234,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     const analysis = options.models().get(file) ?? analyseStores(file, path);
     if (analysis === undefined) return undefined;
     const { model, source } = analysis;
-    if (!hasVariant(model)) return undefined;
+    if (!hasVariant(model) && model.contexts.length === 0) return undefined;
     const names = splitNames(file);
     const variants = emitted.get(analysis) ?? new Map<string, string>();
     emitted.set(analysis, variants);
@@ -1248,7 +1248,7 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
       contents = options.sourceMaps === true ? withSourceMap(basename(path), source, code, ranges) : code;
       variants.set(variant, contents);
     }
-    return { contents, loader: "ts", resolveDir };
+    return { contents, loader: !hasVariant(model) && path.endsWith("x") ? "tsx" : "ts", resolveDir };
   };
 
   const { beside = new Map<string, PlainFile | undefined>() } = options;

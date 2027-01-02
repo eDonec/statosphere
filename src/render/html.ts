@@ -1,6 +1,6 @@
 import ss1001 from "../compiler/diagnostics/ss1001.ts";
 import ss2006 from "../compiler/diagnostics/ss2006.ts";
-import { asWritten, enter, lentOf, mayStartAlone, type Outer, type TagPlace, type RenderContext, RenderProblem, settleLent, stateOf, waitAt, waitingAt } from "./context.ts";
+import { asWritten, enter, lentOf, mayStartAlone, type Outer, type TagPlace, type RenderContext, RenderProblem, settleLent, stateOf, spareMark, waitAt, waitingAt } from "./context.ts";
 import { settled } from "./serialize.ts";
 import { awaitUse, tagOf } from "./slot.ts";
 import { $tag } from "./spread.ts";
@@ -150,12 +150,13 @@ export function $y(helper: Helper, ...args: readonly unknown[]): Part {
 }
 
 // Carries the mark of a parent where nothing here is live: on the element there is, or on a template before what is none.
-export function $bare(own: string | undefined, value: unknown, kind?: "element" | "guard"): unknown {
+export function $bare(ctx: RenderContext, own: string | undefined, value: unknown, kind?: "element" | "guard"): unknown {
   if (own === undefined || own === "" || (kind === "guard" && value instanceof Html)) return value;
   return new Html(
     map($t(value), (html) => {
       const end = kind === "element" ? /^<[^\s/>]+/.exec(html)?.[0].length : undefined;
-      return end === undefined ? `<template${own}></template>${html}` : html.slice(0, end) + own + html.slice(end);
+      const spare = spareMark(ctx, own, end === undefined);
+      return end === undefined ? `${spare ?? `<template${own}></template>`}${html}` : html.slice(0, end) + (spare ?? own) + html.slice(end);
     }),
   );
 }

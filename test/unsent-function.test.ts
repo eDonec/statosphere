@@ -1,6 +1,7 @@
-import { deepEqual, rejects } from "node:assert/strict";
+import { deepEqual, match, rejects } from "node:assert/strict";
 import { describe, it } from "node:test";
 import { build } from "../src/build/index.ts";
+import { explain } from "../src/cli/commands/explain.ts";
 import { devFiles } from "./helpers/dev-site.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
@@ -44,4 +45,52 @@ describe("an error in a hidden side", () => {
   };
   it("of the compiler has no advice about values", failing("<p {...extra}>a</p>", /`<p>` in this branch could not be rendered: src\/pages\/index\.tsx:\d+:\d+: The spread on this `<p>` holds the attribute `className`\. The name in HTML is `class`\.(?!.*must have a value)/));
   it("of the author has it", failing("<p>{user.name}</p>", /SS2080 {2}src\/pages\/index\.tsx:\d+:\d+\n`<p>` in this branch could not be rendered: Cannot read properties of null.* must have a value while it is hidden too/));
+});
+
+describe("a function beside a context that follows", () => {
+  const point = `const Point = $context<{ index: number }>();
+const Size = $context<{ width: number }>();
+function Tip({ children }: { children: JSX.Element }) { let at = $state(0); return <div><button type="button" onClick={() => (at += 1)}>Next</button><Point.Provider value={{ index: at }}>{children}</Point.Provider></div>; }
+type Given = { textOf?: (said: string) => string };
+function Leaf({ textOf }: Given) { const { index } = $use(Point); return <p>{textOf ? textOf(String(index)) : "none"}</p>; }
+`;
+  const secret = 'import { readFileSync } from "node:fs";\n';
+  const built = '(said) => `${said}${readFileSync("package.json", "utf8").length > 0 ? "!" : "?"}`';
+  const compile = async (name: string, source: string, asked: string[] = []): Promise<{ codes: string[]; said: string }> => {
+    const site = `unsent-function-${process.pid}-${name}`;
+    const said: string[] = [];
+    try {
+      const root = writeSite(site, { ...devFiles, "package.json": "{}", "src/pages/index.tsx": source });
+      const { diagnostics } = await build({ root });
+      if (asked.length > 0) await explain(root, asked, {}, { out: (line) => said.push(line), err: (line) => said.push(line) });
+      return { codes: diagnostics.map(({ code }) => code), said: said.join("\n") };
+    } finally {
+      removeSite(site);
+    }
+  };
+
+  it("is still checked in a use where the build keeps it", async () => {
+    const source = `${point}export default function Page() { return <main><Tip><Leaf textOf={(said) => said + "!"} /></Tip><Point.Provider value={{ index: 7 }}><Leaf textOf={(said) => said + "?"} /></Point.Provider></main>; }\n`;
+    const { codes, said } = await compile("kept", source, ["Leaf"]);
+    deepEqual(codes, []);
+    match(said, /\$own === undefined && \$rests\(\$ctx, Point\) \|\| \$takes\(\{ textOf: textOf \}, \$file, \d+, "Leaf", \$rests\(\$ctx, Point\), \$own !== undefined\)/);
+  });
+
+  it("counts as sent by a component only where that one was given it for the browser", async () => {
+    const source = `${point}function Mid({ textOf }: Given) { return <section><Leaf textOf={textOf} /></section>; }
+export default function Page() { return <main><Tip><Mid textOf={(said) => said + "!"} /></Tip></main>; }\n`;
+    const { codes, said } = await compile("sent", source, ["Mid"]);
+    deepEqual(codes, []);
+    match(said, /textOf: \$gives\(textOf, \$own === undefined\)/);
+  });
+
+  const inside = `${secret}${point}const Start = $context<{ first: number }>();
+const Hold = ({ tone, children }: { tone: number; children: JSX.Element }) => <b title={String(tone)}><Point.Provider value={{ index: 7 }}>{children}</Point.Provider></b>;
+function Mid({ textOf }: Given) { const { width } = $use(Size); const { first } = $use(Start); return <section title={String(width)}><Hold tone={first}><Leaf textOf={textOf} /></Hold></section>; }
+function Sizes({ children }: { children: JSX.Element }) { let width = $state(0); return <div><button type="button" onClick={() => (width += 1)}>Wider</button><Size.Provider value={{ width }}>{children}</Size.Provider></div>; }
+function Starts({ children }: { children: JSX.Element }) { let first = $state(0); return <div><button type="button" onClick={() => (first += 1)}>Later</button><Start.Provider value={{ first }}>{children}</Start.Provider></div>; }
+export default function Page() { return <main><Tip><Leaf /></Tip><Sizes><Starts><Mid /></Starts></Sizes><Start.Provider value={{ first: 7 }}><Sizes><Mid textOf={${built}} /></Sizes></Start.Provider></main>; }\n`;
+  it("stays in the build below a provider that stands still, whatever else its component reads", async () => {
+    deepEqual((await compile("still", inside)).codes, []);
+  });
 });
