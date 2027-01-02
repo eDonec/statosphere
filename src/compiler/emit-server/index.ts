@@ -176,7 +176,6 @@ function jsxOutsideComponents(tree: SourceFile, file: string, components: Readon
   return { inTests, outside, outermost };
 }
 
-// `findHeadless` says what such a function lacks.
 function isInHeadless(node: Node): boolean {
   let fn: Node | undefined = node.parent;
   while (fn !== undefined && !(isFunctionDeclaration(fn) || isArrowFunction(fn) || isFunctionExpression(fn))) fn = fn.parent;
@@ -542,7 +541,6 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     const { reflects = [] } = formsAt.get(fn.getStart())?.[0] ?? {};
     const taken = takenOf(fn);
     const loose = new Set((formsAt.get(fn.getStart()) ?? []).flatMap(({ unforced }) => unforced));
-    // Where nothing that it follows can change there is no script that takes a function to write with. A handler has to reach the browser all the same.
     const isStill = stillParameter(formsAt.get(fn.getStart()) ?? []) !== "";
     const testOf = (prop: string): string => (loose.has(prop) ? "$own === undefined || " : isStill && !isHandlerProp(prop) ? "$still || " : "");
     const at = isFunctionLikeDeclaration(fn) ? fn.parameters[0] : undefined;

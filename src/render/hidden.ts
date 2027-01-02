@@ -6,7 +6,6 @@ import { Refusal } from "./refusal.ts";
 
 class HiddenPartError extends Error {}
 
-// What failed in a form of a component that no list gets a new row of, so that the blank row of a list may fail there.
 const rowless = new WeakSet<object>();
 
 export const isRowless = (error: unknown): boolean => typeof error === "object" && error !== null && rowless.has(error);

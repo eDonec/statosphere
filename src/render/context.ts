@@ -86,7 +86,6 @@ export interface Outer {
   readonly inner: string[];
   // The component gives state or a handler to the one it returns.
   readonly passes?: boolean;
-  // One around the element gives something to the one it returns, whatever that takes.
   readonly hands?: boolean;
   readonly lent?: Lent | undefined;
   place(html: string, name: string): string;
@@ -110,7 +109,6 @@ export interface Root {
 interface Lent {
   isUsed: boolean;
   readonly cuts: number[];
-  // The components on its element that are live only for the sake of others there. They are of the page where it is a root.
   readonly links: string[];
 }
 
@@ -400,7 +398,6 @@ const lentPlace = new RegExp(`(<template)?${lentToken}(?: data-x="[^"]*")?(?: da
 // The mark of a child that was left out, which its parent writes again when it is a root after all.
 const markToken = /(?: (?=\uE000m))?\uE000([mt])([a-z]+)([0-9]+)\uE001/g;
 
-// In a tag a space goes before it, which would else belong to the name of the tag.
 const leftOut = (mark: string, isTemplate: boolean): string => (isTemplate ? `\uE000t${mark}\uE001` : ` \uE000m${mark}\uE001`);
 
 // Whether the parent whose mark is on a component, if any, may be left out as well. The marks of a giver inside itself would be mixed up.
@@ -419,7 +416,6 @@ function mayLend(ctx: RenderContext, id: string, load: string | undefined, own: 
   return load === undefined && isLentBy(root, gives ? id : undefined, own) && names !== undefined && outer === undefined && !isLate(root);
 }
 
-// The same for a component whose root is the element of the one it returns.
 export function lendOuter(ctx: RenderContext, id: string, load: string | undefined, own: string | undefined, gives: boolean): Lent | undefined {
   if (!mayLend(ctx, id, load, own, gives)) return undefined;
   const frame = frameOf(ctx);
@@ -430,7 +426,6 @@ export function lendOuter(ctx: RenderContext, id: string, load: string | undefin
 
 const ownMark = /^ data-o="([a-z]+[0-9]+)"$/;
 
-// The mark of a parent on what takes nothing from it here. It is no reason for the parent to be a root.
 export function spareMark(ctx: RenderContext, own: string, isTemplate = false): string | undefined {
   const mark = ownMark.exec(own)?.[1];
   return mark !== undefined && isLentBy(frameOf(ctx).root, undefined, own) ? leftOut(mark, isTemplate) : undefined;

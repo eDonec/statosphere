@@ -75,7 +75,6 @@ export const givenByAny = (work: Work, fn: ComponentFunction): ReadonlyMap<strin
 
 const isMadeWith = (follow: Follow, makers: ReadonlyMap<string, string>): boolean => [...makers].every(([prop, maker]) => follow.tags?.get(prop)?.has(maker) !== false);
 
-// Whether some prop follows state only in uses that give other functions than the ones this form is made for.
 export const isPartlyFixed = (work: Work, fn: ComponentFunction): boolean => {
   const makers = work.makers.get(fn);
   return makers !== undefined && [...(givenByAny(work, fn)?.values() ?? [])].some((follow) => !isMadeWith(follow, makers));

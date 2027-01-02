@@ -17,7 +17,6 @@ function headers({ files }: Manifest, { base, assetsDir }: { base: string; asset
   return rules.map(([path, lines]) => `${path}\n${lines.map((line) => `  ${line}\n`).join("")}`).join("");
 }
 
-// These hosts compare the path as it is written, and no folder is left that would add the slash.
 function redirects({ redirects: all }: Manifest, { urls }: { urls: "directory" | "file" }): string {
   const formsOf = (from: string): string[] => (urls === "file" || from.endsWith(".html") ? [from] : [from, from.endsWith("/") ? from.slice(0, -1) : `${from}/`]);
   return all.flatMap(({ from, to, status }) => formsOf(from).map((path) => `${path} ${to} ${status}\n`)).join("");

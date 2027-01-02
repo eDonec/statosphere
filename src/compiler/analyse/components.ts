@@ -422,7 +422,6 @@ export function findComponents(work: Work): void {
 const liveRunes: ReadonlySet<string | undefined> = new Set(["$state", "$effect", "$client", "$resource"]);
 
 // A function that is named and written as a live component and returns no element is one with no root.
-// The runes that a component of the build may call too.
 const builtRunes: ReadonlySet<string | undefined> = new Set(["$use", "$id", "$ref", "$derived"]);
 
 export function findHeadless(work: Work): void {

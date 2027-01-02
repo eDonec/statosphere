@@ -76,7 +76,6 @@ export interface Held {
   props: readonly string[];
   // Every value it can have is one of those above, so it is never `undefined` unless a prop is.
   sure: boolean;
-  // It may be a component that the text does not show. Whether it may be nothing at all is what `sure` says.
   open?: true;
   // The components and elements stand for a prop that is not given, as a default or behind `??`.
   spare: boolean;
@@ -93,7 +92,6 @@ export interface Hand {
   held: Held;
   // Where the tag that takes it starts.
   at: number;
-  // Its place among the attributes, of which a later one stands for an earlier one of the same name.
   order: number;
   // A spread of the props, which hands on every one but these.
   except?: readonly string[];
@@ -395,7 +393,6 @@ export function handsOf(tree: SourceFile, opening: JsxTagged): Hand[] {
 export interface WrittenName {
   name: string;
   order: number;
-  // The text shows that it is no component and no function.
   isSettled: boolean;
 }
 
@@ -425,7 +422,6 @@ export function heldTagsIn(tree: SourceFile, root: Node): string[] {
   return [...new Set(jsxOpenings(root).filter((opening) => isHeldTag(tree, opening) && !isInnerName(opening)).map(jsxTagName))];
 }
 
-// A name of a function inside a component, such as the callback of a list, has another value at each call, and none for the component.
 export function isInnerName({ tagName }: JsxTagged): boolean {
   let node = isIdentifier(tagName) ? declarationAround(tagName) : undefined;
   while (node !== undefined && !isFunctionLikeDeclaration(node)) node = node.parent;

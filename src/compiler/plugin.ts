@@ -1234,7 +1234,6 @@ function setupClient(build: PluginBuild, options: ClientPluginOptions): void {
     const analysis = options.models().get(file) ?? analyseStores(file, path);
     if (analysis === undefined) return undefined;
     const { model, source } = analysis;
-    // The browser runs any other module as it is written, and has no `$context`.
     if (!hasVariant(model) && model.contexts.length === 0) return undefined;
     const names = splitNames(file);
     const variants = emitted.get(analysis) ?? new Map<string, string>();

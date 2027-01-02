@@ -109,7 +109,6 @@ const isPlainRow = (component: ComponentModel): boolean => component.inRows && f
 
 export const stillTest = (component: ComponentModel): string => (followedContexts(component).length > 0 ? "$still" : component.inRows ? "!$own" : "$own === undefined");
 
-// Whether all that it takes are functions to write with. They are called again where a context changes, and nothing else of the parent reaches it.
 const mayKeep = (component: ComponentModel): boolean => component.takes.length > 0 && !component.inRows && component.takes.every(({ prop }) => !isHandlerName(prop)) && [component.receives, component.gives, component.handlers].every(({ length }) => length === 0);
 
 export function stillParameter(forms: readonly ComponentModel[]): string {
@@ -180,7 +179,6 @@ function lends({ holding, island, inRows, passive, takes, states, channels, give
   return !inRows && (island === "never" || island === "auto") && own.every(({ length }) => length === 0) && ((channels.length > 0 && !passive) || [...takes, ...gives].some(({ prop }) => !isHandlerName(prop))) && channels.every(({ kind }) => kind === "provider");
 }
 
-// Whether it has nothing to say on the element of the component that returns it, unless that one gives it something.
 const isSpare = ({ inner, passive, channels, captures }: ComponentModel): boolean => inner && passive && channels.length === 0 && captures.every(({ scope }) => scope !== "instance");
 
 export function rootPart(out: Splice, helpers: Set<string>, component: ComponentModel, source: string): readonly Piece[] {
