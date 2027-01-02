@@ -36,13 +36,14 @@ export function isDeclared(value: unknown, [base, ...keys]: readonly [unknown, .
 }
 
 const sent = new WeakSet<object>();
+const kept = new WeakSet<object>();
 
 // Notes a function that the client code of the component gives as well.
-export function $gives<Value>(value: Value): Value {
-  if (typeof value === "function") sent.add(value);
+export function $gives<Value>(value: Value, isKept = false): Value {
+  if (typeof value === "function") (isKept ? kept : sent).add(value);
   return value;
 }
 
-export function $takes(given: Readonly<Record<string, unknown>>, file: string, start: number, component?: string): void {
-  for (const [prop, value] of Object.entries(given)) if (typeof value === "function" && value !== $given && !sent.has(value)) refuseFunction(prop, file, start, component);
+export function $takes(given: Readonly<Record<string, unknown>>, file: string, start: number, component?: string, rests = true): void {
+  for (const [prop, value] of Object.entries(given)) if (typeof value === "function" && value !== $given && !sent.has(value) && !(rests && kept.has(value))) refuseFunction(prop, file, start, component);
 }

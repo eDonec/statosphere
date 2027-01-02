@@ -266,9 +266,11 @@ function liveParts(components: readonly ComponentModel[], out: Splice, helpers: 
     },
     isShared(attribute: JsxAttribute) {
       const value = attributeValue(attribute);
-      const found = kept.includes(attribute.getStart()) ? marked.get((attribute.parent.parent as JsxTagged).getStart()) : undefined;
-      if (found !== undefined && isPassed(found[0], found[1].marker)) return true;
-      return rowGives.includes(attribute.getStart()) || (value !== undefined && live.some(({ gives }) => gives.some(({ prop, value: given }) => !isHandlerProp(prop) && isAt(value, given))));
+      const found = marked.get((attribute.parent.parent as JsxTagged).getStart());
+      if (found !== undefined && kept.includes(attribute.getStart()) && isPassed(found[0], found[1].marker)) return "true";
+      const isShared = rowGives.includes(attribute.getStart()) || (value !== undefined && live.some(({ gives }) => gives.some(({ prop, value: given }) => !isHandlerProp(prop) && isAt(value, given))));
+      const test = isShared && found !== undefined && isHanded(found[0], found[1].marker) ? /^(.+) \? undefined : $/.exec(ownTest(found[0]))?.[1] : undefined;
+      return isShared ? (test ?? "false") : undefined;
     },
     isSettled(attribute: JsxAttribute) {
       const value = attributeValue(attribute);
@@ -524,7 +526,9 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   };
   const check = (taken: readonly [string, string][], at: Node, test = ""): string => {
     const name = isComponentFunction(at.parent, { pageModule: true }) ? functionNameOf(at.parent) : undefined;
-    return taken.length === 0 ? "" : `, ${test}$takes({ ${taken.map(([prop, text]) => `${propertyKey(prop)}: ${text}`).join(", ")} }, $file, ${at.getStart()}${name === undefined || name.includes("$") ? "" : `, ${literal(name)}`})`;
+    const said = name === undefined || name.includes("$") ? undefined : literal(name);
+    const rests = /^\$own === undefined && (.+) \|\| $/.exec(test)?.[1];
+    return taken.length === 0 ? "" : `, ${test}$takes({ ${taken.map(([prop, text]) => `${propertyKey(prop)}: ${text}`).join(", ")} }, $file, ${at.getStart()}${rests === undefined ? "" : `, ${said ?? "undefined"}, ${rests}`}${rests === undefined && said !== undefined ? `, ${said}` : ""})`;
   };
   const componentAround = (range: Range): Node | undefined => components.filter((fn) => isWithin(rangeOf(fn), range)).sort((one, other) => other.getStart() - one.getStart())[0];
   const readsOf = (call: CallExpression): string => {

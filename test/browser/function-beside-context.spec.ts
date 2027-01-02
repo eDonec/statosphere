@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { build } from "../../src/build/index.ts";
 import { startStaticServer, type StaticServer } from "../../src/dev/static.ts";
+import { type DevProject, openDev } from "../helpers/dev.ts";
 import { devFiles } from "../helpers/dev-site.ts";
 import { removeSite, writeSite } from "../helpers/site.ts";
 
@@ -25,10 +26,13 @@ export const Deeper = ({ textOf }: Given) => <Started textOf={textOf} />;
 const Hold = ({ children }: Inside) => <Tip>{children}</Tip>;
 export const Held = ({ textOf }: Given) => <Hold><Derived textOf={textOf} /></Hold>;
 const Near = ({ children }: Inside) => { const { index } = $use(Point); return <Point.Provider value={{ index: index + 10 }}><u>{children}</u></Point.Provider>; };
+const Say = $context<Given>();
+export const Told = ({ textOf, children }: Given & Inside) => <Say.Provider value={{ textOf }}><section>{children}</section></Say.Provider>;
+export const Asking = () => { const { index } = $use(Point); const { textOf } = $use(Say); const text = $derived(textOf ? textOf(\`r\${index}\`) : \`r\${index}\`); return <p>{text}</p>; };
 export const Again = ({ textOf }: Given) => <Near><Derived textOf={textOf} /></Near>;
 `;
 const given = "textOf={(said) => `${said} of`}";
-const names = "Again, Both, Constant, Data, Deeper, Derived, Element, Held, Inline, Passed, Spread, Started, Tip, Title";
+const names = "Again, Asking, Both, Constant, Data, Deeper, Derived, Element, Held, Inline, Passed, Spread, Started, Tip, Title, Told";
 const page = (inside: string, head = ""): string => `import { ${names} } from "../parts.tsx";\n${head}export default function Page() { return <main><Data>${inside}</Data></main>; }\n`;
 const under = (name: string, more = given): string => page(`<Tip><${name} /></Tip><Tip><${name} ${more} /></Tip>`);
 
@@ -46,33 +50,42 @@ const cases: readonly (readonly [name: string, source: string, before: readonly 
   ["again", under("Again"), ["r10", "r10 of"], ["r11", "r11 of"]],
   ["started", page(`<Started /><Started ${given} />`), ["r0", "r0 of"], ["r1", "r1 of"]],
   ["deeper", page(`<Deeper /><Deeper ${given} />`), ["r0", "r0 of"], ["r1", "r1 of"]],
+  ["told", page(`<Tip><Told><Asking /></Told></Tip><Tip><Told ${given}><Asking /></Told></Tip>`), ["r0", "r0 of"], ["r1", "r1 of"]],
   ["held", page(`<Held /><Held ${given} />`), ["r0", "r0 of"], ["r1", "r1 of"]],
 ];
 
-const root = `function-beside-context-${process.pid}`;
-let server: StaticServer;
+for (const kind of ["build", "dev"] as const) {
+  test.describe(`a function of a page without state, in a ${kind}`, () => {
+    const site = `function-beside-context-${kind}-${process.pid}`;
+    let server: StaticServer | undefined;
+    let dev: DevProject | undefined;
 
-test.beforeAll(async () => {
-  const site = writeSite(root, { ...devFiles, "src/parts.tsx": parts, ...Object.fromEntries(cases.map(([name, source]) => [`src/pages/${name}.tsx`, source])) });
-  expect((await build({ root: site })).diagnostics).toEqual([]);
-  server = await startStaticServer({ root: `${site}/dist`, level: 1, port: 0 });
-});
+    test.beforeAll(async () => {
+      const root = writeSite(site, { ...devFiles, "src/parts.tsx": parts, ...Object.fromEntries(cases.map(([name, source]) => [`src/pages/${name}.tsx`, source])) });
+      if (kind === "dev") dev = await openDev(root);
+      else {
+        expect((await build({ root })).diagnostics).toEqual([]);
+        server = await startStaticServer({ root: `${root}/dist`, level: 1, port: 0 });
+      }
+    });
+    test.afterAll(async () => {
+      await dev?.close();
+      await server?.close();
+      removeSite(site);
+    });
 
-test.afterAll(async () => {
-  await server?.close();
-  removeSite(root);
-});
-
-for (const [name, , before, after] of cases) {
-  test(`${name}: a function of a page without state is called with what a context gives`, async ({ page: tab }) => {
-    const errors: string[] = [];
-    tab.on("pageerror", (error) => errors.push(String(error)));
-    await tab.goto(`${server.url}/${name}/`);
-    const texts = (): Promise<string[]> => tab.locator("main p").evaluateAll((all) => all.map((one) => `${one.getAttribute("title") === null ? "" : `${one.getAttribute("title")}:`}${one.textContent}`));
-    await expect.poll(() => tab.locator("[data-c]:not([data-enhanced])").count()).toBe(0);
-    expect(await texts()).toEqual(before);
-    for (const button of await tab.getByRole("button").all()) await button.click();
-    await expect.poll(texts).toEqual(after);
-    expect(errors).toEqual([]);
+    for (const [name, , before, after] of cases) {
+      test(`is called with what a context gives, ${name}`, async ({ page: tab }) => {
+        const errors: string[] = [];
+        tab.on("pageerror", ({ message }) => errors.push(message));
+        await tab.goto(new URL(`${name}/`, server?.url ?? dev?.url).href);
+        const texts = (): Promise<string[]> => tab.locator("main p").evaluateAll((all) => all.map((one) => `${one.getAttribute("title") === null ? "" : `${one.getAttribute("title")}:`}${one.textContent}`));
+        await expect.poll(() => tab.locator("[data-c]:not([data-enhanced])").count()).toBe(0);
+        expect(await texts()).toEqual(before);
+        for (const button of await tab.getByRole("button").all()) await button.click();
+        await expect.poll(texts).toEqual(after);
+        expect(errors).toEqual([]);
+      });
+    }
   });
 }

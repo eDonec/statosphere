@@ -108,7 +108,7 @@ export interface LiveParts {
   rootOf(opening: JsxTagged): string | undefined;
   own(opening: JsxTagged): { test: string; pieces: readonly Piece[] } | undefined;
   // Whether it gives a function that the build and the browser call.
-  isShared(attribute: JsxAttribute): boolean;
+  isShared(attribute: JsxAttribute): string | undefined;
   isSettled(attribute: JsxAttribute): boolean;
   // Whether it gives a function under another name than `on*` that changes state, which the build does not call.
   inRow(opening: JsxTagged): { part: RowPart; mark: readonly Piece[] } | undefined;
@@ -881,12 +881,13 @@ function writeCallOf(e: ServerEmit, opening: JsxTagged, children: readonly Child
           for (const found of functions) e.givenFor.add(found);
           writeValue(e, attribute);
         } else e.out.insert("$given");
-      } else if (e.live?.isShared(attribute) === true) {
+      } else if (e.live?.isShared(attribute) !== undefined) {
+        const isKept = e.live.isShared(attribute);
         e.helpers.add("$gives");
         e.out.insert("$gives(");
         if (given !== undefined && isFunctionLikeDeclaration(unwrap(given)) && readsItem(e, given)) e.out.insert("() => null");
         else writeValue(e, attribute);
-        e.out.insert(")");
+        e.out.insert(isKept === "false" ? ")" : `, ${isKept})`);
       } else if (given !== undefined && e.untold.includes(given.getStart())) {
         e.helpers.add("$from");
         e.out.insert("$from(");
