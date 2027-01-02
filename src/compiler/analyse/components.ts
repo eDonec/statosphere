@@ -327,6 +327,11 @@ function checkCore(work: Work, component: ComponentWork, opening: JsxTagged): vo
   component.core = { tag, file: siteFile(work, fact), name: fact.name, live: fact.liveness === "live", forms: fact.forms ?? 1, again: fact.again };
 }
 
+function contextsBeside(work: Work, fn: ComponentFunction, prop: string): string[] {
+  const keys = placeOf(work, fn)?.calledWith.find(([name]) => name === prop)?.[1] ?? [];
+  return keys.length === 0 ? [] : [...work.shared].flatMap(([name, fact]) => (fact.kind === "context" && fact.moves?.followed === true && keys.includes(`${resolve(work.input.root, fact.file)}\n${fact.name}`) ? [name] : []));
+}
+
 export function findComponents(work: Work): void {
   const { tree, pageModule, part } = work.input;
   walk(tree, (node) => {
@@ -373,7 +378,7 @@ export function findComponents(work: Work): void {
       unmixed: [],
       withheld: [],
       takes: [],
-      unforced: placeOf(work, node)?.asked.filter((prop) => placeOf(work, node)?.always.includes(prop) === false) ?? [],
+      unforced: placeOf(work, node)?.asked.filter((prop) => placeOf(work, node)?.always.includes(prop) === false).map((prop) => ({ prop, beside: contextsBeside(work, node, prop) })) ?? [],
       built: [],
       gives: [],
       passive: false,

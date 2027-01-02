@@ -1,6 +1,7 @@
-import { deepEqual, rejects } from "node:assert/strict";
+import { deepEqual, match, rejects } from "node:assert/strict";
 import { describe, it } from "node:test";
 import { build } from "../src/build/index.ts";
+import { explain } from "../src/cli/commands/explain.ts";
 import { devFiles } from "./helpers/dev-site.ts";
 import { removeSite, writeSite } from "./helpers/site.ts";
 
@@ -44,4 +45,23 @@ describe("an error in a hidden side", () => {
   };
   it("of the compiler has no advice about values", failing("<p {...extra}>a</p>", /`<p>` in this branch could not be rendered: src\/pages\/index\.tsx:\d+:\d+: The spread on this `<p>` holds the attribute `className`\. The name in HTML is `class`\.(?!.*must have a value)/));
   it("of the author has it", failing("<p>{user.name}</p>", /SS2080 {2}src\/pages\/index\.tsx:\d+:\d+\n`<p>` in this branch could not be rendered: Cannot read properties of null.* must have a value while it is hidden too/));
+});
+
+describe("a function that the build keeps in one use", () => {
+  it("is still checked where a context that the script reads beside it can change", async () => {
+    const site = `unsent-function-${process.pid}-kept`;
+    try {
+      const source = `const Point = $context<{ index: number }>();
+function Tip({ children }: { children: JSX.Element }) { let at = $state(0); return <div><button type="button" onClick={() => (at += 1)}>Next</button><Point.Provider value={{ index: at }}>{children}</Point.Provider></div>; }
+function Leaf({ textOf }: { textOf?: (said: string) => string }) { const { index } = $use(Point); return <p>{textOf ? textOf(String(index)) : "none"}</p>; }
+export default function Page() { return <main><Tip><Leaf textOf={(said) => said + "!"} /></Tip><Point.Provider value={{ index: 7 }}><Leaf textOf={(said) => said + "?"} /></Point.Provider></main>; }
+`;
+      const root = writeSite(site, { ...devFiles, "src/pages/index.tsx": source });
+      const said: string[] = [];
+      await explain(root, ["Leaf"], {}, { out: (line) => said.push(line), err: (line) => said.push(line) });
+      match(said.join("\n"), /\$own === undefined && \$rests\(\$ctx, Point\) \|\| \$takes\(\{ textOf: textOf \}/);
+    } finally {
+      removeSite(site);
+    }
+  });
 });

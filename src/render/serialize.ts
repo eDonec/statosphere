@@ -233,7 +233,10 @@ function innerAttributes(ctx: RenderContext, { id: outermost, inner, lent, hands
     lent.links.push(id);
     return "";
   }
-  if (lent !== undefined) lent.isUsed = true;
+  if (lent !== undefined) {
+    lent.isUsed = true;
+    lent.isMoving = true;
+  }
   stateOf(ctx).holds(outermost, id);
   stateOf(ctx).shares(id);
   return json === undefined ? "" : captured(ctx, innerCaptures(id), id, json, file, at);

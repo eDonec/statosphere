@@ -141,8 +141,8 @@ export interface ComponentModel {
   // Names that a spread of the props, by its start, must not hold in the build, because the browser takes them from what stands before it.
   withheld: readonly { at: number; name: string }[];
   takes: readonly Taken[];
-  // Props that the browser calls only in a use that passes something.
-  unforced: readonly string[];
+  // Props that the browser calls only in a use that passes something, with the contexts whose change makes this component call them.
+  unforced: readonly { prop: string; beside: readonly string[] }[];
   built: readonly BuiltCall[];
   gives: readonly Given[];
   passive: boolean;

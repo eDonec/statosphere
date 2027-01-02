@@ -108,6 +108,7 @@ export interface Root {
 
 interface Lent {
   isUsed: boolean;
+  isMoving?: boolean;
   readonly cuts: number[];
   readonly links: string[];
 }
@@ -572,7 +573,7 @@ export function $rests(ctx: RenderContext, context: Context, takes = false): boo
   const found = providerOf(ctx, context);
   if (found === undefined || found.outside || found.still === true) return true;
   const lent = found.root?.lent;
-  if (lent === undefined) return false;
+  if (lent === undefined || lent.isMoving === true) return false;
   if (takes) lent.isUsed = true;
   return !takes;
 }

@@ -540,13 +540,13 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   const usedText = (fn: Node): string => {
     const { reflects = [] } = formsAt.get(fn.getStart())?.[0] ?? {};
     const taken = takenOf(fn);
-    const loose = new Set((formsAt.get(fn.getStart()) ?? []).flatMap(({ unforced }) => unforced));
+    const loose = new Map((formsAt.get(fn.getStart()) ?? []).flatMap(({ unforced }) => unforced).map(({ prop, beside }) => [prop, `$own === undefined${beside.map((context) => ` && $rests($ctx, ${context})`).join("")} || `]));
     const isStill = stillParameter(formsAt.get(fn.getStart()) ?? []) !== "";
-    const testOf = (prop: string): string => (loose.has(prop) ? "$own === undefined || " : isStill && !isHandlerProp(prop) ? "$still || " : "");
+    const testOf = (prop: string): string => loose.get(prop) ?? (isStill && !isHandlerProp(prop) ? "$still || " : "");
     const at = isFunctionLikeDeclaration(fn) ? fn.parameters[0] : undefined;
     const called = [...new Set(handlerMembers.filter(({ range }) => componentAround(range) === fn).map((member) => `, $member($ctx, ${member.text}${memberText(member, member)}`))];
     const shows = (input.model?.components ?? []).some((component) => component.fn.start === fn.getStart() && showsLate(component));
-    return `$ctx.used($file${shippedIn === undefined ? "" : `, ${literal(shippedIn)}`})${shows ? ", $shows($ctx, $got)" : ""}${called.join("")}${at === undefined ? "" : ["", "$own === undefined || ", "$still || "].map((test) => check(taken.filter(([prop]) => testOf(prop) === test), at, test)).join("")}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
+    return `$ctx.used($file${shippedIn === undefined ? "" : `, ${literal(shippedIn)}`})${shows ? ", $shows($ctx, $got)" : ""}${called.join("")}${at === undefined ? "" : [...new Set(["", ...loose.values(), "$still || "])].map((test) => check(taken.filter(([prop]) => testOf(prop) === test), at, test)).join("")}${reflects.length === 0 ? "" : `, $reflects($ctx, ${reflects.join(", ")})`}`;
   };
   // A function written in a component may be called by the build too, which gives it no render context.
   const isInside = (fn: Node): boolean => !isFunctionDeclaration(fn) && components.some(({ body }) => body !== undefined && body !== (fn as ComponentFunction).body && body.getStart() <= fn.getStart() && fn.end <= body.end);
@@ -557,7 +557,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
   for (const fn of components) {
     const forms = formsAt.get(fn.getStart()) ?? [];
     const still = stillParameter(forms);
-    if (still !== "") resting = true;
+    if (still !== "" || forms.some(({ unforced }) => unforced.some(({ beside }) => beside.length > 0))) resting = true;
     if (still.includes("$unheld(")) keeping = true;
     const fed = fedParameter(forms);
     if (fed !== "") feeding = true;

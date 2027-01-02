@@ -319,7 +319,7 @@ export interface ComponentWork {
   unmixed: { at: number; name: string }[];
   withheld: { at: number; name: string }[];
   takes: TakenWork[];
-  unforced: readonly string[];
+  unforced: readonly { prop: string; beside: readonly string[] }[];
   built: BuiltCall[];
   gives: Given[];
   passive: boolean;
