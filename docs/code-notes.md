@@ -3,7 +3,7 @@
 Source files carry almost no comments; when a rule here changes, change it here.
 
 This file holds every rule, gotcha and invariant that would otherwise be a long code comment.
-A source file may carry a comment of one or two lines where it is really needed, such as the source of a hand-kept table; anything longer belongs here.
+A source file may carry a comment of one or two lines where it is really needed, such as the source of a hand-kept table; anything longer belongs here. The public API is the exception: its doc comments are what an editor shows ("Types", below).
 A note is never hidden in code as an exported string or any other construct that exists only to hold it.
 `SPEC.md` binds behaviour, `docs/designs/statosphere-1.0.md` binds structure and the current milestone file holds the tasks; this file records how the code has to behave to stay inside them.
 It never restates the spec: a bullet here is something a reader of the code needs and the spec does not say.
@@ -74,6 +74,12 @@ Terms are defined in `SPEC.md` section 3.
 - `src/types/` is excluded from `tsconfig.json`: `index.d.ts` re-exports `dist/index.d.ts`, and as a build input it would make `tsc --build` refuse to overwrite its own output (TS5055).
 - `src/types/imports.d.ts` is a global script too, referenced by `index.d.ts`: it declares `*.css` and one module per asset extension the plugin loads (`assetExtensions` in `plugin.ts`), and the two lists must change together.
   Without it TypeScript 7 reports TS2882 for a side-effect CSS import, which `stato check` would print for every site.
+- Every public name has a doc comment where it is declared: the runes, the options of the config, `load`, `use`, `ref` and `key`, and all that the entry points export, with the members of the public interfaces. Why: it is the only text that an editor shows on hover and in completions.
+  Enforced by `test/api-docs.test.ts`, which asks TypeScript's own language server for the hover of each name where it is used, and compares each `@default` with `defaults()`; guarded by its last case. Exceptions: plain HTML attributes and events, and the members of `LibraryManifest`, which a program hands on whole. Source: SPEC 24.
+  Each overload of a rune has its own, because an editor shows that of the overload a call takes. `Slot` has it in `src/types/index.d.ts`, whose declaration hides the one of `src/render/slot.ts`. Those of `jsx.d.ts` are written in `scripts/gen-jsx-types.ts`.
+  A new public interface is added to `members` in that test, and a new option or attribute to its sample files.
+- An option that a site and a library both take is declared once, in `CommonConfig`, also where a library takes fewer values (`scripts`, `budgets`), which `besideLibrary` refuses. Declared in both halves of the union `Config`, it has no docs on hover.
+  Telling the halves apart with `library?: never` and `site?: never` is no way out: `defineConfig({ ...config, urls: "file" })`, with a `config` that `defineConfig` gave, then fails with TS2322.
 - `src/types/jsx.d.ts` and `runes.d.ts` are global scripts, so `declare namespace JSX` is the one namespace in the repository; TypeScript finds the JSX types there because `statosphere/jsx-runtime` (`jsx-runtime.d.ts`) only references `jsx.d.ts` and exports nothing.
 - Regenerate `src/types/jsx.d.ts` with `node scripts/gen-jsx-types.ts` (an output path may be given) whenever the `typescript` version changes; `test/fixtures.test.ts` compares the checked-in file with a fresh run byte for byte.
   The generator opens a session on a throwaway project in the OS temp folder with `lib: ["esnext", "dom"]` and reads `lib.dom.d.ts` from `session.files()`, because `scripts/` may not import `typescript`.

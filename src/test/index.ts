@@ -4,18 +4,27 @@ import { Html, write } from "../render/html.ts";
 import { clientEntry } from "./hook.ts";
 import { componentOf, nameOf, testedSite } from "./registry.ts";
 
+/** The data that the page carries for the script of one component. */
 export interface Capture {
+  /** The name of the component. */
   component: string;
+  /** The values. One that may be `undefined` is in an array of its own. */
   values: readonly unknown[];
 }
 
+/** The element that `attach` takes. */
 export interface AttachTarget {
+  /** The value of an attribute, as in the DOM. */
   getAttribute(name: string): string | null;
 }
 
+/** What `render` gives. */
 export interface Rendered {
+  /** The HTML that a build writes. */
   html: string;
+  /** The names of the components that ship a script, sorted. An empty list proves that none does. */
   live: readonly string[];
+  /** The data that the page carries for the browser. */
   captures: readonly Capture[];
 }
 
@@ -28,6 +37,16 @@ async function text(html: Html, ctx: RenderContext, root: string): Promise<strin
   }
 }
 
+/**
+ * Renders a piece of JSX as a build does. It rejects with the message of the build where a component would stop it.
+ *
+ * More: `npx statosphere guide testing`.
+ *
+ * @example
+ * ```tsx
+ * const { html, live } = await render(<Counter start={5} />);
+ * ```
+ */
 export async function render(html: Html): Promise<Rendered> {
   const { root, info } = testedSite();
   if (!(html instanceof Html)) throw new TypeError("`render` takes one piece of JSX, such as `render(<Counter start={5} />)`.");
@@ -47,6 +66,18 @@ export async function render(html: Html): Promise<Rendered> {
   };
 }
 
+/**
+ * Starts the script of a live component on its root element. It needs a DOM, such as that of jsdom.
+ *
+ * Attach each live component inside it as well, the outer one first.
+ *
+ * More: `npx statosphere guide testing`.
+ *
+ * @example
+ * ```tsx
+ * await attach(root, Counter);
+ * ```
+ */
 export async function attach(element: AttachTarget, component: (props: never) => unknown): Promise<void> {
   testedSite();
   const known = componentOf(component);

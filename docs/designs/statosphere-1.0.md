@@ -2326,6 +2326,7 @@ Codes are listed in SPEC.md section 20. Each is detected in one file:
 | `test/live-props.test.ts` | M6 | Live props by name: which values make a prop live, how they are read, every refusal with its place, leaves and passive components |
 | `test/handler-props.test.ts` | after 0.2.1 | Handlers given to components and live props in a spread: what is written on both sides, and every refusal |
 | `test/composition.test.ts` | M14 | Components that share a root and live components in branches: what is written on both sides, and every refusal |
+| `test/api-docs.test.ts`, `test/helpers/hover.ts` | after M15 | The docs an editor shows for each public name, asked of TypeScript's language server, and the defaults they name |
 | `test/guide.test.ts`       | M15 | The text of `stato guide`: its size, a page for every code, and that the code it shows compiles or is refused as it says |
 | `test/agent-audit.test.ts` | M15 | What `evals/agents/audit.ts` counts as a breach and as reading the guide |
 | `test/browser/look.spec.ts`, `test/browser/visits.spec.ts` | M15 | `stato look` on a small site, in Chromium: each kind of problem, and each thing a visit can do or be told |

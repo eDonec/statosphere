@@ -1,4 +1,9 @@
 interface Function {
+  /**
+   * Gives a behaviour its props, which are plain data: `use={copy.with({ text: link })}`.
+   *
+   * More: `npx statosphere guide effects`.
+   */
   with<Props>(this: JSX.Behaviour<Props>, props: NoInfer<Props>): JSX.BehaviourReference;
 }
 
@@ -12,6 +17,11 @@ declare namespace JSX {
   type CamelCaseStyle = { readonly [Name in keyof CSSStyleDeclaration as Name extends string ? (Name extends Lowercase<Name> ? never : Name) : never]?: never };
   type Style = string | false | null | ({ readonly [property: string]: string | number | boolean | null | undefined } & CamelCaseStyle);
   type Key = string | number;
+  /**
+   * When the script of a component or a behaviour is fetched and started.
+   *
+   * More: `npx statosphere guide effects`.
+   */
   type Load = "eager" | "visible" | "idle" | "interact" | { readonly media: string } | { readonly interact: string };
   // biome-ignore lint/suspicious/noConfusingVoidType: a behaviour returns nothing or its cleanup
   type Behaviour<Props = never> = (root: never, props: Props) => void | (() => void);
@@ -27,14 +37,62 @@ declare namespace JSX {
     children: unknown;
   }
   interface IntrinsicAttributes {
+    /**
+     * Names a row of a list that follows state, so that it keeps its element when the list changes. It must be unique in the list and is not written to the page.
+     *
+     * More: `npx statosphere guide lists`.
+     */
     key?: Key;
+    /**
+     * When the script is fetched and started. The HTML is there from the start.
+     *
+     * - `"eager"`: with the page, as without `load`
+     * - `"visible"`: near the window
+     * - `"idle"`: when the browser is idle
+     * - `"interact"`: on the first hover, focus or touch
+     * - `{ interact: id }`: the same, or on the element with that id
+     * - `{ media: query }`: when the media query matches
+     *
+     * A click before the script has come is lost.
+     *
+     * More: `npx statosphere guide effects`.
+     */
     load?: Load;
   }
   interface Reserved {
     children?: Child;
+    /**
+     * Names a row of a list that follows state, so that it keeps its element when the list changes. It must be unique in the list and is not written to the page.
+     *
+     * More: `npx statosphere guide lists`.
+     */
     key?: Key;
+    /**
+     * When the script is fetched and started. The HTML is there from the start.
+     *
+     * - `"eager"`: with the page, as without `load`
+     * - `"visible"`: near the window
+     * - `"idle"`: when the browser is idle
+     * - `"interact"`: on the first hover, focus or touch
+     * - `{ interact: id }`: the same, or on the element with that id
+     * - `{ media: query }`: when the media query matches
+     *
+     * A click before the script has come is lost.
+     *
+     * More: `npx statosphere guide effects`.
+     */
     load?: Load;
+    /**
+     * Puts the element into a `$ref`, or into a `$ref.all` in a loop: `ref={field}`.
+     *
+     * More: `npx statosphere guide effects`.
+     */
     ref?: globalThis.Element | readonly globalThis.Element[];
+    /**
+     * Runs a behaviour on the element: the default export of a `.client.ts` file, or that with its props, `use={copy.with({ text: link })}`.
+     *
+     * More: `npx statosphere guide effects`.
+     */
     use?: Behaviour | BehaviourReference;
     [data: `data-${string}`]: Value;
   }

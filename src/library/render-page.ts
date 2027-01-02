@@ -11,23 +11,50 @@ import type { CspDirectives } from "../config/define.ts";
 import { isPlace, urlOfFile } from "../render/tokens.ts";
 import { addressOf, checkLibrary, printed, renderComponent, RenderPageError } from "./render.ts";
 
+/** The options of `renderPage`. */
 export interface RenderPageOptions {
+  /** The address where you serve the files of the library's `dist/_stato/`: a path that starts with `/`, such as `"/blocks/"`, or a whole `https://` address. */
   assets: string;
+  /**
+   * The Content Security Policy to write into the page. `{}` writes the default policy, and directives replace or add to it.
+   *
+   * @default false
+   */
   csp?: CspDirectives | false;
 }
 
+/** Something in the page that is likely to be wrong, but does not stop it. */
 export interface PageWarning {
+  /** The code of the diagnostic. `npx statosphere guide <code>` explains it. */
   code: string;
+  /** The whole message, with the place in the source. */
   message: string;
 }
 
+/** A page that `renderPage` has made. */
 export interface RenderedPage {
+  /** The HTML of the page. */
   html: string;
+  /** The files of the library that the page needs, by their paths inside `dist/_stato/`. */
   files: readonly string[];
+  /** What is likely to be wrong in the page. */
   warnings: readonly PageWarning[];
+  /** The hashes of the inline scripts and styles of the page, for a policy that you send as a header. */
   policy: { scripts: readonly string[]; styles: readonly string[] };
 }
 
+/**
+ * Renders a component of a built library to a page.
+ *
+ * `library` is its `stato-library.json`. An error in the component rejects with a `RenderPageError`. Check your data first, because props are trusted.
+ *
+ * More: `npx statosphere guide library`.
+ *
+ * @example
+ * ```ts
+ * const { html, files } = await renderPage(library, Page, { title: "Hello" }, { assets: "/blocks/" });
+ * ```
+ */
 export async function renderPage<Props extends object>(
   library: LibraryManifest,
   component: (props: Props) => unknown,

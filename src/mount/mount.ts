@@ -5,15 +5,22 @@ import { addressOf, checkLibrary, type LibraryComponentFunction, type RenderedCo
 import { headToken, isPlace, urlOfFile } from "../render/tokens.ts";
 import { chunksIn } from "./window.ts";
 
+/** The elements of the holes, by name. */
 export type Holes = ReadonlyMap<string, HTMLElement>;
 
+/** The options of `mount`. */
 export interface MountOptions {
+  /** The address where you serve the library's `dist/_stato/`: a path that starts with `/`, such as `"/blocks/"`, or a whole `https://` address. */
   assets: string;
+  /** Called with the elements of all holes each time one comes or goes. */
   onHoles?: (holes: Holes) => void;
 }
 
+/** A component that `mount` shows. */
 export interface Mount<Props extends object> {
+  /** Shows the component with other props, and changes only what differs. An error rejects and leaves the last good content in place. */
   update(props: Props): Promise<void>;
+  /** Empties the element and stops the scripts in it. */
   dispose(): void;
 }
 
@@ -45,6 +52,19 @@ function parse(element: Element, { html }: RenderedComponent, names: ReadonlySet
   return holder;
 }
 
+/**
+ * Shows a component of a built library in an element of the page, as an editor needs it.
+ *
+ * Build the library with `library: { mount: true }`. `library` is its `stato-library.json`. An error in the component rejects.
+ *
+ * More: `npx statosphere guide editor`.
+ *
+ * @example
+ * ```ts
+ * const block = await mount(library, canvas, Text, { text: "Hello" }, { assets: "/blocks/" });
+ * await block.update({ text: "Goodbye" });
+ * ```
+ */
 export async function mount<Props extends object>(
   library: LibraryManifest,
   element: Element,
