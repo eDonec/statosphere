@@ -2,6 +2,11 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
+## 0.12.2 (2027-01-02)
+
+- **The editor shows docs for the public API.** Hover over a rune, an option of `defineConfig`, `load`, `use`, `ref`, `key` or an export of the package to read what it does, often with an example, the default or the topic of `stato guide` that says more.
+- **The type of a library's config no longer refuses `scripts: "inline"` and the budgets of a page.** The build refuses them, as before, and says why.
+
 ## 0.12.1 (2027-01-02)
 
 Faults that the charts of StatoSphere UI found.

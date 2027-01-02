@@ -34,6 +34,7 @@ export interface LibraryValues {
   lines: Readonly<Record<string, string>>;
 }
 
+/** The `stato-library.json` that the build of a library writes. Give it whole to `renderPage` or `mount`. */
 export interface LibraryManifest {
   format: number;
   package: string;

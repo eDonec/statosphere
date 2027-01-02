@@ -7,7 +7,9 @@ import { createContext, type Finished, finish, RenderProblem, stateOf } from "..
 import { $k, write } from "../render/html.ts";
 import { isPlace, urlOfFile } from "../render/tokens.ts";
 
+/** The error of a component that cannot be rendered. Its message is that of the build. */
 export class RenderPageError extends Error {
+  /** The code of the diagnostic, such as `SS2022`. `npx statosphere guide <code>` explains it. */
   readonly code: string;
   constructor(code: string, message: string) {
     super(message);

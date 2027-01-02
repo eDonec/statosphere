@@ -2,6 +2,20 @@ import { type HeadEntry, type RenderContext, stateOf, token } from "./context.ts
 import { collect, type Html, type Part } from "./html.ts";
 import { Refusal } from "./refusal.ts";
 
+/**
+ * Puts its children into the `<head>` of the page, from any component.
+ *
+ * A later `<title>`, `<meta>` of the same name or canonical link replaces an earlier one. It cannot follow state: set `document.title` in an effect.
+ *
+ * More: `npx statosphere guide pages`.
+ *
+ * @example
+ * ```tsx
+ * <Head>
+ *   <title>{film.title}</title>
+ * </Head>
+ * ```
+ */
 export function Head(_props: { children?: unknown }): never {
   throw new Refusal("<Head> is compiled away; it cannot be called as a function.");
 }
