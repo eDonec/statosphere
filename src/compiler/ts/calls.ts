@@ -35,7 +35,7 @@ const shorthands = new WeakMap<Node, Node>();
 const seen = new WeakSet<SourceFile>();
 const inside = new WeakMap<SourceFile, readonly CallExpression[]>();
 const inRows = new WeakMap<SourceFile, readonly CallExpression[]>();
-const children = new WeakMap<SourceFile, readonly Node[]>();
+const given = new WeakMap<SourceFile, readonly CallExpression[]>();
 export const madeInRows = new WeakSet<Node>();
 const callsWithObject = /[\w)]\s*\(\s*\{/;
 
@@ -166,22 +166,23 @@ export function showCalls(tree: SourceFile, answers: readonly boolean[] = []): S
   return tree;
 }
 
-const childCalls = (tree: SourceFile): readonly Node[] => {
-  const known = children.get(tree);
+const childCalls = (tree: SourceFile): readonly CallExpression[] => {
+  const known = given.get(tree);
   if (known !== undefined) return known;
   const found: Node[] = [];
   if (callsWithObject.test(tree.text)) walk(tree, (node) => {
     if (isJsxExpression(node) && node.expression !== undefined && isJsxElement(node.parent)) found.push(...leaves(node.expression));
     return undefined;
   });
-  children.set(tree, found);
-  return found;
+  const calls = found.filter(isGiven);
+  given.set(tree, calls);
+  return calls;
 };
 
 export function callsInside(tree: SourceFile): readonly CallExpression[] {
   const known = inside.get(tree);
   if (known !== undefined) return known;
-  const calls = childCalls(tree).filter(givesObject);
+  const calls = childCalls(tree).filter(isRoot);
   inside.set(tree, calls);
   return calls;
 }
@@ -189,7 +190,7 @@ export function callsInside(tree: SourceFile): readonly CallExpression[] {
 export function callsInRows(tree: SourceFile): readonly CallExpression[] {
   const known = inRows.get(tree);
   if (known !== undefined) return known;
-  const calls = childCalls(tree).filter((call): call is CallExpression => isGiven(call) && !isRoot(call));
+  const calls = childCalls(tree).filter((call) => !isRoot(call));
   inRows.set(tree, calls);
   return calls;
 }

@@ -840,36 +840,73 @@ function targetsOf(tree: SourceFile, fn: ComponentFunction | undefined, opening:
   return named === undefined ? [...((fn && heldTags(tree, fn, opening)) ?? [undefined]), ...(fn !== undefined && isHeldTag(tree, opening) ? [{ held: tag }] : [])] : [named];
 }
 
+interface Path {
+  at?: number;
+  next?: Path;
+  before: Map<number, Path>;
+}
+
+function numbersOf(path: Path): number[] {
+  const found: number[] = [];
+  for (let one: Path | undefined = path; one?.at !== undefined; one = one.next) found.push(one.at);
+  return found;
+}
+
 function usesOf(tree: SourceFile, fn: ComponentFunction, openings: readonly JsxTagged[]): { uses: Use[]; stands: Map<string, Stand[]> } {
   const { of, listOf } = originsIn(tree, fn);
   const startOf = emptyStart(tree, fn);
   const names = identifiersIn(fn);
-  const around = (node: Node, seen: Set<Node>): Pick<Use, "when" | "within" | "paths"> => {
-    if (seen.has(node)) return { when: [], within: [], paths: [[untraced]] };
+  const tagged = new Map<JsxTagged, { targets: ReturnType<typeof targetsOf>; at: number; isNear: boolean }>();
+  const taggedOf = (opening: JsxTagged) => {
+    const found = tagged.get(opening) ?? { targets: targetsOf(tree, fn, opening), at: opening.getStart(), isNear: !isHostTag(opening) };
+    tagged.set(opening, found);
+    return found;
+  };
+  const holding = new Map<Node, readonly Identifier[]>();
+  const holdersAt = (node: Node): readonly Identifier[] => {
+    const found = holding.get(node) ?? holdersOf(fn, node);
+    holding.set(node, found);
+    return found;
+  };
+  const end: Path = { before: new Map() };
+  const longer = (at: number, next: Path): Path => {
+    const found = next.before.get(at) ?? { at, next, before: new Map<number, Path>() };
+    next.before.set(at, found);
+    return found;
+  };
+  const around = (node: Node, isPlace = false): Pick<Use, "when" | "within" | "paths"> => {
+    const { when, within, paths } = aroundNew(node, new Set(), isPlace);
+    return { when, within, paths: [...paths].map(numbersOf) };
+  };
+  const aroundNew = (node: Node, seen: Set<Node>, isPlace: boolean): Pick<Use, "when" | "within"> & { paths: ReadonlySet<Path> } => {
+    if (seen.has(node)) return { when: [], within: [], paths: new Set([longer(untraced, end)]) };
     seen.add(node);
-    const conditions = conditionsAround(fn, node);
+    const conditions = isPlace ? [] : conditionsAround(fn, node);
     const when = conditions.flatMap(of);
     const within: { target: Target | undefined; prop: string; at: number }[] = [];
     const nearer: number[] = [];
-    const paths: number[][] = [];
+    const paths = new Set<Path>();
     for (let inner = node; inner !== fn; inner = inner.parent) {
       const { parent } = inner;
       const attribute = isJsxAttribute(parent) ? parent : undefined;
       const opening = attribute === undefined ? (isJsxElement(parent) && parent.openingElement !== inner ? parent.openingElement : undefined) : (attribute.parent.parent as JsxTagged);
-      if (opening !== undefined) within.push(...targetsOf(tree, fn, opening).map((target) => ({ target, prop: attribute === undefined ? "children" : jsxAttributeName(attribute), at: opening.getStart() })));
-      if (opening !== undefined && !isHostTag(opening)) nearer.push(opening.getStart());
+      if (opening !== undefined) {
+        const { targets, at, isNear } = taggedOf(opening);
+        for (const target of targets) within.push({ target, prop: attribute === undefined ? "children" : jsxAttributeName(attribute), at });
+        if (isNear) nearer.push(at);
+      }
       if (conditions.length > 0 && isCallExpression(parent) && mapCallbackOf(parent) === inner && isPropertyAccessExpression(parent.expression)) when.push(...listOf(parent.expression.expression));
-      const holders = holdersOf(fn, inner);
+      const holders = holdersAt(inner);
       if (holders.length === 0) continue;
       for (const name of names) {
         if (!holders.some(({ text }) => text === name.text) || holders.includes(name)) continue;
-        const other = around(name, seen);
+        const other = aroundNew(name, seen, isPlace);
         when.push(...other.when);
         within.push(...other.within);
-        paths.push(...other.paths.map((path) => [...nearer, ...path]));
+        for (const path of other.paths) paths.add(nearer.reduceRight((next, at) => longer(at, next), path));
       }
     }
-    return { when, within, paths: paths.length === 0 ? [nearer] : paths };
+    return { when, within, paths: paths.size === 0 ? new Set([nearer.reduceRight((next, at) => longer(at, next), end)]) : paths };
   };
   const stands = new Map<string, Stand[]>();
   const parameter = fn.parameters[0]?.name;
@@ -879,18 +916,18 @@ function usesOf(tree: SourceFile, fn: ComponentFunction, openings: readonly JsxT
     const node = isPropertyAccessExpression(id.parent) && id.parent.expression === id ? id.parent : id;
     const prop = propAt(node);
     if (prop === undefined || isHandlerName(prop) || id.parent.parent === parameter || (isWhole && !named.includes(prop))) continue;
-    const { within, paths } = around(node, new Set());
+    const { within, paths } = around(node, true);
     stands.set(prop, [...(stands.get(prop) ?? []), { within, paths }]);
   }
   const uses = openings.flatMap((opening) => {
-    const targets = targetsOf(tree, fn, opening);
+    const { targets, at } = taggedOf(opening);
     if (targets.length === 0) return [];
     const { parent } = opening;
     const sources = rowsAround(fn, opening);
     const row = sources.flatMap(listOf);
     const empty = sources.map(startOf);
-    const found = around(isJsxElement(parent) && parent.openingElement === opening ? parent : opening, new Set());
-    return targets.map((target) => ({ target, row, whole: row.length > 0 && isWholeUse(opening), inner: isInner(fn, opening), empty, opening: opening.getStart(), ...found }));
+    const found = around(isJsxElement(parent) && parent.openingElement === opening ? parent : opening);
+    return targets.map((target) => ({ target, row, whole: row.length > 0 && isWholeUse(opening), inner: isInner(fn, opening), empty, opening: at, ...found }));
   });
   return { uses, stands };
 }
@@ -1844,11 +1881,16 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     const at = `${keyOf(file, name)}\n${hand.at}`;
     handsAt.set(at, [...(handsAt.get(at) ?? []), hand]);
   }
-  const sourcesOf = new Map<string, readonly { prop: string; ids: readonly string[]; from: readonly string[] }[]>();
-  const sourcesAt = (key: string, file: string, opening: number, to: string): readonly { prop: string; ids: readonly string[]; from: readonly string[] }[] => {
-    const at = `${key}\n${opening}`;
-    const known = sourcesOf.get(`${at}\n${to}`);
+  type Sources = readonly { prop: string; ids: readonly string[]; from: readonly string[] }[];
+  const sourcesOf = new Map<string, Map<number, Map<string, Sources>>>();
+  const sourcesAt = (key: string, file: string, opening: number, to: string): Sources => {
+    const ofKey = sourcesOf.get(key) ?? new Map<number, Map<string, Sources>>();
+    sourcesOf.set(key, ofKey);
+    const ofUse = ofKey.get(opening) ?? new Map<string, Sources>();
+    ofKey.set(opening, ofUse);
+    const known = ofUse.get(to);
     if (known !== undefined) return known;
+    const at = `${key}\n${opening}`;
     const hands = handsAt.get(at) ?? [];
     const use = named.get(at);
     const found = [...(heldBy.get(to)?.keys() ?? [])].flatMap((prop) => {
@@ -1862,7 +1904,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
       });
       return [{ prop, ids: written.flatMap(({ held }) => [...idsOf(namedBy(modules, find, file, held))]), from: [...written.flatMap(({ held }) => held.props), ...from] }];
     });
-    sourcesOf.set(`${at}\n${to}`, found);
+    ofUse.set(to, found);
     return found;
   };
   const tagsOfAny = new WeakMap<object, Tags>();
@@ -2260,7 +2302,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     const steps = placed.map((index) => {
       const way = ways[index] as (typeof ways)[number];
       const nearest = nearestOf(way.use, own.get(way.key) ?? [], coveringIn(way.spots, covered));
-      return { ...way, placed: { isLive: false, parts: new Set<Tags>() }, to: way.to.filter((one) => leads.has(one)), ...nearest, around: way.around.filter(({ at, by }) => (nearest.reached.has(at) || nearest.reached.has(untraced)) && (by === undefined || by.some((one) => providing.has(one)))) };
+      return { ...way, tag: `${context}\n${way.key}\n${way.use.opening}`, placed: { isLive: false, parts: new Set<Tags>() }, to: way.to.filter((one) => leads.has(one)), ...nearest, around: way.around.filter(({ at, by }) => (nearest.reached.has(at) || nearest.reached.has(untraced)) && (by === undefined || by.some((one) => providing.has(one)))).map((one) => ({ ...one, tag: `${way.key}\n${one.at}` })) };
     });
     searched.add(context);
     for (const step of steps) stepsAt.set(`${context}\n${step.key}\n${step.use.opening}`, step);
@@ -2291,11 +2333,12 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
       if (from !== undefined) return under.get(from)?.get(key);
       return (origin.kind === "prop" ? live.get(key)?.get(origin.name)?.tags : undefined) ?? noParts;
     };
-    for (const { file, key, use, to, around, providers, open, placed } of steps) {
-      const isLive = placed.isLive || around.some(({ at, by }) => by === undefined || passing.has(`${key}\n${at}`) || by.some((one) => always.has(one)) || follows(key, file, [], use.row));
-      const brought = providers.flatMap((one) => (isGivingOn(one) ? [noParts] : [])).concat(providers.flatMap(({ provider: { fields, needs } }) => fields.flatMap(({ from, first }) => [...from, ...(late.has(key) ? first : [])].flatMap((origin) => broughtBy(key, file, needs, origin) ?? []))));
+    for (const { file, key, use, to, around, providers, open, tag, placed } of steps) {
+      if (placed.isLive && providers.length === 0 && !open) continue;
+      const isLive = placed.isLive || around.some(({ tag: outer, by }) => by === undefined || passing.has(outer) || by.some((one) => always.has(one)) || follows(key, file, [], use.row));
       const own = open ? known.get(key) : undefined;
-      const tag = `${context}\n${key}\n${use.opening}`;
+      if (!isLive && providers.length === 0 && own === undefined) continue;
+      const brought = providers.flatMap((one) => (isGivingOn(one) ? [noParts] : [])).concat(providers.flatMap(({ provider: { fields, needs } }) => fields.flatMap(({ from, first }) => [...from, ...(late.has(key) ? first : [])].flatMap((origin) => broughtBy(key, file, needs, origin) ?? []))));
       if ((isLive || brought.length > 0 || own !== undefined) && !moving.has(tag)) {
         moving.add(tag);
         isNew = true;
