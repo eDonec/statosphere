@@ -528,7 +528,7 @@ export function emitServer(input: EmitServerInput): EmitServerResult {
     const name = isComponentFunction(at.parent, { pageModule: true }) ? functionNameOf(at.parent) : undefined;
     const said = name === undefined || name.includes("$") ? undefined : literal(name);
     const rests = /^\$own === undefined && (.+) \|\| $/.exec(test)?.[1];
-    return taken.length === 0 ? "" : `, ${test}$takes({ ${taken.map(([prop, text]) => `${propertyKey(prop)}: ${text}`).join(", ")} }, $file, ${at.getStart()}${rests === undefined ? "" : `, ${said ?? "undefined"}, ${rests}`}${rests === undefined && said !== undefined ? `, ${said}` : ""})`;
+    return taken.length === 0 ? "" : `, ${test}$takes({ ${taken.map(([prop, text]) => `${propertyKey(prop)}: ${text}`).join(", ")} }, $file, ${at.getStart()}${rests === undefined ? "" : `, ${said ?? "undefined"}, ${rests}, $own !== undefined`}${rests === undefined && said !== undefined ? `, ${said}` : ""})`;
   };
   const componentAround = (range: Range): Node | undefined => components.filter((fn) => isWithin(rangeOf(fn), range)).sort((one, other) => other.getStart() - one.getStart())[0];
   const readsOf = (call: CallExpression): string => {

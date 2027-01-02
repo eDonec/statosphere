@@ -73,7 +73,7 @@ function Leaf({ textOf }: Given) { const { index } = $use(Point); return <p>{tex
     const source = `${point}export default function Page() { return <main><Tip><Leaf textOf={(said) => said + "!"} /></Tip><Point.Provider value={{ index: 7 }}><Leaf textOf={(said) => said + "?"} /></Point.Provider></main>; }\n`;
     const { codes, said } = await compile("kept", source, ["Leaf"]);
     deepEqual(codes, []);
-    match(said, /\$own === undefined && \$rests\(\$ctx, Point\) \|\| \$takes\(\{ textOf: textOf \}, \$file, \d+, "Leaf", \$rests\(\$ctx, Point\)\)/);
+    match(said, /\$own === undefined && \$rests\(\$ctx, Point\) \|\| \$takes\(\{ textOf: textOf \}, \$file, \d+, "Leaf", \$rests\(\$ctx, Point\), \$own !== undefined\)/);
   });
 
   it("counts as sent by a component only where that one was given it for the browser", async () => {

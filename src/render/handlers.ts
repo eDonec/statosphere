@@ -44,6 +44,6 @@ export function $gives<Value>(value: Value, isKept = false): Value {
   return value;
 }
 
-export function $takes(given: Readonly<Record<string, unknown>>, file: string, start: number, component?: string, rests = true): void {
-  for (const [prop, value] of Object.entries(given)) if (typeof value === "function" && value !== $given && !sent.has(value) && !(rests && kept.has(value))) refuseFunction(prop, file, start, component);
+export function $takes(given: Readonly<Record<string, unknown>>, file: string, start: number, component?: string, rests = true, isMarked = true): void {
+  for (const [prop, value] of Object.entries(given)) if (typeof value === "function" && value !== $given && !(rests ? sent.has(value) || kept.has(value) : isMarked && sent.has(value))) refuseFunction(prop, file, start, component);
 }
