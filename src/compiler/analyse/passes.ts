@@ -1969,7 +1969,7 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     return use.contexts.some(({ name, fields }) => isOther({ local: name }, fields)) || use.uses.some(({ specifier, name, fields }) => isLiveShared(find(specifier, name, file)) || isOther({ specifier, name }, fields));
   };
   const isMoved = (key: string, file: string, needs: readonly string[], origins: readonly Origin[]): boolean => origins.some((origin) => origin.kind !== "prop" && follows(key, file, needs, [origin]));
-  const movedUnder = (key: string, file: string, needs: readonly string[], origins: readonly Origin[]): ReadonlySet<string> | undefined => {
+  const contextsMoving = (key: string, file: string, needs: readonly string[], origins: readonly Origin[]): ReadonlySet<string> | undefined => {
     const found = new Set<string>();
     for (const origin of origins) {
       if (!isMoved(key, file, needs, [origin])) continue;
@@ -1977,7 +1977,11 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
       if (context === undefined || !searched.has(context)) return undefined;
       found.add(context);
     }
-    if (found.size === 0) return found;
+    return found;
+  };
+  const movedUnder = (key: string, file: string, needs: readonly string[], origins: readonly Origin[]): ReadonlySet<string> | undefined => {
+    const found = contextsMoving(key, file, needs, origins);
+    if (found === undefined || found.size === 0) return found;
     const use = modules.get(file)?.lives.get(key.slice(file.length + 1));
     if (use?.live === true || use?.uses.some(({ specifier, name }) => isLiveShared(find(specifier, name, file))) === true) return undefined;
     const read = [...(readsOf.get(key) ?? [])];
@@ -2237,9 +2241,9 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     if (providers.some((one) => givesOn.has(`${context}\n${one.key}\n${one.provider.opening}`))) return undefined;
     const beside = (edges.get(key) ?? []).filter(({ opening }) => around.some((one) => one.at === opening));
     const moved = [
-      movedUnder(key, file, [], use.row),
-      ...beside.map(({ needs, value }) => movedUnder(key, file, needs, value)),
-      ...providers.flatMap(({ provider: { fields, needs } }) => fields.map(({ from, first }) => movedUnder(key, file, needs, [...from, ...(late.has(key) ? first : [])]))),
+      contextsMoving(key, file, [], use.row),
+      ...beside.map(({ needs, value }) => contextsMoving(key, file, needs, value)),
+      ...providers.flatMap(({ provider: { fields, needs } }) => fields.map(({ from, first }) => contextsMoving(key, file, needs, [...from, ...(late.has(key) ? first : [])]))),
     ];
     return moved.includes(undefined) ? undefined : new Set(moved.flatMap((one) => [...(one ?? [])]));
   };
