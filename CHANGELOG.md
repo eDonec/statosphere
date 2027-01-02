@@ -2,7 +2,7 @@
 
 What each version of `statosphere` changed, newest first. [Versions](https://www.statosphere.dev/docs/versions) says what a version may change.
 
-## 0.12.1 (unreleased)
+## 0.12.1 (2027-01-02)
 
 Faults that the charts of StatoSphere UI found.
 

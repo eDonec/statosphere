@@ -22,7 +22,7 @@ export interface Choices {
 const templates = fileURLToPath(new URL("../templates/", import.meta.url));
 
 const versions = {
-  statosphere: "^0.12.0",
+  statosphere: "^0.12.1",
   tailwindcss: "^4.3.5",
   "@tailwindcss/postcss": "^4.3.5",
   postcss: "^8.5.35",
