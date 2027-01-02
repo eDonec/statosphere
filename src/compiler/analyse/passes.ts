@@ -315,7 +315,6 @@ export interface SitePasses {
   asked: ReadonlyMap<string, ReadonlySet<string>>;
   // Those of them that every use has to give, whether it passes state or not.
   always: ReadonlyMap<string, ReadonlySet<string>>;
-  // Of each component, the contexts that its own script reads where it calls a prop.
   calledWith: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<string>>>;
   // Props that a script of the component, or a reader of its context, may read before anything is passed.
   runs: ReadonlyMap<string, ReadonlyMap<string, string>>;
@@ -1717,7 +1716,6 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
     return isNew;
   };
   const askers = new Map<string, Set<string>>();
-  // The contexts beside each prop that the script of a component calls itself.
   const calledWith = new Map<string, Map<string, Set<string>>>();
   const functionField = (file: string, origins: readonly Origin[]): string | undefined => {
     for (const origin of origins) {
@@ -2231,7 +2229,6 @@ export function followPasses(modules: ReadonlyMap<string, ModulePasses>, find: F
   };
   const stepsAt = new Map<string, Pick<(typeof ways)[number], "file" | "use" | "around"> & { providers: typeof provided }>();
   const providingLive = new Map<string, ReadonlySet<string>>();
-  // The contexts that move a use through a provider which the component of that use has inside it, or undefined where it moves in every use of the component.
   const movedInside = (context: string, key: string, at: number): ReadonlySet<string> | undefined => {
     const step = stepsAt.get(`${context}\n${key}\n${at}`);
     if (step === undefined) return noContexts;

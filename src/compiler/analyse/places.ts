@@ -19,7 +19,6 @@ export interface Place {
   asked: readonly string[];
   // Those of them that every use has to give.
   always: readonly string[];
-  // The contexts that its own script reads where it calls a prop, as `file` and `name`.
   calledWith: readonly (readonly [prop: string, contexts: readonly string[]])[];
   // Props that a script may read before anything is passed, with the component whose script it is.
   runs: readonly (readonly [prop: string, by: string])[];
